@@ -36,6 +36,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # upload-artifact refuses paths with ".." in them: give the later steps the same folders as plain paths.
+      - name: Folders as absolute paths
+        run: |
+          up="$(cd .. && pwd)"
+          echo "OX_BUILD_DIR=$up/ox-build" >> "$GITHUB_ENV"
+          echo "OX_TRASH_DIR=$up/ox-trash" >> "$GITHUB_ENV"
+          echo "OX_INSTALLERS=$up/ox-installers" >> "$GITHUB_ENV"
+
       - name: Cache fetched libraries
         uses: actions/cache@v4
         with:
@@ -53,17 +61,17 @@ jobs:
 
       - name: Make the installers
         run: |
-          mkdir -p ../ox-installers "$OX_TRASH_DIR"
-          Ox/Tools/make_installer.sh ../ox-installers
-          Ox/Tools/make_installer.sh --lite ../ox-installers
+          mkdir -p "$OX_INSTALLERS" "$OX_TRASH_DIR"
+          Ox/Tools/make_installer.sh "$OX_INSTALLERS"
+          Ox/Tools/make_installer.sh --lite "$OX_INSTALLERS"
 
       - name: Keep the installers and the pictures
         uses: actions/upload-artifact@v4
         with:
           name: ox-macos
           path: |
-            ${{ github.workspace }}/../ox-installers/Ox-*-macOS-AppleSilicon.zip
-            ${{ github.workspace }}/../ox-installers/OxLite-*-macOS-AppleSilicon.zip
+            ${{ env.OX_INSTALLERS }}/Ox-*-macOS-AppleSilicon.zip
+            ${{ env.OX_INSTALLERS }}/OxLite-*-macOS-AppleSilicon.zip
             ${{ env.OX_BUILD_DIR }}/test-output/panel.png
             ${{ env.OX_BUILD_DIR }}/test-output/panel-lite.png
           if-no-files-found: error

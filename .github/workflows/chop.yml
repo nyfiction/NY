@@ -43,17 +43,21 @@ jobs:
     name: macOS (Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 90
-    env:
-      CHOP_BUILD_DIR: ${{ github.workspace }}/../chop-build
-      CHOP_INSTALLERS: ${{ github.workspace }}/../chop-installers
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
     steps:
       - uses: actions/checkout@v4
+
+      # Build folders beside the checkout, as absolute paths (upload-artifact refuses paths with "..")
+      - name: Folders
+        run: |
+          up="$(cd .. && pwd)"
+          echo "CHOP_BUILD_DIR=$up/chop-build" >> "$GITHUB_ENV"
+          echo "CHOP_INSTALLERS=$up/chop-installers" >> "$GITHUB_ENV"
+          echo "CPM_SOURCE_CACHE=$up/cpm" >> "$GITHUB_ENV"
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/../cpm
+          path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-chop-macos-${{ hashFiles('Chop/CMakeLists.txt') }}
           restore-keys: cpm-chop-macos-
 

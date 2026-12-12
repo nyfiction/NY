@@ -29,16 +29,16 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     env:
-      WUV_BUILD_DIR: ${{ github.workspace }}/../wuv-build
-      WUV_INSTALLERS: ${{ github.workspace }}/../wuv-installers
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
+      WUV_BUILD_DIR: ${{ github.workspace }}/_out/wuv-build
+      WUV_INSTALLERS: ${{ github.workspace }}/_out/wuv-installers
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/_out/cpm
     steps:
       - uses: actions/checkout@v4
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/../cpm
+          path: ${{ github.workspace }}/_out/cpm
           key: cpm-macos-${{ hashFiles('Wuv/CMakeLists.txt') }}
           restore-keys: cpm-macos-
 
@@ -76,7 +76,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     env:
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/_out/cpm
     defaults:
       run:
         shell: bash
@@ -86,7 +86,7 @@ jobs:
       - name: Cache fetched libraries
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/../cpm
+          path: ${{ github.workspace }}/_out/cpm
           key: cpm-windows-${{ matrix.arch }}-${{ hashFiles('Wuv/CMakeLists.txt') }}
           restore-keys: cpm-windows-${{ matrix.arch }}-
 
@@ -103,23 +103,23 @@ jobs:
         run: |
           CL="$(cygpath -m "${VCINSTALLDIR}Tools/Llvm/${{ matrix.llvm }}/bin/clang-cl.exe")"
           test -f "$CL"
-          cmake -S Wuv -B ../wuv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          cmake -S Wuv -B _out/wuv-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build ../wuv-build --target Wuv WuvTests -- -k 0   # (every error at once)
+        run: cmake --build _out/wuv-build --target Wuv WuvTests -- -k 0   # (every error at once)
 
       - name: Test
-        run: ../wuv-build/WuvTests_artefacts/Release/WuvTests.exe "$(cygpath -m "$RUNNER_TEMP")/wuv-tests"
+        run: _out/wuv-build/WuvTests_artefacts/Release/WuvTests.exe "$(cygpath -m "$RUNNER_TEMP")/wuv-tests"
 
       - name: Keep the app
         uses: actions/upload-artifact@v4
         with:
           name: wuv-windows-${{ matrix.arch }}
           path: |
-            ${{ github.workspace }}/../wuv-build/Wuv_artefacts/Release/Wuv.exe
-            ${{ github.workspace }}/../wuv-build/Wuv_artefacts/Release/Licences.txt
-            ${{ github.workspace }}/../wuv-build/Wuv_artefacts/Release/AboutIcon.png
+            ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/Wuv.exe
+            ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/Licences.txt
+            ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/AboutIcon.png
           if-no-files-found: error
 
   windows-installer:

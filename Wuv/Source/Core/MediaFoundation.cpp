@@ -57,7 +57,7 @@ ComPtr<IMFMediaType> audioType (const GUID& subtype, UINT32 channels, UINT32 rat
 // frame, itself silent). macOS's decoder takes them off; Windows' does not, so they are taken off here: the samples
 // before the music (the tag frame and the encoder's delay) and after it (the padding past the decoder's own 529).
 struct Gapless { int skip = 0, padding = 0; bool found = false; };
-Gapless lameGapless (const fs::path& path)
+Gapless lameGapless (const std::filesystem::path& path)
 {
     Gapless g;
     std::FILE* f = _wfopen (path.c_str(), L"rb");

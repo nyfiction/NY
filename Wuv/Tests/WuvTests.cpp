@@ -356,9 +356,13 @@ static void testFiles (const fs::path& dir)
             CHECK (l.formatName == nameFor (kind));
             CHECK (l.audio.numChannels() == channels);
             CHECK_NEAR (l.audio.numFrames(), src.numFrames(), 2400);
+            int onset = -1;   // the sine starts at sample 0: where it starts in the decoded file (decoder delay handled?)
+            for (int i = 0; i < std::min (l.audio.numFrames(), 20000) && onset < 0; ++i)
+                if (std::abs (l.audio.sampleAt (0, i)) > 0.1f) onset = i;
+            CHECK (onset >= 0 && onset < 64);
             CHECK_NEAR (measure (l.audio, 10000, 60000).peak, 0.5, 0.05);
             std::cout << "  " << nameFor (kind) << " " << channels << " ch: " << l.audio.numFrames() << " samples back (sent "
-                      << src.numFrames() << "), " << fs::file_size (f) << " bytes" << std::endl;
+                      << src.numFrames() << "), starts at " << onset << ", " << fs::file_size (f) << " bytes" << std::endl;
         }
     // 96 kHz to AAC / MP3 (resampled to 48 kHz)
     {
@@ -1286,6 +1290,7 @@ static void testAudioUnits (const fs::path& dir)
         CHECK (badProblems.size() == 2);
         CHECK (bad.rules().size() == 1);
     }
+#if defined (__APPLE__)   // (the rest needs Audio Units installed: macOS only)
     // the user's additions (and plug-ins that crashed Wuv) go to the user's file and count at once
     {
         PluginInfo delay = audioUnitInfo ("AudioUnit:Effects/aufx,dely,appl");
@@ -1457,6 +1462,9 @@ static void testAudioUnits (const fs::path& dir)
         else CHECK (false);
     }
     setAudioUnitCrashGuardFile ({});
+#else
+    std::cout << "  Audio Units: macOS only (skip-table rules checked above)" << std::endl;
+#endif
 }
 
 static void testMarkers (const fs::path& dir)
@@ -1806,8 +1814,10 @@ static void testM8 (const fs::path& dir)
         // gone are refused; every input device on this Mac can be described without a crash
         std::string why;
         CHECK (! audioinputs::Recorder::isSafeToOpen ("_JucePrivateAggregateDevice_12345", &why) && ! why.empty());
-        CHECK (! audioinputs::Recorder::isSafeToOpen ("No Such Interface 9000", &why) && why.find ("no longer connected") != std::string::npos);
         audioinputs::Recorder rec;
+        const bool anyInputs = ! rec.inputDevices().empty();   // (the GitHub build machines have none)
+        if (anyInputs)
+            CHECK (! audioinputs::Recorder::isSafeToOpen ("No Such Interface 9000", &why) && why.find ("no longer connected") != std::string::npos);
         int described = 0;
         for (const auto& name : rec.inputDevices())
         {
@@ -1816,7 +1826,7 @@ static void testM8 (const fs::path& dir)
             else std::cout << "  not described: " << info.error << std::endl;
         }
         std::cout << "  input devices described: " << described << " of " << rec.inputDevices().size() << std::endl;
-        CHECK (described > 0);
+        if (anyInputs) CHECK (described > 0);
     }
 }
 

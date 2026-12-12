@@ -1,0 +1,429 @@
+<!doctype html>
+<!--
+  Chop - Getting Started. Usage only (no installation: that is "READ ME FIRST").
+  Tools/make_guide.sh prints this page to PDF with headless Chrome. It takes real snapshots of the window (the factory
+  presets opened, keys held) into images/: empty.png, main.png, bass.png, env.png, sheet.png (1280 x 800 window,
+  the Write sheet 600 x 510) and record.png (the Record panel, 720 x 600), and replaces @VERSION@ with the version
+  from CMakeLists.txt. If the Record panel can't be snapshotted (no audio input), the block between the RECORD-SHOT
+  markers is left out.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the 1280 x 800 window.
+  KEEP THIS GUIDE CURRENT: update it with every change to the app's / plug-in's operation or GUI.
+  AT MOST 15 PAGES (make_guide.sh fails above it): a quick start, then the features in detail; presets only as their
+  categories, never preset by preset.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chop - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #d98a1c; --rule: #e3e5ea; --frame-w: 1280; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .chop { font-weight: 800; color: var(--accent); letter-spacing: 1px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; }
+  .tip { background: #fff4e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot { position: relative; width: 100%; border-radius: 6px; overflow: hidden; }
+  .shot img { display: block; width: 100%; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 6mm; align-items: flex-start; break-inside: avoid; }
+  .side > figure { flex: none; margin-top: 1mm; }
+  .side > div { flex: 1; }
+  .callout { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 10.5pt; text-align: center; line-height: 22px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  .legend { columns: 2; column-gap: 8mm; }
+  .legend li { break-inside: avoid; }
+  .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
+  .page-break { break-before: page; }
+  .footer { color: var(--dim); font-size: 8.5pt; margin-top: 4mm; border-top: 1px solid var(--rule); padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="chop">CHOP</span></h1>
+<div class="subtitle">Getting Started &mdash; the sampler that makes its own samples, in minutes &middot; version @VERSION@</div>
+
+<p>Chop is a <b>sampler</b>, and what sets it apart is how quickly it makes its own samples. Record an instrument
+or your voice playing <b>one note after another</b> (for a bass, for example: each note held, then played short a few
+times, then with vibrato), or drop in such a recording, and in moments Chop has found every note, measured its pitch,
+told what kind of note it is and laid them out across your keyboard &mdash; no cutting, tuning or mapping by hand.
+Play it right away from a MIDI keyboard, with aftertouch, loops, an envelope and effects. When it sounds right,
+<b>Write</b> it: one WAV per note, a multi-zone sample file for Jung, and a <b>preset</b> you can call up again in Chop
+or in Logic.</p>
+<p>Chop is both an <b>app</b> (<i>Applications &rarr; Chop</i>) and an <b>Audio Unit</b>: in Logic, create a Software
+Instrument track and choose <b>AU Instruments &rarr; NY &rarr; Chop</b>. Both do the same things.</p>
+<p>The <b>Quick start</b> below gets you playing in a few minutes; the sections after it explain every part in detail.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Bring in notes</b> (Chop guesses the instrument; pick one first if you know it): drop an audio file (WAV, AIFF, FLAC) on the window, press <span class="ctl">Record</span>
+    to record your own, or pick a preset from the <span class="ctl">PRESET</span> menu (section 1).</li>
+  <li><b>Check the notes</b>: Chop finds every note and colours it by its kind (long, short, vibrato, slide...).
+    Click one to see it, <kbd>Space</kbd> to hear it, fix its kind or leave it out if Chop got it wrong (section 3).</li>
+  <li><b>Choose the instrument</b> in the <span class="ctl">PLAY</span> rack: <b>General</b> for any sound,
+    <b>Bass</b> to play as Jung&rsquo;s bass, <b>Drums</b> for one sound per key, <b>Chords</b> for chord
+    recordings (section 4).</li>
+  <li><b>Play</b> from your MIDI keyboard, by clicking the small keyboard, or from the computer&rsquo;s keys
+    (<kbd>A</kbd> <kbd>W</kbd> <kbd>S</kbd>... as in Logic Pro and Ableton Live): every key plays the nearest note,
+    re-tuned. Press harder on a held key (aftertouch) to move from the long note to the vibrato; the pitch wheel bends;
+    the sustain pedal holds notes after you let go (section 4).</li>
+  <li><b>Shape it</b> if you like: an <span class="ctl">ENVELOPE</span>, <span class="ctl">EFFECTS</span> (drive, chorus,
+    delay, reverb), the <span class="ctl">VOLUME</span> and a <span class="ctl">LIMITER</span> (section 5).</li>
+  <li><b>Write</b> (<kbd>Cmd</kbd>-<kbd>S</kbd>): one WAV per note, a sample file for Jung and a preset you can call up
+    again in Chop or in Logic (section 6).</li>
+</ol>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td><kbd>Cmd</kbd>-<kbd>O</kbd> / <kbd>Cmd</kbd>-<kbd>R</kbd> / <kbd>Cmd</kbd>-<kbd>S</kbd></td><td>Open a file / Record / Write</td></tr>
+  <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd>, <kbd>Space</kbd></td><td>Select the previous / next note, play or stop it</td></tr>
+  <tr><td><kbd>1</kbd>&ndash;<kbd>8</kbd></td><td>Set the note&rsquo;s kind (plain, vibrato, slide, rise, fall, harmonic, chord, unclear)</td></tr>
+  <tr><td><kbd>Option</kbd>-<kbd>L</kbd>, <kbd>Option</kbd>-<kbd>X</kbd>, <kbd>R</kbd></td><td>Long / short, include / leave out, undo the note&rsquo;s changes</td></tr>
+  <tr><td><kbd>A</kbd>&ndash;<kbd>&rsquo;</kbd>, <kbd>W</kbd>&ndash;<kbd>P</kbd>; <kbd>Z</kbd> <kbd>X</kbd>, <kbd>C</kbd> <kbd>V</kbd></td><td>Play notes (<kbd>Shift</kbd>: an octave higher); octave down / up, softer / louder (the <span class="ctl">?</span> by the small keyboard shows the map)</td></tr>
+</table>
+<div class="tip">Record or play one note at a time, with a little silence between them. Hold the long notes for
+  a few seconds: those are the ones Chop loops.</div>
+
+<h2 class="page-break">1. Start: a file, a recording, or a preset</h2>
+<div class="side">
+  <figure style="width: 46%">
+    <div class="crop" style="--x:0; --y:0; --w:1280; --h:800"><img src="images/empty.png" alt="The empty window"></div>
+    <figcaption>A new Chop: drop a file, or record one; the instrument below.</figcaption>
+  </figure>
+  <div>
+    <ul>
+      <li><b>Drop an audio file</b> (WAV, AIFF or FLAC) on the window, or click <span class="ctl">Open</span>
+        (<kbd>Cmd</kbd>-<kbd>O</kbd>). It is analysed in a second or two (a long one shows a progress bar meanwhile). Your file is only read, never changed.</li>
+      <li><b>Record your own</b> with <span class="ctl">Record</span> (<kbd>Cmd</kbd>-<kbd>R</kbd>): see section 2.</li>
+      <li><b>Pick a preset</b> from the <span class="ctl">PRESET</span> menu at the top: a sub-menu per category,
+        Chop&rsquo;s factory presets first, then yours (section 6).</li>
+    </ul>
+    <p>Chop <b>guesses what you brought in</b>: <b>Drums</b> (hits without a pitch), <b>Chords</b>, <b>Bass</b> (low
+      single notes, or more than two notes below a 4-string bass&rsquo;s low C with no chords) or <b>General</b>, and sets that instrument. If you picked one yourself first (the
+      <span class="ctl">INSTRUMENT</span> buttons under &ldquo;Drag audio file here&rdquo;, in the Play rack or the
+      Record panel) and its guess differs, it asks which to use.</p>
+  </div>
+</div>
+<table>
+  <tr><th>Category</th><th>What its presets are</th></tr>
+  <tr><td>General</td><td>Any instrument or voice, played polyphonically, with loops, Dynamic and the Envelope.</td></tr>
+  <tr><td>Bass</td><td>Bass recordings that play exactly as Jung&rsquo;s bass does, one note at a time.</td></tr>
+  <tr><td>Drums</td><td>Hits and other single sounds, one per key.</td></tr>
+  <tr><td>Chords</td><td>Recordings of chords (strummed, or played on a keyboard), one chord per take.</td></tr>
+</table>
+<p>A preset opens in the instrument of its category; you can switch the instrument afterwards.</p>
+
+<!--RECORD-SHOT-->
+<h2>2. Record a sample</h2>
+<div class="side">
+  <figure style="width: 50%">
+    <div class="shot"><img src="images/record.png" alt="The Record panel"></div>
+    <figcaption>The Record panel, listening before a take.</figcaption>
+  </figure>
+  <div>
+<!--/RECORD-SHOT-->
+<!--NO-RECORD-SHOT <h2>2. Record a sample</h2><div><div> NO-RECORD-SHOT-->
+    <ol>
+      <li>Choose the <span class="ctl">Input</span> (any audio interface or microphone) and, if it has several,
+        the <span class="ctl">Channels</span>: one input or a stereo pair. Your choice is remembered. With an audio
+        interface connected, <span class="ctl">Auto Detect</span> finds it for you: in &ldquo;Make some
+        noise!&rdquo;, sing or play and Chop picks the loudest input you&rsquo;re coming in on (two inputs of a pair,
+        1+2, 3+4..., as loud: stereo), even with other mics in the room; then it selects it. With no interface, the
+        Mac&rsquo;s own microphone is used.</li>
+      <li>The panel listens at once: play and set your level on the big <b>meter</b> (keep the peaks under
+        &minus;3 dB; click the meter to reset its peak and CLIP lamp). The waveform shows the last 7 seconds. Under it, the <b>spectrum</b> of the note you play: frequency across (50, 100, 200 ... 10k Hz), level up (dB). While
+        it sounds you see it now (filled) and the loudest each frequency got (a thin line); when it ends, its average and
+        loudest stay, with its length and pitch, until the next note (after a short quiet, once the level passes the
+        amber mark on the meter).</li>
+      <li>Press <span class="ctl">Record</span>, play your notes, press <span class="ctl">Stop</span>.</li>
+      <li><span class="ctl">Save and Process</span> keeps the take and does everything at once: it opens it,
+        analyses it and writes the results (section 6). <span class="ctl">Discard</span> throws the take away.</li>
+    </ol>
+    <p>The <span class="ctl">Instrument</span> buttons at the top (section 4) are the same as the window&rsquo;s.
+      Takes are saved in <b>Downloads</b> by default (<span class="ctl">Change...</span> picks another folder), each
+      in a new folder named by the instrument, <b>&ldquo;Chop Bass Notes 1&rdquo;</b>, as &ldquo;Chop Bass Notes 1
+      Original.wav&rdquo;. In Logic, Chop records at
+      your interface&rsquo;s own sample rate and never changes it.</p>
+    <p>The first time, macOS asks whether Chop may use the microphone (audio inputs): allow it, or the take is
+      silent (System Settings &rarr; Privacy &amp; Security &rarr; Microphone).</p>
+  </div>
+</div>
+
+<h2 class="page-break">3. The window at a glance</h2>
+<figure>
+  <div class="shot">
+    <img src="images/main.png" alt="The Chop window">
+    <!-- positions in % of the 1280 x 800 window -->
+        <div class="callout" style="left: 27.3%; top: 8.6%">1</div>
+    <div class="callout" style="left: 42.6%; top: 8.6%">2</div>
+    <div class="callout" style="left: 65.6%; top: 8.6%">3</div>
+    <div class="callout" style="left: 83.4%; top: 8.6%">4</div>
+    <div class="callout" style="left: 94.8%; top: 8.6%">5</div>
+    <div class="callout" style="left: 1.3%;  top: 20.0%">6</div>
+    <div class="callout" style="left: 20.0%; top: 37.4%">7</div>
+    <div class="callout" style="left: 40.6%; top: 38.5%">8</div>
+    <div class="callout" style="left: 60.0%; top: 90.0%">9</div>
+    <div class="callout" style="left: 84.0%; top: 64.5%">10</div>
+    <div class="callout" style="left: 96.1%; top: 64.5%">11</div>
+    <div class="callout" style="left: 90.0%; top: 67.9%">12</div>
+    <div class="callout" style="left: 90.0%; top: 86.6%">13</div>
+    <div class="callout" style="left: 22.5%; top: 90.0%">14</div>
+  </div>
+  <figcaption>The factory preset &ldquo;Nir Voice&rdquo; (General), three keys held with more and more aftertouch.</figcaption>
+</figure>
+<ol class="legend">
+  <li><span class="ctl">PRESET</span>: the presets by category, yours and the factory ones.</li>
+  <li>The file open now: its name, format and length.</li>
+  <li><span class="ctl">Record</span>, <span class="ctl">Open</span> and <span class="ctl">Clear</span> (back to the
+    empty window: nothing loaded, the effects off; your files and presets stay).</li>
+  <li><span class="ctl">Held</span>: which long takes Jung treats as held notes (section 6).</li>
+  <li><span class="ctl">Write</span>: write the notes and a preset (section 6).</li>
+  <li><span class="ctl">SAMPLES</span>: every playable sample side by side, from the lowest (left) to the highest
+    (right), as your keyboard plays them (tuned, at
+    equal loudness), coloured by its kind; warnings in its title. Samples on a slate ground, labelled &ldquo;made
+    from&hellip;&rdquo;, are <b>generated</b>: where a key would have to shift a sample more than 5 semitones, Chop makes
+    one from the nearest recorded sample, shifted with its voice&rsquo;s character kept (no chipmunk), and one 5
+    semitones below the lowest and above the highest (General, Chords, Bass). They play, and are written, like recorded
+    ones; double-click one to hear it. Under it, the thin <span class="ctl">RECORDING</span>
+    strip: the whole recording as recorded, with the gaps and the left-out notes (grey).</li>
+  <li><span class="ctl">PLAY</span>: how your MIDI keyboard plays the notes (section 4).</li>
+  <li>The selected note close up (its finished sample), with its pitch line after tuning.</li>
+  <li>The note list: check and correct every note (section 3).</li>
+  <li><span class="ctl">ENVELOPE</span>: shape the notes (General with Loop; section 5).</li>
+  <li><span class="ctl">VOLUME</span> and <span class="ctl">LIMITER</span> (section 5).</li>
+  <li><span class="ctl">EFFECTS</span>: drive (and its tone), chorus, delay and reverb (section 5).</li>
+  <li><span class="ctl">KEYS &amp; AFTERTOUCH</span>: every key you hold, and how hard.</li>
+  <li><span class="ctl">NOW PLAYING</span> (the takes sounding), the keyboard you play, lit live, and under it a bar
+    per key showing how far its sound is moved from its sample (left of the centre line = lower, right = higher, with
+    the semitones; not in Drums).</li>
+</ol>
+
+<h3 class="page-break">Check the notes</h3>
+<p>Each note gets a <b>kind</b>, shown by its colour in the samples and in the list&rsquo;s
+  <span class="ctl">LABEL</span> column:</p>
+<table>
+  <tr><th>Kind</th><th>Key</th><th>What it is</th></tr>
+  <tr><td><span class="sw" style="background:#6fa8dc"></span>plain</td><td><kbd>1</kbd></td><td>a steady note: <i>long</i> (0.6 s or more) or <i>short</i> (the <span class="ctl">LONG</span> column)</td></tr>
+  <tr><td><span class="sw" style="background:#b48ee0"></span>vibrato</td><td><kbd>2</kbd></td><td>a held note with vibrato</td></tr>
+  <tr><td><span class="sw" style="background:#e8c468"></span>slide</td><td><kbd>3</kbd></td><td>glides to another note and stays there</td></tr>
+  <tr><td><span class="sw" style="background:#e8a8c8"></span>rise</td><td><kbd>4</kbd></td><td>the pitch goes up as the note ends</td></tr>
+  <tr><td><span class="sw" style="background:#e8875a"></span>fall</td><td><kbd>5</kbd></td><td>the pitch drops as the note ends (a finger lifting)</td></tr>
+  <tr><td><span class="sw" style="background:#86c98a"></span>harmonic</td><td><kbd>6</kbd></td><td>a natural harmonic (Bass and Drums only)</td></tr>
+  <tr><td><span class="sw" style="background:#5fd0c8"></span>chord</td><td><kbd>7</kbd></td><td>two notes at once (a double stop: a third, fourth, fifth...)</td></tr>
+  <tr><td><span class="sw" style="background:#7b7e85"></span>unclear</td><td><kbd>8</kbd></td><td>its pitch can&rsquo;t be read (or mark one so yourself): left out</td></tr>
+</table>
+<p>The legend above the samples names the kinds present, each in its colour. In <b>General</b>, a sung note that
+  scoops in or wobbles slowly is still <i>long</i>: only a pitch it really moves to and keeps (or a slide from a note
+  it held) counts as a slide, rise or fall.</p>
+<p>In <b>General</b> and <b>Chords</b>, everything you sing or play without a pause (at least 0.15&nbsp;s of near-silence)
+  is one sample: &ldquo;ma ma ma ma&rdquo;, &ldquo;tagadagadam&rdquo;, a phrase that changes pitch. Bass and Drums keep
+  every pluck and hit apart. In <b>Drums</b>, Chop first listens to the background noise at the start of the recording
+  (leave a moment of quiet before the first hit): only what rises clearly above it is a hit, starting where it leaves
+  the noise. The other instruments use the noise too: a sound no louder than it is left out, and a note starts and ends
+  where it leaves and rejoins the noise.</p>
+<p>Sounds Chop can&rsquo;t use (too quiet, a pitch it can&rsquo;t read, a fragment) are not listed at all: they are
+  removed from the list, the samples and the files. The samples&rsquo; title row counts them (&ldquo;5 unusable
+  removed&rdquo;) and <b>log.txt</b> names each one and why.</p>
+<p><b>Repeated takes</b>: when you played or sang the same long note of the same kind more than once, Chop uses
+  one: the clearly longer or steadier take, and otherwise the later one (you probably played it again because the
+  first wasn&rsquo;t good enough). The others are listed under LEFT OUT (&ldquo;another take of E3 long is
+  kept&rdquo;); include one again if you prefer it. Short notes keep every take (they are played in turn).</p>
+<p>Click a note in the samples, the recording strip or the list to select it; double-click (or <span class="ctl">&#9654;</span>, or
+  <kbd>Space</kbd>) to hear it, as the finished sample. The notes left out are listed last, under a LEFT OUT heading; playing one
+  from the list plays the original recording (your keyboard never plays them). Scroll the samples or the recording strip with the trackpad, zoom with a pinch or <kbd>Cmd</kbd> + wheel.
+  If Chop got something wrong, change it: the <span class="ctl">LONG</span> and <span class="ctl">LABEL</span>
+  menus, or untick <span class="ctl">INCL.</span> to leave a note out. A dot after the number marks a note you
+  changed. Keys: <kbd>&uarr;</kbd> <kbd>&darr;</kbd> select, <kbd>Option</kbd>-<kbd>X</kbd> include / leave out,
+  <kbd>Option</kbd>-<kbd>L</kbd> long / short, <kbd>1</kbd>&ndash;<kbd>8</kbd> the kind, <kbd>R</kbd> undo the note&rsquo;s changes.
+  Your changes are saved at once, next to the recording, and come back when you open it again.</p>
+<p>A warning such as &ldquo;C3: no usable long take&rdquo; means a pitch has no long note to hold: record it again,
+  or live without it (the nearest long note fills in).</p>
+
+<h2 class="page-break">4. Play it from your keyboard</h2>
+<p>Any connected MIDI keyboard plays the notes right away, as they stand in the list (in the app, the
+  <span class="ctl">MIDI in</span> menu picks the keyboard, and <span class="ctl">Chop &rarr; Audio / MIDI Settings</span>
+  the sound output; in Logic, the track&rsquo;s input does). A key plays the
+  nearest note of the chosen kind, re-tuned to the key; only when there is none within two octaves does it stay
+  silent (&ldquo;Missing&rdquo;). The take playing is outlined green in the samples, the recording strip and the list.</p>
+<p>No MIDI keyboard at hand? Click the keys of the small keyboard at the bottom of <span class="ctl">PLAY</span> (drag
+  across them to play each in turn), or play from the computer&rsquo;s keys, laid out as in Logic Pro and Ableton Live:
+  the row <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd>... is the white keys from C, the row above
+  (<kbd>W</kbd> <kbd>E</kbd> <kbd>T</kbd> <kbd>Y</kbd> <kbd>U</kbd>...) the black ones; <kbd>Shift</kbd> plays an octave
+  higher, <kbd>Z</kbd> / <kbd>X</kbd> move the octave, <kbd>C</kbd> / <kbd>V</kbd> the velocity. The
+  <span class="ctl">?</span> beside the small keyboard shows the map.</p>
+<div class="side">
+  <figure style="width: 30%">
+    <div class="crop" style="--x:12; --y:234; --w:272; --h:554"><img src="images/main.png" alt="The PLAY section"></div>
+  </figure>
+  <div>
+    <table>
+      <tr><th>Control</th><th>What it does</th></tr>
+      <tr><td><span class="ctl">Instrument</span></td><td><b>General</b>: any sound, polyphonic, with every option
+        below. <b>Bass</b>: plays exactly as Jung&rsquo;s bass does (one note at a time). <b>Drums</b>: one note per
+        key, in recording order from C2 (C2 = the first note, C#2 the second...), each to its end.
+        <b>Chords</b>: chord takes, one chord at a time (below).</td></tr>
+      <tr><td><span class="ctl">Voices</span></td><td><b>Poly 10</b>: up to 10 keys at once, kept from clipping;
+        <b>Mono</b>: a new key takes over. (General only.)</td></tr>
+      <tr><td><span class="ctl">Takes</span></td><td>Which kind of note the keys play: long, short, vibrato, slide...
+        (the kinds this recording has), or <b>Dynamic</b> (below).</td></tr>
+      <tr><td><span class="ctl">Pitch</span></td><td><b>Keep length</b>: a higher key is higher, not shorter.
+        <b>Speed</b>: like a tape, higher is also shorter.</td></tr>
+      <tr><td><span class="ctl">Repeat</span></td><td><b>Loop</b>: the attack once, then the note loops smoothly
+        for as long as you hold the key. <b>Single</b>: the note plays once.</td></tr>
+      <tr><td>Keys an octave above</td><td>A key plays the note an octave below it (as Jung does); untick to play
+        each note at its own key.</td></tr>
+    </table>
+  </div>
+</div>
+
+<h3>Chords: one key, or a chord</h3>
+<p>With <span class="ctl">Chords</span>, Chop reads the recording as <b>chord takes</b>: each take&rsquo;s chord
+  (C, Am, Gmaj7, Esus4, C/E...), its bass note, whether it is inverted, and how high or low it sounds; the list and
+  the close-up show them. Record one chord at a time, letting each ring, with a little silence between. Then
+  <b>one key plays its major chord</b>, and <b>several keys play the chord they make</b>: Chop picks the take of the
+  closest chord (the same kind of chord if there is one, else the nearest: maj7 for a maj7, then maj or 7), nearest
+  in pitch, and moves it to the chord you play: at most 4 semitones down or up, so it keeps its sound. If no take
+  is that close, the chord plays in the octave nearest the take (C1 with only an E4 take plays C4). Inversions don&rsquo;t matter, yours or the take&rsquo;s. Keys
+  pressed together are one chord; add a key while holding others to change the chord; let go of every key to stop.
+  <span class="ctl">Pitch</span>, <span class="ctl">Repeat</span> and the <span class="ctl">ENVELOPE</span> work as in
+  General, and pressing harder on any held key (aftertouch) adds a vibrato. Chords always play at
+  <b>Speed</b> (Pitch is greyed: Keep length roughens a chord), and the list shows only long or short.</p>
+
+<h3>Dynamic: play with aftertouch</h3>
+<div class="side">
+  <div>
+    <p>With <span class="ctl">Takes: Dynamic</span>, how hard you <b>press a held key</b> (aftertouch) chooses what it
+      plays: a light touch plays the <b>long</b> note; press past 10&nbsp;% and it changes smoothly to the
+      <b>vibrato</b> note (no new attack); past 60&nbsp;% Chop adds a <b>played vibrato</b> that grows wider the harder
+      you press. A keyboard with per-key (polyphonic) aftertouch or MPE does this for each key on its own; others for
+      all keys together. <span class="ctl">KEYS &amp; AFTERTOUCH</span> shows each held key&rsquo;s pressure, the
+      10&nbsp;% and 60&nbsp;% lines, and what it plays: <b>L</b> long, <b>V</b> vibrato, <b>~</b> the played vibrato.
+      Aftertouch always works: with any other <span class="ctl">Takes</span> choice, pressing harder adds the played
+      vibrato, and Dynamic is there for every recording, even one of short notes only.
+      In <b>Bass</b> the aftertouch adds the played vibrato too.</p>
+    <p>The <b>pitch wheel</b> bends every note up to two semitones, in every instrument.</p>
+    <p>The <b>sustain pedal</b> keeps notes sounding after you let go of their keys, until you lift it (with
+      <span class="ctl">Loop</span> they hold as long as the pedal is down). In <b>Chords</b> a new chord played
+      while the pedal is down takes over from the one ringing on; <b>Drums</b> hits always play to their end.</p>
+  </div>
+  <figure style="width: 30%">
+    <div class="crop" style="--x:968; --y:640; --w:300; --h:148"><img src="images/bass.png" alt="Bass aftertouch"></div>
+    <figcaption>&ldquo;Spector&rdquo; on Bass, a key pressed at 70&nbsp;%: the played vibrato (~).</figcaption>
+  </figure>
+</div>
+
+<h2 class="page-break">5. Shape the sound: Envelope, Effects and Volume</h2>
+<div class="side">
+  <figure style="width: 42%">
+    <div class="crop" style="--x:968; --y:234; --w:300; --h:398"><img src="images/env.png" alt="Envelope, Effects and Volume"></div>
+    <figcaption>The Envelope on, with the &ldquo;Soft&rdquo; settings; some reverb, chorus and delay.</figcaption>
+  </figure>
+  <div>
+    <p><span class="ctl">ENVELOPE</span> (General or Chords, with <span class="ctl">Loop</span>): turn it <b>On</b> and each
+      note skips its own attack and is shaped instead by <b>A</b>ttack, <b>D</b>ecay down to the <b>S</b>ustain
+      level, and <b>R</b>elease after you let go. Pick ready-made settings from the menu (Soft, Pluck, Pad, Swell,
+      Strings, Organ, Breath, Fading) or move the sliders (that makes it &ldquo;Custom&rdquo;). The curve shows the
+      shape; a dot follows the newest key.</p>
+    <p><span class="ctl">EFFECTS</span>, for every instrument, left to right in the order the sound
+      goes through them: <b>Drive</b> from warm overdrive to distortion (it adds grit, not loudness) with its
+      <b>Tone</b> (left darker and smoother, right brighter; it works with Drive on), <b>Chorus</b> slow and wide,
+      <b>Delay</b> echoes bouncing left and right, <b>Reverb</b> a room made for guitar (it keeps the lows clear, so a
+      bass doesn&rsquo;t turn to mud). Drive, Chorus and Delay start off. The Reverb starts at 8&nbsp;% in General,
+      15&nbsp;% in Chords, 10&nbsp;% in Drums and off in Bass, and each instrument keeps its own amount. A knob that&rsquo;s on lights up;
+      double-click one to turn it off; <span class="ctl">Clear</span> turns them off and puts the Reverb back to these
+      starting amounts.
+      The effects are for playing only: <span class="ctl">Write</span> saves the notes without them.</p>
+    <p><span class="ctl">VOLUME</span> turns everything down (the top is 0&nbsp;dB: it never makes it louder).
+      <span class="ctl">LIMITER</span> on: the sound never goes above the slider&rsquo;s level; the red bar shows
+      when it is holding the peaks down.</p>
+  </div>
+</div>
+
+<h2>6. Write: the files and a preset</h2>
+<div class="side">
+  <figure style="width: 48%">
+    <div class="shot"><img src="images/sheet.png" alt="The Write sheet"></div>
+    <figcaption>The Write sheet for the factory preset &ldquo;Nir Voice&rdquo;.</figcaption>
+  </figure>
+  <div>
+    <p><span class="ctl">Write</span> (<kbd>Cmd</kbd>-<kbd>S</kbd>) shows what will be written, then writes a new
+      folder (in Downloads unless you <span class="ctl">Change...</span> it): for a file you dragged in, &ldquo;Foo
+      Bar.wav&rdquo;, it is <b>&ldquo;Foo Bar Notes&rdquo;</b>; a take you recorded already has its own
+      <b>&ldquo;Chop Bass Notes 1&rdquo;</b> (named by the instrument it is written in), and Write fills it:</p>
+    <ul>
+      <li><b>Foo Bar.wav</b>: your recording, copied as it is;</li>
+      <li><b>Cut Notes</b>: one WAV per note (&ldquo;Foo Bass E1 long 1.wav&rdquo;: the file&rsquo;s first word, the
+        instrument, the note) in the recording&rsquo;s own format, and notes.json describing each;</li>
+      <li><b>Foo Bar Multi.wav</b> + <b>.json</b>: every note in one sample file, each tuned to its note and at an equal
+        level, ready for <b>Jung</b>; <span class="ctl">Held</span> chooses which long notes Jung holds (vibrato
+        ones where there are any, or plain ones);</li>
+      <li><b>log.txt</b>: what was found, written and left out, and why.</li>
+    </ul>
+    <p>Write also makes a <b>preset</b> (<span class="ctl">Preset name</span>), in the category of the instrument you
+      chose. Write again after changes and it updates the preset.
+      After Write, the button stays off until you change something.</p>
+  </div>
+</div>
+
+<h3>Presets</h3>
+<p>A preset keeps Chop&rsquo;s prepared sample file (not your original recording) and every setting. The
+  <span class="ctl">PRESET</span> menu lists them by category, the factory presets first; <i>Show my presets
+  folder</i> opens the folder they are kept in (~/Library/Application Support/NY/Chop/Presets). Opening a preset shows
+  its notes in the list: you can change them, play them and Write again. A factory preset can&rsquo;t be overwritten:
+  Write suggests a new name (the preset&rsquo;s name with a &ldquo;2&rdquo;).</p>
+
+<h2>7. In Logic</h2>
+<ul>
+  <li>Logic&rsquo;s own preset menu (top of the plug-in window) lists the same presets as
+    &ldquo;Category: Name&rdquo;.</li>
+  <li>The song remembers the preset and the settings, so it plays the same sound next time, even if the recording or
+    its folder has moved.</li>
+  <li>Volume, Limiter, the four effects, Instrument, Takes, Pitch, Repeat and the Envelope can be automated.</li>
+  <li>For per-key aftertouch from an MPE keyboard, set the track&rsquo;s MIDI Out Channel to <i>All</i>.</li>
+</ul>
+
+<h2>8. Quick tips</h2>
+<ul>
+  <li>Silent keys? Check <span class="ctl">Takes</span>: a kind the recording doesn&rsquo;t have stays silent; Dynamic or
+    long notes cover the most keys. Check <span class="ctl">VOLUME</span> too.</li>
+  <li>A long note that loops badly: try <span class="ctl">Pitch: Speed</span>, or record it longer and steadier.</li>
+  <li>Leave out what you don&rsquo;t want (<kbd>X</kbd>) before you Write: left-out notes are not written or played.</li>
+  <li>A note read in the wrong kind changes how it plays: fix its <span class="ctl">LABEL</span>, and the keyboard follows at once.</li>
+</ul>
+
+<h2>Credits</h2>
+<p>Chop was created by Nir Yaniv. It is built with <b>MakeASound</b> and <b>eacp</b> by <b>Eyal Amir</b> (the Audio Unit
+  and the app, audio and MIDI, the window), with his EA Data Structures, esimd, miro and resembed; Nir Yaniv&rsquo;s
+  libraries SampleCore, SamplePlay, EffectsCore, AudioInputsMS and PerKeyPressure; miniaudio by David Reid; Signalsmith
+  Stretch by Signalsmith Audio; and Apple&rsquo;s AudioUnitSDK. <span class="ctl">Chop &gt; About Chop</span>, or a
+  click on <span class="ctl">NY | CHOP</span> at the window&rsquo;s top left, shows the same; the licences are in
+  &ldquo;Credits and Licenses.txt&rdquo;.</p>
+
+<div class="footer">Chop @VERSION@ &middot; Created by Nir Yaniv &middot; This guide describes using Chop; see &ldquo;READ ME FIRST&rdquo; for installing it.</div>
+
+</body>
+</html>

@@ -1,0 +1,169 @@
+#include "About.h"
+#include "Look.h"
+#include <algorithm>
+
+namespace sc::gui
+{
+// --- the icon (1.0.1, the owner's choice: Wuv's style, cyan), in a square box ---
+void drawIcon (Canvas& g, Box at)
+{
+    const float s = std::min (at.w, at.h), m = s * 0.09f, u = (s - 2 * m) / 136.0f;
+    auto X = [&] (float x) { return (x - 2.0f) * u + m + at.x; };
+    auto Y = [&] (float y) { return (y - 2.0f) * u + m + at.y; };
+    const auto navy = Rgb::hex (0xff141c33), rim = Rgb::hex (0xff2f3c63), cyan = Rgb::hex (0xff74ddff),
+               gold = Rgb::hex (0xffe8bf5a);
+    const Box box { at.x + m, at.y + m, s - 2 * m, s - 2 * m };
+    g.colour (navy);
+    g.fillRound (box, 32.0f * u);
+    g.colour (rim);
+    g.outlineRound (box.inset (0.75f * u), 31.25f * u, 1.5f * u);
+    // the wave: symmetric around y = 70 (the sketch's 140-unit grid)
+    Shape wave;
+    auto curve = [&] (float a, float b, float c, float d, float e, float f) { wave.curveTo (X (a), Y (b), X (c), Y (d), X (e), Y (f)); };
+    wave.moveTo (X (12), Y (70));
+    curve (16, 60, 20, 50, 24, 62);
+    curve (28, 40, 32, 30, 36, 56);
+    curve (40, 14, 46, 12, 50, 52);
+    curve (54, 34, 58, 40, 62, 60);
+    wave.lineTo (X (66), Y (70));
+    wave.lineTo (X (62), Y (80));
+    curve (58, 100, 54, 106, 50, 88);
+    curve (46, 128, 40, 126, 36, 84);
+    curve (32, 110, 28, 100, 24, 78);
+    curve (20, 90, 16, 80, 12, 70);
+    wave.close();
+    g.colour (cyan);
+    g.fill (wave);
+    g.colour (gold);
+    g.line (X (70), Y (16), X (70), Y (124), 3.0f * u, true);
+    g.fillRound ({ X (77), Y (34), 14.0f * u, 72.0f * u }, 7.0f * u);
+    g.fillRound ({ X (95), Y (20), 14.0f * u, 100.0f * u }, 7.0f * u);
+    g.fillRound ({ X (113), Y (42), 13.0f * u, 56.0f * u }, 6.5f * u);
+}
+
+namespace
+{
+constexpr float margin = 36, inner = 22;
+
+struct Credit
+{
+    const char* names;
+    const char* author;
+    bool featured;   // Eyal Amir's: his name in amber
+    const char* role;
+};
+
+// the same as docs/credits.txt
+const Credit credits[] = {
+    { "MakeASound", "Eyal Amir", true, "the Audio Unit and the app, audio devices and MIDI" },
+    { "eacp", "Eyal Amir", true, "the window: its drawing, menus and file dialogs" },
+    { "EA Data Structures  \xc2\xb7  esimd  \xc2\xb7  miro  \xc2\xb7  resembed", "Eyal Amir", true,
+      "what MakeASound and eacp build on" },
+    { "SampleCore  \xc2\xb7  SamplePlay  \xc2\xb7  EffectsCore  \xc2\xb7  AudioInputsMS  \xc2\xb7  PerKeyPressure", "Nir Yaniv", false,
+      "the notes found and measured, played, effects, recording, aftertouch" },
+    { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  AudioUnitSDK", "David Reid, Signalsmith Audio, Apple", false,
+      "audio devices and FLAC, pitch, the AU format" },
+};
+
+// pieces of one line, left to right, each in its own colour; the last one cut to what is left
+struct Piece
+{
+    std::string text;
+    Rgb colour;
+    Type type;
+};
+
+void pieces (Canvas& g, Box line, const std::vector<Piece>& ps)
+{
+    float x = line.x;
+    for (size_t i = 0; i < ps.size(); ++i)
+    {
+        const auto& p = ps[i];
+        const float w = i + 1 < ps.size() ? Canvas::width (p.text, p.type) : line.right() - x;
+        if (w <= 0)
+            break;
+        g.colour (p.colour);
+        g.text (p.text, { x, line.y, w + 1, line.h }, p.type, Align::left, 0.85f);
+        x += w;
+    }
+}
+} // namespace
+
+AboutPanel::AboutPanel()
+{
+    setHandlesMouseEvents (true);   // (clicks stop here, not in the window under it)
+    closeButton.fillOff = look::accent;
+    closeButton.textOff = look::onAccent;
+    closeButton.onClick = [this] { if (onClose) onClose(); };
+    add (closeButton);
+}
+
+bool AboutPanel::key (const KeyEvent& k)
+{
+    namespace K = KeyCode;
+    if (k.keyCode == K::Return || k.keyCode == K::Escape)
+    {
+        if (onClose)
+            onClose();
+        return true;
+    }
+    return false;
+}
+
+void AboutPanel::resized()
+{
+    closeButton.place ({ (float) width - margin - 104, (float) height - margin - 30, 104, 30 });
+}
+
+void AboutPanel::draw (Canvas& g)
+{
+    const auto r = area();
+    g.colour (look::panel);
+    g.fillRound (r, 12.0f);
+    g.colour (look::panelLine);
+    g.outlineRound (r.inset (0.5f), 12.0f, 1.0f);
+
+    // the icon, and beside it NY | CHOP (as at the window's top left), the version, the maker
+    const Box iconBox { margin, margin, 92, 92 };
+    drawIcon (g, iconBox);
+    const float x = iconBox.right() + 22, y = iconBox.y + 4;
+    g.colour (look::text);
+    g.text ("NY", { x, y, 44, 36 }, Type { 27.0f, true, "Georgia" });
+    g.colour (look::dimText.withAlpha (0.6f));
+    g.fill ({ x + 47, y + 6, 1, 24 });
+    g.colour (look::accent);
+    g.text ("CHOP", { x + 59, y, 120, 36 }, Type::strong (31.0f));
+    g.colour (look::dimText);
+    g.text ("Version " CHOP_VERSION, { x + 1, y + 40, 200, 18 }, Type::plain (12.5f));
+    pieces (g, { x + 1, y + 62, r.w - x - margin, 20 },
+            { { "Created by ", look::softText, Type::plain (14.0f) }, { "Nir Yaniv", look::text, Type::strong (14.0f) } });
+
+    // the credits, in a well like the window's read-outs
+    const Box well { margin, iconBox.bottom() + 28, r.w - 2 * margin, 322 };
+    g.colour (look::field);
+    g.fillRound (well, 8.0f);
+    g.colour (look::panelLine);
+    g.outlineRound (well.inset (0.5f), 8.0f, 1.0f);
+    auto list = well.inset (inner, 18);
+    look::title (g, "Built with", list.cutTop (14));
+    list.cutTop (14);
+    const Type dot = Type::plain (12.5f);
+    for (const auto& c : credits)
+    {
+        g.colour (look::text);
+        g.text (c.names, list.cutTop (20), Type::strong (13.5f), Align::left, 0.8f);
+        list.cutTop (2);
+        pieces (g, list.cutTop (18),
+                { { "by ", look::dimText, dot },
+                  { c.author, c.featured ? look::accent : look::softText, c.featured ? Type::strong (12.5f) : dot },
+                  { "  \xc2\xb7  ", look::dimText, dot },
+                  { c.role, look::dimText, dot } });
+        list.cutTop (14);
+    }
+
+    // the licences, beside Close
+    g.colour (look::dimText);
+    g.text ("Their licences: \xe2\x80\x9c" "Credits and Licenses.txt\xe2\x80\x9d, in the download.",
+            { margin, (float) height - margin - 30, r.w - 2 * margin - 120, 30 }, Type::plain (11.5f));
+}
+} // namespace sc::gui

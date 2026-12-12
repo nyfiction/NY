@@ -5,6 +5,7 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 | App | What it is | Downloads |
 |---|---|---|
 | **Wuv** ([Wuv/](Wuv)) | An audio file editor for voice and music (macOS, Windows) | [nyfiction/wuv-releases](https://github.com/nyfiction/wuv-releases/releases) |
+| **Chop** ([Chop/](Chop)) | A sampler that makes its own samples: record or drop in a file, it finds and cuts every note (macOS app and Audio Unit) | [nyfiction/chop-releases](https://github.com/nyfiction/chop-releases/releases) |
 
 ## Libraries
 
@@ -12,6 +13,9 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 |---|---|
 | [Libs/EffectsCore](Libs/EffectsCore) | Audio effects with live preview, plain C++20 |
 | [Libs/AudioInputsMS](Libs/AudioInputsMS) | Recording and finding the input in use, on makeasound |
+| [Libs/SampleCore](Libs/SampleCore) | Finding, measuring and cutting the notes in a recording; zone files |
+| [Libs/SamplePlay](Libs/SamplePlay) | Instruments that play recorded samples (general, bass, drums) |
+| [Libs/PerKeyPressure](Libs/PerKeyPressure) | Per-key pressure (poly aftertouch and MPE) routing |
 | [Libs/lame](Libs/lame), [Libs/flac](Libs/flac), [Libs/signalsmith](Libs/signalsmith) | Third-party: MP3 encoding, FLAC, pitch and time (upstream source, unchanged) |
 
 Sound devices, windows and plug-in hosting come from [makeasound](https://github.com/eyalamirmusic/makeasound) by

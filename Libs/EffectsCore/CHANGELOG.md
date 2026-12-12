@@ -1,0 +1,114 @@
+# EffectsCore changelog
+
+## 1.9.0 (2026-12-11)
+More for live displays (made for Ox's panel), additive: `LoudnessMeter` (ITU-R BS.1770 / EBU R 128: K-weighting designed
+for any rate, momentary 400 ms and short-term 3 s LUFS, true peak by 4x interpolation; audio thread, no allocation),
+`CorrelationMeter` (left / right, 300 ms), `harmonicsOf` (a curve's 2nd and 3rd harmonics for a sine of a given level),
+and `DriveView` on Console Drive (its curve at the settings now, its input's peak; the sound is unchanged). A -20 dBFS
+997 Hz sine reads -20.0 LUFS in stereo and -23.0 in one channel at 44.1 / 48 / 96 kHz. Tests: 478.
+
+## 1.8.0 (2026-12-11)
+Analysis for live displays (`EffectsCore/Analysis.h`, made for Ox's panel; drawing is MeterViews'), additive:
+`SampleTap` (the audio thread hands it each block, mono or a stereo pair averaged; a window reads the newest samples;
+lock-free, nothing allocated after prepare()), `SpectrumAnalyzer` (Hann-windowed FFT, levels at log-spaced frequencies
+with a full-scale sine at 0 dB, instant rise and a set fall, optional tilt so pink noise reads flat; low tones between
+bins interpolated), `PeakMeter` (a meter's rise, fall, held peak and clip light). Nothing else changed. Tests: 453.
+
+## 1.7.0 (2026-12-11)
+For Ox, the owner's channel-strip plug-in, and the owner's rule from now on: **every effect is fit for plug-ins and
+real time**, whoever asked for it. Wuv and Chop sound exactly as before (fingerprints of every changed effect, recorded
+with 1.6.1, still match bit for bit); their effect menus are unchanged.
+- **Real time, all 42 effects**: nothing allocates in process() any more, with every setting moving. The fixes: the
+  EQs and filters (no vectors per block), Compressor and Brickwall (a fixed-size sliding queue, `SlidingQueue` in
+  Dsp.h, instead of std::deque; Brickwall's buffers made for the longest look-ahead in prepare()), Click Removal (its
+  repairs take a `std::pmr::memory_resource`: the live preview gives them an arena made in prepare(), reset every
+  chunk; their per-click arrays are made once), and **fx::Buffer views** (up to 16 channels: no allocation, so a
+  plug-in can wrap the host's audio every block). Tests count allocations in every effect as a host drives it.
+- `Effect::latencySamples()` (new, default 0): Brickwall (look-ahead + 32), Click Removal's preview (10240), Channel
+  EQ with a Vintage filter (31), Channel Limiter by mode.
+- Brickwall: the in-between points aren't measured while the loudest sample in reach, times the interpolation's
+  largest gain, stays under the ceiling (the result is the same): 3.5 % -> 0.24 % of a core under the ceiling.
+- **Channel Strip** (src/ChannelStrip.cpp, header ChannelStrip.h; `channelStripEffects()`, kept out of
+  builtInEffects()), with the interfaces SidechainInput (key input), DynamicsView (curve and live levels) and BandView
+  (each EQ band's response):
+  - **Channel EQ**: HPF and LPF (6, 12, 18, 24, 36, 48 dB clean Butterworth; Mug Synth's 12 dB (CS), 24 dB (Moog) and
+    24 dB Vintage, with resonance, and high-pass versions of them), Low and High (shelf or bell), Low-mid and High-mid
+    bells, Q style Proportional (analog) or Constant, Output. Matched sections (poles mapped exactly, response fitted
+    to the analog curve): within 1.6 dB of analog up to 20 kHz at 44.1 kHz (the cookbook's: ~9 dB off at the top);
+    cuts and high-shelf boosts made by inverting the section whose poles are lower. Settings glide (20 ms); a shape or
+    type change, or switching a filter, cross-fades; flat is bit-transparent.
+  - **Channel Compressor**: threshold, ratio, soft knee, attack, release, auto release, peak (held 10 ms: no ripple)
+    or RMS, feed-forward or feedback, sidechain high-pass, external key, stereo link, makeup, auto makeup, mix.
+  - **Channel Gate**: gate (hysteresis, hold, range) or expander (ratio); key high- and low-pass, external key, listen.
+  - **Console Drive**: Console, Tube, Tape, Iron; at twice the rate through a polyphase IIR half-band (almost no delay;
+    aliases ~100 dB down; flat within 0.01 dB to 20 kHz).
+  - **Channel Limiter**: Zero (no delay), Fast (~0.4 ms, true peak within 0.1 dB), Brickwall (the library's); a mode
+    change dips the sound 5 ms out and in.
+  Cost at 48 kHz stereo: EQ 0.3 %, compressor 0.3 %, gate 0.04 %, drive 0.3 %, limiter Zero / Fast 0.25 % of a core.
+  Tests: 440 checks.
+
+## 1.6.1 (2026-12-10)
+For Wuv. Noise Reduction on a whole file (renderWhole, what Apply uses): the spectral denoiser starts open and takes
+~100 ms to settle, so a file's first moments went through uncleaned - a burst at the start once a loud chain lifted the
+room. It now hears the first 0.5 s mirrored before the start and the last 0.5 s mirrored after the end (no jump where
+they meet), both dropped. The streaming process() (preview) is unchanged. Chop doesn't use Noise Reduction. Tests: 213
+(the new check - the first 50 ms within 3 dB of the middle - fails with 1.6.0).
+
+## 1.6.0 (2026-12-10)
+For Wuv (the owner: every effect chain with zero clipping and zero distortion). Chop doesn't use either changed effect.
+- **Brickwall**, a new limiter (Dynamics): true-peak - peaks between the samples are found by a 64-tap windowed-sinc
+  interpolation at 8 points per interval - so the output never goes over the ceiling as a D/A converter or MP3 decoder
+  sees it; the gain is held at the lowest needed over the look-ahead and smoothed by two moving averages spanning it
+  (each change a slow bell-shaped curve, complete before the peak); release Auto (slower the longer and deeper it has
+  limited) or set; linked channels; styles Transparent / Loud. Parameters: Gain, Ceiling (dBTP), Release, Auto
+  release, Look-ahead (1-10 ms, default 5), Style. Latency look-ahead + 32 samples; renderWhole lines it up. Under
+  the ceiling the sound passes bit for bit. Tests (torture: a sine pushed 20 dB, a 12 kHz sine whose samples miss its
+  crest by 3 dB, a square wave, lone clicks, noise, one loud stereo channel; ceilings -1 and -6): true peak never more
+  than 0.1 dB over by an independent 16x meter; a voice-like sound limited by 10 / 20 dB distorts less than -45 / -40
+  dB (16 taps at 4 points first: noise went 2 dB over).
+- **Compressor**: the level is the highest peak of the last 15 ms (longer than a cycle of a 70 Hz voice) instead of
+  each sample's own, then the attack / release; one level for all channels (linked). The gain no longer moves with
+  the waveform's own cycles: in Wuv's chains its distortion fell 3-15 dB. Thresholds still refer to peaks.
+
+## 1.5.0 (2026-12-09)
+Mug Synth's stereo output section as header-only, per-sample building blocks (`EffectsCore/StereoBlocks.h`, namespace
+fx::stereo), so Mug Synth can keep its own order and couplings while using the library's code: `widen`, `ReadLine`,
+`Diffuser`, `ChorusSweep`, `PingPong`, `HallNetwork`. The Stereo Width, Vintage Chorus, Ping-Pong Delay and Hall Reverb
+effects are now built on them (the private ReadLine moved into the header). Nothing sounds different: a new test keeps an
+exact fingerprint of those four effects' output, recorded with 1.4.0 before the change, and Mug Synth 1.1.2's renders on
+the blocks are bit-identical to its own code. Tests: 179 checks.
+
+## 1.4.0 (2026-12-09)
+For Chop, which now takes its effects and limiters from here: the Look-ahead Limiter's Ceiling reaches -60 dB (was
+-24; Chop's brickwall limiter follows its Volume down to -60), and `Effect::takeLowestGain()` (default 1 = none): a
+dynamics effect's deepest gain since it was last asked, for a meter; the Look-ahead Limiter reports it. Additive:
+every existing result is unchanged (the tests' references pass).
+
+## 1.3.0 (2026-12-09)
+fx::Buffer grows what Wuv needs now that it is Wuv's own audio buffer too: `clear (from, n)` (every channel), `addIn`
+with a gain, `reverse`, `peak (from, n)` (every channel), `rms`, and `resize (... keep)` shrinking without new memory.
+Additive: nothing else changed (the tests' references pass).
+
+## 1.2.0 (2026-12-09)
+Mug Synth's filters as header-only building blocks (`EffectsCore/Filters.h`, namespace fx::filters), so Wuv and later
+Mug itself use the same code: Ladder24, VintageLadder24, SynthLowPass12, HighPass12, Crossover24, HalfBand,
+Upsampler2x / Downsampler2x, Xorshift32, SlowDrift - bit-identical to Mug Synth 0.34 (checked with swept cutoff and
+resonance; reference outputs in the tests). Wuv's effects on them: Ladder Filter gets a Vintage style and a Drive
+control (0 dB = as before), Synth Low-pass (12 dB) is new, Vintage Chorus's split uses Crossover24. Tests: 167 checks.
+
+## 1.1.0 (2026-12-09)
+Written to look like nobody's but its own (the owner: Wuv's web version exposes code, so nothing may seem copied from
+JUCE): fx::Buffer's methods renamed (numChannels / numFrames, readChannel / writeChannel, channelPointers,
+sampleAt / setSampleAt, resize, multiply, copyIn / addIn, peak); comments describe each algorithm by its standard
+name. Sound unchanged.
+14 effects from the owner's instruments (src/AppEffects.cpp): Chop's Guitar Drive, Guitar Chorus, Guitar Delay, Plate
+Reverb and Look-ahead Limiter; Mug Synth's Stereo Width, Vintage Chorus, Ping-Pong Delay and Hall Reverb; Jung's Soft
+Drive, State-Variable Filter, Ladder Filter (with Mug Synth's as its Saturated style), Bass EQ and Bass Compressor.
+Compared with each app's own code on the same audio: identical or within float rounding. Tests: 156 checks.
+
+## 1.0.0 (2026-12-09)
+Wuv 0.36.0's built-in effects (21), restoration (noise profile, spectral denoiser, click and mouth-click repair) and
+pitch (stretchAudio) moved out of Wuv into a library of their own, without JUCE: fx::Buffer (owning or referring),
+std::string parameters, a registry apps extend (addEffectResolver), renderEffect into an app-provided buffer, its own
+DSP (cookbook biquads, radix-2 FFT, envelope followers, modulated delay, TPT all-passes, Freeverb). Compared with Wuv
+0.36 on voice: identical or within rounding for every effect. Own tests: 98 checks.

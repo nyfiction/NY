@@ -1,0 +1,16 @@
+# AudioInputsMS changelog
+
+## 1.1.0 (2026-12-12)
+Recorder: a tap of the input itself (`tapWritten`, `tapSample`, `readTap`: the last 32768 samples, one channel - the
+mean of a pair), for Chop 2.18.0's spectrogram in the Record panel. Written by the audio thread in `process` (lock-free
+atomics, nothing else changes: the meter, the waveform and the recording are as before), cleared on `open`. Additive:
+Wuv needs no change.
+
+## 1.0.0 (2026-12-09)
+AudioInputs 1.0.1 (JUCE) remade on makeasound for Wuv 0.36.0 (the owner: shared libraries get versions that fit the
+new, makeasound scheme; Chop keeps AudioInputs). InputDetect and RecordSetup: the same code with std::string /
+std::filesystem / std::chrono instead of JUCE's types. Recorder: makeasound's DeviceManager (input only; a pair must be
+two neighbouring channels in order) and WavWriter on a writer thread fed through a 4 s ring (was JUCE's
+ThreadedWriter); channel names, bit depth, transport types, aggregates and the device-list listener from Core Audio
+directly. InputScanner: one makeasound DeviceManager per device. Own tests (tests/AudioInputsMSTests.cpp), including a
+1 s recording from Zoom's silent virtual input.

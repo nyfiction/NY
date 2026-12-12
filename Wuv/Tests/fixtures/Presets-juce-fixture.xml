@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<WuvPresets version="1">
+  <Effect name="Compressor">
+    <Preset name="Mine &amp; &quot;yours&quot; &lt;&#233;t&#233;&gt;&#10;line 2"
+            state="QUJD+/==">
+      <Value param="Threshold" value="-20.5"/>
+      <Value param="Ratio" value="0.1000000014901161"/>
+      <Value param="Tiny" value="9.999999747378752e-6"/>
+    </Preset>
+  </Effect>
+  <Chain name="My chain">
+    <Step effect="Limiter" preset="Mine &amp; &quot;yours&quot; &lt;&#233;t&#233;&gt;&#10;line 2"
+          on="0">
+      <Value param="Ceiling" value="-1.5"/>
+    </Step>
+  </Chain>
+</WuvPresets>

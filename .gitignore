@@ -1,0 +1,27 @@
+# NY: one repository for the NY audio apps and their shared libraries.
+# It sits at the root of a larger folder, so EVERYTHING is ignored except what is listed here.
+/*
+!/.gitignore
+!/.github/
+!/LICENSE
+!/README.md
+
+# Apps
+!/Wuv/
+
+# Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
+!/Libs/
+/Libs/*
+!/Libs/EffectsCore/
+!/Libs/AudioInputsMS/
+!/Libs/lame/
+!/Libs/flac/
+!/Libs/signalsmith/
+
+# Never: working notes, system files, builds
+CLAUDE.md
+.claude/
+.DS_Store
+build/
+/Wuv/PLAN.md
+/Wuv/docs/makeasound-prompts/

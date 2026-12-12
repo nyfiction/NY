@@ -98,7 +98,7 @@ Decoded readWithSystem (const fs::path& path)
     }
     return out;
 }
-#else
+#elif ! defined (_WIN32)   // (Windows: MediaFoundation.cpp)
 bool systemDecoderAvailable() { return false; }
 
 Decoded readWithSystem (const fs::path&)

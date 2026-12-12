@@ -7,7 +7,9 @@
 #include <algorithm>
 #include <MakeASound/Devices/DeviceManager.h>
 #include <MakeASound/Devices/DeviceQueries.h>
-#include <CoreAudio/CoreAudio.h>
+#if defined (__APPLE__)
+ #include <CoreAudio/CoreAudio.h>
+#endif
 #include <atomic>
 #include <cmath>
 
@@ -128,7 +130,9 @@ struct OutputDevice::Impl
 };
 
 // macOS tells us when its output changes (System Settings, a headphone plugged in ...): on its own thread, so the
-// change is handed to the message thread, and only if the OutputDevice still exists
+// change is handed to the message thread, and only if the OutputDevice still exists. (Windows: System Output is the
+// default device when the output opens; a change there is picked up the next time it opens.)
+#if defined (__APPLE__)
 namespace
 {
 const AudioObjectPropertyAddress defaultOutputAddress { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal,
@@ -140,6 +144,7 @@ OSStatus defaultOutputChanged (AudioObjectID, UInt32, const AudioObjectPropertyA
     return noErr;
 }
 } // namespace
+#endif
 
 OutputDevice::OutputDevice (Player& p, Settings& s)
 {
@@ -161,12 +166,16 @@ OutputDevice::OutputDevice (Player& p, Settings& s)
             impl->first = last != std::string::npos ? ((int) (bits.size() - 1 - last) / 2) * 2 : 0;
         }
     impl->reopen (system);
+#if defined (__APPLE__)
     AudioObjectAddPropertyListener (kAudioObjectSystemObject, &defaultOutputAddress, &defaultOutputChanged, impl.get());
+#endif
 }
 
 OutputDevice::~OutputDevice()
 {
+#if defined (__APPLE__)
     AudioObjectRemovePropertyListener (kAudioObjectSystemObject, &defaultOutputAddress, &defaultOutputChanged, impl.get());
+#endif
     impl->devices.stop();
 }
 

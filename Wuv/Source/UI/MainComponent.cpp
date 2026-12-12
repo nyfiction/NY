@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Core/Platform.h"
 #include "Core/DevPaths.h"
 #include <iostream>
 #include "Core/PitchTime.h"
@@ -58,11 +59,7 @@ std::vector<std::string> readableExtensions()
         if (text::startsWith (part, "*.")) out.push_back (part.substr (2));
     return out;
 }
-fs::path musicFolder()
-{
-    const char* home = std::getenv ("HOME");
-    return fs::path (home != nullptr ? home : "") / "Music";
-}
+fs::path musicFolder() { return platform::musicFolder(); }
 bool fileExists (const fs::path& f)
 {
     std::error_code ec;

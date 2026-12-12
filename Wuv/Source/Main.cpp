@@ -21,6 +21,7 @@
 //       --progress: also "<png>-progress.png", the progress window shown while an effect or chain applies
 //   Settings in snapshot mode go to a scratch file next to the PNG, never the owner's.
 #include "Core/DevPaths.h"
+#include "Core/Platform.h"
 #include "Core/Settings.h"
 #include "Core/Text.h"
 #include "UI/MainComponent.h"
@@ -328,8 +329,7 @@ struct WuvApp
                 }
                 if (then == "name-window")
                 {
-                    const char* home = std::getenv ("HOME");
-                    auto panel = dialogs::makeRecordingNamePanel (f.stem().string(), ".wav", fs::path (home != nullptr ? home : "") / "Music" / "Podcast");
+                    auto panel = dialogs::makeRecordingNamePanel (f.stem().string(), ".wav", platform::musicFolder() / "Podcast");
                     const auto out = sibling ("-savename.png");
                     if (savePng (ui::renderImage (*panel), out)) std::cout << "wrote " << out.string() << std::endl;
                 }

@@ -1,13 +1,17 @@
 // Audio Units (see AudioUnits.h). The list comes from AudioToolbox's component registry and the bundles' Info.plists
 // (nothing is opened); loading, processing, presets, state and the plug-in's own window go through makeasound's
 // Hosting library (0.44.0; before, JUCE's AudioPluginInstance).
+// Audio Units exist on macOS only: elsewhere (Windows) the catalog is empty and loading one says so.
 #include "AudioUnits.h"
 #include "Text.h"
 #include <MakeASound/Hosting/MakeASoundHosting.h>
-#include <MakeASound/Hosting/AU/AUFormat.h>
 #include <MakeASound/Hosting/HostedEditor.h>
-#include <AudioToolbox/AudioToolbox.h>
-#include <CoreFoundation/CoreFoundation.h>
+#if defined (__APPLE__)
+ #include <MakeASound/Hosting/AU/AUFormat.h>
+ #include <AudioToolbox/AudioToolbox.h>
+ #include <CoreFoundation/CoreFoundation.h>
+#endif
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <fstream>
@@ -21,6 +25,7 @@ namespace mh = MakeASound::Hosting;
 
 namespace
 {
+#if defined (__APPLE__)
 std::string fourCC (OSType t)
 {
     const char c[4] = { (char) ((t >> 24) & 0xff), (char) ((t >> 16) & 0xff), (char) ((t >> 8) & 0xff), (char) (t & 0xff) };
@@ -39,6 +44,7 @@ std::string cfToString (CFStringRef s)
     return CFStringGetCString (s, buf, sizeof (buf), kCFStringEncodingUTF8) ? std::string (buf) : std::string();
 }
 std::string keyOf (OSType type, OSType sub, OSType manu) { return fourCC (type) + "," + fourCC (sub) + "," + fourCC (manu); }
+#endif
 
 // "AudioUnit:Effects/aufx,dely,appl" (Wuv's name for it, kept in presets and chains) -> its three codes
 std::vector<std::string> codesOf (const std::string& identifier)
@@ -48,6 +54,7 @@ std::vector<std::string> codesOf (const std::string& identifier)
     return parts.size() == 3 && parts[0].size() == 4 && parts[1].size() == 4 && parts[2].size() == 4 ? parts : std::vector<std::string>();
 }
 
+#if defined (__APPLE__)
 // Bundle identifiers, read from the Info.plist of every .component (without loading the code inside)
 std::map<std::string, std::string> bundleIds()
 {
@@ -105,6 +112,7 @@ PluginInfo infoFor (AudioComponent comp, const AudioComponentDescription& d, con
     if (it != ids.end()) p.bundleId = it->second;
     return p;
 }
+#endif
 
 std::unique_ptr<AudioUnitCatalog>& catalogStore()
 {
@@ -346,6 +354,7 @@ const AudioUnitCatalog& audioUnitCatalog (bool rescan)
     if (catalogStore() == nullptr || rescan)
     {
         auto c = std::make_unique<AudioUnitCatalog>();
+#if defined (__APPLE__)
         const auto ids = bundleIds();
         const auto& skip = pluginSkipList();
         for (OSType type : { (OSType) kAudioUnitType_Effect, (OSType) kAudioUnitType_MusicEffect })
@@ -362,6 +371,7 @@ const AudioUnitCatalog& audioUnitCatalog (bool rescan)
                 c->usable.push_back (std::move (p));
             }
         }
+#endif
         std::sort (c->usable.begin(), c->usable.end(), [] (const PluginInfo& a, const PluginInfo& b)
         {
             const auto ma = text::lower (a.maker), mb = text::lower (b.maker);
@@ -376,6 +386,11 @@ PluginInfo audioUnitInfo (const std::string& identifier)
 {
     const auto codes = codesOf (identifier);
     if (codes.empty()) return {};
+#if ! defined (__APPLE__)
+    PluginInfo p;   // no Audio Units here: still enough for the skip table's code rules
+    p.identifier = identifier; p.type = codes[0]; p.subtype = codes[1]; p.makerCode = codes[2];
+    return p;
+#else
     AudioComponentDescription want {};
     want.componentType = toOSType (codes[0]);
     want.componentSubType = toOSType (codes[1]);
@@ -390,6 +405,7 @@ PluginInfo audioUnitInfo (const std::string& identifier)
     AudioComponentDescription d {};
     AudioComponentGetDescription (comp, &d);
     return infoFor (comp, d, bundleIds());
+#endif
 }
 
 std::unique_ptr<Effect> createAudioUnitEffect (const std::string& identifier, std::string& error)
@@ -400,6 +416,10 @@ std::unique_ptr<Effect> createAudioUnitEffect (const std::string& identifier, st
         error = (! info.name.empty() ? fullName (info) : identifier) + " is in the skip table: " + rule->reason;
         return nullptr;
     }
+#if ! defined (__APPLE__)
+    error = "Audio Units are a macOS feature: this effect can't be used here (" + identifier + ")";
+    return nullptr;
+#else
     if (info.name.empty()) { error = "This Audio Unit isn't installed (" + identifier + ")"; return nullptr; }
     std::error_code ec;
     if (! crashGuard().empty()) std::ofstream (crashGuard(), std::ios::trunc) << identifier;
@@ -430,6 +450,7 @@ std::unique_ptr<Effect> createAudioUnitEffect (const std::string& identifier, st
         return nullptr;
     }
     return std::make_unique<AudioUnitEffect> (std::move (loaded.plugin), info);
+#endif
 }
 
 void setAudioUnitCrashGuardFile (const fs::path& f) { crashGuard() = f; }

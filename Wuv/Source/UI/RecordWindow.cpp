@@ -1,4 +1,5 @@
 #include "RecordWindow.h"
+#include "Core/Platform.h"
 #include "../Core/RecordChannels.h"
 #include <algorithm>
 #include <cmath>
@@ -20,11 +21,7 @@ bool contains (const std::vector<std::string>& list, const std::string& s) { ret
 // (temporary aggregate devices that some audio apps create while they scan: never offered)
 bool isTemporaryAggregate (const std::string& name) { return text::startsWith (name, "_Juce"); }
 const ui::Color scaleText = ui::argb (0xff8d949e);
-std::filesystem::path musicFolder()
-{
-    const char* home = std::getenv ("HOME");
-    return home != nullptr ? std::filesystem::path (home) / "Music" : std::filesystem::path();
-}
+std::filesystem::path musicFolder() { return platform::musicFolder(); }
 }
 
 RecordWindow::RecordWindow (Settings& s) : settings (s)

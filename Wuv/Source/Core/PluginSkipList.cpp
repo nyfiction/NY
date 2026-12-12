@@ -1,4 +1,5 @@
 #include "PluginSkipList.h"
+#include "Platform.h"
 #include "Text.h"
 #include "BinaryData.h"
 #include <cstdlib>
@@ -88,8 +89,7 @@ std::unique_ptr<SkipList>& current()
 fs::path userSkipListFile()
 {
     if (! userFileOverride().empty()) return userFileOverride();
-    const char* home = std::getenv ("HOME");
-    return fs::path (home != nullptr ? home : "") / "Library/Application Support/NY/Wuv/AudioUnitSkipList.txt";
+    return platform::userDataFolder() / "AudioUnitSkipList.txt";
 }
 
 void setUserSkipListFile (const fs::path& f)

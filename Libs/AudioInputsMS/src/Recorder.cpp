@@ -23,9 +23,11 @@ namespace
         return {};
     }
 
+#if defined (__APPLE__)
     OSStatus devicesChanged (AudioObjectID, UInt32, const AudioObjectPropertyAddress*, void* context);
     const AudioObjectPropertyAddress devicesAddress { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                                       kAudioObjectPropertyElementMain };
+#endif
 }
 
 struct Recorder::Impl
@@ -70,6 +72,7 @@ struct Recorder::Impl
     }
 };
 
+#if defined (__APPLE__)
 namespace
 {
     OSStatus devicesChanged (AudioObjectID, UInt32, const AudioObjectPropertyAddress*, void* context)
@@ -79,16 +82,21 @@ namespace
         return noErr;
     }
 }
+#endif
 
 Recorder::Recorder() : impl (std::make_unique<Impl> (*this))
 {
+#if defined (__APPLE__)   // (elsewhere the device list is read when asked: no live notice)
     AudioObjectAddPropertyListener (kAudioObjectSystemObject, &devicesAddress, &devicesChanged, &impl->owner);
+#endif
 }
 
 Recorder::~Recorder()
 {
     impl->owner = nullptr;
+#if defined (__APPLE__)
     AudioObjectRemovePropertyListener (kAudioObjectSystemObject, &devicesAddress, &devicesChanged, &impl->owner);
+#endif
     close();
 }
 

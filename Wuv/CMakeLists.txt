@@ -1,11 +1,15 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Apple Silicon only. Must be set before project() so CMake picks it up.
+# macOS: Apple Silicon only. Must be set before project() so CMake picks it up.
+# Windows (1.0.28): x64 or Arm64, whichever the compiler targets (clang-cl or MSVC; the GitHub build uses clang-cl).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.0.27 LANGUAGES C CXX OBJC OBJCXX)
+project(Wuv VERSION 1.0.27 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -134,7 +138,9 @@ set(WUV_CORE_SOURCES
     Source/Core/AudioUnits.cpp
     Source/Core/Generate.cpp
     Source/Core/Batch.cpp
-    Source/Core/DevPaths.cpp)
+    Source/Core/DevPaths.cpp
+    Source/Core/Platform.cpp
+    Source/Core/MediaFoundation.cpp)     # (Windows only: empty elsewhere)
 
 # Built-in data: the Audio Unit skip table (Resources/AudioUnitSkipList.txt), read with BinaryData::...
 # The built-in Audio Unit skip table, compiled in (0.45.0: a generated source, BinaryData.h / .cpp as before)
@@ -151,9 +157,16 @@ add_library(WuvData STATIC "${WUV_DATA_DIR}/BinaryData.cpp")
 target_include_directories(WuvData PUBLIC "${WUV_DATA_DIR}")
 
 set(WUV_DEFINITIONS WUV_VERSION="${PROJECT_VERSION}")
+if(MSVC)   # (clang-cl too) - UTF-8 sources and strings, no min / max macros, the standard maths constants
+    set(WUV_OPTIMISE /O2 /utf-8)
+    list(APPEND WUV_DEFINITIONS NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+else()
+    set(WUV_OPTIMISE -O2)
+endif()
 
 # The app (0.45.0: a plain macOS bundle; the window is Wuv's UI kit on eacp). It lands where the scripts
 # expect it: <build>/Wuv_artefacts/Release/Wuv.app
+if(APPLE)
 set(WUV_ICNS "${CMAKE_BINARY_DIR}/AppIcon.icns")
 add_custom_command(OUTPUT "${WUV_ICNS}"
     COMMAND /bin/rm -rf "${CMAKE_BINARY_DIR}/AppIcon.iconset"
@@ -167,7 +180,13 @@ add_custom_command(OUTPUT "${WUV_ICNS}"
     COMMAND /usr/bin/iconutil -c icns "${CMAKE_BINARY_DIR}/AppIcon.iconset" -o "${WUV_ICNS}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png"
     COMMENT "App icon (Resources/AppIcon.png -> AppIcon.icns)")
-add_executable(Wuv MACOSX_BUNDLE
+set(WUV_APP_EXTRAS "${WUV_ICNS}")
+else()
+# Windows: the icon (Resources/AppIcon.ico, made by Tools/make_icon.py) and the manifest (UTF-8 file names, DPI) in
+# Resources/Wuv.rc
+set(WUV_APP_EXTRAS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Wuv.rc")
+endif()
+add_executable(Wuv MACOSX_BUNDLE WIN32
     Source/Main.cpp
     Source/Audio/Player.cpp
     Source/Audio/OutputDevice.cpp
@@ -194,23 +213,35 @@ add_executable(Wuv MACOSX_BUNDLE
     Source/UI/BatchWindow.cpp
     Source/UI/AboutCard.cpp
     Source/UI/ProgressWindow.cpp
-    "${WUV_ICNS}"
+    ${WUV_APP_EXTRAS}
     ${WUV_CORE_SOURCES})
-set_source_files_properties("${WUV_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+if(APPLE)
+    set_source_files_properties("${WUV_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endif()
 set_target_properties(Wuv PROPERTIES
     OUTPUT_NAME "Wuv"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Info.plist.in"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Wuv_artefacts/Release"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Wuv_artefacts/Release")
 target_compile_features(Wuv PRIVATE cxx_std_20)
-target_compile_options(Wuv PRIVATE -O2)
+target_compile_options(Wuv PRIVATE ${WUV_OPTIMISE})
 target_compile_definitions(Wuv PRIVATE ${WUV_DEFINITIONS})
-# The libraries' licence notices, inside the app (Contents/Resources/Licences.txt; 0.42.0)
-add_custom_command(TARGET Wuv POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/Licences.txt")
-# The About card's icon (0.46.0): the app icon at 256 px, Contents/Resources/AboutIcon.png
-add_custom_command(TARGET Wuv POST_BUILD COMMAND /usr/bin/sips -z 256 256
-    "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png" --out "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/AboutIcon.png" > /dev/null)
+if(MSVC)
+    target_link_options(Wuv PRIVATE /MANIFEST:NO /ENTRY:mainCRTStartup)   # (Wuv.rc carries the manifest; a window app with main())
+endif()
+if(APPLE)
+    # The libraries' licence notices, inside the app (Contents/Resources/Licences.txt; 0.42.0)
+    add_custom_command(TARGET Wuv POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/Licences.txt")
+    # The About card's icon (0.46.0): the app icon at 256 px, Contents/Resources/AboutIcon.png
+    add_custom_command(TARGET Wuv POST_BUILD COMMAND /usr/bin/sips -z 256 256
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png" --out "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/AboutIcon.png" > /dev/null)
+else()
+    # Windows: next to Wuv.exe (the installer copies the folder as it is)
+    add_custom_command(TARGET Wuv POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_FILE_DIR:Wuv>/Licences.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AboutIcon.png" "$<TARGET_FILE_DIR:Wuv>/AboutIcon.png")
+endif()
 target_include_directories(Wuv PRIVATE Source)
 target_link_libraries(Wuv
     PRIVATE
@@ -224,14 +255,16 @@ target_link_libraries(Wuv
         MakeASoundHostedEditor     # their own windows
         AudioInputsMS::AudioInputs
         MakeASound::Devices
-        "-framework AudioToolbox"
-        "-framework CoreAudio"
-        "-framework CoreAudioKit"
-        "-framework CoreFoundation"
-        "-framework AppKit")
+        ${WUV_SYSTEM_LIBRARIES})
 
 # The developer tools (not shipped): plain command-line programs on the core. They land where the scripts expect them:
 # <build>/WuvTests_artefacts/Release/WuvTests and <build>/WuvLab_artefacts/Release/WuvLab
+if(APPLE)
+    set(WUV_SYSTEM_LIBRARIES "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreAudioKit"
+                             "-framework CoreFoundation" "-framework AppKit")
+else()   # Windows: Media Foundation (MP3 / AAC), the shell (dialogs, Recycle Bin, folders), COM
+    set(WUV_SYSTEM_LIBRARIES mfplat mfreadwrite mfuuid ole32 shell32 user32)
+endif()
 set(WUV_TOOL_LIBRARIES
     lame::mp3lame
     FLAC::FLAC
@@ -240,11 +273,7 @@ set(WUV_TOOL_LIBRARIES
     WuvData
     MakeASoundHosting          # Audio Units (0.44.0)
     MakeASoundHostedEditor     # their own windows
-    "-framework AudioToolbox"
-    "-framework CoreAudio"
-    "-framework CoreAudioKit"
-    "-framework CoreFoundation"
-    "-framework AppKit")
+    ${WUV_SYSTEM_LIBRARIES})
 
 # Unit tests: the core, without a window. The reference files captured from earlier versions are in Tests/fixtures.
 add_executable(WuvTests Tests/WuvTests.cpp ${WUV_CORE_SOURCES})
@@ -261,7 +290,7 @@ foreach(tool WuvTests WuvLab)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${tool}_artefacts/Release"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/${tool}_artefacts/Release")
     target_compile_features(${tool} PRIVATE cxx_std_20)
-    target_compile_options(${tool} PRIVATE -O2)
+    target_compile_options(${tool} PRIVATE ${WUV_OPTIMISE})
     target_include_directories(${tool} PRIVATE Source)
 endforeach()
 
@@ -269,11 +298,20 @@ enable_testing()
 add_test(NAME WuvTests COMMAND WuvTests)
 
 # Wuv's UI kit (0.45.0): the window's building blocks on eacp's component UI (Source/UI/Kit)
-file(GLOB WUV_KIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Kit/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Kit/*.mm")
+file(GLOB WUV_KIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Kit/*.cpp")   # (FileDialogs-Windows.cpp: Windows only inside)
+if(APPLE)
+    list(APPEND WUV_KIT_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Source/UI/Kit/FileDialogs.mm")
+endif()
 add_library(WuvKit STATIC ${WUV_KIT_SOURCES})
 target_include_directories(WuvKit PUBLIC Source)
-target_link_libraries(WuvKit PUBLIC eacp-ui eacp-svg "-framework AppKit" "-framework UniformTypeIdentifiers")
-target_compile_options(WuvKit PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+target_link_libraries(WuvKit PUBLIC eacp-ui eacp-svg)
+if(APPLE)
+    target_link_libraries(WuvKit PUBLIC "-framework AppKit" "-framework UniformTypeIdentifiers")
+else()
+    target_link_libraries(WuvKit PUBLIC ole32 shell32 user32)
+endif()
+target_compile_options(WuvKit PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> $<$<COMPILE_LANGUAGE:CXX>:${WUV_OPTIMISE}>)
+target_compile_definitions(WuvKit PRIVATE ${WUV_DEFINITIONS})
 target_compile_features(WuvKit PUBLIC cxx_std_20)
 
 # WuvUiProbe (not shipped): eacp's component UI drawn headless into a PNG

@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "Platform.h"
 #include "Xml.h"
 #include <cstdlib>
 #include <fstream>
@@ -23,8 +24,7 @@ Settings::Settings (fs::path f) : file (std::move (f))
 
 fs::path Settings::defaultFile()
 {
-    const char* home = std::getenv ("HOME");
-    return fs::path (home != nullptr ? home : "") / "Library/Application Support/NY/Wuv/Wuv.settings";
+    return platform::userDataFolder() / "Wuv.settings";
 }
 
 std::string Settings::getValue (const std::string& key, const std::string& fallback) const

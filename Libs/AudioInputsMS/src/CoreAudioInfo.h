@@ -1,8 +1,14 @@
 // What Core Audio says about devices that makeasound doesn't: names by id, input counts, channel names, transport
 // types, bit depth, aggregates' members and clock, the default input. Internal.
+// Not on macOS (Windows, 1.2.0): the same questions answered from makeasound's own device list (CoreAudioInfo-Other.cpp).
 #pragma once
 
-#include <CoreAudio/CoreAudio.h>
+#if defined (__APPLE__)
+ #include <CoreAudio/CoreAudio.h>
+#else
+ #include <cstdint>
+using AudioObjectID = std::uint32_t;   // elsewhere (CoreAudioInfo-Other.cpp): 1 + the device's makeasound index
+#endif
 #include <string>
 #include <vector>
 

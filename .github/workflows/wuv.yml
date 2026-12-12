@@ -107,7 +107,7 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build ../wuv-build --target Wuv WuvTests
+        run: cmake --build ../wuv-build --target Wuv WuvTests -- -k 0   # (every error at once)
 
       - name: Test
         run: ../wuv-build/WuvTests_artefacts/Release/WuvTests.exe "$(cygpath -m "$RUNNER_TEMP")/wuv-tests"

@@ -1,0 +1,206 @@
+<!doctype html>
+<!--
+  OxLite - Getting Started. Usage only (no installation: that is READ ME FIRST's job).
+  Tools/make_guide.sh --lite prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
+  (<build>/test-output/panel-lite.png, panel-lite-presets.png) next to it as images/main.png, presets.png, and replaces
+  @VERSION@ with the version from CMakeLists.txt.
+  The window's frame is 424 x 750 (0.9.x). Callouts are % of that frame, on each part's bottom edge: preset bar
+  (y 70), modes (y 130), meters and faders (y 452: x 93 between the level and reduction meters, REDUCTION x 147, faders x 323 between COMP's and GAIN's
+  values), SPECTRUM (y 592, its right corner x 392), GATE / COMP / OUTPUT (y 740: x 88, 163 (clear of COMP's value),
+  334). The browser in panel-lite-presets.png: x 32, y 74, w 364, h 666.
+  Rules (as Ox's and Mug Synth's guides): a Quick start first; presets only as categories (no preset names) so a new
+  preset needs no guide edit; no music-app names ("your music app"); at most 10 pages (make_guide.sh fails above).
+  KEEP THIS GUIDE CURRENT: update it with every change to OxLite's operation or panel.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OxLite - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 424; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .ox { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
+  h1 .strip { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 6px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; }
+  .shot { position: relative; width: 100%; }
+  .shot img { display: block; width: 100%; border-radius: 6px; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 7mm; align-items: flex-start; break-inside: avoid; }
+  .side > .pic { flex: none; }
+  .side > div:last-child { flex: 1; }
+  .callout { position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 8.5pt; text-align: center; line-height: 17px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  .legend li { margin: 1.2mm 0; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1.5mm; }
+  .footer { color: var(--dim); font-size: 8.5pt; margin-top: 4mm; border-top: 1px solid var(--rule); padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="ox">OxLite</span></h1>
+<div class="subtitle">Getting Started &mdash; a channel strip in three faders &middot; version @VERSION@</div>
+
+<p>OxLite is an Audio Unit effect for the Mac that does a channel strip&rsquo;s job with three faders. Choose what the
+track is &mdash; a voice, guitars, bass or drums &mdash; and set <b>GATE</b>, <b>COMP</b> and <b>GAIN</b>: OxLite sets
+the gate, the compressor, the limiter and the output level the way that source likes. Under the hood it is the full
+sound of <b>Ox</b>, NY&rsquo;s channel strip; its presets also bring filters, equalising and analog-style colour. The
+meters and displays show what it is doing as the music plays.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Insert OxLite</b> on a track (or a bus) in your music app, as an Audio Unit effect. It is listed under
+    <b>NY &rarr; OxLite</b>.</li>
+  <li><b>Choose the source</b>: <span class="ctl">VOICE</span>, <span class="ctl">GUITARS</span>,
+    <span class="ctl">BASS</span> or <span class="ctl">DRUMS</span> &mdash; or pick a preset for it (section 3).</li>
+  <li><b>Set COMP</b> for how much levelling you want (6, the default, is moderate), <b>GATE</b> if there is noise
+    or spill between the notes, and <b>GAIN</b> for the level.</li>
+  <li><b>Watch</b> the REDUCTION meters and the displays to see how hard it works (section 2).</li>
+  <li><b>Keep it</b>: <span class="ctl">SAVE</span> stores your settings as your own preset. Your project also
+    remembers everything.</li>
+</ol>
+
+<h2>The window at a glance</h2>
+<div class="side">
+  <div class="pic" style="width: 36%">
+    <div class="shot">
+      <img src="images/main.png" alt="The OxLite window">
+      <!-- positions in % of the 424 x 750 window: on each part's bottom edge (never on a label) -->
+      <div class="callout" style="left: 50%; top: 9.3%">1</div>
+      <div class="callout" style="left: 50%; top: 17.3%">2</div>
+      <div class="callout" style="left: 22%; top: 60.3%">3</div>
+      <div class="callout" style="left: 34.7%; top: 60.3%">4</div>
+      <div class="callout" style="left: 76.2%; top: 60.3%">5</div>
+      <div class="callout" style="left: 92.5%; top: 78.9%">6</div>
+      <div class="callout" style="left: 20.8%; top: 98.7%">7</div>
+      <div class="callout" style="left: 38.5%; top: 98.7%">8</div>
+      <div class="callout" style="left: 78.8%; top: 98.7%">9</div>
+    </div>
+    <figcaption>OxLite with sound going through it.</figcaption>
+  </div>
+  <div>
+    <ol class="legend">
+      <li><b>Presets</b>: &lt; &gt;, the preset&rsquo;s name (click it for the browser) and <span class="ctl">SAVE</span>.</li>
+      <li><b>The source</b>: Voice, Guitars, Bass or Drums.</li>
+      <li><span class="ctl">LEVEL</span>: the output, left and right.</li>
+      <li><span class="ctl">REDUCTION</span>: how far the gate, the compressor and the limiter turn the sound down now,
+        with the deepest recent value as a line and a number.</li>
+      <li><span class="ctl">GATE</span>, <span class="ctl">COMP</span>, <span class="ctl">GAIN</span>: the three faders.</li>
+      <li><span class="ctl">SPECTRUM</span>: the sound coming in (shaded) and going out (line), low to high.</li>
+      <li><span class="ctl">GATE</span> display: the level the gate hears against its threshold, the last few seconds.</li>
+      <li><span class="ctl">COMP</span> display: the compressor&rsquo;s curve, where the sound is on it, and its gain
+        reduction over time.</li>
+      <li><span class="ctl">OUTPUT</span>: loudness, true peak and phase.</li>
+    </ol>
+  </div>
+</div>
+<div class="tip">Drag a fader up or down; hold <kbd>Shift</kbd> for fine steps; the mouse wheel moves it a step;
+<b>double-click</b> returns it to its default. Every setting can be automated in your music app.</div>
+
+<h2>1. The source and the faders</h2>
+<p>The four source buttons choose how the gate and compressor behave; one is always lit.</p>
+<ul>
+  <li><b>Voice</b>: a gentle expander for breaths and room, and smooth, fast levelling.</li>
+  <li><b>Guitars</b>: a firmer expander for amp hiss, and gentle compression with a slower attack so the pick comes
+    through.</li>
+  <li><b>Bass</b>: a light expander for hum and finger noise, and even levelling that lets the pluck through.</li>
+  <li><b>Drums</b>: a real gate between hits, and punchy compression.</li>
+</ul>
+<ul>
+  <li><span class="ctl">GATE</span>: off at the bottom; raise it to quieten what plays between the notes or hits
+    (breaths, spill, hum). The higher, the more it removes.</li>
+  <li><span class="ctl">COMP</span>: how much the compressor works. On a track at a sensible level its number is
+    roughly the gain reduction on the loud parts, in dB: 3 is gentle, 6 (the default) moderate, 12 and above heavy.
+    The compressor makes up the level it takes, so pushing COMP makes the sound denser and a little louder.</li>
+  <li><span class="ctl">GAIN</span>: the level. Below 0 it turns the track down; above 0 it pushes it into the
+    limiter, which keeps the peaks under &minus;1 dB, so it gets louder without clipping.</li>
+</ul>
+<p>While you hold a fader, OxLite works out the new settings at once; the meters and displays follow as you move it.</p>
+
+<h2>2. Reading the meters and displays</h2>
+<ul>
+  <li><b>REDUCTION</b> is the quickest guide: 3&ndash;6 dB on the COMP meter on loud parts is already a lot for most
+    sources. The LIM meter should move only now and then; if it works all the time, bring GAIN down.</li>
+  <li><b>GATE display</b>: the line is the level the gate hears, the dashed line its threshold (set by the GATE
+    fader). Where the gate closes the area is shaded, and the light says <b>OPEN</b> or <b>CLOSED</b>. If notes get
+    cut, lower GATE; if noise still comes through between them, raise it.</li>
+  <li><b>COMP display</b>: the curve shows how the compressor turns loud sounds down; the dot is where the sound is now.
+    The strip on its right is the gain reduction over the last few seconds.</li>
+  <li><b>SPECTRUM</b>: compare the shaded (in) and the line (out) to see what the preset&rsquo;s tone does.</li>
+  <li><b>OUTPUT</b>: short-term loudness in LUFS, the true peak (<b>TP</b>), and the phase meter: towards +1 is good;
+    towards &minus;1 means left and right cancel when played in mono.</li>
+</ul>
+
+<h2>3. Presets</h2>
+<div class="side">
+  <div class="pic" style="width: 42%">
+    <div class="crop" style="--x:32; --y:74; --w:364; --h:666"><img src="images/presets.png" alt="The preset browser"></div>
+  </div>
+  <div>
+    <p>A new OxLite starts on <b>Init</b>: Voice, every fader at its default, no tone shaping. Click the preset name
+    to open the <b>browser</b>: tabs show one source at a time (or <b>ALL</b>), and each preset has a line saying what
+    it does. Click one to load it; click outside the browser, or the name again, to close it.
+    <span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> step through them without opening it.</p>
+    <p>A preset chooses the source and sets the faders, and adds a tone of its own &mdash; filters, equalising and
+    analog-style colour &mdash; that OxLite keeps out of sight. A <b>*</b> after the name means you have changed
+    something since; choose the preset again to go back.</p>
+    <table>
+      <tr><th>Tab</th><th>What you&rsquo;ll find</th></tr>
+      <tr><td><b>VOICE</b></td><td>Lead and backing vocals, and speech.</td></tr>
+      <tr><td><b>GUITARS</b></td><td>Electric guitars, clean to heavy, and acoustic guitars.</td></tr>
+      <tr><td><b>BASS</b></td><td>Electric and synth bass.</td></tr>
+      <tr><td><b>DRUMS</b></td><td>Kick, snare and toms (with gates), whole kits and rooms, and the drum bus / drum mix.</td></tr>
+    </table>
+    <p>The presets assume a track recorded at a sensible level (around &minus;18 LUFS); each keeps it about as loud as
+    it came in, so comparing presets is fair.</p>
+  </div>
+</div>
+<div class="tip"><b>Your own presets:</b> <span class="ctl">SAVE</span> asks for a name (<kbd>Return</kbd> saves,
+<kbd>Esc</kbd> cancels). They appear at the bottom of the browser; the <b>&times;</b> on one moves it to the Trash
+(after asking), so it can be recovered. They are small files in <kbd>~/Library/Audio/Presets/NY/Ox</kbd>, shared with
+Ox: a preset saved in one opens in the other, with every setting.</div>
+
+<h2>4. Quick tips</h2>
+<ul>
+  <li>Start from a preset for the source, then move COMP until the REDUCTION meter shows what you want.</li>
+  <li>Set GATE last, with the track playing: raise it until the noise between notes goes, then back it off a little.</li>
+  <li>Keep comparisons fair: when a change makes things louder, bring GAIN back so you judge the sound, not the level.</li>
+  <li>On a drum bus, a little COMP (2&ndash;6) holds the kit together; push it for energy.</li>
+  <li>Need a knob OxLite doesn&rsquo;t show? Save a preset and open it in Ox: every setting is there.</li>
+</ul>
+
+<h2>Credits</h2>
+<p>OxLite was created by <b>Nir Yaniv</b>. It is built with <b>MakeASound</b>, the audio plug-in library by
+<b>Eyal Amir</b>, and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple&rsquo;s
+AudioUnitSDK (Apache License 2.0); and NY&rsquo;s own EffectsCore and MeterViews libraries. Licences:
+&ldquo;Licenses.txt&rdquo;, next to this guide.</p>
+
+<div class="footer">OxLite @VERSION@ &middot; NY &middot; This guide describes using the plug-in; see &ldquo;READ ME FIRST&rdquo; for installing it.</div>
+
+</body>
+</html>

@@ -1,0 +1,307 @@
+<!doctype html>
+<!--
+  Ox - Getting Started. Usage only (no installation: that is READ ME FIRST's job).
+  Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
+  (<build>/test-output/panel.png, panel-quick.png, panel-presets.png) next to it as images/*.png, and replaces
+  @VERSION@ with the version from CMakeLists.txt.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1488 x 706 frame (0.6.0, QUICK shown):
+  INPUT 33/85, FILTERS 127/150, EQUALISER 287/1042 (y 49, h 337); GATE 33/300, COMPRESSOR 342/451, DRIVE 803/138,
+  LIMITER 950/239, OUTPUT 1198/131 (y 394, h 302); QUICK 1339/115 (y 49, h 647); the browser in panel-presets.png
+  540/500 (y 0, h 425). Callouts are % of that frame, on each section's bottom edge.
+  Rules (as Mug Synth's guide): a Quick start first; presets only as categories (no preset names) so a new preset
+  needs no guide edit; no music-app names ("your music app"); at most 10 pages (make_guide.sh fails above).
+  KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ox - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 1488; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .ox { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
+  h1 .strip { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 6px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot { position: relative; width: 100%; margin-bottom: 3mm; }
+  .shot img { display: block; width: 100%; border-radius: 6px; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 6mm; align-items: flex-start; break-inside: avoid; }
+  .side > .crop { flex: none; }
+  .side > div:last-child { flex: 1; }
+  .callout { position: absolute; width: 17px; height: 17px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 8.5pt; text-align: center; line-height: 17px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  .legend { columns: 2; column-gap: 8mm; }
+  .legend li { break-inside: avoid; }
+  .footer { color: var(--dim); font-size: 8.5pt; margin-top: 4mm; border-top: 1px solid var(--rule); padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="ox">Ox</span><span class="strip">CHANNEL STRIP</span></h1>
+<div class="subtitle">Getting Started &mdash; a console-style channel strip &middot; version @VERSION@</div>
+
+<p>Ox is a channel strip, an Audio Unit effect for the Mac: everything a mixing console gives each channel, in one
+window. A high-pass and low-pass filter, a gate, a four-band equaliser, a compressor, drive, a limiter and an output
+stage, each with its own display, tuned to sound analog and warm without losing clarity. For when you want a result
+fast, <b>QUICK</b> mode runs the gate, compressor and level from three faders.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Insert Ox</b> on a track (or a bus) in your music app, as an Audio Unit effect. It is listed under
+    <b>NY &rarr; Ox</b>.</li>
+  <li><b>Pick a preset</b>: click the preset name at the top and choose one for your source (vocal, guitar, bass,
+    drums, keys or the mix). Or step through them with <span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> (section 1).</li>
+  <li><b>Or go QUICK</b>: turn <span class="ctl">QUICK</span> on, choose Voice, Guitars, Bass or Drums, and set
+    <span class="ctl">GATE</span>, <span class="ctl">COMP</span> and <span class="ctl">GAIN</span> (section 2).</li>
+  <li><b>Fine-tune</b>: each section can be switched on and off; the displays show what it does as the music plays
+    (section 3).</li>
+  <li><b>Keep it</b>: <span class="ctl">SAVE</span> stores your settings as your own preset. Your project also
+    remembers everything.</li>
+</ol>
+
+<h2>The window at a glance</h2>
+<figure>
+  <div class="shot">
+    <img src="images/main.png" alt="The Ox window">
+    <!-- positions in % of the 1488 x 706 window: on each section's bottom edge, centred (never on a label) -->
+    <div class="callout" style="left: 35.6%; top: 3.3%">1</div>
+    <div class="callout" style="left: 6.8%; top: 55.8%">2</div>
+    <div class="callout" style="left: 13.6%; top: 55.8%">3</div>
+    <div class="callout" style="left: 47.0%; top: 55.8%">4</div>
+    <div class="callout" style="left: 12.3%; top: 100.6%">5</div>
+    <div class="callout" style="left: 38.1%; top: 100.6%">6</div>
+    <div class="callout" style="left: 58.6%; top: 100.6%">7</div>
+    <div class="callout" style="left: 71.8%; top: 100.6%">8</div>
+    <div class="callout" style="left: 84.9%; top: 100.6%">9</div>
+    <div class="callout" style="left: 93.8%; top: 100.6%">10</div>
+    <div class="callout" style="left: 82.4%; top: 3.4%">11</div>
+  </div>
+  <figcaption>Ox with a mix playing through it: the equaliser shows the sound before (shaded) and after (line) its curve; the
+  compressor, drive, limiter and meters move with the music.</figcaption>
+</figure>
+<ol class="legend">
+  <li><b>Presets</b>: &lt; &gt;, the preset&rsquo;s name (click it for the browser) and <span class="ctl">SAVE</span>.
+    Under it, the delay Ox adds (latency).</li>
+  <li><span class="ctl">INPUT</span>: polarity, trim and the input meter.</li>
+  <li><span class="ctl">FILTERS</span>: high-pass and low-pass.</li>
+  <li><span class="ctl">EQUALISER</span>: four bands with a live graph.</li>
+  <li><span class="ctl">GATE</span>: silences (or turns down) what falls below its threshold.</li>
+  <li><span class="ctl">COMPRESSOR</span>: evens out the level, with its curve and gain-reduction history.</li>
+  <li><span class="ctl">DRIVE</span>: analog-style saturation in four colours.</li>
+  <li><span class="ctl">LIMITER</span>: catches peaks; shows loudness and true peak.</li>
+  <li><span class="ctl">OUTPUT</span>: width, level, phase, the section order and the output meter.</li>
+  <li><span class="ctl">QUICK</span>: the three-fader mode (section 2).</li>
+  <li><span class="ctl">SHOW / HIDE QUICK</span>: shows or hides the QUICK column (the window resizes).</li>
+</ol>
+<div class="tip">Drag a knob up or down (or left / right); hold <kbd>Shift</kbd> for fine steps; the mouse wheel moves it
+a step; <b>double-click</b> returns it to its default. A switch steps to its next setting on each click. Every
+setting can be automated in your music app.</div>
+
+<h2>1. Presets</h2>
+<figure>
+  <div class="crop" style="--x:540; --y:0; --w:500; --h:425; width: 62%"><img src="images/presets.png" alt="The preset browser"></div>
+</figure>
+<p>A new Ox starts on <b>Init</b>: the filters, equaliser and a little drive on, everything flat. Click the preset name
+to open the <b>browser</b>: tabs at the top show one kind of source at a time (or <b>ALL</b>), and each preset has a
+line saying what it does. Click one to load it; click outside the browser, or the name again, to close it.
+<span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> step to the previous or next preset without opening it.</p>
+<p>The name shows the category and the preset (&ldquo;VOCAL Clean Lead&rdquo;); a <b>*</b> after it means you have changed
+something since. Choosing a preset sets <i>every</i> section, so it always sounds the same; choose it again to undo
+your changes. Your music app&rsquo;s own undo also takes a preset choice back.</p>
+<table>
+  <tr><th>Tab</th><th>What you&rsquo;ll find</th></tr>
+  <tr><td><b>VOCAL</b></td><td>Lead vocals from clean to aggressive, backing vocals, rap, and spoken voice / podcast.</td></tr>
+  <tr><td><b>GUITAR</b></td><td>Electric guitars, clean to high-gain, and acoustic guitars.</td></tr>
+  <tr><td><b>BASS</b></td><td>Electric bass (DI), upright bass, synth and 808 bass.</td></tr>
+  <tr><td><b>DRUMS</b></td><td>Kick, snare and toms (with gates), overheads, room, and the drum bus.</td></tr>
+  <tr><td><b>KEYS</b></td><td>Piano, electric piano and synth pads.</td></tr>
+  <tr><td><b>MIX</b></td><td>The mix bus and mastering (these make the mix louder, held under the limiter).</td></tr>
+  <tr><td><b>QUICK</b></td><td>QUICK mode set up for voice, guitars, bass or drums (section 2).</td></tr>
+</table>
+<p>The presets assume a track recorded at a sensible level (around &minus;18 LUFS, peaks near &minus;10 dBFS); each keeps
+the track about as loud as it came in, so comparing presets is fair. On a much quieter or louder track, adjust the
+compressor&rsquo;s <span class="ctl">THRESH</span> (or <span class="ctl">TRIM</span>) until it works as hard as you like.</p>
+<div class="tip"><b>Your own presets:</b> <span class="ctl">SAVE</span> asks for a name (<kbd>Return</kbd> saves,
+<kbd>Esc</kbd> cancels) and keeps every setting. They appear at the bottom of the browser and under ALL; the
+<b>&times;</b> on one moves it to the Trash (after asking), so it can be recovered. They are small files in
+<kbd>~/Library/Audio/Presets/NY/Ox</kbd>, shared by every project.</div>
+
+<h2>2. QUICK mode</h2>
+<div class="side">
+  <div class="crop" style="--x:1339; --y:49; --w:115; --h:647; width: 17%"><img src="images/quick.png" alt="The QUICK column"></div>
+  <div>
+    <p>QUICK is for when three faders are enough. Turn it <span class="ctl">ON</span> and Ox runs the
+    <b>gate</b>, the <b>compressor</b> and the <b>limiter</b> and output level for you; the filters, equaliser, drive,
+    width and order stay yours.</p>
+    <ul>
+      <li>The four mode buttons: <b>Voice</b>, <b>Guitars</b>, <b>Bass</b> or <b>Drums</b>. Each sets the gate and
+        compressor the way that source likes: a gentle expander and smooth compression for a voice, a light touch for
+        guitars, even levelling that lets the pluck through for bass, a real gate and punchy compression for drums.</li>
+      <li><span class="ctl">GATE</span>: off at the bottom; raise it to quieten what plays between the notes or hits
+        (breaths, spill, hum).</li>
+      <li><span class="ctl">COMP</span>: how much the compressor works. On a track at a sensible level its number
+        is roughly the gain reduction on the loud parts, in dB: 3 is gentle, 6 (the default) moderate, 12 and above
+        heavy.</li>
+      <li><span class="ctl">GAIN</span>: the level. Below 0 it turns the track down; above 0 it pushes it into the
+        limiter, which keeps the peaks under &minus;1 dB, so it gets louder without clipping.</li>
+    </ul>
+    <p>While QUICK is on, the sections it runs are greyed and marked <b>QUICK MODE</b>: they show the settings QUICK is
+    using, but you can&rsquo;t change them. While you hold a fader, the controls it moves light up with a red ring
+    so you can watch them turn. Turn QUICK off and your own settings come back (a handy A/B).
+    <span class="ctl">EDIT IN FULL</span> (after a question) copies QUICK&rsquo;s settings into the sections and turns
+    QUICK off, so you can carry on from there.</p>
+  </div>
+</div>
+<figure>
+  <div class="shot"><img src="images/quick.png" alt="Ox with QUICK on"></div>
+  <figcaption>QUICK on (Voice): the gate, compressor and limiter show QUICK&rsquo;s settings, greyed.</figcaption>
+</figure>
+
+<h2>3. The sections</h2>
+<p>The sound runs left to right, top row then bottom: input &rarr; filters &rarr; gate &rarr; equaliser and
+compressor (in the order set in OUTPUT) &rarr; drive &rarr; limiter &rarr; output. Each section&rsquo;s
+<span class="ctl">ON</span> switch fades it in or out without a click; a section that is off changes nothing.</p>
+
+<h3>Input and filters</h3>
+<div class="side">
+  <div class="crop" style="--x:33; --y:49; --w:244; --h:337; width: 34%"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li><span class="ctl">&Oslash; INVERT</span>: flips the polarity, e.g. for a snare&rsquo;s bottom mic.
+        <span class="ctl">TRIM</span>: &plusmn;24 dB before everything else; the meter beside it shows the level coming in.</li>
+      <li><span class="ctl">HIGH-PASS</span> removes the low end below <span class="ctl">FREQ</span> (rumble, handling
+        noise, mud); <span class="ctl">LOW-PASS</span> removes the top above it (hiss, harshness). Each has its own ON.</li>
+      <li><span class="ctl">SLOPE</span>: how steep, 6 to 48 dB per octave, or one of three synth-style
+        filters (12 dB CS, 24 dB Moog, 24 dB Vintage) for a more coloured cut. <span class="ctl">RESO</span> adds a
+        resonant bump at the frequency.</li>
+      <li>The filters also appear on the equaliser graph as the <b>H</b> and <b>L</b> handles.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Equaliser</h3>
+<figure>
+  <div class="crop" style="--x:287; --y:49; --w:1042; --h:337"><img src="images/main.png" alt=""></div>
+</figure>
+<ul>
+  <li>Four bands: <span class="ctl">LOW</span> and <span class="ctl">HIGH</span> (a <b>Shelf</b> or a <b>Bell</b>,
+    switched above them), <span class="ctl">LOW-MID</span> and <span class="ctl">HIGH-MID</span> (bells). Each has
+    <span class="ctl">GAIN</span> (&plusmn;18 dB), <span class="ctl">FREQ</span> and <span class="ctl">Q</span> (how narrow).</li>
+  <li><b>On the graph</b>: drag a numbered handle to move its band&rsquo;s frequency and gain; the mouse wheel over a
+    handle changes its Q; double-click resets it. The orange line is the whole curve.</li>
+  <li>The graph also shows the music: shaded, the sound <b>before</b> the equaliser; the line, <b>after</b> it
+    (<span class="ctl">ANALYSER</span> chooses before + after, after, before or off).</li>
+  <li><span class="ctl">CHANNELS</span>: equalise the whole stereo sound, or only the <b>Mid</b> (the centre) or the
+    <b>Side</b> (the edges), e.g. to brighten a mix&rsquo;s width without touching the vocal.</li>
+  <li><span class="ctl">Q STYLE</span>: <b>Proportional</b> (analog: small boosts are broad, big ones narrower) or
+    <b>Constant</b>. <span class="ctl">OUTPUT</span>: the equaliser&rsquo;s own level, to match it on and off.</li>
+</ul>
+
+<h3>Gate</h3>
+<div class="side">
+  <div class="crop" style="--x:33; --y:394; --w:300; --h:302; width: 40%"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li>When the sound falls below <span class="ctl">THRESH</span>, the gate turns it down by up to
+        <span class="ctl">RANGE</span> dB. <span class="ctl">MODE</span>: <b>Gate</b> (closes firmly, for drums) or
+        <b>Expander</b> (turns down gently by <span class="ctl">RATIO</span>, for voices and guitars).</li>
+      <li><span class="ctl">ATTACK</span>, <span class="ctl">HOLD</span>, <span class="ctl">RELEASE</span>: how fast it
+        opens, how long it stays open, how fast it closes. <span class="ctl">HYST</span>: it closes this many dB below
+        where it opened, so it doesn&rsquo;t chatter.</li>
+      <li><span class="ctl">KEY HPF</span> / <span class="ctl">KEY LPF</span> filter what the gate <i>listens</i> to
+        (e.g. a kick&rsquo;s gate ignoring the hi-hat); <span class="ctl">LISTEN</span> lets you hear that while you set
+        them. <span class="ctl">KEY</span>: <b>External</b> listens to your music app&rsquo;s side-chain input instead.</li>
+      <li>The bar on the right shows how much it is turning down (GR).</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Compressor</h3>
+<figure>
+  <div class="crop" style="--x:342; --y:394; --w:451; --h:302; width: 62%"><img src="images/main.png" alt=""></div>
+</figure>
+<ul>
+  <li>Above <span class="ctl">THRESH</span>, the level rises less: by <span class="ctl">RATIO</span> (4:1 = 4 dB in,
+    1 dB out). <span class="ctl">KNEE</span> softens the turn. The display draws this curve, with a dot at the current
+    level, and beside it the gain reduction over the last seconds.</li>
+  <li><span class="ctl">ATTACK</span> / <span class="ctl">RELEASE</span>: how fast it reacts and lets go (a slower attack
+    lets drum hits through, for punch). <span class="ctl">AUTO REL</span>: the release follows the music.</li>
+  <li><span class="ctl">DETECT</span>: <b>Peak</b> (catches every hit) or <b>RMS</b> (follows loudness, smoother).
+    <span class="ctl">CHAR</span>: <b>Clean</b> or <b>Smooth</b> (the gentler, older feedback style, for buses).</li>
+  <li><span class="ctl">MAKEUP</span> brings the level back up (or <span class="ctl">AUTO GAIN</span> does it for you).
+    <span class="ctl">MIX</span> below 100 % blends in the uncompressed sound (&ldquo;parallel&rdquo; compression).</li>
+  <li><span class="ctl">SC HPF</span>: the compressor ignores the low end, so a bass note doesn&rsquo;t pump the whole mix.
+    <span class="ctl">KEY</span> <b>External</b>: listen to the side-chain input. <span class="ctl">LINK</span>: how much
+    the two stereo sides are compressed together (100 % keeps the stereo image steady).</li>
+</ul>
+
+<h3>Drive, limiter and output</h3>
+<figure>
+  <div class="crop" style="--x:803; --y:394; --w:526; --h:302; width: 72%"><img src="images/main.png" alt=""></div>
+</figure>
+<ul>
+  <li><span class="ctl">DRIVE</span>: saturation, from warmth to grit. <span class="ctl">COLOUR</span>: <b>Console</b>
+    (subtle), <b>Tube</b> (warm, rich in even harmonics), <b>Tape</b> (the highs soften first, a little low-end bump)
+    or <b>Iron</b> (a transformer: the lows saturate, for weight). <span class="ctl">OUTPUT</span> and <span class="ctl">MIX</span> as in the compressor. The display shows the
+    curve and how much of the 2nd and 3rd harmonics it adds.</li>
+  <li><span class="ctl">LIMITER</span>: <span class="ctl">GAIN</span> pushes the sound in, <span class="ctl">CEILING</span>
+    is the most it lets out. <span class="ctl">MODE</span>: <b>Zero</b> (no delay; may let a very short peak through),
+    <b>Fast</b> or <b>Brickwall</b> (never above the ceiling, even between samples; these look ahead by
+    <span class="ctl">LOOK-AHEAD</span>, which delays the sound). <span class="ctl">STYLE</span>: <b>Transparent</b>
+    or <b>Loud</b>. <span class="ctl">AUTO REL</span> or <span class="ctl">RELEASE</span>: how fast it lets go.
+    The display shows the loudness of the last 3 seconds (LUFS) and the true peak (TP).</li>
+  <li><span class="ctl">OUTPUT</span>: <span class="ctl">WIDTH</span> (0 % mono, 100 % as it is, up to 200 % wider),
+    <span class="ctl">LEVEL</span>, and <span class="ctl">PHASE</span>: +1 is mono-safe, around 0 is wide, below 0 the
+    sides cancel when the mix is played in mono. <span class="ctl">ORDER</span>: equaliser before the compressor, or
+    after it.</li>
+</ul>
+<div class="tip"><b>Latency.</b> Ox adds no delay unless the limiter is in Fast or Brickwall mode, or a filter uses the
+24 dB Vintage slope; the line under the preset name says how much. Your music app makes up for it automatically.</div>
+
+<h2>4. Quick tips</h2>
+<ul>
+  <li>Start from a preset for your source, then change one section at a time and switch it off and on to compare.</li>
+  <li>Watch the compressor&rsquo;s gain reduction: 3&ndash;6 dB on loud parts is a lot already for most sources.</li>
+  <li>Cut before you boost: a high-pass and a small cut where it sounds boxy often do more than a big boost.</li>
+  <li>Keep comparisons fair: when a change makes things louder, set the output back so you judge the sound, not the level.</li>
+  <li>On the mix bus, keep the limiter&rsquo;s ceiling at &minus;1 dB and watch the true peak (TP).</li>
+</ul>
+
+<h2>Credits</h2>
+<p>Ox was created by <b>Nir Yaniv</b>. It is built with <b>MakeASound</b>, the audio plug-in library by
+<b>Eyal Amir</b>, and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple&rsquo;s
+AudioUnitSDK (Apache License 2.0); and NY&rsquo;s own EffectsCore and MeterViews libraries. Licences:
+&ldquo;Licenses.txt&rdquo;, next to this guide.</p>
+
+<div class="footer">Ox @VERSION@ &middot; NY &middot; This guide describes using the plug-in; see &ldquo;READ ME FIRST&rdquo; for installing it.</div>
+
+</body>
+</html>

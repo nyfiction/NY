@@ -2,9 +2,7 @@
 #include "Text.h"
 #include <cstdlib>
 #include <iostream>
-#if defined (__APPLE__)
- #include <mach-o/dyld.h>
-#endif
+#include "Platform.h"
 
 namespace wuv
 {
@@ -12,24 +10,8 @@ namespace fs = std::filesystem;
 
 namespace
 {
-fs::path executablePath()
-{
-#if defined (__APPLE__)
-    char path[4096];
-    uint32_t size = sizeof (path);
-    if (_NSGetExecutablePath (path, &size) == 0) return fs::weakly_canonical (path);
-    return {};
-#else
-    std::error_code ec;
-    return fs::read_symlink ("/proc/self/exe", ec);
-#endif
-}
-
-fs::path home()
-{
-    const char* h = std::getenv ("HOME");
-    return h != nullptr ? fs::path (h) : fs::path();
-}
+fs::path executablePath() { return platform::executablePath(); }
+fs::path home() { return platform::homeFolder(); }
 } // namespace
 
 fs::path devOutputFolder()

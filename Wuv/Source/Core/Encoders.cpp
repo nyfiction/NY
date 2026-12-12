@@ -1,6 +1,10 @@
 #include "Encoders.h"
 #include <lame.h>
-#include <AudioToolbox/AudioToolbox.h>
+#if defined (__APPLE__)
+ #include <AudioToolbox/AudioToolbox.h>
+#endif
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -77,6 +81,9 @@ std::string writeAac (const Buffer& audioIn, double sampleRate, const std::files
         audio = resample (audio, rate, to);
         rate = to;
     }
+#if ! defined (__APPLE__)
+    return writeAacWithSystem (audio, rate, dest, bitrateKbps);   // (Windows: MediaFoundation.cpp)
+#else
     const int channels = audio.numChannels();
 
     AudioStreamBasicDescription aac {};
@@ -154,5 +161,6 @@ std::string writeAac (const Buffer& audioIn, double sampleRate, const std::files
     err = ExtAudioFileDispose (file);
     closer.f = nullptr;
     return err == noErr ? std::string() : "Finishing the AAC file failed (error " + std::to_string ((int) err) + ").";
+#endif
 }
 } // namespace wuv

@@ -1,9 +1,9 @@
 #include "Dialogs.h"
+#include "Core/Platform.h"
 #include "Theme.h"
 #include "LetterKeys.h"
 #include "Kit/FileDialogs.h"
 #include "Core/Text.h"
-#include <AudioToolbox/AudioServices.h>
 #include <algorithm>
 #include <cstdlib>
 #include <locale>
@@ -16,7 +16,7 @@ namespace wuv::dialogs
 namespace
 {
 // ------------------------------------------------------------------------------------------------ small helpers
-void playAlertSound() { AudioServicesPlayAlertSound (kSystemSoundID_UserPreferredAlert); }
+void playAlertSound() { platform::playAlertSound(); }
 
 // A number read the way the old windows did: the leading number of the text (C locale), 0 when there is none
 double numberIn (const std::string& t)
@@ -373,9 +373,9 @@ public:
         folder = f;
         // the home folder as ~, the middle shortened if long, the whole path in the tooltip
         auto t = f.string();
-        if (const char* home = std::getenv ("HOME"); home != nullptr && *home != 0)
+        if (const auto home = platform::homeFolder().string(); ! home.empty())
             for (size_t at = t.find (home); at != std::string::npos; at = t.find (home, at + 1))
-                t.replace (at, std::string (home).size(), "~");
+                t.replace (at, home.size(), "~");
         if (const auto cps = codePoints (t); cps.size() > 52)
         {
             std::string shortened;

@@ -1,5 +1,10 @@
 # AudioInputsMS changelog
 
+## 1.2.0 (2026-12-12)
+Builds on Windows (for Wuv's Windows version): the Core Audio questions (device names, input counts, the default input)
+are answered from makeasound's own device list there (`src/CoreAudioInfo-Other.cpp`); channel names, transport, bit
+depth and aggregates come back unknown, and the device list isn't watched live. macOS unchanged.
+
 ## 1.1.0 (2026-12-12)
 Recorder: a tap of the input itself (`tapWritten`, `tapSample`, `readTap`: the last 32768 samples, one channel - the
 mean of a pair), for Chop 2.18.0's spectrogram in the Record panel. Written by the audio thread in `process` (lock-free

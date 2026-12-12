@@ -1,4 +1,5 @@
 #include "BatchWindow.h"
+#include "Core/Platform.h"
 #include "Theme.h"
 #include "Core/Text.h"
 #include "Kit/FileDialogs.h"
@@ -27,11 +28,7 @@ const FormatChoice formatChoices[] = {
     { "AIFF 24-bit", FileKind::aiff, 24, false, 0 }, { "FLAC 24-bit", FileKind::flac, 24, false, 0 },
     { "MP3 320 kbps", FileKind::mp3, 0, false, 320 }, { "MP3 VBR best (V0)", FileKind::mp3, 0, true, 0 },
     { "AAC 256 kbps (.m4a)", FileKind::aac, 0, false, 256 } };
-std::filesystem::path musicFolder()
-{
-    const char* home = std::getenv ("HOME");
-    return home != nullptr ? std::filesystem::path (home) / "Music" : std::filesystem::path();
-}
+std::filesystem::path musicFolder() { return platform::musicFolder(); }
 }
 
 // ------------------------------------------------------------------------------------------------ the file list

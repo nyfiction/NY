@@ -1,5 +1,5 @@
 #include "AboutCard.h"
-#include <mach-o/dyld.h>
+#include "Core/Platform.h"
 #include <cmath>
 #include <filesystem>
 
@@ -10,10 +10,7 @@ namespace
 // The app's icon, as a 256-pixel PNG the build puts next to the other resources (Contents/Resources/AboutIcon.png)
 eacp::Graphics::Image loadIcon()
 {
-    char path[4096];
-    uint32_t size = sizeof (path);
-    if (_NSGetExecutablePath (path, &size) != 0) return {};
-    const auto f = std::filesystem::weakly_canonical (path).parent_path().parent_path() / "Resources" / "AboutIcon.png";
+    const auto f = platform::resourceFolder() / "AboutIcon.png";   // (Windows: next to Wuv.exe)
     if (! std::filesystem::exists (f)) return {};
     return eacp::Graphics::Image::load (eacp::FilePath (f.string()));
 }

@@ -1,7 +1,7 @@
 #include "WaveView.h"
 #include "Theme.h"
 #include "Dialogs.h"
-#include <CoreFoundation/CoreFoundation.h>
+#include "Core/Platform.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -36,12 +36,7 @@ void dashedVerticalLine (ui::Painter& g, float x, float top, float bottom)
 }
 
 // Is macOS's "natural" scrolling on (the wheel's figures arrive inverted from the device)? Unset = on.
-bool naturalScrolling()
-{
-    Boolean valid = false;
-    const Boolean on = CFPreferencesGetAppBooleanValue (CFSTR ("com.apple.swipescrolldirection"), kCFPreferencesAnyApplication, &valid);
-    return ! valid || on;
-}
+bool naturalScrolling() { return platform::naturalScrolling(); }
 
 // The wheel's movement in the units the scroll and zoom speeds below were tuned for: 1/512 per point on a trackpad,
 // 10/256 per line on a notched wheel

@@ -1,7 +1,7 @@
 #include "TransportBar.h"
+#include "Core/Platform.h"
 #include "Theme.h"
 #include "Core/Text.h"
-#include <AudioToolbox/AudioServices.h>
 #include <algorithm>
 #include <cmath>
 
@@ -210,7 +210,7 @@ void TransportBar::commit (Field& f)
     if (view == nullptr) return;
     auto& doc = view->document();
     const auto value = parseTime (f.editor.getText(), doc.sampleRate(), state.unit);
-    if (value < 0) { AudioServicesPlayAlertSound (kSystemSoundID_UserPreferredAlert); return; }   // the system's alert sound
+    if (value < 0) { platform::playAlertSound(); return; }   // the system's alert sound
     auto s = doc.selection;
     if (&f == &selStart) { s.start = value; if (s.end < s.start) s.end = s.start; }
     else if (&f == &selEnd) { s.end = value; if (s.end < s.start) s.start = s.end; }

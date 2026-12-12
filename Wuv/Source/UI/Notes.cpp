@@ -18,7 +18,11 @@ std::string timeNow()   // "14:05"
 {
     const std::time_t t = std::time (nullptr);
     std::tm local {};
+#if defined (_WIN32)
+    localtime_s (&local, &t);
+#else
     localtime_r (&t, &local);
+#endif
     char buf[16];
     std::strftime (buf, sizeof (buf), "%H:%M", &local);
     return buf;

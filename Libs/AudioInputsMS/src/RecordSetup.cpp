@@ -96,7 +96,11 @@ std::string recordingName (std::chrono::system_clock::time_point t)
 {
     const std::time_t secs = std::chrono::system_clock::to_time_t (t);
     std::tm local {};
+#if defined (_WIN32)
+    localtime_s (&local, &secs);
+#else
     localtime_r (&secs, &local);
+#endif
     char buf[64];
     std::strftime (buf, sizeof (buf), "Recording %Y-%m-%d %H.%M.%S", &local);
     return buf;

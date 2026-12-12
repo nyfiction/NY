@@ -1,0 +1,371 @@
+<!doctype html>
+<!--
+  Mug Synth - Getting Started. Usage only (no installation).
+  Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the window
+  screenshots that the test tool writes to <build>/test-output/guide/ (main.png, help.png)
+  next to it as images/*.png, and replaces @VERSION@ with the version from CMakeLists.txt.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1438x628 frame (0.25.0 layout: top-row modules CONTROLLERS 38/316, OSC BANK 362/464, MIXER 834/168, MODIFIERS 1010/390; STEREO FIELD 38/1066, TOUCH 1112/288 (y386 h128), PERFORMANCE 1112/288 (y522 h92); 0.33.1).
+  KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or GUI.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mug Synth - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --teal: #1f9aa3; --rule: #e3e5ea; --frame-w: 1438; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .mug { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
+  h1 .synth { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 4px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  h2.stereo { border-bottom-color: var(--teal); }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  .tip.stereo { background: #e6f6f7; border-left-color: var(--teal); }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot { position: relative; width: 100%; border-radius: 6px; overflow: hidden; }
+  .shot img { display: block; width: 100%; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 6mm; align-items: flex-start; break-inside: avoid; }
+  .side > .crop { flex: none; }
+  .side > div:last-child { flex: 1; }
+  .callout { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 10.5pt; text-align: center; line-height: 22px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  .legend { columns: 2; column-gap: 8mm; }
+  .legend li { break-inside: avoid; }
+  .page-break { break-before: page; }
+  .footer { color: var(--dim); font-size: 8.5pt; margin-top: 4mm; border-top: 1px solid var(--rule); padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="mug">Mug</span><span class="synth">SYNTH</span></h1>
+<div class="subtitle">Getting Started &mdash; a stereo, dual-chain analog-style synthesizer &middot; version @VERSION@</div>
+
+<p>Mug Synth is a 32-voice polyphonic synthesizer, an Audio Unit plug-in for the Mac, in the spirit of classic analog instruments: three
+oscillators, a mixer, a resonant filter (a 4-pole analog ladder in two versions, or a brighter 2-pole bright
+filter) and two contours. Its twist is <b>stereo</b>:
+every voice runs <b>two complete sound chains, one for the left side and one for the right</b>,
+which you can keep identical or let drift apart for wide, living sounds.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Insert Mug Synth</b>: in your music app, load it as an Audio Unit instrument on an instrument track
+    (it is listed under <b>NY &rarr; Mug Synth</b>).</li>
+  <li><b>Pick a preset</b> from the <span class="ctl">PRESET</span> box at the top right; the presets are grouped by
+    category (section 1).</li>
+  <li><b>Play</b>: strike harder for louder, brighter notes, and lean into a key you are holding (aftertouch) to shape
+    it while it sounds (section 3).</li>
+  <li><b>Use the wheels and pedal</b>: the pitch wheel bends, the mod wheel adds vibrato, the sustain pedal holds notes. <span class="ctl">MOD MATRIX</span>
+    (top) chooses what the wheel, pressure and the LFOs move (section 4).</li>
+  <li><b>Make it yours</b>: turn the knobs, then <span class="ctl">SAVE AS</span> to keep the sound under User.
+    Your project also remembers it.</li>
+</ol>
+
+<h2>The window at a glance</h2>
+<figure>
+  <div class="shot">
+    <img src="images/main.png" alt="The Mug Synth window">
+    <!-- positions in % of the 1438x628 window: top-row callouts sit on each module's bottom edge -->
+    <div class="callout" style="left: 69.4%; top: 4.1%">1</div>
+    <div class="callout" style="left: 97.4%; top: 85.4%">11</div>
+    <div class="callout" style="left: 56.6%; top: 4.1%">12</div>
+    <div class="callout" style="left: 12.7%; top: 60.5%">2</div>
+    <div class="callout" style="left: 31.6%; top: 60.5%">3</div>
+    <div class="callout" style="left: 65.5%; top: 60.5%">4</div>
+    <div class="callout" style="left: 92.0%; top: 60.5%">5</div>
+    <div class="callout" style="left: 2.6%;  top: 62.4%">6</div>
+    <div class="callout" style="left: 97.4%; top: 63.2%">7</div>
+    <div class="callout" style="left: 52.0%; top: 74.8%">8</div>
+    <div class="callout" style="left: 64.6%; top: 74.8%">9</div>
+    <div class="callout" style="left: 75.2%; top: 63.7%">10</div>
+  </div>
+  <figcaption>The preset &ldquo;Pad: Twin Horizons&rdquo; with a chord held: two keys pressed harder (amber bars), one note releasing.</figcaption>
+</figure>
+<ol class="legend">
+  <li><span class="ctl">PRESET</span>, <span class="ctl">SAVE</span>: sounds by category, yours too.</li>
+  <li><span class="ctl">CONTROLLERS</span>: volume, glide, voice mode, bend range and the two LFOs.</li>
+  <li><span class="ctl">OSCILLATOR BANK</span>: the three oscillators, each a stack of 1&ndash;4.</li>
+  <li><span class="ctl">MIXER</span>: oscillator and noise levels, drive, hi-pass.</li>
+  <li><span class="ctl">MODIFIERS</span>: the filter, and the two contours (envelopes) with live displays.</li>
+  <li><span class="ctl">STEREO FIELD</span>: how the left and right chains differ.</li>
+  <li><span class="ctl">TOUCH</span>: what striking (velocity) and pressing (aftertouch) a key does.</li>
+  <li>The <b>scope</b>: a picture of the stereo image.</li>
+  <li>The <b>voice monitor</b>: every sounding note, its pressure and its left/right level.</li>
+  <li>The <b>?</b> button: a short explanation of the Stereo Field.</li>
+  <li><span class="ctl">PERFORMANCE</span>: pitch wheel, mod wheel, ribbon and pressure, live.</li>
+  <li><span class="ctl">MOD MATRIX</span>: what moves what (section 4).</li>
+</ol>
+<div class="tip">Drag a knob or slider up/down (knobs also left/right); its value pops up while you drag.
+<b>Double-click</b> a knob or slider to reset it to its default.</div>
+
+<h2>1. Pick a preset</h2>
+<figure>
+  <div class="crop" style="--x:0; --y:0; --w:1438; --h:50"><img src="images/main.png" alt=""></div>
+</figure>
+<p>A new Mug Synth starts on <b>Pad: Twin Horizons</b>; <b>Lead: Basic Saws</b> is the plainest starting point.
+Click the <span class="ctl">PRESET</span> box at the top right: it lists the categories, and each one opens a sub-menu
+of its presets. The category of the current preset is ticked and lit. To close the menu without choosing,
+click anywhere else on Mug&rsquo;s panel (or on the PRESET box again), or press Esc.
+Your music app&rsquo;s own preset menu, if it shows one, lists the same presets as &ldquo;Category: Name&rdquo;.
+Choosing a preset sets <i>every</i> control, so a preset always sounds the same (choose it again to undo your changes).</p>
+<table>
+  <tr><th style="white-space: nowrap">Category</th><th>What you&rsquo;ll find</th></tr>
+  <tr><td><b>Bass</b></td><td>Solid basses, round to aggressive. Their low oscillators play one note at a time (Low Mono),
+    so bass lines stay clean; some add a wide stereo top above a mono low end.</td></tr>
+  <tr><td><b>Lead</b></td><td>Solo sounds: &ldquo;human&rdquo; voices and flutes with breath and vibrato, big unison leads,
+    and pulse leads you shape by pressing. <b>Basic Saws</b> has every control at its default.</td></tr>
+  <tr><td><b>Pad</b></td><td>Wide stereo pads, many of them moving the two sides against each other over time.</td></tr>
+  <tr><td><b>Strings</b></td><td>String ensembles, from soft and drifting to big stacked sections in a hall.</td></tr>
+  <tr><td><b>Brass</b></td><td>Early-80s film brass in the CS style (lean into the keys for brightness, vibrato and a bend)
+    and analog-style brass sections.</td></tr>
+  <tr><td><b>Pluck</b></td><td>Plucked sounds, very velocity-sensitive; some fan their stacks across the stereo field.</td></tr>
+  <tr><td><b>Cinema</b></td><td>Long, evolving soundscapes, and drones: hold a low note and play above it.</td></tr>
+  <tr><td><b>Drums</b></td><td>Kicks, snares, hi-hats, a tom and a cowbell, one sound per preset (section 6).</td></tr>
+  <tr><td><b>SFX</b></td><td>Lasers, wind, robots, swarms, risers, falling stars and alien atmospheres.</td></tr>
+</table>
+<div class="tip"><b>Your own sounds:</b> change a preset, then <b>SAVE AS</b> keeps it in the <b>User</b> category
+(on a User preset the button reads <b>SAVE</b>). Settings are also saved with your project.</div>
+
+<h2>2. Shape the sound</h2>
+<p>The top row follows the signal from left to right: oscillators &rarr; mixer &rarr; filter &rarr; amplifier.</p>
+
+<h3>Oscillator bank</h3>
+<figure>
+  <div class="crop" style="--x:362; --y:50; --w:464; --h:324; width: 55.6%"><img src="images/main.png" alt=""></div>
+</figure>
+    <ul>
+      <li><span class="ctl">RANGE</span>: the octave, in organ &ldquo;feet&rdquo;: 32&prime; (lowest) &hellip; 8&prime; (normal) &hellip; 2&prime; (highest).</li>
+      <li><span class="ctl">WAVEFORM</span>: Triangle (soft), Saw (bright, buzzy), Square (hollow), Pulse (thinner, nasal).
+        <span class="ctl">PW</span>: the Pulse&rsquo;s width, 50% (square-like) to a thin 5%; LFO 1 can sweep it (<span class="ctl">MOD MATRIX</span>: LFO 1 &gt; PW).</li>
+      <li><span class="ctl">STACK</span> 1&ndash;4 (next to each oscillator&rsquo;s name): the oscillator plays that many copies of
+        itself, a &ldquo;cloud&rdquo;. 1 is a single, classic oscillator.</li>
+      <li><span class="ctl">SPREAD</span>: detunes the copies apart (up to 100 cents across the stack): the big, shimmering
+        &ldquo;unison&rdquo; sound. <span class="ctl">PHASE</span>: offsets where the copies sit in their cycle. With SPREAD at 0
+        it changes the tone (two saws half a cycle apart sound an octave higher); with SPREAD up it smooths the attack.</li>
+      <li><span class="ctl">STEREO</span> (the bar above SPREAD and PHASE): spreads the copies from left (the lowest) to right (the highest), so
+        a detuned stack fills the stereo field. It only works with SPREAD up and LINK off (the bar lights up then); in mono
+        the stack sounds the same as without it. Many of the big pads, strings, plucks, Cinema soundscapes and SFX use it, and so do the hi-hats.</li>
+      <li><span class="ctl">DETUNE</span> (oscillators 2 and 3): up to &plusmn;7 semitones. A tiny amount makes a sound fat; larger amounts make intervals (a fifth is +7).</li>
+      <li><span class="ctl">ENV &gt; PITCH</span>: the filter contour also sweeps the pitch <i>down</i> at the start of each note: the classic analog kick and tom. Leave at 0 for normal sounds.</li>
+    </ul>
+
+<h3>Mixer</h3>
+<div class="side">
+  <div class="crop" style="--x:834; --y:50; --w:168; --h:324; width: 19.7%"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li><span class="ctl">OSC 1/2/3</span>: the level of each oscillator.</li>
+      <li><span class="ctl">NOISE</span>: a soft (pink) noise, for breath, wind, hats and snares.</li>
+      <li><span class="ctl">DRIVE</span>: pushes the mix into the filter harder, for warmth and grit. The Ladder trick.</li>
+      <li><span class="ctl">HI-PASS</span>: removes the low end (off at its minimum). Useful for thin sounds, snares and hats.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Modifiers: filter and contours</h3>
+<figure>
+  <div class="crop" style="--x:1010; --y:50; --w:390; --h:324; width: 49.8%"><img src="images/main.png" alt=""></div>
+</figure>
+<ul>
+  <li><span class="ctl">24 dB | 12 dB | VINT</span> (next to FILTER): the filter type. <b>24 dB</b> is the analog ladder: round,
+    warm and dark (most presets). <b>12 dB</b> is the bright filter: brighter and more nasal, the sound of
+    bright analog synthesizers. <b>VINT</b> (24 dB Vintage) is a closer model of the vintage Ladder ladder: every
+    stage saturates, so pushed with DRIVE or EMPHASIS it growls and its resonance rounds off more; it runs at twice
+    the sample rate for a cleaner top end, and each voice&rsquo;s filter is very slightly different, like real
+    components. It uses a little more CPU. The classic analog-style basses, leads, brass and plucks use it.</li>
+  <li><span class="ctl">CUTOFF</span>: how bright the sound is (the filter lets frequencies below this through).</li>
+  <li><span class="ctl">EMPHASIS</span>: the resonant &ldquo;squelch&rdquo; at the cutoff. Near its maximum the filter whistles at the cutoff pitch while you play.</li>
+  <li><span class="ctl">CONTOUR AMT</span>: how far the filter contour opens the filter on each note.</li>
+  <li><span class="ctl">KBD TRACK</span>: how much the filter follows the keyboard (higher notes brighter).
+    <span class="ctl">ENV &gt; PW</span>: the contour also moves the pulse width.</li>
+  <li><span class="ctl">FILTER CONTOUR</span> and <span class="ctl">LOUDNESS CONTOUR</span>: two envelopes, each with four sliders:
+    <span class="ctl">A</span>ttack (fade-in time), <span class="ctl">D</span>ecay (fall time),
+    <span class="ctl">S</span>ustain (level while the key is held) and <span class="ctl">R</span>elease (fade-out after you let go).</li>
+  <li>Under each contour, a display draws its shape as you set it. A white dot follows the most recent note through
+    attack, decay, sustain and release, so you can <i>see</i> what the sliders do while you play.</li>
+</ul>
+
+<h3>Controllers: volume, bend and LFO</h3>
+<div class="side">
+  <div class="crop" style="--x:38; --y:50; --w:316; --h:324; width: 36.7%"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li><span class="ctl">VOLUME</span>: the output level.</li>
+      <li><span class="ctl">GLIDE</span>: pitch slides from the previous note (portamento).</li>
+      <li><span class="ctl">BEND RANGE</span>: how far the <b>pitch wheel</b> bends, &plusmn;1 to &plusmn;24 semitones
+        (&plusmn;2 normally, &plusmn;12 for octave slides).</li>
+      <li><span class="ctl">VOICE MODE</span>: <b>Poly</b>; <b>Mono</b> (one note at a time); <b>Legato</b> (overlapping
+        notes slide, no new attack); <b>Low Mono</b> (only the lowest held key plays the 32&prime;/16&prime; low end: a clean bass note under any chord).</li>
+      <li><span class="ctl">LFO 1</span> and <span class="ctl">LFO 2 RATE</span> / <span class="ctl">WAVE</span>: two slow
+        oscillators that move things; they restart with every note. LFO 2 drives the pressure vibrato.</li>
+      <li><span class="ctl">MOD PITCH</span> (vibrato), <span class="ctl">MOD FILTER</span> (wah), <span class="ctl">MOD AMP</span> (tremolo):
+        how much LFO 1 moves each one (more in the matrix). <span class="ctl">LFO 1 DELAY</span> fades it in after each note starts.</li>
+      <li>The <b>wheels</b>: pitch bends every note by up to BEND RANGE; mod adds up to 1 semitone of vibrato
+        (an amber arc on <span class="ctl">MOD PITCH</span>). Both show live in <span class="ctl">PERFORMANCE</span>, under TOUCH.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>3. Play with feeling: the TOUCH section</h2>
+<div class="side">
+  <div class="crop" style="--x:1112; --y:386; --w:288; --h:228; width: 38.4%"><img src="images/main.png" alt=""></div>
+  <div>
+<h3>Velocity: how hard you strike a key</h3>
+<ul>
+  <li><span class="ctl">LOUD</span>: how much quieter soft notes are (0 = every note equally loud).</li>
+  <li><span class="ctl">F.ENV</span>: harder notes open the filter further, so they sound brighter, like a real instrument.</li>
+  <li><span class="ctl">ATK</span>: harder notes start faster.</li>
+</ul>
+<p>At full velocity these have no effect, so they only shape your softer playing.</p>
+  </div>
+</div>
+<h3>Pressure (aftertouch): pressing a key you are holding</h3>
+<ul>
+  <li><span class="ctl">FILT</span>: pressing opens the filter (or closes it, when set below the centre line), by up to 3 octaves.</li>
+  <li><span class="ctl">VIB</span>: pressing adds vibrato from <b>LFO 2</b> (its RATE and WAVE are in CONTROLLERS).</li>
+  <li><span class="ctl">PITCH</span>: pressing bends the note up to 2 semitones (down, below the centre line).</li>
+  <li><span class="ctl">LOUD</span>: pressing swells the volume. <span class="ctl">DRIVE</span>: pressing adds grit.</li>
+  <li><span class="ctl">L/R</span>: pressing pulls the two chains apart, so the sound widens. <span class="ctl">PW</span>: pressing moves the pulse width.</li>
+  <li><span class="ctl">PERFORMANCE</span> (under TOUCH) shows the pitch wheel, mod wheel, ribbon and the strongest
+    pressure Mug Synth is receiving, live. If PRESSURE doesn&rsquo;t move, your keyboard (or your music app) isn&rsquo;t sending aftertouch.</li>
+  <li><b>While you press</b>, each knob that pressure moves (CUTOFF, DRIVE, VOLUME, PW, Stereo DETUNE, FILTER) gets an
+    orange-red ring and arc, <b>one dot per pressed key</b>; the PRESSURE sliders in use glow.</li>
+</ul>
+<p>Every factory preset has its own velocity and aftertouch settings, chosen for that sound.</p>
+<div class="tip"><b>Per-key pressure.</b> With a keyboard that sends <b>polyphonic aftertouch</b>, or an <b>MPE</b> keyboard
+(e.g. Arturia PolyBrute, ROLI), each key has its own pressure: press one note of a chord and only that note responds.
+A keyboard with ordinary (channel) aftertouch shares one pressure across the keys you hold.
+<br><b>MPE:</b> let the track pass <b>all MIDI channels</b> to Mug Synth; if your music app squeezes everything onto
+a single channel, the keys merge and their pressure becomes shared.</div>
+
+<h2>4. The modulation matrix</h2>
+<figure>
+  <div class="crop" style="--x:121; --y:94; --w:1196; --h:440"><img src="images/mod.png" alt="The modulation matrix"></div>
+</figure>
+<p>Click <span class="ctl">MOD MATRIX</span> at the top to see and change <b>what moves what</b>. Each row is a source, each
+column something it can move; a cell says how much (drag it up or down, <b>Shift</b> for fine steps, double-click for 0).
+Amber cells push up, teal ones push down. The button shows how many routes are on.</p>
+<ul>
+  <li><b>Sources</b>: LFO 1 and 2, the mod wheel, pressure, velocity, both contours, key position and the ribbon; the bar under each
+    shows it live (pressure: a dot per pressed key).</li>
+  <li><b>Destinations</b>: pitch, two vibratos (Vib 1 from LFO 1, Vib 2 from LFO 2), cutoff, emphasis, drive, loudness,
+    attack, pulse width, stack spread, L/R spread, LFO rates and amount, and Osc 1/2 (osc 1 against 2).</li>
+  <li><b>Ribbon</b>: a touch strip such as the Arturia PolyBrute&rsquo;s ribbon (it sends MIDI CC 9). Its centre, where it
+    rests, changes nothing; slide left or right. Touching it glides to your finger in about 0.15 s instead of jumping
+    (lifting glides back too); while a ribbon that bends the pitch is moving, the vibrato pauses, so slides stay smooth. In the factory presets, Brass and Pads bend the pitch up to an octave each way;
+    the other categories use it for expression: drive and resonance (Bass, Drums), vibrato (Lead),
+    swell and vibrato (Strings), snap (Pluck), the speed of the movement (Cinema, SFX).</li>
+  <li><span class="ctl">DEPTH</span> scales a whole row: turn Pressure down to make a preset less touchy.</li>
+  <li>A dot marks a route that is also a control on the main panel (the TOUCH sliders, MOD PITCH, KBD TRACK&hellip;):
+    they are the same setting, so moving one moves the other.</li>
+</ul>
+
+<h2 class="stereo">5. The Stereo Field</h2>
+<figure>
+  <div class="crop" style="--x:38; --y:386; --w:1066; --h:228"><img src="images/main.png" alt=""></div>
+</figure>
+<p>Every voice plays <b>two</b> complete chains, left and right. The top row sets what both share;
+the Stereo Field sets how far the <b>right</b> chain departs from the left.</p>
+<h3>Chain spread</h3>
+<ul>
+  <li><span class="ctl">LINK L/R</span> (on): both sides identical, a centred, mono sound. Off: the knobs below take effect.</li>
+  <li><span class="ctl">FREE PHASE</span> (on): each note starts its oscillators at a random point, like an analog synth. Off: every note starts the same (punchier, more consistent).</li>
+  <li><span class="ctl">DETUNE</span>: tunes the sides slightly apart, for a slow, wide beating.</li>
+  <li><span class="ctl">FILTER</span>: one side darker, the other brighter. <span class="ctl">PW L/R</span>: a different Pulse width per side.</li>
+  <li><span class="ctl">LFO PHASE</span>: the LFO moves the two sides at different times; at 180&deg; they move in opposite directions (auto-pan with MOD AMP).</li>
+  <li><span class="ctl">LFO RATE</span>: one side&rsquo;s LFO runs faster (right above centre, left below), so the sides drift in and out of step.</li>
+  <li><span class="ctl">ENV OFFSET</span>: the right side&rsquo;s contours run slower, so the sound blooms from left to right.</li>
+  <li><span class="ctl">DRIFT</span>: slow, random pitch wandering on each side, like old analog oscillators.</li>
+</ul>
+<h3>Space</h3>
+<ul>
+  <li><span class="ctl">NOTE PING</span>: successive notes lean alternately left and right.</li>
+  <li><span class="ctl">WIDTH</span>: narrows (below 100%) or widens (above 100%) the whole image, the reverb&rsquo;s too.</li>
+  <li><span class="ctl">CHORUS</span>: Off, I or II: a stereo chorus shimmer (in Low Mono only above 250 Hz).</li>
+  <li><span class="ctl">DELAY TIME</span>, <span class="ctl">FEEDBACK</span>, <span class="ctl">DELAY MIX</span>: a ping-pong echo that bounces between left and right.</li>
+  <li><span class="ctl">REVERB TIME</span>, <span class="ctl">REVERB MIX</span>: a hall; how long it rings (0.3&ndash;10 s), how much (0 = off).</li>
+</ul>
+<div class="tip stereo"><b>Keep it mono-safe.</b> On phones and club systems the two sides are added together.
+Above 100% <span class="ctl">WIDTH</span>, wide sounds can partly cancel out. Watch the bar under the scope:
++1 is mono, around 0 is wide and safe, <i>negative</i> means the sides cancel.</div>
+
+<h3>Scope, voice monitor and help</h3>
+<ul>
+  <li>The <b>scope</b> draws the stereo image: a vertical line is mono, a cloud is wide.</li>
+  <li>The <b>voice monitor</b> shows each sounding note, always from <b>lowest (left) to highest (right)</b>:
+    its pressure (amber), the level of its left and right chains (teal), and whether it is held or releasing.
+    With LINK on the two teal bars move together; with spread they differ note by note. It shows 8 columns; with more
+    notes sounding it adds narrower ones (up to 32) and names the count and the lowest and highest note.</li>
+  <li>The <b>?</b> button opens a short explanation. Click outside it, or press <kbd>Esc</kbd>, to close it.</li>
+</ul>
+<figure>
+  <div class="crop" style="--x:439; --y:149; --w:560; --h:330; width: 38%"><img src="images/help.png" alt="The Stereo Field help panel"></div>
+  <figcaption>The help panel opened with the ? button.</figcaption>
+</figure>
+
+<h2>6. Drums and percussion</h2>
+<p>The Drums presets are single drum and percussion sounds you play on the keyboard. Their suggested keys follow the
+General MIDI drum map (these names count middle C as C3):</p>
+<table>
+  <tr><th>Preset</th><th>Key</th></tr>
+  <tr><td>Deep 808 Kick, Punch Kick</td><td>C1</td></tr>
+  <tr><td>Tight Crack Snare, Analog Snare</td><td>D1, E1</td></tr>
+  <tr><td>Closed Hat, Open Hat</td><td>F#1, A#1</td></tr>
+  <tr><td>Cowbell</td><td>G#2</td></tr>
+  <tr><td>Tom Drop</td><td>any key: it is pitched, so different keys give a set of toms</td></tr>
+</table>
+<p>They are very sensitive to velocity (ghost notes to accents; Punch Kick also saturates more when hit hard). The snares,
+tom and cowbell have a short room (REVERB MIX), and pressing a held tom bends it up. To build a kit, put each drum on its own
+track, or group those tracks together in your music app.</p>
+
+<h2>7. Quick tips</h2>
+<ul>
+  <li>Start from a preset close to what you want, then change one section at a time.</li>
+  <li>For a classic fat lead or bass: two saws, oscillator 2 detuned a little, <span class="ctl">DRIVE</span> up, then
+    <span class="ctl">CUTOFF</span> and <span class="ctl">EMPHASIS</span> to taste.</li>
+  <li>For a wide pad: LINK off, a little <span class="ctl">DETUNE</span> and <span class="ctl">DRIFT</span>,
+    <span class="ctl">LFO PHASE</span> 90&ndash;180&deg;, <span class="ctl">CHORUS</span> on, and keep <span class="ctl">WIDTH</span> at or below 100%.</li>
+  <li>For a huge unison sound: <span class="ctl">STACK</span> 3&ndash;4 on a saw, <span class="ctl">SPREAD</span> 15&ndash;40 cents.</li>
+  <li>For basses keep <span class="ctl">LINK L/R</span> on and <span class="ctl">VOICE MODE</span> on Low Mono: a solid, clean low end.</li>
+  <li>If a sound is silent, check <span class="ctl">VOLUME</span>, the <span class="ctl">OSC</span> levels in the mixer,
+    and <span class="ctl">CUTOFF</span> (fully closed is silent).</li>
+  <li>To play a sound with the wheel or with pressure, open <span class="ctl">MOD MATRIX</span> and route the
+    <b>Mod wheel</b> or <b>Pressure</b> row to Cutoff, Vib 1 or PW.</li>
+</ul>
+
+<h2>Credits</h2>
+<p>Mug Synth was created by <b>Nir Yaniv</b>. It is built with <b>MakeASound</b>, the audio plug-in library by
+<b>Eyal Amir</b>, and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT
+licence); Apple&rsquo;s AudioUnitSDK (Apache License 2.0); and NY&rsquo;s own EffectsCore and
+PerKeyPressure libraries. Licences: &ldquo;Licenses.txt&rdquo;, next to this guide. The <b>i</b> button by the NY mark shows
+the version and these credits.</p>
+
+<div class="footer">Mug Synth @VERSION@ &middot; NY &middot; This guide describes using the plug-in; see &ldquo;READ ME FIRST&rdquo; for installing it.</div>
+
+</body>
+</html>

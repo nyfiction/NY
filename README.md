@@ -6,6 +6,7 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 |---|---|---|
 | **Wuv** ([Wuv/](Wuv)) | An audio file editor for voice and music (macOS, Windows) | [nyfiction/wuv-releases](https://github.com/nyfiction/wuv-releases/releases) |
 | **Chop** ([Chop/](Chop)) | A sampler that makes its own samples: record or drop in a file, it finds and cuts every note (macOS app and Audio Unit) | [nyfiction/chop-releases](https://github.com/nyfiction/chop-releases/releases) |
+| **Mug Synth** ([Mug Synth/](Mug%20Synth)) | A stereo, dual-chain analog-style synthesizer: every note plays through a left and a right sound chain (Audio Unit for macOS) | [nyfiction/mugsynth-releases](https://github.com/nyfiction/mugsynth-releases/releases) |
 
 ## Libraries
 

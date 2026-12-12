@@ -1,0 +1,2477 @@
+#include "MugEditorMS.h"
+#include "MugSynthMS.h"
+#include "UserPresetsMS.h"
+#include "../Presets.h"
+
+#include <eacp/Core/Core.h>
+#include <eacp/UI/UI.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <optional>
+
+namespace mug::ms
+{
+namespace ui = eacp::UI;
+namespace gw = eacp::GPUWidgets;
+using ui::Color;
+using ui::Point;
+using ui::Rect;
+
+namespace
+{
+// ------------------------------------------------------------------------------------------------ look
+// Layout grid (pixels). Every control sits in a fixed-size cell.
+constexpr int cellW = 74, cellH = 96, pad = 10, titleH = 28, gap = 8;
+constexpr int cheekW = 26, margin = 12, headerH = 50;
+constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // the knobs' travel: 216 deg .. 504 deg (7 to 5 o'clock)
+constexpr float pi = 3.14159265f, twoPi = 6.28318531f;
+
+namespace colour
+{
+    const Color panel      = Color::fromARGB (0xff151413);
+    const Color module     = Color::fromARGB (0xff1d1c1a);
+    const Color moduleEdge = Color::fromARGB (0xff3b3834);
+    const Color cream      = Color::fromARGB (0xffece5d3);
+    const Color dimCream   = Color::fromARGB (0xff9d968a);
+    const Color amber      = Color::fromARGB (0xfff2a33a);
+    const Color stereoBg   = Color::fromARGB (0xff14212b);
+    const Color stereoEdge = Color::fromARGB (0xff2f4a5a);
+    const Color teal       = Color::fromARGB (0xff45c6cf);
+    const Color orange     = Color::fromARGB (0xffff8a3d);
+    const Color hot        = Color::fromARGB (0xffff5a2a);   // pressure (the mod wheel is amber)
+    const Color ink        = Color::fromARGB (0xff0e0e0d);
+}
+
+ui::Font uiFont (float size, bool bold = false)
+{
+    ui::Font f;
+    f.family = ui::defaultUIFontFamily();
+    f.pointSize = size;
+    f.style = bold ? ui::FontStyle::Bold : ui::FontStyle::Regular;
+    return f;
+}
+
+ui::Font serifFont (float size, bool italic)
+{
+    ui::Font f;
+    f.family = "Georgia";
+    f.pointSize = size;
+    f.style = italic ? ui::FontStyle::BoldItalic : ui::FontStyle::Bold;
+    return f;
+}
+
+Rect rect (float x, float y, float w, float h) { return { x, y, w, h }; }
+Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
+Rect reduced (const Rect& r, float dx, float dy) { return { r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy }; }
+Rect reduced (const Rect& r, float d) { return reduced (r, d, d); }
+
+void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
+void strokeCircle (ui::Graphics& g, const Rect& r, float t) { g.drawRoundedRect (r, std::min (r.w, r.h) * 0.5f, t); }
+
+Point onCircle (Point c, float angle, float radius) { return { c.x + std::sin (angle) * radius, c.y - std::cos (angle) * radius }; }
+
+// How often a vector shape was built (set again) since the editor opened: the test tool checks that idle
+// timer ticks build none. Message thread only.
+int shapeBuilds = 0;
+
+// A path to be stroked: eacp asks for a tighter flatness than a fill needs (PathStroker.h).
+gw::Path strokePath() { gw::Path p; p.setFlatness (0.01f); return p; }
+
+// Round ends: eacp's drawLine keeps its rounded ends inside the line's length, while a stroke's round cap reaches
+// half the width past the end point. Open ends are therefore pulled in by half the width, so a shape covers what
+// the lines it replaces covered.
+
+// A circular arc, clockwise from twelve o'clock like eacp's (and Mug's) angles, stroked with round ends.
+void setArc (ui::PathShape& shape, Point c, float radius, float from, float to, float thickness)
+{
+    if (to < from) std::swap (from, to);
+    const float trim = std::min (0.5f * thickness / radius, 0.5f * (to - from));   // half the width, as an angle
+    auto path = strokePath();
+    path.addCentredArc (c.x, c.y, radius, radius, 0.0f, from + trim, std::max (from + trim + 1.0e-4f, to - trim), true);
+    shape.setStroke (path, { .width = thickness, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+    ++shapeBuilds;
+}
+
+// Text wrapped into a box, top-left first (the help panel).
+void drawWrapped (ui::Graphics& g, const std::string& text, const Rect& box, float lineH)
+{
+    float y = box.y;
+    size_t start = 0;
+    while (start <= text.size() && y + lineH <= box.y + box.h + 0.5f)
+    {
+        const size_t nl = text.find ('\n', start);
+        const std::string para = text.substr (start, nl == std::string::npos ? std::string::npos : nl - start);
+        std::string line;
+        size_t i = 0;
+        if (para.empty()) y += lineH;
+        while (i < para.size())
+        {
+            size_t j = para.find (' ', i);
+            if (j == std::string::npos) j = para.size();
+            const std::string word = para.substr (i, j - i);
+            const std::string trial = line.empty() ? word : line + " " + word;
+            if (! line.empty() && g.measureText (trial) > box.w)
+            {
+                g.drawText (line, rect (box.x, y, box.w, lineH));
+                y += lineH;
+                line = word;
+            }
+            else
+                line = trial;
+            i = j + 1;
+        }
+        if (! line.empty()) { g.drawText (line, rect (box.x, y, box.w, lineH)); y += lineH; }
+        if (nl == std::string::npos) break;
+        start = nl + 1;
+    }
+}
+
+std::string noteName (int note)
+{
+    static const char* names[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    return std::string (names[(note % 12 + 12) % 12]) + std::to_string (note / 12 - 2);   // middle C = C3
+}
+
+std::string fixed (float v, int decimals)
+{
+    char buf[32];
+    std::snprintf (buf, sizeof (buf), "%.*f", decimals, (double) v);
+    return buf;
+}
+
+// The Stereo Field help text: edit it here.
+const char* const stereoHelpText =
+    "Each voice runs two complete synth chains, one per side (left and right).\n\n"
+    "LINK makes them identical. With LINK off, the CHAIN SPREAD knobs set how far the right chain "
+    "departs from the left: pitch (DETUNE), FILTER, LFO PHASE and RATE, envelope speed (ENV OFFSET), analog "
+    "DRIFT and the Pulse wave's width (PW L/R). FREE PHASE starts each note's oscillators at a random point.\n\n"
+    "SPACE: NOTE PING bounces successive notes left and right. WIDTH widens or narrows the image, "
+    "the reverb's included (above 100% risks mono cancellation). CHORUS adds vintage-style movement (in Low Mono only above 250 Hz), and the ping-pong DELAY "
+    "bounces echoes between the sides. REVERB adds a hall: TIME is how long the tail lasts, MIX how "
+    "much of it you hear (0 = off).\n\n"
+    "Scope: a vertical line is mono, a cloud is wide. The bar below it is L/R correlation: +1 is mono, "
+    "0 is wide, negative means the sides cancel in mono.\n\n"
+    "Voice monitor: each column is a voice (up to 32; 8 columns, more while more notes sound). Amber = key pressure (aftertouch, per key for "
+    "poly aftertouch and MPE); teal = the voice's left and right chain levels.";
+
+// ------------------------------------------------------------------------------------------------ parameter link
+// One parameter as a control sees it: its value, and edits with the host's gestures (so automation records them).
+struct Link
+{
+    MugSynthMS& plugin;
+    MakeASound::Parameter& param;
+
+    float norm() const { return param.getNormalized(); }
+    float plain() const { return param.getValue(); }
+    std::string text() const { return param.valueToText (param.getValue()); }
+    float defaultNorm() const { return param.toNormalized (param.defaultValue()); }
+
+    void begin() { if (auto* l = plugin.hostEditListener()) l->beginParameterEdit (param.index()); }
+    void end()   { if (auto* l = plugin.hostEditListener()) l->endParameterEdit (param.index()); }
+    void set (float normalized)
+    {
+        param.setNormalized (std::clamp (normalized, 0.0f, 1.0f));
+        if (auto* l = plugin.hostEditListener()) l->performParameterEdit (param.index(), param.getNormalized());
+    }
+    void setOnce (float normalized) { begin(); set (normalized); end(); }
+};
+
+// Wood end-cheeks: a gradient plank and 40 grain lines, each a slow sine. The grain lines are eacp vector shapes
+// (1.4.3; until then 40-px straight pieces), one per line so each keeps its own shade and thickness, built once
+// for the plank's place by the component that draws it.
+struct WoodGrain
+{
+    static constexpr int lines = 40;
+    std::vector<std::unique_ptr<ui::PathShape>> shapes;
+    std::array<float, lines> alpha {};
+    Rect area;
+
+    void build (ui::Component& owner, const Rect& r)
+    {
+        if (shapes.empty())
+            for (int i = 0; i < lines; ++i)
+                shapes.push_back (std::make_unique<ui::PathShape> (owner));
+        if (r.x == area.x && r.y == area.y && r.w == area.w && r.h == area.h) return;
+        area = r;
+        uint32_t seed = 42;   // fixed: the same grain every time
+        auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
+        for (int i = 0; i < lines; ++i)
+        {
+            const float x = r.x + next() * r.w;
+            alpha[(size_t) i] = 0.15f + 0.25f * next();
+            const float thick = 0.7f + next();
+            auto path = strokePath();
+            for (float yy = r.y;; yy = std::min (yy + 4.0f, r.bottom()))
+            {
+                const Point p { x + std::sin (yy * 0.01f + (float) i) * 2.5f, yy };
+                if (yy == r.y) path.moveTo (p); else path.lineTo (p);
+                if (yy >= r.bottom()) break;
+            }
+            shapes[(size_t) i]->setStroke (path, { .width = thick, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+            ++shapeBuilds;
+        }
+    }
+
+    void paint (ui::Graphics& g) const
+    {
+        g.setGradient (ui::Gradient::linear ({ area.x, 0 }, Color::fromARGB (0xff7a4524), { area.right(), 0 }, Color::fromARGB (0xff4a2812)));
+        g.fillRect (area);
+        g.clearGradient();
+        for (int i = 0; i < lines; ++i)
+        {
+            g.setColour (Color::fromARGB (0xff2e1808).withAlpha (alpha[(size_t) i]));
+            g.fillPath (*shapes[(size_t) i]);
+        }
+    }
+};
+
+// A control: repaints itself when its parameter moved (the timer asks).
+struct Synced : ui::Component
+{
+    virtual void sync() {}
+};
+
+// ------------------------------------------------------------------------------------------------ knob
+class Knob final : public Synced
+{
+public:
+    Knob (Link l, std::string labelText, bool stereoStyle, int stepCount, bool bipolarScale, bool showValueText)
+        : link (l), label (std::move (labelText)), stereo (stereoStyle), steps (stepCount), bipolar (bipolarScale),
+          showValue (showValueText)
+    {
+        setInterceptsMouseClicks (true);
+    }
+
+    Link link;
+    std::string label;
+    bool stereo, bipolar;
+    int steps;
+    bool showValue;
+    float wheelTo = -1.0f;          // the mod wheel's arc end (MOD PITCH), 0..1; < 0 = none
+    std::vector<float> dots;        // one per pressed key (0..1 positions)
+    float halo = 0.0f;              // the strongest pressure while pressure moves this knob
+    std::function<void (const std::string&, Rect)> showBubble;   // the value popup while dragging
+    std::function<void()> hideBubble;
+
+    // The arcs, as eacp vector shapes (1.4.3; until then short straight pieces): built when what they depend on
+    // changes, never on an idle tick.
+    ui::PathShape wheelArc { *this }, haloRing { *this }, pressureArc { *this };
+    bool builtOnce = false;
+    float builtPos = 0, builtWheel = 0, builtFar = 0;   // what the arcs were last built from
+
+    void sync() override
+    {
+        const float n = link.norm();
+        if (n != shown) { shown = n; updateArcs(); repaint(); }
+    }
+
+    // Call after changing the value, wheelTo or dots (setting the same geometry again would be free, but building
+    // the path is not, so this keeps what it built them from).
+    void updateArcs()
+    {
+        const float pos = link.norm();
+        float far = pos;
+        for (float d : dots)
+            if (std::abs (d - pos) > std::abs (far - pos))
+                far = d;
+        if (builtOnce && pos == builtPos && wheelTo == builtWheel && far == builtFar)
+            return;
+        builtOnce = true; builtPos = pos; builtWheel = wheelTo; builtFar = far;
+        const Point c = knobArea().center();
+        const float radius = knobRadius();
+        if (wheelTo > pos + 0.002f) setArc (wheelArc, c, radius + 1.5f, angleOf (pos), angleOf (wheelTo), 3.0f);
+        else wheelArc.clear();
+        if (std::abs (far - pos) > 0.002f) setArc (pressureArc, c, radius + 3.0f, angleOf (pos), angleOf (far), 4.2f);
+        else pressureArc.clear();
+    }
+
+    void resized() override
+    {
+        // The halo runs along the whole travel, so its geometry never changes.
+        setArc (haloRing, knobArea().center(), knobRadius() + 3.0f, startAngle, endAngle, 2.6f);
+        builtOnce = false;
+        updateArcs();
+    }
+
+    Rect knobArea() const { return rect ((float) cellW * 0.5f - 36.0f, 10.0f, 72.0f, 70.0f); }
+    float knobRadius() const { const auto a = knobArea(); return std::min (a.w, a.h) * 0.5f - 15.0f; }
+    static float angleOf (float p) { return startAngle + p * (endAngle - startAngle); }
+
+    void paint (ui::Graphics& g) override
+    {
+        const float pos = shown = link.norm();
+        updateArcs();   // a no-op unless something changed since the shapes were built
+        const auto area = knobArea();
+        const Point c = area.center();
+        const float radius = knobRadius();
+
+        // Scale: tick marks around the knob, with 0-10 numbers like a vintage front panel.
+        g.setColour (stereo ? colour::teal.withAlpha (0.8f) : colour::cream.withAlpha (0.85f));
+        const int ticks = steps > 1 ? steps : 11;
+        for (int i = 0; i < ticks; ++i)
+        {
+            const float a = startAngle + (endAngle - startAngle) * (float) i / (float) (ticks - 1);
+            g.drawLine (onCircle (c, a, radius + 1.5f), onCircle (c, a, radius + 4.5f), 1.0f);
+        }
+        if (steps <= 1)
+        {
+            g.setFont (uiFont (7.5f));
+            auto number = [&] (float frac, const std::string& t)
+            {
+                g.drawText (t, centred (onCircle (c, angleOf (frac), radius + 9.5f), 12, 9), ui::Justification::Centred);
+            };
+            if (bipolar) { number (0, "-"); number (0.5f, "0"); number (1, "+"); }
+            else for (int i = 0; i <= 10; i += 2) number ((float) i / 10.0f, std::to_string (i));
+        }
+
+        // Skirt: black knurled ring.
+        const auto knob = centred (c, radius * 2, radius * 2);
+        g.setColour (Color::black (0.6f));
+        fillCircle (g, rect (knob.x - 1, knob.y + 1, knob.w + 2, knob.h + 2));
+        g.setGradient (ui::Gradient::linear ({ knob.x, knob.y }, Color::fromARGB (0xff3a3a3a),
+                                             { knob.right(), knob.bottom() }, Color::fromARGB (0xff070707)));
+        fillCircle (g, knob);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff4a4a4a));
+        for (int i = 0; i < 28; ++i)
+        {
+            const float a = twoPi * (float) i / 28.0f;
+            g.drawLine (onCircle (c, a, radius * 0.86f), onCircle (c, a, radius * 0.99f), 0.8f);
+        }
+
+        // Cap: brushed silver.
+        const auto cap = reduced (knob, radius * 0.36f);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xffe6e6e6),
+                                             { cap.right(), cap.bottom() }, Color::fromARGB (0xff7e7e7e)));
+        fillCircle (g, cap);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0x30000000));
+        strokeCircle (g, reduced (cap, cap.w * 0.2f), 0.8f);
+        g.setColour (Color::fromARGB (0xff2a2a2a));
+        strokeCircle (g, cap, 0.8f);
+
+        // Mod wheel (0.15.0): an amber arc on MOD PITCH from the setting to what the wheel adds.
+        if (wheelTo > pos + 0.002f)
+        {
+            g.setColour (colour::amber);
+            g.fillPath (wheelArc);
+        }
+
+        // Key pressure halo (0.20.1): a ring along the whole travel, brighter the harder the key is pressed.
+        if (halo > 0.01f)
+        {
+            g.setColour (colour::hot.withAlpha (0.35f + 0.45f * halo));
+            g.fillPath (haloRing);
+        }
+
+        // Key pressure (0.16.0): an arc to the hardest-pressed key's value, and a dot per pressed key.
+        if (! dots.empty())
+        {
+            float far = pos;
+            for (float d : dots)
+                if (std::abs (d - pos) > std::abs (far - pos))
+                    far = d;
+            const float ring = radius + 3.0f;
+            if (std::abs (far - pos) > 0.002f)
+            {
+                g.setColour (colour::hot);
+                g.fillPath (pressureArc);
+            }
+            for (float d : dots)
+            {
+                g.setColour (Color::black (0.6f));
+                fillCircle (g, centred (onCircle (c, angleOf (d), ring), 7.5f, 7.5f));
+                g.setColour (colour::hot);
+                fillCircle (g, centred (onCircle (c, angleOf (d), ring), 5.5f, 5.5f));
+            }
+        }
+
+        // Pointer line on the skirt.
+        const float angle = angleOf (pos);
+        g.setColour (stereo ? colour::teal : Color::white());
+        g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
+
+        // Label, and the value for stepped knobs (and BEND RANGE)
+        g.setColour (colour::cream);
+        g.setFont (uiFont (9.5f, true));
+        g.drawText (label, rect (0, 73, (float) cellW, 12), ui::Justification::Centred);
+        if (showValue)
+        {
+            g.setColour (stereo ? colour::teal : colour::amber);
+            g.setFont (uiFont (9.0f));
+            g.drawText (link.text(), rect (0, 85, (float) cellW, 11), ui::Justification::Centred);
+        }
+    }
+
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        dragStart = link.norm();
+        downPos = e.position;
+        link.begin();
+        bubble();
+    }
+
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        // Up / right turns it up; 250 px for the whole travel, Shift for fine moves (4x).
+        const float span = e.modifiers.shift ? 1000.0f : 250.0f;
+        const float moved = (e.position.x - downPos.x) - (e.position.y - downPos.y);
+        link.set (dragStart + moved / span);
+        sync();
+        bubble();
+    }
+
+    void mouseUp (const ui::MouseEvent&) override
+    {
+        link.end();
+        if (hideBubble) hideBubble();
+    }
+
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+
+    bool mouseWheelMove (const ui::MouseEvent& e) override
+    {
+        const float step = steps > 1 ? 1.0f / (float) (steps - 1) : 0.01f;
+        link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? step : -step));
+        sync();
+        return true;
+    }
+
+private:
+    float shown = -1.0f, dragStart = 0.0f;
+    Point downPos;
+    void bubble()
+    {
+        if (showBubble)
+        {
+            const auto b = getBounds();
+            showBubble (link.text(), rect (b.x + b.w * 0.5f - 40.0f, b.y - 4.0f, 80.0f, 18.0f));
+        }
+    }
+};
+
+// ------------------------------------------------------------------------------------------------ vertical slider
+class VSlider final : public Synced
+{
+public:
+    VSlider (Link l, bool bipolarScale) : link (l), bipolar (bipolarScale) { setInterceptsMouseClicks (true); }
+
+    Link link;
+    bool bipolar;
+    float glow = 0.0f;   // pressure in use (the PRESSURE sliders)
+    std::function<void (const std::string&, Rect)> showBubble;
+    std::function<void()> hideBubble;
+
+    void sync() override
+    {
+        const float n = link.norm();
+        if (n != shown) { shown = n; repaint(); }
+    }
+
+    // The travel: the cap's centre goes from the bottom (0) to the top (1), 12 px in from each end.
+    float top() const { return 12.0f; }
+    float bottom() const { return getHeight() - 12.0f; }
+
+    void paint (ui::Graphics& g) override
+    {
+        shown = link.norm();
+        const float cx = getWidth() * 0.5f, t = top(), b = bottom();
+        const float pos = b - (b - t) * shown;
+
+        // Scale: 11 ticks (0-10) on the left; bipolar sliders mark the centre.
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float ty = b - (b - t) * (float) i / 10.0f;
+            const bool major = i % 5 == 0, centre = bipolar && i == 5;
+            g.setColour (colour::cream.withAlpha (centre ? 0.95f : (major ? 0.75f : 0.4f)));
+            g.drawLine ({ cx - (centre ? 13.0f : (major ? 11.0f : 9.5f)), ty }, { cx - 6.5f, ty }, centre ? 1.4f : 1.0f);
+        }
+        if (glow > 0.002f)
+        {
+            g.setColour (colour::hot.withAlpha (0.2f + 0.6f * std::min (1.0f, glow)));
+            g.fillRoundedRect (rect (cx - 5.0f, t - 6.0f, 10.0f, b - t + 12.0f), 4.0f);
+        }
+        const auto slot = rect (cx - 2.0f, t - 4.0f, 4.0f, b - t + 8.0f);
+        g.setColour (Color::fromARGB (0xff070707));
+        g.fillRoundedRect (slot, 2.0f);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (slot, 2.0f, 1.0f);
+
+        const auto cap = centred ({ cx, pos }, 20.0f, 12.0f);
+        g.setColour (Color::black (0.55f));
+        g.fillRoundedRect (rect (cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2), 2.5f);
+        g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff3c3c3c), cap.y, Color::fromARGB (0xff080808), cap.bottom()));
+        g.fillRoundedRect (cap, 2.5f);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff5a5751));
+        g.drawRoundedRect (cap, 2.5f, 0.8f);
+        g.setColour (Color::fromARGB (0xffe2dfd8));
+        g.drawLine ({ cap.x + 2.5f, pos }, { cap.right() - 2.5f, pos }, 1.8f);
+    }
+
+    void mouseDown (const ui::MouseEvent& e) override { link.begin(); follow (e); }
+    void mouseDrag (const ui::MouseEvent& e) override { follow (e); }
+    void mouseUp (const ui::MouseEvent&) override { link.end(); if (hideBubble) hideBubble(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+
+private:
+    float shown = -1.0f;
+    void follow (const ui::MouseEvent& e)
+    {
+        link.set ((bottom() - e.position.y) / std::max (1.0f, bottom() - top()));
+        sync();
+        if (showBubble)
+        {
+            const auto b = getBounds();
+            showBubble (link.text(), rect (b.x + b.w * 0.5f - 40.0f, b.y - 20.0f, 80.0f, 18.0f));
+        }
+    }
+};
+
+// ------------------------------------------------------------------------------------------------ rocker switch
+class Rocker final : public Synced
+{
+public:
+    Rocker (Link l, Color accentColour) : link (l), accent (accentColour) { setInterceptsMouseClicks (true); }
+    Link link;
+    Color accent;
+
+    void sync() override
+    {
+        const bool on = link.plain() > 0.5f;
+        if (on != shown) { shown = on; repaint(); }
+    }
+
+    void paint (ui::Graphics& g) override
+    {
+        shown = link.plain() > 0.5f;
+        const auto r = reduced (getLocalBounds(), 2);
+        g.setColour (Color::black());
+        g.fillRoundedRect (reduced (r, -1), 4);
+        const auto topHalf = rect (r.x, r.y, r.w, r.h * 0.5f), bottomHalf = rect (r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f);
+        const auto& pressed = shown ? bottomHalf : topHalf;   // the half pushed in is darker
+        const auto& raised = shown ? topHalf : bottomHalf;
+        const Color face = shown ? accent : Color::fromARGB (0xff6d6a64);
+        g.setColour (face);
+        g.fillRoundedRect (raised, 3);
+        g.setColour (face.darker (0.55f));
+        g.fillRoundedRect (pressed, 3);
+        g.setColour (Color::white (isMouseOver() ? 0.35f : 0.2f));
+        g.drawRoundedRect (r, 4, 1);
+        g.setColour (Color::black (0.8f));
+        g.setFont (uiFont (8.0f, true));
+        g.drawText (shown ? "ON" : "OFF", raised, ui::Justification::Centred);
+    }
+
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.position))
+            link.setOnce (shown ? 0.0f : 1.0f);
+        sync();
+    }
+    void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+    void mouseExit (const ui::MouseEvent&) override { repaint(); }
+
+private:
+    bool shown = false;
+};
+
+// ------------------------------------------------------------------------------------------------ segment switch
+class SegmentSwitch final : public Synced
+{
+public:
+    SegmentSwitch (Link l, std::vector<std::string> segmentLabels) : link (l), labels (std::move (segmentLabels))
+    {
+        setInterceptsMouseClicks (true);
+    }
+    Link link;
+    std::vector<std::string> labels;
+
+    void sync() override
+    {
+        const int i = (int) std::lround (link.plain());
+        if (i != index) { index = i; repaint(); }
+    }
+
+    void paint (ui::Graphics& g) override
+    {
+        index = (int) std::lround (link.plain());
+        const auto r = reduced (getLocalBounds(), 0.5f);
+        g.setColour (colour::ink);
+        g.fillRoundedRect (r, 3);
+        const float segW = r.w / (float) labels.size();
+        for (int i = 0; i < (int) labels.size(); ++i)
+        {
+            const auto seg = rect (r.x + segW * (float) i, r.y, segW, r.h);
+            if (i == index)
+            {
+                g.setColour (colour::amber);
+                g.fillRoundedRect (reduced (seg, 1.0f), 2);
+            }
+            g.setColour (i == index ? Color::black() : colour::dimCream);
+            g.setFont (uiFont (8.5f, true));
+            g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
+        }
+        g.setColour (colour::amber.withAlpha (0.6f));
+        g.drawRoundedRect (r, 3, 1);
+    }
+
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        const int n = (int) labels.size();
+        const int seg = std::clamp ((int) (e.position.x * (float) n / std::max (1.0f, getWidth())), 0, n - 1);
+        link.setOnce (link.param.toNormalized ((float) seg));
+        sync();
+    }
+
+private:
+    int index = -1;
+};
+
+// ------------------------------------------------------------------------------------------------ STEREO bar
+class StereoBar final : public Synced
+{
+public:
+    explicit StereoBar (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+
+    void setActive (bool a) { if (a != active) { active = a; repaint(); } }
+    void sync() override
+    {
+        const float v = link.plain();
+        if (v != value) { value = v; repaint(); }
+    }
+
+    void paint (ui::Graphics& g) override
+    {
+        value = link.plain();
+        const auto r = reduced (getLocalBounds(), 0.5f);
+        g.setColour (colour::ink);
+        g.fillRoundedRect (r, 3);
+        const auto inner = reduced (r, 2.0f, 2.5f);
+        const float half = inner.w * 0.5f * value;
+        g.setColour (colour::teal.withAlpha (active ? 0.9f : 0.3f));
+        if (half > 0.5f)
+            g.fillRoundedRect (rect (inner.x + inner.w * 0.5f - half, inner.y, half * 2.0f, inner.h), 1.5f);
+        g.setColour (colour::dimCream.withAlpha (0.5f));
+        g.fillRect (rect (inner.x + inner.w * 0.5f - 0.5f, inner.y, 1.0f, inner.h));   // centre mark
+        g.setColour (active ? colour::cream : colour::dimCream);
+        g.setFont (uiFont (8.5f, true));
+        g.drawText (std::to_string ((int) std::lround (value * 100.0f)) + " %", reduced (r, 4.0f, 0.0f), ui::Justification::Right);
+        g.setColour (colour::amber.withAlpha (0.6f));
+        g.drawRoundedRect (r, 3, 1);
+    }
+
+    void mouseDown (const ui::MouseEvent& e) override { dragStart = value; downX = e.position.x; link.begin(); }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        const float span = e.modifiers.shift ? 600.0f : std::max (40.0f, getWidth());
+        link.set (std::clamp (dragStart + (e.position.x - downX) / span, 0.0f, 1.0f));
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { link.end(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+
+private:
+    float value = -1.0f, dragStart = 0.0f, downX = 0.0f;
+    bool active = false;
+};
+
+// ------------------------------------------------------------------------------------------------ button
+class Button final : public ui::Component
+{
+public:
+    explicit Button (std::string t) : text (std::move (t)) { setInterceptsMouseClicks (true); }
+    std::string text;
+    bool enabled = true;
+    std::function<void()> onClick;
+
+    void setText (const std::string& t) { if (t != text) { text = t; repaint(); } }
+    void setEnabled (bool e) { if (e != enabled) { enabled = e; repaint(); } }
+
+    void paint (ui::Graphics& g) override
+    {
+        const float alpha = enabled ? 1.0f : 0.3f;   // clearly off when there is nothing to do
+        const auto r = reduced (getLocalBounds(), 0.5f);
+        g.setColour ((down ? colour::amber.withAlpha (0.8f) : colour::ink).withAlpha (alpha));
+        g.fillRoundedRect (r, 4);
+        g.setColour (colour::amber.withAlpha ((isMouseOver() && enabled ? 1.0f : 0.6f) * alpha));
+        g.drawRoundedRect (r, 4, 1);
+        g.setColour ((down ? Color::black() : colour::amber).withAlpha (alpha));
+        g.setFont (uiFont (std::min (12.0f, getHeight() * 0.5f), true));
+        g.drawText (text, r, ui::Justification::Centred);
+    }
+
+    void mouseDown (const ui::MouseEvent&) override { if (enabled) { down = true; repaint(); } }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        const bool click = down && getLocalBounds().contains (e.position);
+        down = false;
+        repaint();
+        if (click && enabled && onClick) onClick();
+    }
+    void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+    void mouseExit (const ui::MouseEvent&) override { repaint(); }
+
+private:
+    bool down = false;
+};
+} // namespace
+
+// ================================================================================================================
+// The page: the panel's components in an eacp host.
+struct MugEditorMS::Page final : ui::ComponentHost
+{
+    // ---------------------------------------------------------------- layout description (as before 1.4.0)
+    struct Cell { const char* paramId; const char* label; };
+    struct Slot { const char* paramId; const char* label; Rect bounds; };
+    struct Module
+    {
+        std::string title;
+        int cols = 1, rows = 1;
+        std::vector<Cell> cells;
+        std::vector<std::string> rowCaptions;
+        bool stereo = false;
+        Rect bounds;
+        int width = 0, inset = 0, gridRows = -1;
+        std::vector<Slot> slots {};
+        std::vector<std::pair<std::string, Rect>> captions {};
+        std::vector<Rect> separators {};
+    };
+
+    // ---------------------------------------------------------------- the panel's own drawing
+    struct Root final : ui::Component
+    {
+        Page& page;
+        WoodGrain leftCheek, rightCheek;
+        explicit Root (Page& p) : page (p) {}
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            leftCheek.build (*this, rect (0, 0, (float) cheekW, b.h));
+            rightCheek.build (*this, rect (b.w - (float) cheekW, 0, (float) cheekW, b.h));
+        }
+        void paint (ui::Graphics& g) override { page.paintPanel (g); }
+        void paintOverChildren (ui::Graphics& g) override { page.paintBubble (g); }
+    };
+
+    // ---------------------------------------------------------------- displays
+    struct WheelsDisplay final : ui::Component
+    {
+        Page& page;
+        float bend = 0, mod = 0, ribbon = 0, pressure = 0;
+        explicit WheelsDisplay (Page& p) : page (p) {}
+
+        bool refresh()
+        {
+            auto& e = page.plugin.getEngine();
+            const float b = e.bendDisplay.load (std::memory_order_relaxed), m = e.modWheelDisplay.load (std::memory_order_relaxed);
+            const float rb = e.ribbonDisplay.load (std::memory_order_relaxed), pr = e.pressureDisplay.load (std::memory_order_relaxed);
+            const bool modMoved = std::abs (m - mod) > 0.001f;
+            if (std::abs (b - bend) > 0.001f || modMoved || std::abs (rb - ribbon) > 0.002f || std::abs (pr - pressure) > 0.002f)
+            {
+                bend = b; mod = m; ribbon = rb; pressure = pr;
+                repaint();
+            }
+            return modMoved;
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            refresh();
+            const float rowH = getHeight() / 4.0f;
+            constexpr float nameW = 78.0f, readW = 52.0f;
+            auto row = [&] (int index, const std::string& name, float value, bool bipolar, const std::string& readout, bool hotBar)
+            {
+                const auto area = rect (0, rowH * (float) index, getWidth(), rowH);
+                g.setColour (colour::amber);
+                g.setFont (uiFont (8.5f, true));
+                g.drawText (name, rect (area.x, area.y, nameW, area.h));
+                const auto bar = rect (area.x + nameW, area.y + area.h * 0.5f - 4.0f, area.w - nameW - readW - 6.0f, 8.0f);
+                g.setColour (colour::ink);
+                g.fillRoundedRect (bar, 2);
+                g.setColour (colour::moduleEdge);
+                g.drawRoundedRect (bar, 2, 1);
+                const auto inner = reduced (bar, 1.5f);
+                g.setColour (hotBar ? colour::hot : colour::amber);
+                if (bipolar)
+                {
+                    const float cx = inner.x + inner.w * 0.5f, w = inner.w * 0.5f * std::clamp (value, -1.0f, 1.0f);
+                    g.fillRect (rect (std::min (cx, cx + w), inner.y, std::abs (w), inner.h));
+                    g.setColour (colour::cream.withAlpha (0.6f));
+                    g.fillRect (rect (cx - 0.5f, bar.y - 1, 1.0f, bar.h + 2));
+                }
+                else
+                    g.fillRect (rect (inner.x, inner.y, inner.w * std::clamp (value, 0.0f, 1.0f), inner.h));
+                const bool active = std::abs (value) > 0.002f;
+                g.setColour (active ? colour::cream : colour::dimCream);
+                g.setFont (uiFont (9.0f, active));
+                g.drawText (readout, rect (bar.right() + 6.0f, area.y, readW, area.h));
+            };
+            auto pct = [] (float v) { return std::to_string ((int) std::lround (std::abs (v) * 100.0f)) + " %"; };
+            const float range = page.plugin.params.find (mug::id::bendRange)->getValue();
+            const float semis = bend * range;
+            row (0, "PITCH WHEEL", bend, true, (semis > 0.005f ? "+" : "") + fixed (semis, 2) + " st", false);
+            row (1, "MOD WHEEL", mod, false, pct (mod), false);
+            row (2, "RIBBON", ribbon, true, std::abs (ribbon) < 0.005f ? std::string ("centre") : (ribbon < 0 ? "L " : "R ") + pct (ribbon), false);
+            row (3, "PRESSURE", pressure, false, pct (pressure), true);
+        }
+    };
+
+    struct EnvelopeView final : ui::Component
+    {
+        Page& page;
+        int index;   // 0 filter, 1 loudness
+        float lastStage = -2, lastLevel = -1, lastProgress = -1;
+        // The shape under the curve and its outline, as eacp vector shapes (1.4.3; until then 1-pixel strips and
+        // four lines), built when A / D / S / R or the size change.
+        ui::PathShape area { *this }, outline { *this };
+        std::array<float, 4> builtFrom { -1, -1, -1, -1 };
+        EnvelopeView (Page& p, int i) : page (p), index (i) {}
+
+        float value (const char* pid) const { return page.plugin.params.find (pid)->getValue(); }
+        std::array<float, 4> adsr() const
+        {
+            using namespace mug;
+            return { value (index == 0 ? id::fAttack : id::aAttack), value (index == 0 ? id::fDecay : id::aDecay),
+                     value (index == 0 ? id::fSustain : id::aSustain), value (index == 0 ? id::fRelease : id::aRelease) };
+        }
+        Rect curveArea() const { return reduced (getLocalBounds(), 4, 6); }
+
+        // The corners of the drawn shape: start, attack peak, decay end, sustain end, release end.
+        struct Corners { float x0, xA, xD, xS, xR, bottom, top, yS; };
+        Corners corners (const std::array<float, 4>& v) const
+        {
+            const auto r = curveArea();
+            auto seg = [] (float seconds) { return std::log1p (seconds / 0.005f) / std::log1p (10.0f / 0.005f); };
+            const float a = seg (v[0]), d = seg (v[1]), rel = seg (v[3]);
+            const float hold = 0.35f, scale = r.w / (a + d + hold + rel);
+            const float s = std::clamp (v[2], 0.0f, 1.0f);
+            Corners c;
+            c.x0 = r.x; c.bottom = r.bottom(); c.top = r.y;
+            c.xA = c.x0 + a * scale; c.xD = c.xA + d * scale; c.xS = c.xD + hold * scale; c.xR = c.xS + rel * scale;
+            c.yS = c.bottom - s * r.h;
+            return c;
+        }
+
+        void updateShapes (bool force)
+        {
+            const auto v = adsr();
+            if (! force && v == builtFrom) return;
+            builtFrom = v;
+            const auto c = corners (v);
+            gw::Path fill;
+            fill.moveTo ({ c.x0, c.bottom });
+            fill.lineTo ({ c.xA, c.top });
+            fill.lineTo ({ c.xD, c.yS });
+            fill.lineTo ({ c.xS, c.yS });
+            fill.lineTo ({ c.xR, c.bottom });
+            fill.close();
+            area.setPath (fill);
+            // The outline's two open ends are pulled in by half its width along their segments (see setArc).
+            auto pulledIn = [] (Point end, Point towards, float by)
+            {
+                const float dx = towards.x - end.x, dy = towards.y - end.y, len = std::sqrt (dx * dx + dy * dy);
+                return len > 2.0f * by ? Point { end.x + dx / len * by, end.y + dy / len * by } : end;
+            };
+            auto line = strokePath();
+            line.moveTo (pulledIn ({ c.x0, c.bottom }, { c.xA, c.top }, 0.7f));
+            line.lineTo ({ c.xA, c.top });
+            line.lineTo ({ c.xD, c.yS });
+            line.lineTo ({ c.xS, c.yS });
+            line.lineTo (pulledIn ({ c.xR, c.bottom }, { c.xS, c.yS }, 0.7f));
+            outline.setStroke (line, { .width = 1.4f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+            shapeBuilds += 2;
+        }
+        void resized() override { updateShapes (true); }
+
+        void refresh()
+        {
+            updateShapes (false);   // an envelope slider moved: setting the shapes repaints the view
+            auto& d = page.plugin.getEngine().envelopeDisplay;
+            const float st = (float) d.stage[index].load (std::memory_order_relaxed);
+            const float lv = d.level[index].load (std::memory_order_relaxed), pr = d.progress[index].load (std::memory_order_relaxed);
+            if (st != lastStage || std::abs (lv - lastLevel) > 0.002f || std::abs (pr - lastProgress) > 0.002f)
+            {
+                lastStage = st; lastLevel = lv; lastProgress = pr;
+                repaint();
+            }
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            updateShapes (false);   // a no-op unless A / D / S / R changed since they were built
+            const Color accent = index == 0 ? colour::amber : colour::cream;
+            const auto r = getLocalBounds();
+            g.setColour (colour::ink);
+            g.fillRoundedRect (r, 3);
+            g.setColour (colour::moduleEdge);
+            g.drawRoundedRect (reduced (r, 0.5f), 3, 1);
+
+            const auto c = corners (builtFrom);
+            const float x0 = c.x0, xA = c.xA, xD = c.xD, xS = c.xS, xR = c.xR, bottom = c.bottom;
+            const auto curve = curveArea();
+
+            // The area under the shape, then the outline.
+            g.setColour (accent.withAlpha (0.12f));
+            g.fillPath (area);
+            g.setColour (accent.withAlpha (0.85f));
+            g.fillPath (outline);
+
+            auto& disp = page.plugin.getEngine().envelopeDisplay;
+            const int stage = disp.stage[index].load (std::memory_order_relaxed);
+            if (stage >= 0)
+            {
+                const float progress = std::clamp (disp.progress[index].load (std::memory_order_relaxed), 0.0f, 1.0f);
+                const float level = std::clamp (disp.level[index].load (std::memory_order_relaxed), 0.0f, 1.0f);
+                const float starts[] { x0, xA, xD, xS }, ends[] { xA, xD, xS, xR };
+                const float x = starts[stage] + (ends[stage] - starts[stage]) * progress, y = bottom - level * curve.h;
+                g.setColour (accent.withAlpha (0.3f));
+                fillCircle (g, centred ({ x, y }, 11, 11));
+                g.setColour (Color::white());
+                fillCircle (g, centred ({ x, y }, 5, 5));
+            }
+        }
+    };
+
+    struct VoiceMonitor final : ui::Component
+    {
+        Page& page;
+        explicit VoiceMonitor (Page& p) : page (p) {}
+        struct Column { int note = -1, state = 0; float pressure = 0, levelL = 0, levelR = 0; };
+        std::array<Column, Engine::numVoices> last {};
+
+        std::array<Column, Engine::numVoices> columns() const
+        {
+            std::array<Column, Engine::numVoices> cols {};
+            const auto& vm = page.plugin.getEngine().voiceMonitor;
+            for (int i = 0; i < Engine::numVoices; ++i)
+                cols[(size_t) i] = { vm.note[i].load (std::memory_order_relaxed), vm.state[i].load (std::memory_order_relaxed),
+                                     vm.pressure[i].load (std::memory_order_relaxed),
+                                     vm.levelL[i].load (std::memory_order_relaxed), vm.levelR[i].load (std::memory_order_relaxed) };
+            // Always in pitch order (the user's rule, 0.7.1): sounding notes low to high, the fading tail of a note before
+            // the held one, free voices last.
+            std::stable_sort (cols.begin(), cols.end(), [] (const Column& a, const Column& b)
+            {
+                const bool aFree = a.state == 0, bFree = b.state == 0;
+                if (aFree != bFree) return bFree;
+                if (aFree) return false;
+                if (a.note != b.note) return a.note < b.note;
+                return a.state == 2 && b.state == 1;
+            });
+            return cols;
+        }
+
+        void refresh()
+        {
+            const auto cols = columns();
+            bool changed = false;
+            for (size_t i = 0; i < cols.size(); ++i)
+                changed |= cols[i].note != last[i].note || cols[i].state != last[i].state
+                        || std::abs (cols[i].pressure - last[i].pressure) > 0.003f
+                        || std::abs (cols[i].levelL - last[i].levelL) > 0.003f || std::abs (cols[i].levelR - last[i].levelR) > 0.003f;
+            if (changed) { last = cols; repaint(); }
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            const auto r = getLocalBounds();
+            g.setColour (Color::fromARGB (0xff081016));
+            g.fillRoundedRect (r, 6);
+            g.setColour (colour::stereoEdge);
+            g.drawRoundedRect (reduced (r, 0.5f), 6, 1);
+            const Color dimLabel = Color::fromARGB (0xff5d7380), track = Color::fromARGB (0xff1c2c36);
+            g.setFont (uiFont (8.5f, true));
+            g.setColour (colour::orange);
+            g.drawText ("VOICE MONITOR", rect (12, 8, 200, 12));
+            g.setFont (uiFont (8.5f));
+            const float lx = r.w - 108;
+            g.setColour (colour::amber);    g.fillRoundedRect (rect (lx, 11, 9, 7), 1.5f);
+            g.setColour (colour::dimCream); g.drawText ("pressure", rect (lx + 13, 8, 44, 12));
+            g.setColour (colour::teal);     g.fillRoundedRect (rect (lx + 64, 11, 9, 7), 1.5f);
+            g.setColour (colour::dimCream); g.drawText ("L / R", rect (lx + 77, 8, 28, 12));
+
+            auto levelToFraction = [] (float level)
+            {
+                const float db = 20.0f * std::log10 (std::max (level, 1.0e-6f) / 0.35f);
+                return std::clamp ((db + 40.0f) / 40.0f, 0.0f, 1.0f);
+            };
+            const auto cols = columns();
+            last = cols;
+            // 1.4.7: 32 voices. 8 columns as before; while more notes sound, 16 / 24 / 32 narrower ones (sounding voices
+            // first, so the free ones at the end are the ones left out). Columns too narrow for a name share one line:
+            // how many voices sound and their lowest - highest note.
+            int sounding = 0, lowNote = 128, highNote = -1;
+            for (const auto& c : cols)
+                if (c.state != 0) { ++sounding; lowNote = std::min (lowNote, c.note); highNote = std::max (highNote, c.note); }
+            const int voices = std::clamp ((sounding + 7) / 8 * 8, 8, Engine::numVoices);
+            const float colW = (r.w - 24) / (float) voices, barTop = 34, barH = r.h - 82;
+            const bool named = colW >= 20.0f;
+            if (! named)
+            {
+                g.setFont (uiFont (10.0f, true));
+                g.setColour (colour::cream);
+                g.drawText (std::to_string (sounding) + " voices   " + noteName (lowNote) + " - " + noteName (highNote),
+                            rect (12, barTop + barH + 12, r.w - 24, 14), ui::Justification::Centred);
+                g.setFont (uiFont (7.5f));
+                g.setColour (dimLabel);
+                g.drawText ("of " + std::to_string (Engine::numVoices), rect (12, barTop + barH + 27, r.w - 24, 11),
+                            ui::Justification::Centred);
+            }
+            for (int i = 0; i < voices; ++i)
+            {
+                const auto& col = cols[(size_t) i];
+                const bool held = col.state == 1, active = col.state != 0;
+                const float pressure = std::clamp (col.pressure, 0.0f, 1.0f);
+                const float levels[2] { levelToFraction (col.levelL), levelToFraction (col.levelR) };
+                const float x0 = 12 + (float) i * colW, u = std::min (1.0f, colW / 52.0f), px = x0 + colW / 2 - 24 * u;
+                if (i > 0) { g.setColour (track); g.fillRect (rect (x0 - 1, barTop, 1.0f, named ? r.h - barTop - 14 : barH)); }
+                g.setColour (track);
+                g.fillRoundedRect (rect (px, barTop, 18 * u, barH), 3);
+                if (active && pressure > 0.001f)
+                {
+                    g.setColour (held ? colour::amber : Color::fromARGB (0xff6d6a64));
+                    g.fillRoundedRect (rect (px, barTop + barH * (1 - pressure), 18 * u, barH * pressure), 3);
+                }
+                for (int c = 0; c < 2; ++c)
+                {
+                    const float bx = px + 26 * u + (float) c * 13.0f * u;
+                    g.setColour (track);
+                    g.fillRoundedRect (rect (bx, barTop, 9 * u, barH), 2);
+                    if (active && levels[c] > 0.0f)
+                    {
+                        g.setColour (held ? colour::teal : Color::fromARGB (0xff4d6470));
+                        g.fillRoundedRect (rect (bx, barTop + barH * (1 - levels[c]), 9 * u, barH * levels[c]), 2);
+                    }
+                    if (named)
+                    {
+                        g.setColour (dimLabel);
+                        g.setFont (uiFont (7.0f, true));
+                        g.drawText (c == 0 ? "L" : "R", rect (bx - 2, barTop + barH + 1, 9 * u + 4, 10), ui::Justification::Centred);
+                    }
+                }
+                if (! named)
+                    continue;
+                // note name (shrunk to fit a narrow column) and state
+                const std::string name = active ? noteName (col.note) : std::string ("-");
+                float size = 10.0f;
+                g.setFont (uiFont (size, true));
+                while (size > 7.0f && g.measureText (name) > colW - 6) { size -= 0.5f; g.setFont (uiFont (size, true)); }
+                g.setColour (! active ? Color::fromARGB (0xff4a5a63) : held ? colour::cream : colour::dimCream);
+                g.drawText (name, rect (x0, barTop + barH + 12, colW - 6, 14), ui::Justification::Centred);
+                g.setFont (uiFont (7.5f));
+                g.setColour (held ? colour::teal : dimLabel);
+                g.drawText (held ? "held" : active ? (colW >= 36.0f ? "release" : "rel.") : "free",
+                            rect (x0, barTop + barH + 27, colW - 6, 11), ui::Justification::Centred);
+            }
+        }
+    };
+
+    struct StereoScope final : ui::Component
+    {
+        Page& page;
+        std::vector<float> l, r, newL, newR;
+        float correlation = 1.0f;
+        explicit StereoScope (Page& p) : page (p) {}
+
+        void refresh()
+        {
+            // Nothing new since the last look (audio paused, or two looks within one block): keep showing the last points.
+            if (page.plugin.getEngine().scope.pull (newL, newR, 1024) == 0)
+                return;
+            l.swap (newL);
+            r.swap (newR);
+            double lr = 0, ll = 0, rr = 0;
+            for (size_t i = 0; i < l.size(); ++i) { lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i]; }
+            const double energy = std::sqrt (ll * rr);
+            const float target = energy > 1e-9 ? (float) (lr / energy) : 1.0f;
+            correlation += (target - correlation) * 0.3f;
+            repaint();
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            auto area = getLocalBounds();
+            g.setColour (Color::fromARGB (0xff081016));
+            g.fillRoundedRect (area, 6);
+            g.setColour (colour::stereoEdge);
+            g.drawRoundedRect (reduced (area, 0.5f), 6, 1);
+            const auto meter = reduced (rect (area.x, area.bottom() - 22, area.w, 22), 10, 6);
+            const auto plot = reduced (rect (area.x, area.y, area.w, area.h - 22), 8);
+            const Point c = plot.center();
+            const float half = std::min (plot.w, plot.h) * 0.5f;
+
+            g.setColour (colour::stereoEdge.withAlpha (0.7f));
+            g.drawLine ({ c.x, c.y - half }, { c.x, c.y + half }, 1);
+            g.drawLine ({ c.x - half, c.y }, { c.x + half, c.y }, 0.5f);
+            g.drawLine ({ c.x - half * 0.7f, c.y - half * 0.7f }, { c.x + half * 0.7f, c.y + half * 0.7f }, 0.5f);
+            g.drawLine ({ c.x + half * 0.7f, c.y - half * 0.7f }, { c.x - half * 0.7f, c.y + half * 0.7f }, 0.5f);
+            g.setFont (uiFont (9, true));
+            g.setColour (colour::teal.withAlpha (0.7f));
+            g.drawText ("L", centred ({ c.x - half * 0.78f, c.y - half * 0.78f }, 14, 12), ui::Justification::Centred);
+            g.drawText ("R", centred ({ c.x + half * 0.78f, c.y - half * 0.78f }, 14, 12), ui::Justification::Centred);
+
+            // Points: x = side (R - L), y = mid (L + R).
+            g.setColour (colour::teal.withAlpha (0.55f));
+            const float scale = half * 1.4f;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                const float x = c.x + (r[i] - l[i]) * 0.7071f * scale, y = c.y - (l[i] + r[i]) * 0.7071f * scale;
+                if (plot.contains (Point { x, y }))
+                    g.fillRect (rect (x, y, 1.3f, 1.3f));
+            }
+
+            // Correlation meter: +1 = mono, 0 = wide, -1 = out of phase.
+            g.setColour (Color::fromARGB (0xff1c2c36));
+            g.fillRoundedRect (meter, 3);
+            const float mx = meter.x + (correlation * 0.5f + 0.5f) * meter.w, mc = meter.x + meter.w * 0.5f;
+            g.setColour (correlation < 0 ? colour::orange : colour::teal);
+            g.fillRect (rect (std::min (mx, mc), meter.y, std::abs (mx - mc), meter.h));
+            g.setColour (colour::cream.withAlpha (0.8f));
+            g.setFont (uiFont (8));
+            g.drawText ("-1", rect (meter.x - 14, meter.y, 14, meter.h), ui::Justification::Right);
+            g.drawText ("+1", rect (meter.right() + 1, meter.y, 16, meter.h));
+        }
+    };
+
+    struct HelpButton final : ui::Component
+    {
+        std::function<void()> onClick;
+        std::string glyph = "?";                              // "?" (Stereo Field help) or "i" (About, header)
+        Color fill = Color::fromARGB (0xff081016), ring = colour::teal;
+        HelpButton() { setInterceptsMouseClicks (true); }
+        void paint (ui::Graphics& g) override
+        {
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            g.setColour (fill);
+            fillCircle (g, r);
+            g.setColour (isMouseOver() ? colour::cream : ring);
+            strokeCircle (g, r, 1.0f);
+            g.setFont (glyph == "i" ? serifFont (12.0f, true) : uiFont (11.0f, true));
+            g.drawText (glyph, r, ui::Justification::Centred);
+        }
+        void mouseUp (const ui::MouseEvent& e) override { if (getLocalBounds().contains (e.position) && onClick) onClick(); }
+        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+        void mouseExit (const ui::MouseEvent&) override { repaint(); }
+    };
+
+    struct HelpOverlay final : ui::Component
+    {
+        HelpOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
+        Rect card() const { return centred (getLocalBounds().center(), 560, 330); }
+        Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
+
+        void paint (ui::Graphics& g) override
+        {
+            g.fillAll (Color::black (0.55f));
+            const auto c = card();
+            g.setColour (colour::stereoBg);
+            g.fillRoundedRect (c, 8);
+            g.setColour (colour::teal);
+            g.drawRoundedRect (c, 8, 1.2f);
+            g.setFont (uiFont (13.0f, true));
+            g.drawText ("STEREO FIELD", rect (c.x + 20, c.y + 14, 300, 20));
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (17.0f));
+            g.drawText ("\xc3\x97", closeBox(), ui::Justification::Centred);
+            g.setColour (colour::stereoEdge);
+            g.fillRect (rect (c.x + 20, c.y + 40, c.w - 40, 1.0f));
+            g.setColour (colour::cream);
+            g.setFont (uiFont (12.0f));
+            drawWrapped (g, stereoHelpText, rect (c.x + 20, c.y + 52, c.w - 40, c.h - 86), 15.0f);
+            g.setColour (Color::fromARGB (0xff5d7380));
+            g.setFont (uiFont (8.5f));
+            g.drawText ("click outside or press Esc to close", rect (c.x, c.bottom() - 22, c.w, 22), ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent& e) override
+        {
+            if (! card().contains (e.position) || closeBox().contains (e.position))
+                setVisible (false);
+        }
+        bool keyDown (const ui::KeyEvent& key) override
+        {
+            if (key.keyCode == ui::KeyCode::Escape) { setVisible (false); return true; }
+            return false;
+        }
+    };
+
+    // ---------------------------------------------------------------- About (1.4.1): the "i" button by the NY mark
+    struct AboutOverlay final : ui::Component
+    {
+        WoodGrain leftWood, rightWood;
+        AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
+        Rect card() const { return centred (getLocalBounds().center(), 520, 290); }
+        void resized() override
+        {
+            const auto c = card();
+            leftWood.build (*this, rect (c.x, c.y + 8, 14, c.h - 16));
+            rightWood.build (*this, rect (c.right() - 14, c.y + 8, 14, c.h - 16));
+        }
+        Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
+
+        void paint (ui::Graphics& g) override
+        {
+            g.fillAll (Color::black (0.55f));
+            const auto c = card();
+            // The main panel's look: dark module face, wood cheeks, amber captions, cream text.
+            g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff1b1a18), c.y, colour::panel, c.bottom()));
+            g.fillRoundedRect (c, 8);
+            g.clearGradient();
+            leftWood.paint (g);
+            rightWood.paint (g);
+            g.setColour (colour::moduleEdge);
+            g.drawRoundedRect (c, 8, 1.2f);
+
+            const float x = c.x + 36, w = c.w - 72;
+            g.setColour (colour::cream);
+            g.setFont (serifFont (34.0f, true));
+            g.drawText ("Mug", rect (x, c.y + 16, w, 42));
+            const float logoW = g.measureText ("Mug");
+            g.setFont (uiFont (14.0f, true));
+            g.drawText ("S Y N T H", rect (x + logoW + 7, c.y + 24, w - logoW - 7, 34));
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (17.0f));
+            g.drawText ("\xc3\x97", closeBox(), ui::Justification::Centred);
+
+            g.setColour (colour::amber);
+            g.setFont (uiFont (10.0f, true));
+            g.drawText (std::string ("VERSION ") + MUG_VERSION_STRING, rect (x, c.y + 60, w, 14));
+            g.setColour (colour::cream);
+            g.setFont (uiFont (12.0f));
+            g.drawText ("A stereo, dual-chain analog-style synthesizer.", rect (x, c.y + 78, w, 16));
+            g.setFont (uiFont (13.0f, true));
+            g.drawText ("Created by Nir Yaniv", rect (x, c.y + 98, w, 18));
+
+            g.setColour (colour::moduleEdge);
+            g.fillRect (rect (x, c.y + 128, w, 1.0f));
+            g.setColour (colour::amber);
+            g.setFont (uiFont (10.0f, true));
+            g.drawText ("BUILT WITH", rect (x, c.y + 138, w, 14));
+            g.setColour (colour::cream);
+            g.setFont (uiFont (12.0f));
+            drawWrapped (g, "MakeASound, the audio plug-in library by Eyal Amir, and his libraries eacp, Miro, "
+                            "EADataStructures, ESIMD and ResEmbed (MIT licence).\n"
+                            "Apple's AudioUnitSDK (Apache License 2.0).\n"
+                            "EffectsCore and PerKeyPressure, NY's own libraries.",
+                         rect (x, c.y + 158, w, 96), 15.0f);
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (9.5f));
+            g.drawText ("The licence texts are in Licenses.txt, in the installer's folder.", rect (x, c.y + 236, w, 14));
+            g.setColour (Color::fromARGB (0xff6b665d));
+            g.setFont (uiFont (8.5f));
+            g.drawText ("click outside or press Esc to close", rect (c.x, c.bottom() - 22, c.w, 22), ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent& e) override
+        {
+            if (! card().contains (e.position) || closeBox().contains (e.position))
+                setVisible (false);
+        }
+        bool keyDown (const ui::KeyEvent& key) override
+        {
+            if (key.keyCode == ui::KeyCode::Escape) { setVisible (false); return true; }
+            return false;
+        }
+    };
+
+    // ---------------------------------------------------------------- modulation matrix (0.27.0)
+    struct ModCell final : Synced
+    {
+        Link link;
+        bool onMainPanel, bipolar, isDepth;
+        float shown = -1.0f, dragStart = 0.0f, downY = 0.0f;
+        std::string tip;
+        ModCell (Link l, bool shownOnMain, bool depthCell)
+            : link (l), onMainPanel (shownOnMain), bipolar (l.param.minValue() < 0.0f), isDepth (depthCell)
+        {
+            setInterceptsMouseClicks (true);
+        }
+        bool isRouteOn() const
+        {
+            const float n = link.norm();
+            return bipolar ? std::abs (n - 0.5f) > 1.0e-4f : n > 1.0e-4f;
+        }
+        void sync() override { const float n = link.norm(); if (n != shown) { shown = n; repaint(); } }
+
+        void paint (ui::Graphics& g) override
+        {
+            const float norm = shown = link.norm();
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            const float amount = bipolar ? norm * 2.0f - 1.0f : norm;
+            const bool on = isDepth ? norm < 0.9999f : isRouteOn();
+            const Color hue = amount >= 0.0f ? colour::amber : colour::teal;
+            g.setColour (Color::fromARGB (0xff232220));
+            g.fillRoundedRect (r, 4);
+            if (on)
+            {
+                g.setColour (hue.withAlpha (0.16f + 0.22f * std::abs (amount)));
+                g.fillRoundedRect (r, 4);
+                const float y = r.bottom() - 4.0f, w = r.w - 8.0f;
+                const float x0 = bipolar ? r.x + r.w * 0.5f : r.x + 4.0f, len = bipolar ? w * 0.5f * amount : w * amount;
+                g.setColour (hue);
+                g.fillRect (rect (std::min (x0, x0 + len), y, std::abs (len), 2.0f));
+            }
+            g.setColour (on ? hue.withAlpha (0.9f) : (isMouseOver() ? colour::dimCream : colour::moduleEdge));
+            g.drawRoundedRect (r, 4, on ? 1.2f : 1.0f);
+            if (onMainPanel)
+            {
+                g.setColour (colour::cream.withAlpha (0.8f));
+                fillCircle (g, rect (r.right() - 7.0f, r.y + 3.0f, 4.0f, 4.0f));
+            }
+            const int shownValue = (int) std::lround (amount * 100.0f);
+            g.setFont (uiFont (11.0f, on));
+            g.setColour (on || isDepth ? colour::cream : colour::dimCream.withAlpha (0.6f));
+            g.drawText (on || isDepth ? std::string (bipolar && shownValue > 0 ? "+" : "") + std::to_string (shownValue) : std::string ("-"),
+                        rect (r.x, r.y, r.w, r.h - 3.0f), ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent& e) override { dragStart = link.norm(); downY = e.position.y; link.begin(); }
+        void mouseDrag (const ui::MouseEvent& e) override
+        {
+            const float span = e.modifiers.shift ? 600.0f : 150.0f;
+            link.set (dragStart - (e.position.y - downY) / span);
+            sync();
+        }
+        void mouseUp (const ui::MouseEvent&) override { link.end(); }
+        void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+        bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f)); sync(); return true; }
+        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+        void mouseExit (const ui::MouseEvent&) override { repaint(); }
+    };
+
+    struct ModMatrix final : ui::Component
+    {
+        Page& page;
+        std::unique_ptr<ModCell> cells[mod::numSrc][mod::numDst];
+        std::unique_ptr<ModCell> depths[mod::numSrc];
+        float shown[mod::numSrc] {};
+        float keyPressure[Engine::numVoices] {};
+
+        explicit ModMatrix (Page& p) : page (p)
+        {
+            setInterceptsMouseClicks (true);
+            setWantsKeyboardFocus (true);
+            using namespace mug::mod;
+            for (int r = 0; r < numSrc; ++r)
+            {
+                for (int d = 0; d < numDst; ++d)
+                    if (const char* pid = cellId (r, d))
+                    {
+                        // On the main panel too: every legacy route except the wheel's vibrato amount, MOD PW, MOD SPREAD.
+                        const auto* legacy = legacyId (r, d);
+                        const bool shortcut = legacy != nullptr && legacy != mug::id::wheelVib
+                                              && legacy != mug::id::lfoPw && legacy != mug::id::lfoSpread;
+                        cells[r][d] = std::make_unique<ModCell> (page.link (pid), shortcut, false);
+                        addAndMakeVisible (*cells[r][d]);
+                    }
+                depths[r] = std::make_unique<ModCell> (page.link (depthId (r)), false, true);
+                addAndMakeVisible (*depths[r]);
+            }
+        }
+
+        Rect card() const
+        {
+            using namespace mug::mod;
+            return centred (getLocalBounds().center(), 24.0f + 150.0f + (float) numDst * 58.0f + 14.0f + 56.0f + 24.0f,
+                            48.0f + 36.0f + (float) numSrc * 34.0f + 50.0f);
+        }
+        Rect cellBounds (int row, int column) const
+        {
+            const auto c = card();
+            const float x = column < mod::numDst ? c.x + 24.0f + 150.0f + (float) column * 58.0f
+                                                 : c.x + 24.0f + 150.0f + (float) mod::numDst * 58.0f + 14.0f;
+            return rect (std::round (x), std::round (c.y + 48.0f + 36.0f + (float) row * 34.0f), 54.0f, 28.0f);
+        }
+        // The dashed outlines of routes that cannot exist, as one eacp shape (1.4.3; until then a 3 x 1 rectangle
+        // per dash): each side's centre line cut 3 on / 3 off, starting 4 px in from the corner, as before.
+        ui::PathShape impossible { *this };
+        void buildImpossible()
+        {
+            gw::Path all;
+            auto side = [&all] (Point from, Point along, float length)
+            {
+                const float last = 4.0f + 6.0f * std::floor ((length - 8.0f - 0.001f) / 6.0f);   // where the last dash starts
+                gw::Path line;
+                line.moveTo ({ from.x + along.x * 4.0f, from.y + along.y * 4.0f });
+                line.lineTo ({ from.x + along.x * (last + 3.0f), from.y + along.y * (last + 3.0f) });
+                all.append (gw::dashPath (line, { .lengths = { 3.0f, 3.0f } }));
+            };
+            for (int r = 0; r < mod::numSrc; ++r)
+                for (int d = 0; d < mod::numDst; ++d)
+                    if (cells[r][d] == nullptr)
+                    {
+                        const auto b = reduced (cellBounds (r, d), 0.5f);
+                        side ({ b.x, b.y + 0.5f }, { 1, 0 }, b.w);
+                        side ({ b.x, b.bottom() - 0.5f }, { 1, 0 }, b.w);
+                        side ({ b.x + 0.5f, b.y }, { 0, 1 }, b.h);
+                        side ({ b.right() - 0.5f, b.y }, { 0, 1 }, b.h);
+                    }
+            impossible.setPath (gw::strokeToFill (all, { .width = 1.0f, .cap = gw::LineCap::Butt }));
+            ++shapeBuilds;
+        }
+        void resized() override
+        {
+            for (int r = 0; r < mod::numSrc; ++r)
+            {
+                for (int d = 0; d < mod::numDst; ++d)
+                    if (cells[r][d] != nullptr) cells[r][d]->setBounds (cellBounds (r, d));
+                depths[r]->setBounds (cellBounds (r, mod::numDst));
+            }
+            buildImpossible();
+        }
+        int activeRoutes() const
+        {
+            int n = 0;
+            for (auto& row : cells) for (auto& c : row) if (c != nullptr && c->isRouteOn()) ++n;
+            return n;
+        }
+        bool hasParameter (const std::string& pid) const
+        {
+            for (int r = 0; r < mod::numSrc; ++r)
+            {
+                for (int d = 0; d < mod::numDst; ++d)
+                    if (cells[r][d] != nullptr && cells[r][d]->link.param.id() == pid) return true;
+                if (depths[r]->link.param.id() == pid) return true;
+            }
+            return false;
+        }
+        void refresh (bool force)
+        {
+            bool changed = force;
+            auto& e = page.plugin.getEngine();
+            for (int r = 0; r < mod::numSrc; ++r)
+            {
+                const float v = e.modSourceDisplay[r].load (std::memory_order_relaxed);
+                changed |= std::abs (v - shown[r]) > 0.004f;
+                shown[r] = v;
+            }
+            for (int i = 0; i < Engine::numVoices; ++i)
+            {
+                const bool down = e.voiceMonitor.state[i].load (std::memory_order_relaxed) == 1;
+                const float v = down ? e.voiceMonitor.pressure[i].load (std::memory_order_relaxed) : 0.0f;
+                changed |= std::abs (v - keyPressure[i]) > 0.004f;
+                keyPressure[i] = v;
+            }
+            for (auto& row : cells) for (auto& c : row) if (c != nullptr) c->sync();
+            for (auto& d : depths) d->sync();
+            if (changed) repaint();
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            using namespace mug::mod;
+            g.fillAll (Color::black (0.6f));
+            const auto c = card();
+            g.setColour (colour::module);
+            g.fillRoundedRect (c, 8);
+            g.setColour (colour::amber.withAlpha (0.7f));
+            g.drawRoundedRect (c, 8, 1.2f);
+            g.setColour (colour::amber);
+            g.setFont (uiFont (13.0f, true));
+            g.drawText ("MODULATION", rect (c.x + 24, c.y + 14, 140, 20));
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (11.0f));
+            g.drawText ("sources (rows) move destinations (columns): drag a cell up or down to set how much", rect (c.x + 150, c.y + 14, 600, 20));
+            g.setFont (uiFont (17.0f));
+            g.drawText ("\xc3\x97", rect (c.right() - 34, c.y + 8, 24, 24), ui::Justification::Centred);
+            g.setColour (colour::moduleEdge);
+            g.fillRect (rect (c.x + 20, c.y + 42, c.w - 40, 1.0f));
+
+            // Column headers (two lines when long)
+            g.setFont (uiFont (10.0f, true));
+            for (int d = 0; d <= numDst; ++d)
+            {
+                const auto cb = cellBounds (0, d);
+                std::string name = d == numDst ? std::string ("DEPTH") : std::string (dstName[d]);
+                std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char ch) { return (char) std::toupper (ch); });
+                g.setColour (d == numDst ? colour::amber : colour::cream);
+                const auto space = name.find (' ');
+                if (g.measureText (name) > cb.w + 4 && space != std::string::npos)
+                {
+                    g.drawText (name.substr (0, space), rect (cb.x - 2, c.y + 50, cb.w + 4, 14), ui::Justification::Centred);
+                    g.drawText (name.substr (space + 1), rect (cb.x - 2, c.y + 64, cb.w + 4, 14), ui::Justification::Centred);
+                }
+                else
+                    g.drawText (name, rect (cb.x - 2, c.y + 64, cb.w + 4, 14), ui::Justification::Centred);
+            }
+
+            for (int r = 0; r < numSrc; ++r)
+            {
+                const auto cell = cellBounds (r, 0);
+                const auto head = rect (c.x + 24.0f, cell.y, 142.0f, cell.h);
+                std::string name = srcName[r];
+                std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char ch) { return (char) std::toupper (ch); });
+                g.setColour (colour::cream);
+                g.setFont (uiFont (11.5f, true));
+                g.drawText (name, rect (head.x, head.y, head.w, 16.0f));
+                std::string info;
+                if (r == lfo1) info = fixed (page.plugin.params.find (mug::id::lfoRate)->getValue(), 2) + " Hz";
+                if (r == lfo2)
+                {
+                    auto* shape = page.plugin.params.find (mug::id::lfo2Shape);
+                    std::string waveName = shape->valueToText (shape->getValue());
+                    std::transform (waveName.begin(), waveName.end(), waveName.begin(), [] (unsigned char ch) { return (char) std::tolower (ch); });
+                    info = fixed (page.plugin.params.find (mug::id::lfo2Rate)->getValue(), 2) + " Hz " + waveName;
+                }
+                if (! info.empty())
+                {
+                    g.setColour (colour::dimCream);
+                    g.setFont (uiFont (9.5f));
+                    g.drawText (info, rect (head.x, head.y, head.w, 16.0f), ui::Justification::Right);
+                }
+                const bool bipolarSource = r == lfo1 || r == lfo2 || r == key || r == ribbon;
+                const auto bar = rect (head.x, head.y + 20.0f, head.w, 4.0f);
+                g.setColour (Color::fromARGB (0xff2c2a27));
+                g.fillRoundedRect (bar, 2.0f);
+                const float v = std::clamp (shown[r], -1.0f, 1.0f);
+                g.setColour (colour::amber);
+                if (bipolarSource)
+                {
+                    const float mid = bar.x + bar.w * 0.5f, len = bar.w * 0.5f * v;
+                    g.fillRect (rect (std::min (mid, mid + len), bar.y, std::abs (len), bar.h));
+                    g.setColour (colour::dimCream);
+                    g.fillRect (rect (mid - 0.5f, bar.y - 1.0f, 1.0f, bar.h + 2.0f));
+                }
+                else if (v > 0.0f)
+                    g.fillRoundedRect (rect (bar.x, bar.y, bar.w * v, bar.h), 2.0f);
+                if (r == press)   // 0.27.2: one dot per pressed key (the bar is the strongest)
+                    for (int i = 0; i < Engine::numVoices; ++i)
+                        if (keyPressure[i] > 0.01f)
+                        {
+                            const float x = bar.x + bar.w * std::min (1.0f, keyPressure[i]), cy = bar.y + bar.h * 0.5f;
+                            g.setColour (Color::black());
+                            fillCircle (g, rect (x - 3.5f, cy - 3.5f, 7.0f, 7.0f));
+                            g.setColour (colour::hot);
+                            fillCircle (g, rect (x - 2.5f, cy - 2.5f, 5.0f, 5.0f));
+                        }
+            }
+            // Routes that cannot exist: a faint dashed outline
+            g.setColour (colour::moduleEdge.withAlpha (0.6f));
+            g.fillPath (impossible);
+            g.setColour (colour::moduleEdge);
+            g.fillRect (rect (cellBounds (0, numDst).x - 8.0f, c.y + 52.0f, 1.0f, (float) numSrc * 34.0f + 30.0f));
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (10.0f));
+            g.drawText ("Shift-drag: fine   \xc2\xb7   double-click: back to 0   \xc2\xb7   \xe2\x97\x8f also on the main panel   \xc2\xb7   "
+                        "dashed: not possible   \xc2\xb7   DEPTH scales a whole row   \xc2\xb7   Esc or click outside to close",
+                        rect (c.x + 24.0f, c.bottom() - 34.0f, c.w - 48.0f, 16.0f), ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent& e) override
+        {
+            const auto c = card();
+            if (! c.contains (e.position) || rect (c.right() - 34, c.y + 8, 24, 24).contains (e.position))
+                setVisible (false);
+        }
+        bool keyDown (const ui::KeyEvent& key) override
+        {
+            if (key.keyCode == ui::KeyCode::Escape) { setVisible (false); return true; }
+            return false;
+        }
+    };
+
+    // ---------------------------------------------------------------- PRESET box
+    struct PresetBox final : ui::Component
+    {
+        std::string text;
+        std::function<void()> onOpen;
+        ui::PathShape arrow { *this };   // the menu chevron, one stroked shape (1.4.3; until then two lines)
+        PresetBox() { setInterceptsMouseClicks (true); }
+        void setText (const std::string& t) { if (t != text) { text = t; repaint(); } }
+        void resized() override
+        {
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            const float ax = r.right() - 14, ay = r.y + r.h * 0.5f;
+            auto path = strokePath();
+            // Ends pulled in and the tip raised by half the width, so it covers what the two lines did (see setArc).
+            const float h = 0.75f * 0.7071f;
+            path.moveTo ({ ax - 4 + h, ay - 2 + h });
+            path.lineTo ({ ax, ay + 2 - 0.75f });
+            path.lineTo ({ ax + 4 - h, ay - 2 + h });
+            arrow.setStroke (path, { .width = 1.5f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+            ++shapeBuilds;
+        }
+        void paint (ui::Graphics& g) override
+        {
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            g.setColour (colour::ink);
+            g.fillRoundedRect (r, 3);
+            g.setColour (colour::amber.withAlpha (isMouseOver() ? 1.0f : 0.6f));
+            g.drawRoundedRect (r, 3, 1);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (13.0f));
+            g.drawText (text, rect (r.x + 6, r.y, r.w - 30, r.h));
+            // the arrow
+            g.setColour (colour::amber);
+            g.fillPath (arrow);
+        }
+        void mouseDown (const ui::MouseEvent&) override { if (onOpen) onOpen(); }
+        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+        void mouseExit (const ui::MouseEvent&) override { repaint(); }
+    };
+
+    // ---------------------------------------------------------------- dialogs (SAVE / SAVE AS)
+    struct DialogLayer final : ui::Component
+    {
+        std::string title, message;
+        std::vector<std::pair<std::string, int>> buttons;   // (text, result)
+        std::vector<std::unique_ptr<Button>> buttonViews;
+        std::unique_ptr<ui::TextEditor> field;
+        std::function<void (int, const std::string&)> onResult;
+        int returnResult = 1, escapeResult = 0;
+
+        DialogLayer() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
+        Rect card() const { return centred (getLocalBounds().center(), 420, field != nullptr ? 170 : 140); }
+
+        void open (std::string t, std::string m, std::vector<std::pair<std::string, int>> b, std::optional<std::string> fieldText,
+                   std::function<void (int, const std::string&)> done)
+        {
+            title = std::move (t); message = std::move (m); buttons = std::move (b); onResult = std::move (done);
+            for (auto& v : buttonViews) removeChildComponent (*v);
+            buttonViews.clear();
+            if (field != nullptr) { removeChildComponent (*field); field.reset(); }
+            if (fieldText)
+            {
+                field = std::make_unique<ui::TextEditor> (*fieldText);
+                field->setFont (uiFont (13.0f));
+                field->setColour (colour::cream);
+                field->setAccentColour (colour::amber);
+                field->onReturnKey = [this] (const std::string&) { finish (returnResult); };
+                field->onEscapeKey = [this] { finish (escapeResult); };
+                addAndMakeVisible (*field);
+            }
+            for (auto& [text, result] : buttons)
+            {
+                auto v = std::make_unique<Button> (text);
+                const int r = result;
+                v->onClick = [this, r] { finish (r); };
+                addAndMakeVisible (*v);
+                buttonViews.push_back (std::move (v));
+            }
+            setVisible (true);
+            toFront();
+            resized();
+            repaint();
+            if (field != nullptr) { field->grabKeyboardFocus(); field->selectAll(); }
+            else grabKeyboardFocus();
+        }
+
+        std::string fieldText() const { return field != nullptr ? field->getText() : std::string(); }
+
+        void finish (int result)
+        {
+            if (! isVisible()) return;
+            const auto text = fieldText();
+            auto done = std::move (onResult);
+            onResult = nullptr;
+            setVisible (false);
+            if (done) done (result, text);
+        }
+
+        void resized() override
+        {
+            const auto c = card();
+            if (field != nullptr) field->setBounds (rect (c.x + 20, c.y + 74, c.w - 40, 26));
+            float x = c.right() - 20;
+            for (int i = (int) buttonViews.size() - 1; i >= 0; --i)
+            {
+                const float w = std::max (74.0f, 16.0f + 7.5f * (float) buttonViews[(size_t) i]->text.size());
+                x -= w;
+                buttonViews[(size_t) i]->setBounds (rect (x, c.bottom() - 42, w, 26));
+                x -= 8;
+            }
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            g.fillAll (Color::black (0.55f));
+            const auto c = card();
+            g.setColour (Color::fromARGB (0xff1a1917));
+            g.fillRoundedRect (c, 8);
+            g.setColour (colour::amber);
+            g.drawRoundedRect (c, 8, 1.2f);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (14.0f, true));
+            g.drawText (title, rect (c.x + 20, c.y + 14, c.w - 40, 20));
+            g.setFont (uiFont (12.0f));
+            drawWrapped (g, message, rect (c.x + 20, c.y + 40, c.w - 40, 34), 15.0f);
+        }
+
+        bool keyDown (const ui::KeyEvent& key) override
+        {
+            if (key.keyCode == ui::KeyCode::Escape) { finish (escapeResult); return true; }
+            if (key.keyCode == ui::KeyCode::Return) { finish (returnResult); return true; }
+            return false;
+        }
+    };
+
+    // ================================================================================================ the page
+    MugSynthMS& plugin;
+    Root root { *this };
+    std::vector<Module> modules;
+    std::vector<std::unique_ptr<Synced>> controls;     // knobs, sliders, rockers (and the switches / bars below)
+    std::vector<std::pair<std::string, Synced*>> byId; // which control shows which parameter
+    std::vector<std::pair<Rect, std::string>> sliderLabels;
+    Knob* modPitchKnob = nullptr;
+    SegmentSwitch* slopeSwitch = nullptr;
+    std::array<SegmentSwitch*, 3> stackSwitches {};
+    std::array<StereoBar*, 3> stereoBars {};
+    Rect slopeSwitchArea, scopeArea, monitorArea, helpButtonArea, performanceArea, filterEnvArea, ampEnvArea, presetLabelArea;
+    std::array<Rect, 3> stackSwitchAreas {}, stereoBarAreas {};
+    int width = 1438, height = 628;
+
+    WheelsDisplay wheels { *this };
+    EnvelopeView filterEnvView { *this, 0 }, ampEnvView { *this, 1 };
+    VoiceMonitor voiceMonitor { *this };
+    StereoScope scope { *this };
+    HelpButton helpButton, aboutButton;
+    HelpOverlay helpOverlay;
+    AboutOverlay aboutOverlay;
+    std::unique_ptr<ModMatrix> modPanel;
+    PresetBox presetBox;
+    Button saveButton { "SAVE AS" };
+    Button modButton { "MOD MATRIX" };
+    DialogLayer dialog;
+    Dialog dialogKind = Dialog::none;
+    ui::PopupMenu menu;
+    std::vector<std::string> userPresetNames;
+    std::string bubbleText;
+    Rect bubbleArea;
+    int ticks = 0;
+    std::optional<eacp::Threads::Timer> timer;
+
+    explicit Page (MugSynthMS& p) : plugin (p)
+    {
+        setBackgroundColour (colour::panel);
+        buildModules();
+        createControls();
+        modPanel = std::make_unique<ModMatrix> (*this);
+
+        for (auto* c : std::initializer_list<ui::Component*> { &scope, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
+                                                              &aboutButton, &presetBox, &saveButton, &modButton })
+            root.addAndMakeVisible (*c);
+        scope.setBounds (scopeArea);
+        filterEnvView.setBounds (filterEnvArea);
+        ampEnvView.setBounds (ampEnvArea);
+        voiceMonitor.setBounds (monitorArea);
+        wheels.setBounds (performanceArea);
+        helpButton.setBounds (helpButtonArea);
+        helpButton.onClick = [this] { modPanel->setVisible (false); aboutOverlay.setVisible (false); helpOverlay.setVisible (true); helpOverlay.toFront(); helpOverlay.grabKeyboardFocus(); };
+        // The About button: a small amber "i" between SAVE and the NY mark.
+        aboutButton.glyph = "i";
+        aboutButton.fill = colour::ink;
+        aboutButton.ring = colour::amber;
+        aboutButton.setBounds (rect ((float) (width - cheekW - margin - 64), 17, 18, 18));
+        aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
+
+        presetBox.setBounds (rect ((float) (width - cheekW - margin - 70 - 260), 13, 190, 26));
+        presetLabelArea = rect (presetBox.getBounds().x - 56, 13, 50, 26);
+        presetBox.onOpen = [this] { if (menu.isShowing()) menu.dismiss(); else openMenu(); };
+        saveButton.setBounds (rect (presetBox.getBounds().right() + 6, 13, 64, 26));
+        saveButton.onClick = [this] { savePressedImpl(); };
+        modButton.setBounds (rect (presetLabelArea.x - 40 - 120, 13, 120, 26));
+        modButton.onClick = [this] { helpOverlay.setVisible (false); aboutOverlay.setVisible (false); showMatrix (true); };
+
+        root.addChildComponent (helpOverlay);
+        root.addChildComponent (aboutOverlay);
+        root.addChildComponent (*modPanel);
+        root.addChildComponent (dialog);
+        for (auto* layer : std::initializer_list<ui::Component*> { &helpOverlay, &aboutOverlay, modPanel.get(), &dialog })
+        {
+            layer->setBounds (rect (0, 0, (float) width, (float) height));
+            layer->setVisible (false);   // opened by "?", MOD MATRIX and SAVE
+        }
+
+        setRootComponent (root);
+        root.setBounds (rect (0, 0, (float) width, (float) height));
+        userPresetNames = UserPresetFiles::names();
+        refresh (true);
+    }
+
+    ~Page() override { timer.reset(); }
+
+    void startTimer() { timer.emplace ([this] { refresh (false); }, 30); }
+    void stopTimer() { timer.reset(); }
+
+    Link link (const char* pid) { return Link { plugin, *plugin.params.find (pid) }; }
+
+    // ---------------------------------------------------------------- layout (the same as the JUCE panel, 0.33.1)
+    void buildModules()
+    {
+        using namespace mug;
+        modules = {
+            { "CONTROLLERS", 4, 3,
+              { { id::volume, "VOLUME" }, { id::glide, "GLIDE" }, { id::bendRange, "BEND RANGE" }, { id::voiceMode, "VOICE MODE" },
+                { id::lfoRate, "LFO 1 RATE" }, { id::lfoShape, "LFO 1 WAVE" }, { id::lfo2Rate, "LFO 2 RATE" }, { id::lfo2Shape, "LFO 2 WAVE" },
+                { id::lfoPitch, "MOD PITCH" }, { id::lfoFilter, "MOD FILTER" }, { id::lfoAmp, "MOD AMP" }, { id::lfoDelay, "LFO 1 DELAY" } },
+              { "", "LFOS", "LFO 1 MODULATION" } },
+            { "OSCILLATOR BANK", 6, 3,
+              { { id::osc1Range, "RANGE" }, { id::pitchEnv, "ENV > PITCH" }, { id::osc1Wave, "WAVEFORM" }, { id::osc1Pw, "PW" }, { id::osc1Spread, "SPREAD" }, { id::osc1Phase, "PHASE" },
+                { id::osc2Range, "RANGE" }, { id::osc2Detune, "DETUNE" },  { id::osc2Wave, "WAVEFORM" }, { id::osc2Pw, "PW" }, { id::osc2Spread, "SPREAD" }, { id::osc2Phase, "PHASE" },
+                { id::osc3Range, "RANGE" }, { id::osc3Detune, "DETUNE" },  { id::osc3Wave, "WAVEFORM" }, { id::osc3Pw, "PW" }, { id::osc3Spread, "SPREAD" }, { id::osc3Phase, "PHASE" } },
+              { "OSCILLATOR 1", "OSCILLATOR 2", "OSCILLATOR 3" } },
+            { "MIXER", 2, 3,
+              { { id::mixOsc1, "OSC 1" }, { id::mixNoise, "NOISE" }, { id::mixOsc2, "OSC 2" }, { id::drive, "DRIVE" },
+                { id::mixOsc3, "OSC 3" }, { id::hpCutoff, "HI-PASS" } },
+              {} },
+            { "MODIFIERS", 5, 3,
+              { { id::cutoff, "CUTOFF" }, { id::emphasis, "EMPHASIS" }, { id::contour, "CONTOUR AMT" }, { id::keyTrack, "KBD TRACK" },
+                { id::envPw, "ENV > PW" } },
+              { "FILTER" } },
+        };
+
+        int natural = gap * ((int) modules.size() - 1);
+        for (auto& m : modules)
+            natural += pad * 2 + m.cols * cellW;
+        constexpr int slotW = 26, scopeW = 136, stereoCols = 9;
+        constexpr int touchW = pad * 2 + 10 * slotW + 8;
+        int stereoW = pad + stereoCols * cellW + 16 + scopeW + 16 + 206 + pad;
+        stereoW = std::max (stereoW, natural - gap - touchW);
+        const int rowW = stereoW + gap + touchW;
+        const int extra = std::max (0, rowW - natural);
+
+        int x = cheekW + margin;
+        const int y = headerH;
+        for (size_t i = 0; i < modules.size(); ++i)
+        {
+            auto& m = modules[i];
+            const int share = extra / (int) modules.size() + (i + 1 == modules.size() ? extra % (int) modules.size() : 0);
+            m.inset = share / 2;
+            m.bounds = rect ((float) x, (float) y, (float) (pad * 2 + m.cols * cellW + share), (float) (titleH + m.rows * cellH + 8));
+            x = (int) m.bounds.right() + gap;
+        }
+        const int left = cheekW + margin;
+
+        for (auto& m : modules)
+        {
+            const float x0 = m.bounds.x + (float) (pad + m.inset), top = m.bounds.y;
+            if (m.title == "OSCILLATOR BANK")
+                for (int r = 0; r < 3; ++r)
+                {
+                    stackSwitchAreas[(size_t) r] = rect (x0 + 76, top + titleH + (float) (r * cellH), 68, 13);
+                    m.captions.push_back ({ "STACK", rect (x0 + 76 + 74, top + titleH + (float) (r * cellH) + 1, 40, 11) });
+                    m.captions.push_back ({ "STEREO", rect (x0 + 4 * cellW + 8, top + titleH + (float) (r * cellH) + 1, 44, 11) });
+                    stereoBarAreas[(size_t) r] = rect (x0 + 4 * cellW + 54, top + titleH + (float) (r * cellH), (float) (2 * cellW - 62), 13);
+                }
+            if (m.title == "MODIFIERS")
+            {
+                m.gridRows = 1;
+                slopeSwitchArea = rect (x0 + 40, top + titleH, 117, 13);
+                const char* names[] { "A", "D", "S", "R" };
+                const char* filterIds[] { id::fAttack, id::fDecay, id::fSustain, id::fRelease };
+                const char* ampIds[]    { id::aAttack, id::aDecay, id::aSustain, id::aRelease };
+                const int bankW = m.cols * cellW / 2, sw = bankW / 4;
+                const float sy = top + titleH + cellH + 16;
+                for (int b = 0; b < 2; ++b)
+                {
+                    const float gx = x0 + (float) (b * bankW);
+                    m.captions.push_back ({ b == 0 ? "FILTER CONTOUR" : "LOUDNESS CONTOUR", rect (gx + (b == 0 ? 0 : 6), top + titleH + cellH + 1, (float) bankW, 11) });
+                    for (int i = 0; i < 4; ++i)
+                        m.slots.push_back ({ b == 0 ? filterIds[i] : ampIds[i], names[i], rect (gx + (float) (i * sw), sy, (float) sw, 92) });
+                    (b == 0 ? filterEnvArea : ampEnvArea) = rect (gx + 4, sy + 108, (float) (bankW - 8), 62);
+                }
+                m.separators.push_back (rect (x0 + (float) bankW, top + titleH + cellH + 4, 1, (float) (2 * cellH - 4)));
+            }
+        }
+
+        Module st { "STEREO FIELD", stereoCols, 2,
+            { { id::stLink, "LINK L/R" }, { id::stFreePhase, "FREE PHASE" }, { id::stDetune, "DETUNE" },
+              { id::stFilter, "FILTER" }, { id::stLfoPhase, "LFO PHASE" }, { id::stLfoRate, "LFO RATE" },
+              { id::stEnv, "ENV OFFSET" }, { id::stDrift, "DRIFT" }, { id::stPw, "PW L/R" },
+              { id::stPing, "NOTE PING" }, { id::stWidth, "WIDTH" }, { id::chorus, "CHORUS" },
+              { id::dlyTime, "DELAY TIME" }, { id::dlyFeedback, "FEEDBACK" }, { id::dlyMix, "DELAY MIX" },
+              { id::revTime, "REVERB TIME" }, { id::revMix, "REVERB MIX" }, { nullptr, "" } },
+            { "CHAIN SPREAD   L  <>  R", "SPACE" }, true };
+        st.bounds = rect ((float) left, modules.front().bounds.bottom() + 12, (float) stereoW, (float) (titleH + 2 * cellH + 8));
+        const float gridRight = st.bounds.x + pad + st.cols * cellW;
+        scopeArea = rect (gridRight + 16, st.bounds.y + titleH + 2, (float) scopeW, (float) (2 * cellH - 4));
+        monitorArea = rect (scopeArea.right() + 16, scopeArea.y, st.bounds.right() - pad - (scopeArea.right() + 16), scopeArea.h);
+        helpButtonArea = rect (st.bounds.right() - 32, st.bounds.y + 5, 18, 18);
+
+        Module touch { "TOUCH", 0, 1 };
+        touch.width = touchW;
+        touch.gridRows = 0;
+        constexpr int touchH = titleH + 12 + 70 + 14 + 4;
+        touch.bounds = rect (st.bounds.right() + gap, st.bounds.y, (float) touchW, (float) touchH);
+        {
+            const float x0 = touch.bounds.x + pad, top = touch.bounds.y;
+            const float y0 = top + titleH, sy = y0 + 12, sh = 70, px = x0 + 3 * slotW + 8;
+            const std::pair<const char*, const char*> vel[] { { id::velAmp, "LOUD" }, { id::velFilterEnv, "F.ENV" }, { id::velAttack, "ATK" } };
+            const std::pair<const char*, const char*> at[]  { { id::atFilter, "FILT" }, { id::atVibrato, "VIB" }, { id::atPitch, "PITCH" },
+                                                              { id::atAmp, "LOUD" }, { id::atDrive, "DRIVE" }, { id::atSpread, "L/R" }, { id::atPw, "PW" } };
+            for (int i = 0; i < 3; ++i)
+                touch.slots.push_back ({ vel[i].first, vel[i].second, rect (x0 + (float) (i * slotW), sy, (float) slotW, sh) });
+            for (int i = 0; i < 7; ++i)
+                touch.slots.push_back ({ at[i].first, at[i].second, rect (px + (float) (i * slotW), sy, (float) slotW, sh) });
+            touch.captions.push_back ({ "VELOCITY >", rect (x0, y0 + 1, (float) (3 * slotW + 4), 11) });
+            touch.captions.push_back ({ "PRESSURE >", rect (px, y0 + 1, 100, 11) });
+            touch.separators.push_back (rect (px - 5, y0 + 2, 1, (float) (touchH - titleH - 8)));
+        }
+        Module perf { "PERFORMANCE", 0, 1 };
+        perf.width = touchW;
+        perf.gridRows = 0;
+        perf.bounds = rect (touch.bounds.x, touch.bounds.bottom() + gap, (float) touchW, st.bounds.bottom() - touch.bounds.bottom() - gap);
+        performanceArea = rect (perf.bounds.x + pad, perf.bounds.y + titleH - 2, (float) (touchW - 2 * pad), perf.bounds.h - titleH - 2);
+        modules.push_back (std::move (st));
+        modules.push_back (std::move (touch));
+        modules.push_back (std::move (perf));
+
+        float w = 0, h = 0;
+        for (auto& m : modules) { w = std::max (w, m.bounds.right()); h = std::max (h, m.bounds.bottom()); }
+        width = (int) w + margin + cheekW;
+        height = (int) h + 14;
+    }
+
+    void createControls()
+    {
+        using namespace mug;
+        auto bubble = [this] (const std::string& t, Rect r) { bubbleText = t; bubbleArea = r; root.repaint(); };
+        auto noBubble = [this] { bubbleText.clear(); root.repaint(); };
+        for (auto& m : modules)
+        {
+            for (int i = 0; i < (int) m.cells.size(); ++i)
+            {
+                const auto& cell = m.cells[(size_t) i];
+                if (cell.paramId == nullptr)
+                    continue;
+                const auto cellBox = rect (m.bounds.x + (float) (pad + m.inset + (i % m.cols) * cellW),
+                                           m.bounds.y + (float) (titleH + (i / m.cols) * cellH), (float) cellW, (float) cellH);
+                const ParamSpec* spec = nullptr;
+                for (const auto& s : parameterSpecs()) if (std::string_view (s.id) == cell.paramId) spec = &s;
+                std::unique_ptr<Synced> c;
+                if (spec->kind == ParamSpec::Kind::toggle)
+                {
+                    const bool link = std::string_view (cell.paramId) == id::stLink;
+                    auto r = std::make_unique<Rocker> (Page::link (cell.paramId), m.stereo ? (link ? colour::teal : colour::orange) : colour::amber);
+                    r->setBounds (rect (cellBox.x + cellBox.w * 0.5f - 16, cellBox.y + 18, 32, 48));
+                    sliderLabels.push_back ({ rect (cellBox.x, cellBox.y + 73, cellBox.w, 12), cell.label });
+                    c = std::move (r);
+                }
+                else
+                {
+                    const std::string_view pid (cell.paramId);
+                    const bool bipolar = pid == id::osc2Detune || pid == id::osc3Detune || pid == id::envPw || pid == id::stLfoRate || pid == id::atFilter;
+                    const bool isChoice = spec->kind == ParamSpec::Kind::choice;
+                    auto k = std::make_unique<Knob> (Page::link (cell.paramId), cell.label, m.stereo, isChoice ? (int) spec->choices.size() : 0,
+                                                     bipolar, isChoice || pid == id::bendRange);
+                    k->setBounds (cellBox);
+                    k->showBubble = bubble;
+                    k->hideBubble = noBubble;
+                    if (pid == id::lfoPitch) modPitchKnob = k.get();
+                    c = std::move (k);
+                }
+                byId.push_back ({ cell.paramId, c.get() });
+                root.addAndMakeVisible (*c);
+                controls.push_back (std::move (c));
+            }
+            for (const auto& slot : m.slots)
+            {
+                const std::string_view pid (slot.paramId);
+                auto s = std::make_unique<VSlider> (Page::link (slot.paramId), pid == id::atFilter || pid == id::atPitch || pid == id::atPw);
+                s->setBounds (slot.bounds);
+                s->showBubble = bubble;
+                s->hideBubble = noBubble;
+                sliderLabels.push_back ({ rect (slot.bounds.x - 6, slot.bounds.bottom() + 3, slot.bounds.w + 12, 11), std::string ("~") + slot.label });
+                byId.push_back ({ slot.paramId, s.get() });
+                root.addAndMakeVisible (*s);
+                controls.push_back (std::move (s));
+            }
+        }
+
+        auto sw = std::make_unique<SegmentSwitch> (link (id::fSlope), std::vector<std::string> { "24 dB", "12 dB", "VINT" });
+        sw->setBounds (slopeSwitchArea);
+        slopeSwitch = sw.get();
+        byId.push_back ({ id::fSlope, sw.get() });
+        root.addAndMakeVisible (*sw);
+        controls.push_back (std::move (sw));
+        const char* stackIds[] { id::osc1Stack, id::osc2Stack, id::osc3Stack };
+        const char* stereoIds[] { id::osc1Stereo, id::osc2Stereo, id::osc3Stereo };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto st = std::make_unique<SegmentSwitch> (link (stackIds[i]), std::vector<std::string> { "1", "2", "3", "4" });
+            st->setBounds (stackSwitchAreas[(size_t) i]);
+            stackSwitches[(size_t) i] = st.get();
+            byId.push_back ({ stackIds[i], st.get() });
+            root.addAndMakeVisible (*st);
+            controls.push_back (std::move (st));
+            auto bar = std::make_unique<StereoBar> (link (stereoIds[i]));
+            bar->setBounds (stereoBarAreas[(size_t) i]);
+            stereoBars[(size_t) i] = bar.get();
+            byId.push_back ({ stereoIds[i], bar.get() });
+            root.addAndMakeVisible (*bar);
+            controls.push_back (std::move (bar));
+        }
+    }
+
+    Synced* findControl (const char* pid) const
+    {
+        for (auto& [id, c] : byId) if (id == pid) return c;
+        return nullptr;
+    }
+
+    // ---------------------------------------------------------------- painting
+    void paintModule (ui::Graphics& g, const Module& m)
+    {
+        const auto r = m.bounds;
+        g.setColour (m.stereo ? colour::stereoBg : colour::module);
+        g.fillRoundedRect (r, 5);
+        g.setColour (m.stereo ? colour::stereoEdge : colour::moduleEdge);
+        g.drawRoundedRect (reduced (r, 0.5f), 5, 1);
+
+        const auto title = rect (r.x, r.y, r.w, (float) titleH);
+        g.setColour (m.stereo ? colour::teal : colour::cream);
+        g.setFont (uiFont (12.5f, true));
+        g.drawText (m.title, title, ui::Justification::Centred);
+        const float tw = g.measureText (m.title) + 20, cy = title.y + title.h * 0.5f, cx = title.x + title.w * 0.5f;
+        g.setColour ((m.stereo ? colour::teal : colour::cream).withAlpha (0.35f));
+        g.drawLine ({ r.x + 10, cy }, { cx - tw * 0.5f, cy }, 1);
+        g.drawLine ({ cx + tw * 0.5f, cy }, { r.right() - (m.stereo ? 42.0f : 10.0f), cy }, 1);
+
+        const int gridRows = m.gridRows < 0 ? m.rows : m.gridRows;
+        for (int row = 0; row < m.rows; ++row)
+        {
+            const float rowY = r.y + (float) (titleH + row * cellH);
+            if (row > 0 && (row < gridRows || (row == gridRows && ! m.slots.empty())))
+            {
+                g.setColour ((m.stereo ? colour::stereoEdge : colour::moduleEdge).withAlpha (0.8f));
+                g.drawLine ({ r.x + 8, rowY }, { m.stereo ? scopeArea.x - 12 : r.right() - 8, rowY }, 1);
+            }
+            if (row < (int) m.rowCaptions.size() && ! m.rowCaptions[(size_t) row].empty())
+            {
+                g.setColour ((m.stereo ? colour::orange : colour::amber).withAlpha (0.9f));
+                g.setFont (uiFont (8.5f, true));
+                g.drawText (m.rowCaptions[(size_t) row], rect (r.x + (float) (pad + m.inset), rowY + 1, 300, 11));
+            }
+        }
+        for (const auto& [text, area] : m.captions)
+        {
+            g.setColour (colour::amber.withAlpha (0.9f));
+            g.setFont (uiFont (8.5f, true));
+            g.drawText (text, area);
+        }
+        for (const auto& line : m.separators)
+        {
+            g.setColour (colour::moduleEdge.withAlpha (0.8f));
+            g.fillRect (line);
+        }
+    }
+
+    void paintPanel (ui::Graphics& g)
+    {
+        const auto bounds = rect (0, 0, (float) width, (float) height);
+        g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff1b1a18), 0, colour::panel, bounds.h));
+        g.fillRect (bounds);
+        g.clearGradient();
+        root.leftCheek.paint (g);
+        root.rightCheek.paint (g);
+
+        const auto header = rect ((float) (cheekW + margin), 0, bounds.w - 2.0f * (cheekW + margin), (float) headerH);
+        g.setColour (colour::cream);
+        g.setFont (serifFont (30.0f, true));
+        g.drawText ("Mug", rect (header.x, header.y + 4, header.w, header.h - 4));
+        const float logoW = g.measureText ("Mug");
+        g.setFont (uiFont (13.0f, true));
+        g.drawText ("S Y N T H", rect (header.x + logoW + 6, header.y + 10, header.w - logoW - 6, header.h - 10));
+        g.setColour (colour::amber);
+        g.setFont (uiFont (9.5f, true));
+        g.drawText ("PRESET", presetLabelArea, ui::Justification::Right);
+        g.setColour (colour::cream);
+        g.setFont (serifFont (24.0f, false));
+        g.drawText ("NY", rect (header.x, header.y + 4, header.w, header.h - 4), ui::Justification::Right);
+
+        for (auto& m : modules)
+            paintModule (g, m);
+
+        for (auto& [area, text] : sliderLabels)
+        {
+            const bool slider = ! text.empty() && text[0] == '~';
+            g.setColour (colour::cream);
+            g.setFont (uiFont (slider ? 7.5f : 9.5f, true));
+            g.drawText (slider ? text.substr (1) : text, area, ui::Justification::Centred);
+        }
+    }
+
+    void paintBubble (ui::Graphics& g)
+    {
+        if (bubbleText.empty())
+            return;
+        g.setColour (Color::fromARGB (0xf0101010));
+        g.fillRoundedRect (bubbleArea, 4);
+        g.setColour (colour::amber);
+        g.drawRoundedRect (bubbleArea, 4, 1);
+        g.setColour (colour::cream);
+        g.setFont (uiFont (11.0f));
+        g.drawText (bubbleText, bubbleArea, ui::Justification::Centred);
+    }
+
+    // ---------------------------------------------------------------- the timer: displays, indicators, preset box
+    void refresh (bool force)
+    {
+        for (auto& c : controls) c->sync();
+        if (wheels.refresh() || force) updateWheelArc();
+        filterEnvView.refresh();
+        ampEnvView.refresh();
+        voiceMonitor.refresh();
+        scope.refresh();
+        updatePressureIndicators();
+        if (modPanel->isVisible() || force) modPanel->refresh (force);
+        if (force || ++ticks % 8 == 0)   // ~4 Hz
+        {
+            updateStereoBars();
+            if (ticks % 64 == 0 && dialogKind == Dialog::none && UserPresetFiles::names() != userPresetNames)   // every ~2 s
+                userPresetNames = UserPresetFiles::names();
+            presetBox.setText (presetName());
+            updateSaveButton();
+            const int n = modPanel->activeRoutes();
+            modButton.setText (n > 0 ? "MOD MATRIX  " + std::to_string (n) : std::string ("MOD MATRIX"));
+        }
+    }
+
+    void updateWheelArc()
+    {
+        if (modPitchKnob == nullptr) return;
+        const float wheel = wheels.mod;
+        const float vib = plugin.params.find (mug::id::wheelVib)->getValue() * plugin.params.find (mug::mod::depthId (mug::mod::wheel))->getValue();
+        auto& p = modPitchKnob->link.param;
+        const float target = std::min (p.maxValue(), p.getValue() + wheel * vib);
+        const float to = wheel > 0.001f ? p.toNormalized (target) : -1.0f;
+        if (to != modPitchKnob->wheelTo) { modPitchKnob->wheelTo = to; modPitchKnob->updateArcs(); modPitchKnob->repaint(); }
+    }
+
+    void updateStereoBars()
+    {
+        auto value = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
+        const bool linked = value (mug::id::stLink) > 0.5f;
+        const char* stackIds[]  { mug::id::osc1Stack, mug::id::osc2Stack, mug::id::osc3Stack };
+        const char* spreadIds[] { mug::id::osc1Spread, mug::id::osc2Spread, mug::id::osc3Spread };
+        for (int i = 0; i < 3; ++i)
+            stereoBars[(size_t) i]->setActive (! linked && value (stackIds[i]) > 0.5f && value (spreadIds[i]) > 0.0f);
+    }
+
+    // Which knob each PRESSURE amount moves, and by how much per key (the voice's own maths): CUTOFF x 2^(FILT x 3 oct x p),
+    // DRIVE + p, VOLUME + 6 dB, stereo DETUNE + 30 ct and FILTER + 12 st (not with LINK), each Pulse oscillator's PW + 40 points.
+    void updatePressureIndicators()
+    {
+        using namespace mug;
+        auto amount = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
+        std::vector<float> keys;
+        const auto& vm = plugin.getEngine().voiceMonitor;
+        for (int i = 0; i < Engine::numVoices; ++i)
+        {
+            const float pr = vm.pressure[i].load (std::memory_order_relaxed);
+            if (vm.state[i].load (std::memory_order_relaxed) == 1 && pr > 0.01f) keys.push_back (pr);
+        }
+        float strongest = 0.0f;
+        for (float k : keys) strongest = std::max (strongest, k);
+
+        auto setDots = [&] (const char* targetId, float sensitivity, const std::function<double (double, float)>& moved)
+        {
+            auto* k = dynamic_cast<Knob*> (findControl (targetId));
+            if (k == nullptr) return;
+            std::vector<float> dots;
+            auto& p = k->link.param;
+            if (std::abs (sensitivity) > 0.001f)
+                for (float pr : keys)
+                    dots.push_back (p.toNormalized ((float) std::clamp (moved (p.getValue(), pr), (double) p.minValue(), (double) p.maxValue())));
+            const float halo = dots.empty() ? 0.0f : strongest;
+            if (dots != k->dots || std::abs (halo - k->halo) > 0.01f) { k->dots = dots; k->halo = halo; k->updateArcs(); k->repaint(); }
+        };
+        const float pressDepth = amount (mod::depthId (mod::press));
+        const float atFilter = amount (id::atFilter) * pressDepth, atDrive = amount (id::atDrive) * pressDepth, atAmp = amount (id::atAmp) * pressDepth;
+        const float atSpread = amount (id::stLink) > 0.5f ? 0.0f : amount (id::atSpread) * pressDepth;
+        setDots (id::cutoff,   atFilter, [&] (double b, float p) { return b * std::exp2 (atFilter * 3.0 * p); });
+        setDots (id::drive,    atDrive,  [&] (double b, float p) { return b + atDrive * p; });
+        setDots (id::volume,   atAmp,    [&] (double b, float p) { return b + 6.0 * atAmp * p; });
+        setDots (id::stDetune, atSpread, [&] (double b, float p) { return b + 30.0 * atSpread * p; });
+        setDots (id::stFilter, atSpread, [&] (double b, float p) { return b + 12.0 * atSpread * p; });
+        const float atPw = amount (id::atPw) * pressDepth;
+        const char* waveIds[] { id::osc1Wave, id::osc2Wave, id::osc3Wave };
+        const char* pwIds[]   { id::osc1Pw, id::osc2Pw, id::osc3Pw };
+        for (int i = 0; i < 3; ++i)
+            setDots (pwIds[i], std::lround (amount (waveIds[i])) == 3 ? atPw : 0.0f, [&] (double b, float p) { return b + 40.0 * atPw * p; });
+
+        for (const char* pid : { id::atFilter, id::atVibrato, id::atPitch, id::atAmp, id::atDrive, id::atSpread, id::atPw })
+            if (auto* s = dynamic_cast<VSlider*> (findControl (pid)))
+            {
+                const float used = pid == id::atSpread ? atSpread : amount (pid);
+                const float glow = std::abs (used) > 0.001f ? strongest : 0.0f;
+                if (std::abs (s->glow - glow) > 0.003f) { s->glow = glow; s->repaint(); }
+            }
+    }
+
+    // ---------------------------------------------------------------- presets
+    int wantedItemId() const
+    {
+        const auto& user = plugin.currentUserPreset();
+        for (size_t i = 0; i < userPresetNames.size(); ++i)
+            if (userPresetNames[i] == user) return userIdBase + (int) i;
+        return plugin.currentProgram() + 1;
+    }
+
+    std::string presetName() const
+    {
+        const int id = wantedItemId();
+        if (id >= userIdBase) return userPresetNames[(size_t) (id - userIdBase)];
+        const auto& presets = factoryPresets();
+        return id >= 1 && id <= (int) presets.size() ? presets[(size_t) id - 1].name : std::string();
+    }
+
+    std::vector<MenuEntry> menuEntries() const
+    {
+        std::vector<MenuEntry> out;
+        const auto& presets = factoryPresets();
+        const int selected = wantedItemId();
+        for (const auto& category : presetCategories())
+        {
+            MenuEntry e { category };
+            for (int i : presetMenuOrder (category))
+            {
+                const bool t = i + 1 == selected;
+                e.items.push_back ({ presets[(size_t) i].name, t });
+                e.ticked |= t;
+            }
+            if (! e.items.empty()) out.push_back (std::move (e));
+        }
+        MenuEntry user { "User" };
+        for (size_t i = 0; i < userPresetNames.size(); ++i)
+        {
+            const bool t = userIdBase + (int) i == selected;
+            user.items.push_back ({ userPresetNames[i], t });
+            user.ticked |= t;
+        }
+        out.push_back (std::move (user));
+        return out;
+    }
+
+    bool openMenu()
+    {
+        userPresetNames = UserPresetFiles::names();
+        menu = ui::PopupMenu();
+        const auto& presets = factoryPresets();
+        const int selected = wantedItemId();
+        for (const auto& category : presetCategories())
+        {
+            ui::PopupMenu sub;
+            bool holds = false;
+            for (int i : presetMenuOrder (category))
+            {
+                sub.addItem (i + 1, presets[(size_t) i].name, true, i + 1 == selected);
+                holds |= i + 1 == selected;
+            }
+            if (sub.isEmpty()) continue;
+            auto& item = menu.addSubMenu (category, std::move (sub));
+            item.ticked = holds;   // the current category is ticked
+        }
+        ui::PopupMenu user;
+        bool holdsUser = false;
+        for (size_t i = 0; i < userPresetNames.size(); ++i)
+        {
+            user.addItem (userIdBase + (int) i, userPresetNames[i], true, userIdBase + (int) i == selected);
+            holdsUser |= userIdBase + (int) i == selected;
+        }
+        if (userPresetNames.empty())
+            user.addItem (-1000, "(none yet: SAVE AS adds one)", false);
+        menu.addSubMenu ("User", std::move (user)).ticked = holdsUser;
+        menu.onResult = [this] (int id) { if (id > 0) chooseImpl (id); };
+        ui::PopupMenu::Options options;
+        options.minimumWidth = presetBox.getWidth();
+        options.style.background = Color::fromARGB (0xff1a1917);
+        options.style.text = colour::cream;
+        options.style.highlight = colour::amber.withAlpha (0.8f);
+        options.style.highlightedText = Color::black();
+        options.style.tick = colour::amber;
+        options.style.headerText = colour::amber;
+        options.style.outline = colour::amber.withAlpha (0.6f);
+        options.style.font = uiFont (13.0f);
+        return menu.showAt (root, presetBox.getBounds(), options);
+    }
+
+    // Always loads, even the preset already chosen (choosing it again undoes your changes).
+    void chooseImpl (int id)
+    {
+        if (id >= userIdBase && id - userIdBase < (int) userPresetNames.size())
+        {
+            if (! plugin.loadUserPreset (userPresetNames[(size_t) (id - userIdBase)]))
+                userPresetNames = UserPresetFiles::names();   // its file is gone
+        }
+        else if (id >= 1 && id <= plugin.numPrograms())
+        {
+            plugin.setCurrentProgram (id - 1);
+            plugin.notifyHostParameterValuesChanged();
+        }
+        refresh (true);
+    }
+
+    void updateSaveButton()
+    {
+        saveButton.setText (plugin.currentUserPreset().empty() ? "SAVE AS" : "SAVE");
+        saveButton.setEnabled (dialogKind == Dialog::none && plugin.isModifiedSincePresetLoad());
+    }
+
+    void showMatrix (bool shown)
+    {
+        if (shown) { modPanel->refresh (true); modPanel->setVisible (true); modPanel->toFront(); modPanel->grabKeyboardFocus(); }
+        else modPanel->setVisible (false);
+    }
+
+    // ---------------------------------------------------------------- SAVE / SAVE AS
+    void openDialogLayer (Dialog kind, std::string title, std::string message, std::vector<std::pair<std::string, int>> buttons,
+                          std::optional<std::string> field, std::function<void (int, const std::string&)> done)
+    {
+        dialogKind = kind;
+        updateSaveButton();
+        dialog.open (std::move (title), std::move (message), std::move (buttons), std::move (field),
+                     [this, done] (int r, const std::string& text)
+                     {
+                         dialogKind = Dialog::none;
+                         done (r, text);
+                         updateSaveButton();
+                     });
+    }
+
+    void savePressedImpl()
+    {
+        const auto user = plugin.currentUserPreset();
+        if (! user.empty())
+        {
+            openDialogLayer (Dialog::overwrite, "Save preset", "Overwrite the User preset \"" + user + "\" with the current settings?",
+                             { { "Overwrite", 1 }, { "Save As New...", 2 }, { "Cancel", 0 } }, std::nullopt,
+                             [this] (int r, const std::string&) { overwriteChosenImpl (r); });
+            return;
+        }
+        nameChosenImpl (-1, factoryPresets()[(size_t) plugin.currentProgram()].name);   // -1 = ask
+    }
+
+    void overwriteChosenImpl (int result)
+    {
+        const auto user = plugin.currentUserPreset();
+        if (result == 1) saveAsNamed (user);
+        else if (result == 2) nameChosenImpl (-1, user + " 2");
+    }
+
+    // result -1: open the name dialog with this suggestion; 1: the user chose this name; 0: cancel.
+    void nameChosenImpl (int result, const std::string& name)
+    {
+        if (result == -1)
+        {
+            openDialogLayer (Dialog::name, "Save As User preset", "A name for the new preset (it goes into the User category):",
+                             { { "Save", 1 }, { "Cancel", 0 } }, name,
+                             [this] (int r, const std::string& text) { nameChosenImpl (r, text); });
+            return;
+        }
+        const auto trimmed = UserPresetFiles::trimmed (name);
+        if (result != 1 || trimmed.empty())
+            return;
+        if (UserPresetFiles::exists (trimmed))
+        {
+            openDialogLayer (Dialog::replace, "Save As User preset", "A User preset called \"" + trimmed + "\" already exists. Replace it?",
+                             { { "Replace", 1 }, { "Cancel", 0 } }, std::nullopt,
+                             [this, trimmed] (int r, const std::string&) { if (r == 1) saveAsNamed (trimmed); });
+            return;
+        }
+        saveAsNamed (trimmed);
+    }
+
+    void saveAsNamed (const std::string& name)
+    {
+        if (! plugin.saveUserPreset (name))
+        {
+            openDialogLayer (Dialog::error, "Save preset", "Could not write the preset file:\n" + UserPresetFiles::fileFor (name).string(),
+                             { { "OK", 0 } }, std::nullopt, [] (int, const std::string&) {});
+            return;
+        }
+        userPresetNames = UserPresetFiles::names();
+        refresh (true);
+    }
+
+    bool showsParameter (const std::string& pid) const
+    {
+        if (modPanel->hasParameter (pid)) return true;
+        for (auto& [id, c] : byId) if (id == pid && c->isVisible()) return true;
+        return false;
+    }
+};
+
+// ================================================================================================================
+MugEditorMS::MugEditorMS (MugSynthMS& p) : plugin (p) {}
+MugEditorMS::~MugEditorMS() = default;
+
+MugEditorMS::Page& MugEditorMS::ensurePage() const
+{
+    auto& self = const_cast<MugEditorMS&> (*this);
+    if (self.page == nullptr)
+    {
+        self.page = std::make_unique<Page> (plugin);
+        self.page->setBounds (rect (0, 0, (float) self.page->width, (float) self.page->height));
+        self.page->resized();
+    }
+    return *self.page;
+}
+
+eacp::Graphics::View& MugEditorMS::view() { return ensurePage(); }
+MakeASound::EditorSize MugEditorMS::initialSize() const { return { ensurePage().width, ensurePage().height }; }
+void MugEditorMS::onAttached() { ensurePage().refresh (true); ensurePage().startTimer(); }
+void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
+
+void MugEditorMS::tick() { ensurePage().refresh (true); }
+bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
+void MugEditorMS::showHelp (bool shown)
+{
+    auto& p = ensurePage();
+    if (shown) p.helpButton.onClick();
+    else p.helpOverlay.setVisible (false);
+}
+void MugEditorMS::showModMatrix (bool shown) { auto& p = ensurePage(); p.helpOverlay.setVisible (false); p.showMatrix (shown); }
+bool MugEditorMS::isHelpShown() const { return ensurePage().helpOverlay.isVisible(); }
+void MugEditorMS::showAbout (bool shown)
+{
+    auto& p = ensurePage();
+    if (shown) p.aboutButton.onClick();
+    else p.aboutOverlay.setVisible (false);
+}
+bool MugEditorMS::isAboutShown() const { return ensurePage().aboutOverlay.isVisible(); }
+int MugEditorMS::shapeBuildCount() { return shapeBuilds; }
+bool MugEditorMS::isModMatrixShown() const { return ensurePage().modPanel->isVisible(); }
+bool MugEditorMS::openPresetMenu() { return ensurePage().openMenu(); }
+bool MugEditorMS::isPresetMenuOpen() const { return ensurePage().menu.isShowing(); }
+void MugEditorMS::closePresetMenu() { ensurePage().menu.dismiss(); }
+void MugEditorMS::choose (int itemId) { auto& p = ensurePage(); if (p.menu.isShowing()) p.menu.dismiss(); p.chooseImpl (itemId); }
+std::string MugEditorMS::presetBoxText() const { return ensurePage().presetBox.text; }
+std::vector<MugEditorMS::MenuEntry> MugEditorMS::presetMenu() const { return ensurePage().menuEntries(); }
+std::string MugEditorMS::saveButtonText() const { return ensurePage().saveButton.text; }
+bool MugEditorMS::isSaveEnabled() const { return ensurePage().saveButton.enabled; }
+void MugEditorMS::savePressed() { ensurePage().savePressedImpl(); }
+MugEditorMS::Dialog MugEditorMS::openDialog() const { return ensurePage().dialogKind; }
+std::string MugEditorMS::dialogNameText() const { return ensurePage().dialog.fieldText(); }
+void MugEditorMS::overwriteChosen (int result) { auto& p = ensurePage(); p.dialog.finish (-99); p.overwriteChosenImpl (result); }
+void MugEditorMS::nameChosen (int result, const std::string& name) { auto& p = ensurePage(); p.dialog.finish (-99); p.nameChosenImpl (result, name); }
+void MugEditorMS::replaceChosen (int result, const std::string& name)
+{
+    auto& p = ensurePage();
+    p.dialog.finish (-99);
+    if (result == 1) p.saveAsNamed (UserPresetFiles::trimmed (name));
+}
+
+std::vector<unsigned char> MugEditorMS::snapshotPNG (float scale)
+{
+    auto& p = ensurePage();
+    const auto image = p.renderToImage (scale);
+    if (! image.isValid())
+        return {};
+    const auto png = image.toPng();
+    return { png.begin(), png.end() };
+}
+
+} // namespace mug::ms
+
+namespace mug::ms
+{
+std::vector<std::pair<int, int>> MugEditorMS::voiceMonitorColumns() const
+{
+    std::vector<std::pair<int, int>> r;
+    for (const auto& c : ensurePage().voiceMonitor.columns())
+        r.push_back ({ c.note, c.state });
+    return r;
+}
+} // namespace mug::ms

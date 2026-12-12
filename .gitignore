@@ -9,6 +9,7 @@
 # Apps
 !/Wuv/
 !/Chop/
+!/Mug Synth/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
 !/Libs/
@@ -32,3 +33,4 @@ build/
 /Chop/JUCE/
 /Chop/docs/Jung prompt*
 /Chop/Tools/deploy_web.sh
+/Mug Synth/Tools/deploy_web.sh

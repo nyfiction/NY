@@ -1,0 +1,159 @@
+// User presets without JUCE (1.4.0): the same files as before, so presets saved by any Mug version load in every
+// other one.
+//
+//   ~/Library/Application Support/NY/Mug Synth/User Presets/<name>.mugpreset
+//
+//   <MugUserPreset name="My Brass"><MugSynth><PARAM id="cutoff" value="1234.5"/> ... </MugSynth></MugUserPreset>
+//
+// Reading uses makeasound's reader of that XML (Compat::parseJuceXml); writing is a few lines of our own.
+
+#pragma once
+
+#include <MakeASound/Plugin/MakeASoundPlugin.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace mug::ms
+{
+namespace fs = std::filesystem;
+
+struct UserPresetFiles
+{
+    // The test tool points this at a scratch folder so it never touches the real presets.
+    static fs::path& folderOverride() { static fs::path p; return p; }
+
+    static fs::path folder()
+    {
+        if (! folderOverride().empty())
+            return folderOverride();
+        const char* home = std::getenv ("HOME");
+        return fs::path (home != nullptr ? home : "") / "Library/Application Support/NY/Mug Synth/User Presets";
+    }
+
+    static std::string trimmed (const std::string& s)
+    {
+        const auto a = s.find_first_not_of (" \t\r\n"), b = s.find_last_not_of (" \t\r\n");
+        return a == std::string::npos ? std::string() : s.substr (a, b - a + 1);
+    }
+
+    // A name made safe as a file name: characters a file system may refuse become nothing.
+    static std::string fileNameFor (const std::string& name)
+    {
+        std::string out;
+        for (char c : trimmed (name))
+            if (std::string_view ("\"#@,;:<>*^|?\\/").find (c) == std::string_view::npos && (unsigned char) c >= 32)
+                out += c;
+        if (out.size() > 128) out.resize (128);
+        return trimmed (out);
+    }
+
+    static fs::path fileFor (const std::string& name) { return folder() / (fileNameFor (name) + ".mugpreset"); }
+
+    static std::optional<std::string> readFile (const fs::path& p)
+    {
+        std::ifstream in (p, std::ios::binary);
+        if (! in) return std::nullopt;
+        std::ostringstream s;
+        s << in.rdbuf();
+        return s.str();
+    }
+
+    // The preset's root element, if the file is one.
+    static std::optional<MakeASound::Compat::JuceTree> parse (const fs::path& p)
+    {
+        const auto text = readFile (p);
+        if (! text) return std::nullopt;
+        auto tree = MakeASound::Compat::parseJuceXml (*text);
+        if (! tree || tree->type != "MugUserPreset") return std::nullopt;
+        return tree;
+    }
+
+    // Display names, sorted alphabetically (case-insensitive).
+    static std::vector<std::string> names()
+    {
+        std::vector<std::string> result;
+        std::error_code ec;
+        for (const auto& entry : fs::directory_iterator (folder(), ec))
+        {
+            if (! entry.is_regular_file() || entry.path().extension() != ".mugpreset")
+                continue;
+            if (const auto tree = parse (entry.path()))
+            {
+                const auto* n = tree->property ("name");
+                const std::string name = n != nullptr ? *n : entry.path().stem().string();
+                if (std::find (result.begin(), result.end(), name) == result.end())
+                    result.push_back (name);
+            }
+        }
+        std::sort (result.begin(), result.end(), [] (const std::string& a, const std::string& b)
+        {
+            return std::lexicographical_compare (a.begin(), a.end(), b.begin(), b.end(),
+                                                 [] (char x, char y) { return std::tolower ((unsigned char) x) < std::tolower ((unsigned char) y); });
+        });
+        return result;
+    }
+
+    static bool exists (const std::string& name)
+    {
+        const auto all = names();
+        return std::find (all.begin(), all.end(), trimmed (name)) != all.end();
+    }
+
+    // The saved parameter tree (root "MugSynth"), if there is such a preset.
+    static std::optional<MakeASound::Compat::JuceTree> load (const std::string& name)
+    {
+        if (auto tree = parse (fileFor (name)))
+            if (const auto* state = tree->child ("MugSynth"))
+                return *state;
+        return std::nullopt;
+    }
+
+    static std::string escaped (const std::string& s)
+    {
+        std::string out;
+        for (char c : s)
+            switch (c)
+            {
+                case '&':  out += "&amp;";  break;
+                case '<':  out += "&lt;";   break;
+                case '>':  out += "&gt;";   break;
+                case '"':  out += "&quot;"; break;
+                case '\'': out += "&apos;"; break;
+                default:   out += c;
+            }
+        return out;
+    }
+
+    // Writes a preset: `values` are (parameter id, plain value) in parameter order.
+    static bool save (const std::string& name, const std::vector<std::pair<std::string, float>>& values)
+    {
+        const auto n = trimmed (name);
+        if (n.empty() || fileNameFor (n).empty())
+            return false;
+        std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n<MugUserPreset name=\"" + escaped (n) + "\">\n  <MugSynth>\n";
+        char buf[64];
+        for (const auto& [pid, v] : values)
+        {
+            std::snprintf (buf, sizeof (buf), "%.9g", (double) v);
+            xml += "    <PARAM id=\"" + escaped (pid) + "\" value=\"" + buf + "\"/>\n";
+        }
+        xml += "  </MugSynth>\n</MugUserPreset>\n";
+        std::error_code ec;
+        fs::create_directories (folder(), ec);
+        std::ofstream out (fileFor (n), std::ios::binary | std::ios::trunc);
+        if (! out) return false;
+        out << xml;
+        return (bool) out;
+    }
+};
+} // namespace mug::ms

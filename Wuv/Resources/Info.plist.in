@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Wuv</string>
+  <key>CFBundleDisplayName</key><string>Wuv</string>
+  <key>CFBundleIdentifier</key><string>com.ny.wuv</string>
+  <key>CFBundleExecutable</key><string>Wuv</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleSignature</key><string>????</string>
+  <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+  <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
+  <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSMicrophoneUsageDescription</key><string>Wuv records from the audio input you choose.</string>
+  <key>NSHumanReadableCopyright</key><string>By Nir Yaniv</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Audio file</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>wav</string><string>aif</string><string>aiff</string><string>flac</string><string>mp3</string><string>m4a</string><string>aac</string><string>caf</string></array>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Default</string>
+      <key>CFBundleTypeIconFile</key><string>AppIcon</string>
+    </dict>
+  </array>
+</dict>
+</plist>

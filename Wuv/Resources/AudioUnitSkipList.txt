@@ -1,0 +1,21 @@
+# Wuv - Audio Units to skip
+#
+# Wuv never loads, lists or opens an Audio Unit that matches a line here (not even from a saved chain). It doesn't
+# open a plug-in to read its details either: the list of plug-ins comes from macOS, so a skipped plug-in is never
+# started at all.
+#
+# One rule per line:   what to match | the value | why
+# Lines starting with # are comments; blank lines are ignored. What to match:
+#   maker-code   the 4-letter maker code the plug-in declares (exact, case matters), e.g. AAFX
+#   maker        the maker's name as macOS shows it ("Maker: Plug-in"): starts with this, any case
+#   bundle       the plug-in bundle's identifier (in /Library/Audio/Plug-Ins/Components): starts with, any case
+#   plugin       one plug-in, by its Wuv identifier, e.g. AudioUnit:Effects/aufx,dely,appl
+#
+# This file is built into Wuv. Your own additions go in a file of the same format:
+#   ~/Library/Application Support/NY/Wuv/AudioUnitSkipList.txt
+# (Wuv also adds a plug-in there by itself if it crashed Wuv while loading, so that can't happen twice.)
+
+# Antelope Audio's plug-ins, matched three ways (maker code, maker name, bundle id) so new ones are caught too.
+maker-code | AAFX              | Antelope Audio: not supported in Wuv
+maker      | Antelope          | Antelope Audio: not supported in Wuv
+bundle     | com.AntelopeAudio | Antelope Audio: not supported in Wuv

@@ -1,0 +1,70 @@
+# Wuv: builds and tests the macOS and Windows installers on every change to Wuv or the libraries it uses.
+# A tag "wuv-v<version>" (the version in Wuv/CMakeLists.txt) also publishes them as release v<version> on
+# https://github.com/nyfiction/wuv-releases/releases, with Wuv/docs/release-notes/<version>.md as the notes.
+#
+# Publishing needs the repository secret WUV_RELEASES_TOKEN: a fine-grained token with "Contents: read and write"
+# on nyfiction/wuv-releases only (this repository's own token can't write to another repository).
+name: Wuv
+
+on:
+  push:
+    branches: [main]
+    tags: ["wuv-v*"]
+    paths: ["Wuv/**", "Libs/**", ".github/workflows/wuv.yml"]
+  pull_request:
+    paths: ["Wuv/**", "Libs/**", ".github/workflows/wuv.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wuv-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      WUV_BUILD_DIR: ${{ github.workspace }}/../wuv-build
+      WUV_INSTALLERS: ${{ github.workspace }}/../wuv-installers
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache fetched libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../cpm
+          key: cpm-macos-${{ hashFiles('Wuv/CMakeLists.txt') }}
+          restore-keys: cpm-macos-
+
+      - name: Build, test, make the installer
+        run: Wuv/Tools/build.sh
+
+      - name: Keep the installer and the screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: wuv-macos
+          path: |
+            ${{ env.WUV_INSTALLERS }}/Wuv-*-macOS-AppleSilicon.zip
+            ${{ env.WUV_BUILD_DIR }}/test-output/release/screenshot.png
+          if-no-files-found: error
+
+  release:
+    name: Publish on wuv-releases
+    if: startsWith(github.ref, 'refs/tags/wuv-v')
+    needs: [macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.WUV_RELEASES_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: Wuv/Tools/ci_publish.sh artifacts

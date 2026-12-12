@@ -1,0 +1,9 @@
+# JUCE is its own git clone (tag 9.0.6 of https://github.com/juce-framework/JUCE.git), copied from Chop.
+# Recreate it with:  /usr/bin/git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git JUCE
+JUCE/
+JUCE
+
+# Builds live outside the project (~/Library/Caches/NY Builds/Wuv, Tools/paths.sh); ignore any accidental in-tree build.
+build/
+
+.DS_Store

@@ -1,6 +1,11 @@
 // WAV and AIFF reading and writing (0.42.0): see AudioFiles.h. Chunk layouts follow Microsoft's RIFF / WAVE
 // specification (with the EBU's RF64 for files over 4 GB) and Apple's AIFF 1.3 / AIFF-C specifications.
 #include "AudioFiles.h"
+#include "Platform.h"
+#if defined (_WIN32)   // (64-bit file positions: the POSIX names elsewhere)
+ #define fseeko _fseeki64
+ #define ftello _ftelli64
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -31,7 +36,7 @@ struct InFile
 {
     std::FILE* f = nullptr;
     std::int64_t size = 0;
-    explicit InFile (const fs::path& p) : f (std::fopen (p.c_str(), "rb"))
+    explicit InFile (const fs::path& p) : f (platform::openFile (p, "rb"))
     {
         if (f != nullptr && fseeko (f, 0, SEEK_END) == 0) { size = (std::int64_t) ftello (f); fseeko (f, 0, SEEK_SET); }
     }
@@ -48,7 +53,7 @@ struct OutFile
     std::FILE* f = nullptr;
     Bytes pending;
     bool failed = false;
-    explicit OutFile (const fs::path& p) : f (std::fopen (p.c_str(), "wb")) { failed = f == nullptr; }
+    explicit OutFile (const fs::path& p) : f (platform::openFile (p, "wb")) { failed = f == nullptr; }
     ~OutFile() { close(); }
     OutFile (const OutFile&) = delete;
     OutFile& operator= (const OutFile&) = delete;

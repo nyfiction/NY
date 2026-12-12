@@ -157,6 +157,12 @@ add_library(WuvData STATIC "${WUV_DATA_DIR}/BinaryData.cpp")
 target_include_directories(WuvData PUBLIC "${WUV_DATA_DIR}")
 
 set(WUV_DEFINITIONS WUV_VERSION="${PROJECT_VERSION}")
+if(APPLE)
+    set(WUV_SYSTEM_LIBRARIES "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreAudioKit"
+                             "-framework CoreFoundation" "-framework AppKit")
+else()   # Windows: Media Foundation (MP3 / AAC), the shell (dialogs, Recycle Bin, folders), COM
+    set(WUV_SYSTEM_LIBRARIES mfplat mfreadwrite mfuuid ole32 shell32 user32)
+endif()
 if(MSVC)   # (clang-cl too) - UTF-8 sources and strings, no min / max macros, the standard maths constants
     set(WUV_OPTIMISE /O2 /utf-8)
     list(APPEND WUV_DEFINITIONS NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
@@ -259,12 +265,6 @@ target_link_libraries(Wuv
 
 # The developer tools (not shipped): plain command-line programs on the core. They land where the scripts expect them:
 # <build>/WuvTests_artefacts/Release/WuvTests and <build>/WuvLab_artefacts/Release/WuvLab
-if(APPLE)
-    set(WUV_SYSTEM_LIBRARIES "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreAudioKit"
-                             "-framework CoreFoundation" "-framework AppKit")
-else()   # Windows: Media Foundation (MP3 / AAC), the shell (dialogs, Recycle Bin, folders), COM
-    set(WUV_SYSTEM_LIBRARIES mfplat mfreadwrite mfuuid ole32 shell32 user32)
-endif()
 set(WUV_TOOL_LIBRARIES
     lame::mp3lame
     FLAC::FLAC

@@ -1,4 +1,5 @@
 #include "Encoders.h"
+#include "Platform.h"
 #include <lame.h>
 #if defined (__APPLE__)
  #include <AudioToolbox/AudioToolbox.h>
@@ -38,7 +39,7 @@ std::string writeMp3 (const Buffer& audio, double sampleRate, const std::filesys
     if (lame_init_params (gf) < 0)
         return "The MP3 encoder doesn't accept these settings (" + std::to_string ((long long) std::lround (sampleRate)) + " Hz).";
 
-    std::FILE* file = std::fopen (dest.c_str(), "wb");
+    std::FILE* file = platform::openFile (dest, "wb");
     if (file == nullptr)
         return "Can't write to " + dest.parent_path().string();
     struct FileCloser { std::FILE* f; ~FileCloser() { if (f) std::fclose (f); } } fileCloser { file };

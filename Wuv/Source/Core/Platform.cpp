@@ -87,6 +87,17 @@ fs::path resourceFolder()
 #endif
 }
 
+std::FILE* openFile (const fs::path& p, const char* mode)
+{
+#if defined (_WIN32)
+    std::wstring m;
+    for (const char* c = mode; *c != 0; ++c) m.push_back ((wchar_t) *c);
+    return _wfopen (p.c_str(), m.c_str());
+#else
+    return std::fopen (p.c_str(), mode);
+#endif
+}
+
 void playAlertSound()
 {
 #if defined (__APPLE__)

@@ -72,7 +72,8 @@ Decoded readFlac (const fs::path& path)
     r.out = &out;
     auto* decoder = FLAC__stream_decoder_new();
     if (decoder == nullptr) { out.error = "Out of memory."; return out; }
-    if (FLAC__stream_decoder_init_file (decoder, path.c_str(), onFrame, onMetadata, onError, &r) != FLAC__STREAM_DECODER_INIT_STATUS_OK)
+    if (FLAC__stream_decoder_init_file (decoder, path.string().c_str(),   // (UTF-8: libFLAC widens it on Windows)
+        onFrame, onMetadata, onError, &r) != FLAC__STREAM_DECODER_INIT_STATUS_OK)
         out.error = "Can't open the file.";
     else if (! FLAC__stream_decoder_process_until_end_of_stream (decoder) || r.written == 0)
         out.error = ! r.problem.empty() ? r.problem : "Reading the FLAC audio failed.";
@@ -99,7 +100,7 @@ std::string writeFlac (const Buffer& audio, double sampleRate, const fs::path& p
     FLAC__stream_encoder_set_compression_level (encoder, 5);
     FLAC__stream_encoder_set_total_samples_estimate (encoder, (FLAC__uint64) audio.numFrames());
     std::string error;
-    if (FLAC__stream_encoder_init_file (encoder, path.c_str(), nullptr, nullptr) != FLAC__STREAM_ENCODER_INIT_STATUS_OK)
+    if (FLAC__stream_encoder_init_file (encoder, path.string().c_str(), nullptr, nullptr) != FLAC__STREAM_ENCODER_INIT_STATUS_OK)
         error = "Can't write to " + path.parent_path().string();
     else
     {

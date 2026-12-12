@@ -14,6 +14,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -51,6 +52,42 @@ ComPtr<IMFMediaType> audioType (const GUID& subtype, UINT32 channels, UINT32 rat
         t->SetUINT32 (MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
     }
     return t;
+}
+// MP3s carry their encoder's start-up delay and end padding in the LAME tag of their first frame (the "Info" / "Xing"
+// frame, itself silent). macOS's decoder takes them off; Windows' does not, so they are taken off here: the samples
+// before the music (the tag frame and the encoder's delay) and after it (the padding past the decoder's own 529).
+struct Gapless { int skip = 0, padding = 0; bool found = false; };
+Gapless lameGapless (const fs::path& path)
+{
+    Gapless g;
+    std::FILE* f = _wfopen (path.c_str(), L"rb");
+    if (f == nullptr) return g;
+    std::vector<unsigned char> b (256 * 1024);
+    b.resize (std::fread (b.data(), 1, b.size(), f));
+    std::fclose (f);
+    size_t at = 0;
+    if (b.size() > 10 && b[0] == 'I' && b[1] == 'D' && b[2] == '3')   // an ID3v2 tag first: skip it
+        at = 10 + (((size_t) (b[6] & 0x7f) << 21) | ((size_t) (b[7] & 0x7f) << 14) | ((size_t) (b[8] & 0x7f) << 7) | (b[9] & 0x7f))
+             + ((b[5] & 0x10) != 0 ? 10 : 0);
+    while (at + 4 < b.size() && ! (b[at] == 0xff && (b[at + 1] & 0xe0) == 0xe0)) ++at;   // the first frame's sync
+    if (at + 200 >= b.size()) return g;
+    const int version = (b[at + 1] >> 3) & 3;   // 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+    const int layer = (b[at + 1] >> 1) & 3;     // 1 = Layer III
+    if (layer != 1) return g;
+    const bool mono = ((b[at + 3] >> 6) & 3) == 3;
+    const size_t side = version == 3 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+    const int frameSamples = version == 3 ? 1152 : 576;
+    size_t x = at + 4 + side;
+    if (! (std::memcmp (&b[x], "Xing", 4) == 0 || std::memcmp (&b[x], "Info", 4) == 0)) return g;
+    const unsigned flags = ((unsigned) b[x + 4] << 24) | ((unsigned) b[x + 5] << 16) | ((unsigned) b[x + 6] << 8) | b[x + 7];
+    x += 8 + ((flags & 1) ? 4 : 0) + ((flags & 2) ? 4 : 0) + ((flags & 4) ? 100 : 0) + ((flags & 8) ? 4 : 0);
+    if (x + 24 >= b.size() || std::memcmp (&b[x], "LAME", 4) != 0) return g;   // delay / padding: LAME's tag only
+    const unsigned char* d = &b[x + 21];
+    const int delay = (d[0] << 4) | (d[1] >> 4), padding = ((d[1] & 0x0f) << 8) | d[2];
+    g.skip = frameSamples + delay;      // the tag frame (decoded as silence) and the encoder's delay
+    g.padding = std::max (0, padding - 529);
+    g.found = true;
+    return g;
 }
 } // namespace
 
@@ -112,12 +149,18 @@ Decoded readWithSystem (const fs::path& path)
         }
         if (interleaved.size() / channels > (size_t) std::numeric_limits<int>::max()) { out.error = "The file is too long."; return out; }
     }
-    const int frames = (int) (interleaved.size() / channels);
+    int frames = (int) (interleaved.size() / channels), first = 0;
+    if (subtype == MFAudioFormat_MP3)
+        if (const auto g = lameGapless (path); g.found && g.skip + g.padding < frames)
+        {
+            first = g.skip;
+            frames -= g.skip + g.padding;
+        }
     out.audio.resize ((int) channels, frames);
     for (int c = 0; c < (int) channels; ++c)
     {
         float* dst = out.audio.writeChannel (c);
-        for (int i = 0; i < frames; ++i) dst[i] = interleaved[(size_t) i * channels + (size_t) c];
+        for (int i = 0; i < frames; ++i) dst[i] = interleaved[(size_t) (first + i) * channels + (size_t) c];
     }
     out.sampleRate = rate;
     const bool pcm = subtype == MFAudioFormat_PCM || subtype == MFAudioFormat_Float;

@@ -1,0 +1,160 @@
+// Ox as an Audio Unit (makeasound): the parameters, the buses (main in / out, mono or stereo, and a sidechain input),
+// and the strip (Strip.h) doing the sound. Identity: "NY: Ox", aufx Oxst NYsy (describeModule in OxPlugin.cpp).
+//
+// The parameters are made from the EffectsCore effects' own settings (sections(): which ones each section shows),
+// under a group per section: "Compressor/Threshold". Those ids are what songs keep: never rename a section, never
+// remove a parameter (EffectsCore never renames its settings either).
+#pragma once
+
+#include "Strip.h"
+#include "Quick.h"
+#include "Presets.h"
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+#include <MakeASound/Plugin/MakeASoundPlugin.h>
+
+namespace ox::plugin
+{
+using namespace MakeASound;
+
+// A float parameter that reads as the effect writes its value ("-18.0 dB", "4.0:1", "150 Hz")
+class SpecParam : public FloatParam
+{
+public:
+    SpecParam (const fx::ParamSpec& s, ParameterOptions options);
+    std::string valueToText (float plain) const override;
+private:
+    fx::ParamSpec spec;
+    static FloatRange rangeOf (const fx::ParamSpec& s);
+};
+
+// One section's group: On, then the effect's settings it shows
+struct SectionGroup : ParameterGroup
+{
+    SectionGroup (Section s);
+    Section section;
+    BoolParam on;
+    std::vector<std::unique_ptr<Parameter>> owned;
+    std::vector<std::pair<Parameter*, int>> settings;   // (parameter, the effect's parameter index)
+    std::vector<int> quickSlots;                         // per setting: its place in quickValues(), -1 if Voice leaves it
+    int onQuickSlot = -1;
+    std::unique_ptr<ChoiceParam> eqChannels;            // the EQ's group only
+};
+
+struct InputGroup : ParameterGroup
+{
+    InputGroup() : ParameterGroup ("Input") { add (trim, polarity); }
+    DecibelParam trim { "Trim", -24.0f, 24.0f, 0.0f, { .versionHint = 1 } };
+    BoolParam polarity { "Polarity invert", false, { .versionHint = 1 } };
+};
+
+struct RoutingGroup : ParameterGroup
+{
+    RoutingGroup() : ParameterGroup ("Routing") { add (order); }
+    ChoiceParam order { "Order", { "EQ > Compressor", "Compressor > EQ" }, 0, { .versionHint = 1 } };
+};
+
+struct OutputGroup : ParameterGroup
+{
+    OutputGroup() : ParameterGroup ("Output") { add (width, level); }
+    FloatParam width { "Width", FloatRange { 0.0f, 200.0f }, 100.0f, { .label = "%", .versionHint = 1 } };
+    DecibelParam level { "Level", -24.0f, 12.0f, 0.0f, { .versionHint = 1 } };
+};
+
+// A Voice fader in dB ("Off" at the bottom of GATE and COMP)
+class QuickDbParam : public FloatParam
+{
+public:
+    QuickDbParam (std::string_view name, float min, float max, float def, bool offAtMin)
+        : FloatParam (name, FloatRange { min, max }, def, { .label = "dB", .versionHint = 2 }), offAtMinimum (offAtMin) {}
+    std::string valueToText (float plain) const override;
+private:
+    bool offAtMinimum;
+};
+
+// Quick mode (Quick.h): added in 0.4.0, so versionHint 2 (Logic's parameter numbers of 0.3 stay)
+struct QuickGroup : ParameterGroup
+{
+    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain); }
+    BoolParam on { "On", false, { .versionHint = 2 } };
+    ChoiceParam mode { "Mode", { "Voice", "Guitars", "Drums", "Bass" }, 0, { .versionHint = 2 } };   // (quickModeNames)
+    QuickDbParam gate { "Gate", quickGateOffDb, quickGateMaxDb, quickGateOffDb, true };
+    QuickDbParam comp { "Comp", 0.0f, quickCompMaxDb, 6.0f, true };
+    QuickDbParam gain { "Gain", quickGainMinDb, quickGainMaxDb, 0.0f, false };
+    QuickFaders faders() const { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get() }; }
+};
+
+// Panel settings: saved with the song, not automatable (the host never shows them)
+struct PanelGroup : ParameterGroup
+{
+    PanelGroup() : ParameterGroup ("Panel") { add (analyser, quickPanel); }
+    ChoiceParam analyser { "Analyser", { "Before + after", "After", "Before", "Off" }, 0, { .automatable = false, .versionHint = 1 } };
+    BoolParam quickPanel { "Quick panel", true, { .automatable = false, .versionHint = 2 } };   // the VOICE column shown
+};
+
+struct OxParams : ParameterGroup
+{
+    OxParams();
+    InputGroup input;
+    std::vector<std::unique_ptr<SectionGroup>> sectionGroups;   // in sections() order
+    RoutingGroup routing;
+    OutputGroup output;
+    QuickGroup quick;
+    PanelGroup panel;
+};
+
+class OxPlugin : public StatePlugin<State<OxParams>>
+{
+public:
+    // liteEdition: OxLite (0.9.0): the same sound and parameters (presets move between the two), Quick always on,
+    // its own factory presets, a panel with only Quick and live displays
+    explicit OxPlugin (bool liteEdition = false);
+    std::string_view name() const override { return lite ? "OxLite" : "Ox"; }
+    bool isLite() const noexcept { return lite; }
+    const std::vector<Preset>& presetList() const { return lite ? litePresets() : factoryPresets(); }
+    BusLayout getBusLayout() const override;
+    bool acceptsLayout (const BusLayout& proposed) const override;
+    void prepare (const ProcessSpec& spec) override;
+    void reset() noexcept override;
+    void process (ProcessContext& context) noexcept override;
+    int latencySamples() const noexcept override;
+    int maxLatencySamples() const noexcept override;
+    bool takeLatencyChanged() noexcept override;
+    OwningPointer<Editor> createEditor() override;   // Ox's panel (OxEditor.cpp)
+
+    // Factory presets (Presets.cpp): the host's preset menu
+    int numPrograms() const override { return (int) presetList().size(); }
+    std::string programName (int index) const override;
+    int currentProgram() const override { return program; }
+    void setCurrentProgram (int index) override;
+
+    // Presets as values: every parameter a preset holds (not Panel/*, not Bypass), and what a preset sets them all
+    // to (its values, the rest at their defaults). The panel applies them with host gestures.
+    std::vector<std::pair<std::string, float>> presetValues() const;
+    std::map<std::string, float> targetsOf (const std::vector<std::pair<std::string, float>>& values) const;
+    std::map<std::string, float> targetsOfFactory (int index) const;
+    void noteProgram (int index) { program = index; }   // the panel chose a factory preset (-1: a user preset)
+    static bool inPresets (std::string_view path) { return ! path.starts_with ("Panel/") && path != "Bypass"; }
+
+    Strip& strip() { return sound; }   // (tests, and later the panel's meters)
+    void applyParameters() noexcept;   // the parameters into the strip (each block; tests)
+
+    // Quick mode: on, and what a parameter is now (Quick's value for one it sets while on, else its own)
+    bool quickActive() const noexcept { return lite || params.quick.on.isOn(); }
+    float effectiveValue (const Parameter& param, int quickSlot) const noexcept;
+    float quickValue (int quickSlot) const noexcept;
+
+private:
+    Strip sound;
+    int maxBlock = 512;
+    double rate = 48000.0;
+    // the latency, worked out from the parameters by copies of the two effects that delay the sound (set and asked on
+    // the message thread; never processed)
+    mutable std::unique_ptr<fx::Effect> filtersProbe, limiterProbe;
+    int reportedLatency = 0;
+    int program = -1;
+    bool lite = false;
+};
+} // namespace ox::plugin

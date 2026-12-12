@@ -10,6 +10,7 @@
 !/Wuv/
 !/Chop/
 !/Mug Synth/
+!/Ox/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
 !/Libs/
@@ -22,6 +23,7 @@
 !/Libs/SampleCore/
 !/Libs/SamplePlay/
 !/Libs/PerKeyPressure/
+!/Libs/MeterViews/
 
 # Never: working notes, system files, builds
 CLAUDE.md
@@ -34,3 +36,9 @@ build/
 /Chop/docs/Jung prompt*
 /Chop/Tools/deploy_web.sh
 /Mug Synth/Tools/deploy_web.sh
+# Ox: the tuning tools and notes (they read and render another maker's commercial plug-in, and name it) and the
+# makeasound bug report stay private.
+/Ox/Tools/Tuning/
+/Ox/docs/*the reference strip*
+/Ox/docs/Quick tuning and presets.md
+/Ox/docs/makeasound - AU issues*

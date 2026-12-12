@@ -1,0 +1,1963 @@
+#include "OxEditor.h"
+#include "OxPlugin.h"
+#include "UserPresets.h"
+
+#include <EffectsCore/EffectsCore.h>
+#include <MeterViews/DynamicsGraph.h>
+#include <MeterViews/EqGraph.h>
+#include <MeterViews/Meters.h>
+#include <MeterViews/SmallViews.h>
+#include <eacp/Core/Core.h>
+#include <eacp/UI/UI.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <optional>
+#include <tuple>
+
+namespace ox::plugin
+{
+namespace ui = eacp::UI;
+namespace gw = eacp::GPUWidgets;
+namespace mv = meterviews;
+using ui::Color;
+using ui::Point;
+using ui::Rect;
+
+namespace
+{
+// ------------------------------------------------------------------------------------------------ look (Mug's)
+constexpr float kW = 62, kH = 88;                      // a knob's cell
+constexpr float titleH = 24, pad = 8, gap = 8, cheekW = 22, margin = 10, headerH = 48;
+constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
+constexpr float twoPi = 6.28318531f;
+
+namespace colour
+{
+    const Color panel = Color::fromARGB (0xff151413);
+    const Color module = Color::fromARGB (0xff1d1c1a);
+    const Color moduleEdge = Color::fromARGB (0xff3b3834);
+    const Color cream = Color::fromARGB (0xffece5d3);
+    const Color dimCream = Color::fromARGB (0xff9d968a);
+    const Color amber = Color::fromARGB (0xfff2a33a);
+    const Color ink = Color::fromARGB (0xff0e0e0d);
+    const Color led = Color::fromARGB (0xff7fd36b);
+    const Color hot = Color::fromARGB (0xffff5a2a);   // Quick: the controls a fader is moving (Mug's pressure red)
+}
+
+ui::Font uiFont (float size, bool bold = false)
+{
+    ui::Font f;
+    f.family = ui::defaultUIFontFamily();
+    f.pointSize = size;
+    f.style = bold ? ui::FontStyle::Bold : ui::FontStyle::Regular;
+    return f;
+}
+
+// NY's mark (upright bold Georgia, as Chop's and Mug Synth's)
+ui::Font nyFont (float size)
+{
+    ui::Font f;
+    f.family = "Georgia";
+    f.pointSize = size;
+    f.style = ui::FontStyle::Bold;
+    return f;
+}
+
+ui::Font serifFont (float size)
+{
+    ui::Font f;
+    f.family = "Georgia";
+    f.pointSize = size;
+    f.style = ui::FontStyle::BoldItalic;
+    return f;
+}
+
+Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
+Point onCircle (Point c, float angle, float radius) { return { c.x + std::sin (angle) * radius, c.y - std::cos (angle) * radius }; }
+void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
+
+float toDb (float gain) { return gain > 1.0e-6f ? 20.0f * std::log10 (gain) : -120.0f; }
+
+// ------------------------------------------------------------------------------------------------ parameter link
+// One parameter as a control sees it: its value, and edits with the host's gestures (automation records them)
+// (Quick mode: a parameter Quick sets shows Quick's value and is locked while it is on)
+struct Link
+{
+    OxPlugin* plugin = nullptr;
+    MakeASound::Parameter* param = nullptr;
+    int quickSlot = -1;
+
+    bool locked() const { return quickSlot >= 0 && plugin->quickActive(); }
+    float plain() const { return plugin->effectiveValue (*param, quickSlot); }
+    float norm() const { return locked() ? param->toNormalized (plain()) : param->getNormalized(); }
+    std::string text() const { return param->valueToText (plain()); }
+    float defaultNorm() const { return param->toNormalized (param->defaultValue()); }
+    int steps() const { return param->numSteps(); }
+
+    void begin() { if (auto* l = plugin->hostEditListener()) l->beginParameterEdit (param->index()); }
+    void end() { if (auto* l = plugin->hostEditListener()) l->endParameterEdit (param->index()); }
+    void set (float normalized)
+    {
+        param->setNormalized (std::clamp (normalized, 0.0f, 1.0f));
+        if (auto* l = plugin->hostEditListener()) l->performParameterEdit (param->index(), param->getNormalized());
+    }
+    void setPlain (float v) { set (param->toNormalized (v)); }
+    void setOnce (float normalized) { begin(); set (normalized); end(); }
+};
+
+// A control: repaints itself when its parameter moved (the timer asks)
+struct Synced : ui::Component
+{
+    virtual void sync() {}
+};
+
+// ------------------------------------------------------------------------------------------------ knob
+class Knob final : public Synced
+{
+public:
+    Knob (Link l, std::string labelText) : link (l), label (std::move (labelText)) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string label;
+
+    void sync() override
+    {
+        const float n = link.norm();
+        const bool l = link.locked();
+        if (n != shown || l != wasLocked) { shown = n; wasLocked = l; repaint(); }
+    }
+
+    void paint (ui::Graphics& g) override
+    {
+        const float pos = shown = link.norm();
+        wasLocked = link.locked();
+        const Point c { kW * 0.5f, 30.0f };
+        const float radius = 17.0f;
+        const int steps = link.steps();
+        // the scale: ticks around the knob (one per choice for a stepped knob)
+        g.setColour (colour::cream.withAlpha (0.7f));
+        const int ticks = steps > 0 && steps < 12 ? steps + 1 : 11;
+        for (int i = 0; i < ticks; ++i)
+        {
+            const float a = startAngle + (endAngle - startAngle) * (float) i / (float) (ticks - 1);
+            g.drawLine (onCircle (c, a, radius + 2.0f), onCircle (c, a, radius + 5.0f), 1.0f);
+        }
+        // skirt: black knurled ring; cap: brushed silver
+        const Rect knob = centred (c, radius * 2, radius * 2);
+        g.setColour (Color::black (0.6f));
+        fillCircle (g, { knob.x - 1, knob.y + 1, knob.w + 2, knob.h + 2 });
+        g.setGradient (ui::Gradient::linear ({ knob.x, knob.y }, Color::fromARGB (0xff3a3a3a), { knob.right(), knob.bottom() }, Color::fromARGB (0xff070707)));
+        fillCircle (g, knob);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff4a4a4a));
+        for (int i = 0; i < 24; ++i)
+        {
+            const float a = twoPi * (float) i / 24.0f;
+            g.drawLine (onCircle (c, a, radius * 0.86f), onCircle (c, a, radius * 0.99f), 0.8f);
+        }
+        const Rect cap = centred (c, radius * 1.28f, radius * 1.28f);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xffe6e6e6), { cap.right(), cap.bottom() }, Color::fromARGB (0xff7e7e7e)));
+        fillCircle (g, cap);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff2a2a2a));
+        g.drawRoundedRect (cap, cap.w * 0.5f, 0.8f);
+        const float angle = startAngle + pos * (endAngle - startAngle);
+        g.setColour (Color::white());
+        g.drawLine (onCircle (c, angle, radius * 0.62f), onCircle (c, angle, radius * 0.97f), 2.4f);
+        // label and value
+        g.setColour (colour::cream);
+        g.setFont (uiFont (8.5f, true));
+        g.drawText (label, { -4, 54, kW + 8, 12 }, ui::Justification::Centred);
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (8.5f));
+        std::string value = link.text();
+        if (g.measureText (value) > kW + 8)
+            if (const auto cut = value.find (" ("); cut != std::string::npos) value = value.substr (0, cut);
+        g.drawText (value, { -6, 69, kW + 12, 14 }, ui::Justification::Centred);
+    }
+
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        if (link.locked()) return;
+        dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); repaint();
+    }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        if (! dragging) return;
+        // up / right turns it up: 200 px for the whole travel, Shift 4x finer
+        const float span = e.modifiers.shift ? 800.0f : 200.0f;
+        const float moved = (e.position.x - downPos.x) - (e.position.y - downPos.y);
+        float v = dragStart + moved / span;
+        if (const int s = link.steps(); s > 0 && s < 12) v = std::round (v * (float) s) / (float) s;
+        link.set (v);
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { if (! link.locked()) { link.setOnce (link.defaultNorm()); sync(); } }
+    bool mouseWheelMove (const ui::MouseEvent& e) override
+    {
+        if (link.locked()) return true;
+        const int s = link.steps();
+        const float step = s > 0 && s < 100 ? 1.0f / (float) s : 0.01f;
+        link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? step : -step));
+        sync();
+        return true;
+    }
+
+private:
+    float shown = -1.0f, dragStart = 0.0f;
+    Point downPos;
+    bool dragging = false, wasLocked = false;
+};
+
+// ------------------------------------------------------------------------------------------------ switch
+// A pill that shows the setting's value and steps to the next on a click (On / Off lights it); a caption above
+class Toggle final : public Synced
+{
+public:
+    Toggle (Link l, std::string captionText) : link (l), caption (std::move (captionText)) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string caption;
+    std::string onText;   // a switch (On / Off) shows this, lit when on (else its value)
+    std::string offText;  // ... and this when off, if given
+    bool big = false;     // a larger label (Quick's ON)
+    bool neverLit = false; // an outline either way (the header's SHOW / HIDE)
+
+    void sync() override
+    {
+        const float v = link.plain();
+        if (v != shown) { shown = v; repaint(); }
+    }
+    bool isSwitch() const { return link.steps() == 1 && ! onText.empty(); }
+
+    void paint (ui::Graphics& g) override
+    {
+        shown = link.plain();
+        const auto b = getLocalBounds();
+        float top = 0;
+        if (! caption.empty())
+        {
+            g.setColour (colour::cream);
+            g.setFont (uiFont (9.0f, true));
+            if (g.measureText (caption) > b.w) g.setFont (uiFont (8.0f, true));   // ("AUTO GAIN" over a narrow pill)
+            if (g.measureText (caption) > b.w) g.setFont (uiFont (7.5f, true));
+            g.drawText (caption, { -4, 0, b.w + 8, 12 }, ui::Justification::Centred);
+            top = 12;
+        }
+        const Rect pill { 1, top, b.w - 2, std::min (20.0f, b.h - top) };
+        const bool lit = isSwitch() && shown >= 0.5f && ! neverLit;
+        g.setColour (lit ? colour::amber : colour::ink);
+        g.fillRoundedRect (pill, 4);
+        g.setColour (colour::amber.withAlpha (lit ? 1.0f : 0.55f));
+        g.drawRoundedRect (pill, 4, 1);
+        g.setColour (lit ? Color::black() : (isSwitch() ? colour::dimCream : colour::amber));
+        // the value as it fits: whole, else without its note in brackets ("Clean (feed-forward)" -> "Clean"), else smaller
+        std::string text = isSwitch() ? (shown < 0.5f && ! offText.empty() ? offText : onText) : link.text();
+        g.setFont (uiFont (big ? 11.5f : 9.5f, true));
+        if (g.measureText (text) > pill.w - 6)
+            if (const auto cut = text.find (" ("); cut != std::string::npos) text = text.substr (0, cut);
+        if (g.measureText (text) > pill.w - 6)   // a long word in short ("EQ > Compressor" -> "EQ > Comp")
+            if (const auto at = text.find ("Compressor"); at != std::string::npos) text.replace (at, 10, "Comp");
+        if (g.measureText (text) > pill.w - 6) g.setFont (uiFont (8.5f, true));
+        g.drawText (text, pill, ui::Justification::Centred);
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (! getLocalBounds().contains (e.position) || link.locked()) return;
+        const int s = std::max (1, link.steps());
+        const float next = std::fmod (std::round (link.norm() * (float) s) + 1.0f, (float) s + 1.0f) / (float) s;
+        link.setOnce (next);
+        sync();
+    }
+
+private:
+    float shown = -1.0f;
+};
+
+// A section's ON light in its title bar
+class SectionLight final : public Synced
+{
+public:
+    explicit SectionLight (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+    void sync() override { const bool on = link.plain() >= 0.5f; if (on != shown) { shown = on; repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = link.plain() >= 0.5f;
+        const auto b = getLocalBounds();
+        g.setColour (colour::ink);
+        g.fillRoundedRect (b, b.h * 0.5f);
+        const Rect dot { 4, (b.h - 8) * 0.5f, 8, 8 };
+        g.setColour (shown ? colour::led : Color::fromARGB (0xff2c3a28));
+        fillCircle (g, dot);
+        g.setColour (shown ? colour::cream : colour::dimCream);
+        g.setFont (uiFont (9.0f, true));
+        g.drawText (shown ? "ON" : "OFF", { 14, 0, b.w - 16, b.h }, ui::Justification::Centred);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, b.h * 0.5f, 1);
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.position) && ! link.locked()) { link.setOnce (shown ? 0.0f : 1.0f); sync(); }
+    }
+private:
+    bool shown = false;
+};
+
+// ------------------------------------------------------------------------------------------------ Voice's fader
+// Quick's long-throw fader: its name above, the value below; drag (Shift finer), the wheel, a double-click for its default
+class Fader final : public Synced
+{
+public:
+    Fader (Link l, std::string labelText) : link (l), label (std::move (labelText)) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string label;
+    std::function<void (bool)> onTouch;   // held (true) or let go (false): the page shows what it moves
+
+    void sync() override { const float n = link.norm(); if (n != shown) { shown = n; repaint(); } }
+    Rect slot() const { const auto b = getLocalBounds(); return { b.w * 0.5f - 4, 22, 8, b.h - 22 - 24 }; }
+
+    void paint (ui::Graphics& g) override
+    {
+        const float pos = shown = link.norm();
+        const auto b = getLocalBounds();
+        const Rect s = slot();
+        g.setColour (colour::cream);
+        g.setFont (uiFont (8.5f, true));
+        g.drawText (label, { -6, 0, b.w + 12, 12 }, ui::Justification::Centred);
+        g.setColour (colour::dimCream);   // a scale on the left: ten steps
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float y = s.bottom() - s.h * (float) i / 10.0f;
+            g.drawLine ({ s.x - (i % 5 == 0 ? 11.0f : 7.0f), y }, { s.x - 3, y }, 1.0f);
+        }
+        g.setColour (Color::black());
+        g.fillRoundedRect (s, 4);
+        const float y = s.bottom() - s.h * pos;
+        g.setColour (colour::amber.withAlpha (0.55f));
+        if (s.bottom() - y > 4) g.fillRoundedRect ({ s.x + 2, y, s.w - 4, s.bottom() - y - 2 }, 2);
+        const Rect cap { b.w * 0.5f - 14, y - 9, 28, 18 };
+        g.setColour (Color::black (0.6f));
+        g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 3);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xff3a3a3a), { cap.x, cap.bottom() }, Color::fromARGB (0xff0a0a0a)));
+        g.fillRoundedRect (cap, 3);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xffd8d8d8));
+        g.drawLine ({ cap.x + 3, cap.center().y }, { cap.right() - 3, cap.center().y }, 2.0f);
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (8.5f));
+        g.drawText (link.text(), { -8, b.h - 14, b.w + 16, 14 }, ui::Justification::Centred);
+    }
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        dragStart = link.norm(); downY = e.position.y; dragging = true; link.begin(); repaint();
+        if (onTouch) onTouch (true);
+    }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        const float span = slot().h * (e.modifiers.shift ? 4.0f : 1.0f);
+        link.set (dragStart + (downY - e.position.y) / span);
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { dragging = false; link.end(); repaint(); if (onTouch) onTouch (false); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { touched(); link.setOnce (link.defaultNorm()); sync(); }
+    bool mouseWheelMove (const ui::MouseEvent& e) override { touched(); link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f)); sync(); return true; }
+
+private:
+    float shown = -1.0f, dragStart = 0.0f, downY = 0.0f;
+    bool dragging = false;
+    void touched() { if (onTouch && ! dragging) { onTouch (true); onTouch (false); } }   // (a wheel step: a short glow)
+};
+
+// ------------------------------------------------------------------------------------------------ Quick's mode buttons
+// One of Quick's modes: a small icon over its name, lit when it is the mode (a click chooses it). Four side by side
+// in two rows; the icons are drawn here (simple shapes, Ox's own)
+class ModeButton final : public Synced
+{
+public:
+    enum class Icon { voice, guitar, bass, drums };
+    ModeButton (Link l, int choiceIndex, std::string labelText, Icon iconKind)
+        : link (l), choice (choiceIndex), label (std::move (labelText)), icon (iconKind) { setInterceptsMouseClicks (true); }
+    Link link;
+    int choice;
+    std::string label;
+    Icon icon;
+
+    bool chosen() const { return (int) std::lround (link.plain()) == choice; }
+    void sync() override { const bool c = chosen(); if (c != shown) { shown = c; repaint(); } }
+
+    void resized() override
+    {
+        const float cx = getLocalBounds().w * 0.5f;
+        gw::Path fill, detail, lines;
+        fill.setFlatness (0.01f); detail.setFlatness (0.01f); lines.setFlatness (0.01f);
+        bool detailIsStroke = false;
+        switch (icon)
+        {
+            case Icon::voice:   // a microphone: capsule, holder, stand
+                fill.addRoundedRect ({ cx - 3.2f, 2, 6.4f, 10 }, 3.2f);
+                lines.moveTo ({ cx - 5.5f, 8 }); lines.quadTo (cx - 5.5f, 14.5f, cx, 14.5f); lines.quadTo (cx + 5.5f, 14.5f, cx + 5.5f, 8);
+                lines.moveTo ({ cx, 14.5f }); lines.lineTo ({ cx, 18 });
+                lines.moveTo ({ cx - 3.5f, 18 }); lines.lineTo ({ cx + 3.5f, 18 });
+                break;
+            case Icon::guitar:  // an acoustic guitar: two bouts, a sound hole, a short neck
+                fill.addRoundedRect ({ cx - 1.8f, 1, 3.6f, 3 }, 0.8f);
+                fill.addRect ({ cx - 0.9f, 3.5f, 1.8f, 5 });
+                fill.addEllipse ({ cx - 3.6f, 7, 7.2f, 7.2f });
+                fill.addEllipse ({ cx - 4.8f, 10.2f, 9.6f, 8.8f });
+                detail.addEllipse ({ cx - 1.5f, 11.2f, 3, 3 });
+                break;
+            case Icon::bass:    // a bass guitar: a long neck, a small solid body with a pickup
+                fill.addRoundedRect ({ cx - 1.8f, 0.5f, 3.6f, 3 }, 0.8f);
+                fill.addRect ({ cx - 0.9f, 3, 1.8f, 9.5f });
+                fill.addRoundedRect ({ cx - 4.2f, 11.5f, 8.4f, 7.5f }, 3.5f);
+                fill.addEllipse ({ cx - 5.2f, 9.8f, 4, 5 });
+                detail.addRoundedRect ({ cx - 2.6f, 14.2f, 5.2f, 1.5f }, 0.7f);
+                break;
+            case Icon::drums:   // a drum and two sticks
+                fill.addEllipse ({ cx - 6.5f, 8, 13, 5 });
+                fill.addRect ({ cx - 6.5f, 10.5f, 13, 6 });
+                fill.addEllipse ({ cx - 6.5f, 14, 13, 5 });
+                detail.addEllipse ({ cx - 6.5f, 8, 13, 5 });
+                detailIsStroke = true;
+                lines.moveTo ({ cx - 6.5f, 1.5f }); lines.lineTo ({ cx - 1, 9 });
+                lines.moveTo ({ cx + 6.5f, 1.5f }); lines.lineTo ({ cx + 1, 9 });
+                break;
+        }
+        const gw::StrokeStyle stroke { .width = 1.4f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round };
+        fillShape.setPath (fill);
+        if (detailIsStroke) detailShape.setStroke (detail, { .width = 1.0f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+        else detailShape.setPath (detail);
+        lineShape.setStroke (lines, stroke);
+    }
+
+    void paint (ui::Graphics& g) override
+    {
+        shown = chosen();
+        const auto b = getLocalBounds();
+        const Color back = shown ? colour::amber : colour::ink, front = shown ? Color::black() : colour::dimCream;
+        g.setColour (back);
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::amber.withAlpha (shown ? 1.0f : 0.55f));
+        g.drawRoundedRect (b, 4, 1);
+        g.saveState();
+        g.translate (0, 3);
+        g.setColour (front);
+        g.fillPath (fillShape);
+        g.fillPath (lineShape);
+        g.setColour (back);
+        g.fillPath (detailShape);
+        g.restoreState();
+        g.setColour (front);
+        g.setFont (uiFont (8.0f, true));
+        g.drawText (label, { 0, b.h - 13, b.w, 11 }, ui::Justification::Centred);
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.position) && ! chosen()) { link.setOnce (link.param->toNormalized ((float) choice)); sync(); }
+    }
+
+private:
+    bool shown = false;
+    ui::PathShape fillShape { *this }, detailShape { *this }, lineShape { *this };
+};
+
+// A plain button (a pill; dim when it can't be used)
+class Button final : public ui::Component
+{
+public:
+    std::string text;
+    std::function<void()> onClick;
+    std::function<bool()> usable = [] { return true; };
+    Button() { setInterceptsMouseClicks (true); }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const bool ok = usable();
+        g.setColour (colour::ink);
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::amber.withAlpha (ok ? 0.9f : 0.3f));
+        g.drawRoundedRect (b, 4, 1);
+        g.setColour (ok ? colour::amber : colour::dimCream.withAlpha (0.5f));
+        g.setFont (uiFont (9.0f, true));
+        g.drawText (text, b, ui::Justification::Centred);
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.position) && usable() && onClick) onClick();
+    }
+};
+
+// Wood end-cheeks (Mug's): a gradient plank and grain lines, built once for the plank's place
+struct WoodGrain
+{
+    static constexpr int lines = 34;
+    std::vector<std::unique_ptr<ui::PathShape>> shapes;
+    std::array<float, lines> alpha {};
+    Rect area;
+    void build (ui::Component& owner, const Rect& r)
+    {
+        if (shapes.empty())
+            for (int i = 0; i < lines; ++i) shapes.push_back (std::make_unique<ui::PathShape> (owner));
+        area = r;
+        uint32_t seed = 42;
+        auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
+        for (int i = 0; i < lines; ++i)
+        {
+            const float x = r.x + next() * r.w;
+            alpha[(size_t) i] = 0.15f + 0.25f * next();
+            const float thick = 0.7f + next();
+            gw::Path path;
+            path.setFlatness (0.01f);
+            for (float yy = r.y;; yy = std::min (yy + 4.0f, r.bottom()))
+            {
+                const Point p { x + std::sin (yy * 0.01f + (float) i) * 2.5f, yy };
+                if (yy == r.y) path.moveTo (p); else path.lineTo (p);
+                if (yy >= r.bottom()) break;
+            }
+            shapes[(size_t) i]->setStroke (path, { .width = thick, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+        }
+    }
+    void paint (ui::Graphics& g) const
+    {
+        g.setGradient (ui::Gradient::linear ({ area.x, 0 }, Color::fromARGB (0xff7a4524), { area.right(), 0 }, Color::fromARGB (0xff4a2812)));
+        g.fillRect (area);
+        g.clearGradient();
+        for (int i = 0; i < (int) shapes.size(); ++i)
+        {
+            g.setColour (Color::fromARGB (0xff2e1808).withAlpha (alpha[(size_t) i]));
+            g.fillPath (*shapes[(size_t) i]);
+        }
+    }
+};
+
+mv::Theme oxTheme()
+{
+    mv::Theme t;
+    t.bands = { Color::fromARGB (0xffb9b2a4), Color::fromARGB (0xffe4573d), Color::fromARGB (0xfff2a33a),
+                Color::fromARGB (0xff7fd36b), Color::fromARGB (0xff45c6cf), Color::fromARGB (0xffb9b2a4) };
+    return t;
+}
+
+// OxLite's: the spectrum out in amber (in: the faint teal fill), as its mockup
+mv::Theme liteTheme()
+{
+    auto t = oxTheme();
+    t.spectrumBefore = Color::fromARGB (0x4845c6cf);
+    t.spectrumAfter = Color::fromARGB (0xfff2a33a);
+    return t;
+}
+} // namespace
+
+// ================================================================================================================
+struct OxEditor::Page final : ui::ComponentHost
+{
+    struct Module { std::string title; Rect bounds; SectionLight* light = nullptr; bool quickColumn = false; bool bare = false; };
+
+    struct Root final : ui::Component
+    {
+        Page& page;
+        WoodGrain left, right;
+        explicit Root (Page& p) : page (p) {}
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            left.build (*this, { 0, 0, cheekW, b.h });
+            right.build (*this, { b.w - cheekW, 0, cheekW, b.h });
+        }
+        void paint (ui::Graphics& g) override { page.paintPanel (g, *this); }
+    };
+
+    // Quick's greyed controls and badges: a layer over the controls, under the browser and the questions
+    struct LockLayer final : ui::Component
+    {
+        Page& page;
+        explicit LockLayer (Page& p) : page (p) { setInterceptsMouseClicks (false); }
+        void paint (ui::Graphics& g) override { page.paintQuickLocks (g); }
+    };
+
+    // ---------------------------------------------------------------- presets: the header bar
+    // < > step through the factory presets; the name opens the browser (a * when changed since); SAVE stores a
+    // user preset
+    struct PresetBar final : ui::Component
+    {
+        Page& page;
+        Rect prev, next, name, save;
+        explicit PresetBar (Page& p) : page (p) { setInterceptsMouseClicks (true); }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            prev = { 0, 0, 24, 22 };
+            next = { 28, 0, 24, 22 };
+            name = { 58, 0, b.w - 58 - 52, 22 };
+            save = { b.w - 46, 0, 46, 22 };
+        }
+        void paint (ui::Graphics& g) override
+        {
+            auto pill = [&g] (Rect r, const char* t)
+            {
+                g.setColour (colour::ink); g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber.withAlpha (0.8f)); g.drawRoundedRect (r, 4, 1);
+                g.setColour (colour::amber); g.setFont (uiFont (10.0f, true)); g.drawText (t, r, ui::Justification::Centred);
+            };
+            pill (prev, "<");
+            pill (next, ">");
+            pill (save, "SAVE");
+            g.setColour (colour::ink); g.fillRoundedRect (name, 4);
+            g.setColour (colour::amber.withAlpha (page.browserOpen() ? 1.0f : 0.8f)); g.drawRoundedRect (name, 4, 1);
+            float x = name.x + 8;
+            if (! page.presetCategory.empty())
+            {
+                g.setColour (colour::dimCream); g.setFont (uiFont (8.5f, true));
+                g.drawText (page.presetCategory, { x, name.y, 60, name.h }, ui::Justification::Left);
+                x += std::max (46.0f, g.measureText (page.presetCategory) + 10);
+            }
+            g.setColour (colour::cream); g.setFont (uiFont (11.0f, true));
+            std::string text = page.presetTitle + (page.presetEdited ? " *" : "");
+            while (text.size() > 4 && g.measureText (text) > name.right() - 22 - x) text = text.substr (0, text.size() - 5) + "...";
+            g.drawText (text, { x, name.y, name.right() - 22 - x, name.h }, ui::Justification::Left);
+            g.setColour (colour::amber); g.setFont (uiFont (9.0f, true));
+            g.drawText (page.browserOpen() ? "^" : "v", { name.right() - 20, name.y, 16, name.h }, ui::Justification::Centred);
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (prev.contains (e.position)) page.stepPreset (-1);
+            else if (next.contains (e.position)) page.stepPreset (1);
+            else if (name.contains (e.position)) page.toggleBrowser();
+            else if (save.contains (e.position)) page.openSavePrompt();
+        }
+    };
+
+    // ---------------------------------------------------------------- presets: the browser
+    // Tabs by category, the factory presets with a line each, the user's presets at the foot (x: to the Trash)
+    struct Browser final : ui::Component
+    {
+        Page& page;
+        int tab = 0, scroll = 0;
+        static constexpr float rowH = 34, tabsH = 40, footH = 74;
+        struct Row { int factory = -1; int user = -1; std::string title, line; };
+        std::vector<Row> rows;
+        std::vector<std::pair<Rect, int>> tabRects, chipRects, chipCloses;
+        // Ox's tabs; OxLite's are its modes (its presets' categories: vocal, guitar, bass, drums)
+        const std::vector<std::string>& tabs() const
+        {
+            static const std::vector<std::string> ox { "ALL", "VOCAL", "GUITAR", "BASS", "DRUMS", "KEYS", "MIX", "QUICK" },
+                                                  lite { "ALL", "VOICE", "GUITARS", "BASS", "DRUMS" };
+            return page.lite ? lite : ox;
+        }
+        explicit Browser (Page& p) : page (p) { setInterceptsMouseClicks (true); }
+
+        int visibleRows() const { return std::max (1, (int) ((getLocalBounds().h - tabsH - footH - 6) / rowH)); }
+        void rebuild()
+        {
+            rows.clear();
+            const auto& list = page.plugin.presetList();
+            for (int i = 0; i < (int) list.size(); ++i)
+            {
+                const auto& pr = list[(size_t) i];
+                const bool show = tab == 0 || (tab == 7 && ! page.lite ? pr.usesQuick() : (i > 0 && (int) pr.category + 1 == tab));
+                if (! show) continue;
+                // under its own tab, "Vocal - Clean Lead" reads "Clean Lead" (as in the bar)
+                std::string title (pr.name);
+                if (tab >= 1 && tab <= 6 && tab < (int) tabs().size())
+                    if (const auto dash = title.find (" - "); dash != std::string::npos)
+                    {
+                        std::string first = title.substr (0, dash);
+                        for (auto& c : first) c = (char) std::toupper ((unsigned char) c);
+                        if (tabs()[(size_t) tab].rfind (first, 0) == 0) title = title.substr (dash + 3);
+                    }
+                rows.push_back ({ i, -1, title, std::string (pr.description) });
+            }
+            if (tab == 0)
+                for (int u = 0; u < (int) page.userList.size(); ++u)
+                    rows.push_back ({ -1, u, page.userList[(size_t) u].name, "your preset" });
+            // as tall as its list (at most the panel allows: then it scrolls)
+            const auto b = getBounds();
+            const float wanted = tabsH + 6 + (float) std::max<size_t> (rows.size(), 4) * rowH + footH;
+            setBounds ({ b.x, b.y, b.w, std::min (wanted, maxHeight) });
+            scroll = std::clamp (scroll, 0, std::max (0, (int) rows.size() - visibleRows()));
+            repaint();
+        }
+        float maxHeight = 560;
+        void paint (ui::Graphics& g) override
+        {
+            const auto b = getLocalBounds();
+            g.setColour (Color::black (0.5f)); g.fillRoundedRect ({ 2, 4, b.w - 4, b.h - 4 }, 8);
+            g.setColour (colour::module); g.fillRoundedRect ({ 0, 0, b.w - 4, b.h - 4 }, 8);
+            g.setColour (colour::amber); g.drawRoundedRect ({ 0, 0, b.w - 4, b.h - 4 }, 8, 1);
+            // tabs
+            tabRects.clear();
+            float x = 10;
+            g.setFont (uiFont (8.5f, true));
+            for (int i = 0; i < (int) tabs().size(); ++i)
+            {
+                const float w = g.measureText (tabs()[(size_t) i]) + 14;
+                const Rect r { x, 10, w, 20 };
+                tabRects.push_back ({ r, i });
+                g.setColour (i == tab ? colour::amber : colour::ink); g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber.withAlpha (0.7f)); g.drawRoundedRect (r, 4, 1);
+                g.setColour (i == tab ? Color::black() : colour::amber); g.drawText (tabs()[(size_t) i], r, ui::Justification::Centred);
+                x += w + 5;
+            }
+            g.setColour (colour::moduleEdge); g.drawLine ({ 10, tabsH - 2 }, { b.w - 14, tabsH - 2 }, 1);
+            // the list
+            const int n = visibleRows();
+            for (int i = 0; i < n && scroll + i < (int) rows.size(); ++i)
+            {
+                const auto& row = rows[(size_t) (scroll + i)];
+                const float y = tabsH + 4 + (float) i * rowH;
+                const bool current = page.isCurrent (row.factory, row.user);
+                if (current) { g.setColour (colour::amber.withAlpha (0.18f)); g.fillRoundedRect ({ 8, y, b.w - 24, rowH - 4 }, 4); }
+                g.setColour (current ? colour::amber : colour::cream); g.setFont (uiFont (11.0f, true));
+                g.drawText (row.title, { 18, y + 2, b.w - 50, 16 }, ui::Justification::Left);
+                g.setColour (colour::dimCream); g.setFont (uiFont (8.5f));
+                g.drawText (row.line, { 18, y + 17, b.w - 50, 12 }, ui::Justification::Left);
+            }
+            if ((int) rows.size() > n)   // a scroll bar
+            {
+                const float top = tabsH + 4, h = (float) n * rowH, frac = (float) n / (float) rows.size();
+                const float y = top + h * (float) scroll / (float) rows.size();
+                g.setColour (colour::moduleEdge); g.fillRoundedRect ({ b.w - 14, top, 4, h }, 2);
+                g.setColour (colour::amber.withAlpha (0.6f)); g.fillRoundedRect ({ b.w - 14, y, 4, h * frac }, 2);
+            }
+            // the user's presets
+            const float fy = b.h - footH;
+            g.setColour (colour::moduleEdge); g.drawLine ({ 10, fy }, { b.w - 14, fy }, 1);
+            g.setColour (colour::dimCream); g.setFont (uiFont (8.5f, true));
+            g.drawText ("USER PRESETS", { 18, fy + 6, 200, 14 }, ui::Justification::Left);
+            chipRects.clear(); chipCloses.clear();
+            if (page.userList.empty())
+            {
+                g.setColour (colour::dimCream); g.setFont (uiFont (9.5f));
+                g.drawText ("None yet: SAVE keeps the settings you have now.", { 18, fy + 26, b.w - 36, 16 }, ui::Justification::Left);
+                return;
+            }
+            float cx = 18, cy = fy + 24;
+            g.setFont (uiFont (9.5f, true));
+            for (int u = 0; u < (int) page.userList.size(); ++u)
+            {
+                const float w = std::min (g.measureText (page.userList[(size_t) u].name) + 30, b.w - 40);
+                if (cx + w > b.w - 18) { cx = 18; cy += 24; }
+                if (cy > b.h - 26) break;   // the rest: in the ALL list
+                const Rect r { cx, cy, w, 20 }, close { cx + w - 18, cy, 18, 20 };
+                const bool current = page.isCurrent (-1, u);
+                g.setColour (current ? colour::amber : colour::ink); g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber.withAlpha (0.7f)); g.drawRoundedRect (r, 4, 1);
+                g.setColour (current ? Color::black() : colour::cream);
+                g.drawText (page.userList[(size_t) u].name, { r.x + 8, r.y, w - 26, 20 }, ui::Justification::Left);
+                g.setColour (current ? Color::black (0.6f) : colour::dimCream);
+                g.drawText ("x", close, ui::Justification::Centred);
+                chipRects.push_back ({ r, u });
+                chipCloses.push_back ({ close, u });
+                cx += w + 6;
+            }
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            const auto b = getLocalBounds();
+            if (! Rect { 0, 0, b.w - 4, b.h - 4 }.contains (e.position)) { page.toggleBrowser(); return; }
+            for (const auto& [r, i] : tabRects) if (r.contains (e.position)) { tab = i; scroll = 0; rebuild(); return; }
+            for (const auto& [r, u] : chipCloses) if (r.contains (e.position)) { page.askDelete (u); return; }
+            for (const auto& [r, u] : chipRects) if (r.contains (e.position)) { page.chooseUser (u); return; }
+            const float y = e.position.y - (tabsH + 4);
+            if (y >= 0 && y < (float) visibleRows() * rowH)
+                if (const int i = scroll + (int) (y / rowH); i < (int) rows.size())
+                {
+                    const auto& row = rows[(size_t) i];
+                    if (row.factory >= 0) page.chooseFactory (row.factory); else page.chooseUser (row.user);
+                }
+        }
+        bool mouseWheelMove (const ui::MouseEvent& e) override
+        {
+            scroll = std::clamp (scroll + (e.wheelDelta.y > 0 ? -1 : 1), 0, std::max (0, (int) rows.size() - visibleRows()));
+            repaint();
+            return true;
+        }
+    };
+
+    // ---------------------------------------------------------------- presets: save, and delete, as questions
+    struct SavePrompt final : ui::Component
+    {
+        Page& page;
+        ui::TextEditor field;
+        Rect box, yes, no;
+        explicit SavePrompt (Page& p) : page (p)
+        {
+            setInterceptsMouseClicks (true);
+            addAndMakeVisible (field);
+            field.setFont (uiFont (12.0f));
+            field.setColour (colour::cream);
+            field.setAccentColour (colour::amber);
+            field.setPlaceholder ("Preset name");
+            field.onReturnKey = [this] (const std::string&) { commit(); };
+            field.onEscapeKey = [this] { setVisible (false); };
+            field.onTextChange = [this] (const std::string&) { repaint(); };
+        }
+        void open (const std::string& suggested)
+        {
+            field.setText (suggested);
+            field.selectAll();
+            setVisible (true);
+            toFront();
+            field.grabKeyboardFocus();
+            repaint();
+        }
+        void commit()
+        {
+            if (UserPresets::cleanName (field.getText()).empty()) return;
+            page.saveUserPreset (field.getText());
+            setVisible (false);
+        }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            box = centred (b.center(), 420, 160);
+            field.setBounds ({ box.x + 20, box.y + 42, box.w - 40, 26 });
+            yes = { box.right() - 40 - 110 - 10 - 110, box.bottom() - 46, 110, 26 };
+            no = { box.right() - 40 - 110, box.bottom() - 46, 110, 26 };
+        }
+        void paint (ui::Graphics& g) override
+        {
+            g.setColour (Color::black (0.55f)); g.fillRect (getLocalBounds());
+            g.setColour (colour::module); g.fillRoundedRect (box, 8);
+            g.setColour (colour::amber); g.drawRoundedRect (box, 8, 1);
+            g.setFont (uiFont (10.5f, true)); g.setLetterSpacing (1.5f);
+            g.drawText ("SAVE PRESET", { box.x + 20, box.y + 14, box.w - 40, 16 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::dimCream); g.setFont (uiFont (9.0f));
+            const bool replaces = page.userPresets.exists (field.getText());
+            g.drawText (replaces ? "A preset of this name exists: saving replaces it." : "Kept in ~/Library/Audio/Presets/NY/Ox.",
+                        { box.x + 20, box.y + 74, box.w - 40, 14 }, ui::Justification::Left);
+            const bool ok = ! UserPresets::cleanName (field.getText()).empty();
+            for (const auto& [r, label, lit] : { std::tuple { yes, "SAVE", ok }, std::tuple { no, "CANCEL", false } })
+            {
+                g.setColour (lit ? colour::amber : colour::ink); g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber.withAlpha (lit || label[0] == 'C' ? 1.0f : 0.4f)); g.drawRoundedRect (r, 4, 1);
+                g.setColour (lit ? Color::black() : colour::amber.withAlpha (label[0] == 'C' ? 1.0f : 0.4f));
+                g.setFont (uiFont (9.5f, true)); g.drawText (label, r, ui::Justification::Centred);
+            }
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (yes.contains (e.position)) commit();
+            else if (no.contains (e.position) || ! box.contains (e.position)) setVisible (false);
+        }
+    };
+
+    struct DeletePrompt final : ui::Component
+    {
+        Page& page;
+        int user = -1;
+        Rect box, yes, no;
+        explicit DeletePrompt (Page& p) : page (p) { setInterceptsMouseClicks (true); }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            box = centred (b.center(), 420, 130);
+            yes = { box.x + 40, box.bottom() - 46, 170, 26 };
+            no = { box.right() - 40 - 110, box.bottom() - 46, 110, 26 };
+        }
+        void paint (ui::Graphics& g) override
+        {
+            g.setColour (Color::black (0.55f)); g.fillRect (getLocalBounds());
+            g.setColour (colour::module); g.fillRoundedRect (box, 8);
+            g.setColour (colour::amber); g.drawRoundedRect (box, 8, 1);
+            g.setFont (uiFont (10.5f, true)); g.setLetterSpacing (1.5f);
+            g.drawText ("DELETE PRESET", { box.x + 20, box.y + 14, box.w - 40, 16 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::cream); g.setFont (uiFont (10.0f));
+            const std::string name = user >= 0 && user < (int) page.userList.size() ? page.userList[(size_t) user].name : "";
+            g.drawText ("\"" + name + "\" goes to the Trash (you can take it back from there).", { box.x + 20, box.y + 40, box.w - 40, 16 }, ui::Justification::Left);
+            for (const auto& [r, label, lit] : { std::tuple { yes, "MOVE TO TRASH", true }, std::tuple { no, "CANCEL", false } })
+            {
+                g.setColour (lit ? colour::amber : colour::ink); g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber); g.drawRoundedRect (r, 4, 1);
+                g.setColour (lit ? Color::black() : colour::amber);
+                g.setFont (uiFont (9.5f, true)); g.drawText (label, r, ui::Justification::Centred);
+            }
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (yes.contains (e.position)) page.deleteUserPreset (user);
+            if (yes.contains (e.position) || no.contains (e.position) || ! box.contains (e.position)) setVisible (false);
+        }
+    };
+
+    // "Edit in full": asks before Quick's settings replace the sections' own
+    struct Confirm final : ui::Component
+    {
+        Page& page;
+        Rect box, yes, no;
+        explicit Confirm (Page& p) : page (p) { setInterceptsMouseClicks (true); }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            box = centred (b.center(), 420, 150);
+            yes = { box.x + 40, box.bottom() - 46, 190, 26 };
+            no = { box.right() - 40 - 110, box.bottom() - 46, 110, 26 };
+        }
+        void paint (ui::Graphics& g) override
+        {
+            g.setColour (Color::black (0.55f));
+            g.fillRect (getLocalBounds());
+            g.setColour (colour::module);
+            g.fillRoundedRect (box, 8);
+            g.setColour (colour::amber);
+            g.drawRoundedRect (box, 8, 1);
+            g.setFont (uiFont (10.5f, true));
+            g.setLetterSpacing (1.5f);
+            g.drawText ("EDIT IN FULL", { box.x + 20, box.y + 14, box.w - 40, 16 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (10.0f));
+            g.drawText ("Quick's settings go into the Gate, Compressor, Limiter and Output", { box.x + 20, box.y + 40, box.w - 40, 16 }, ui::Justification::Left);
+            g.drawText ("controls, replacing your own there, and Quick turns off.", { box.x + 20, box.y + 56, box.w - 40, 16 }, ui::Justification::Left);
+            for (const auto& [r, label, lit] : { std::tuple { yes, "COPY AND EDIT", true }, std::tuple { no, "CANCEL", false } })
+            {
+                g.setColour (lit ? colour::amber : colour::ink);
+                g.fillRoundedRect (r, 4);
+                g.setColour (colour::amber);
+                g.drawRoundedRect (r, 4, 1);
+                g.setColour (lit ? Color::black() : colour::amber);
+                g.setFont (uiFont (9.5f, true));
+                g.drawText (label, r, ui::Justification::Centred);
+            }
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (yes.contains (e.position)) page.editQuickInFull();
+            if (yes.contains (e.position) || no.contains (e.position) || ! box.contains (e.position)) setVisible (false);
+        }
+    };
+
+    OxPlugin& plugin;
+    const bool lite = plugin.isLite();   // OxLite's panel (layoutLite): Quick only, with live displays
+    mv::Theme theme = lite ? liteTheme() : oxTheme();
+    std::map<std::string, MakeASound::Parameter*> params;
+    std::map<std::string, Synced*> controlFor;
+    std::vector<std::unique_ptr<Synced>> controls;
+    std::vector<Module> modules;
+    Root root { *this };
+    LockLayer lockLayer { *this };
+    Confirm confirm { *this };
+    PresetBar presetBar { *this };
+    Browser browser { *this };
+    SavePrompt savePrompt { *this };
+    DeletePrompt deletePrompt { *this };
+    // the preset in use: a factory one (index), a user one (its file), or none known; what it set everything to
+    UserPresets userPresets;
+    std::vector<UserPreset> userList;
+    int chosenFactory = -1, seenProgram = -1;
+    std::filesystem::path chosenUser;
+    std::map<std::string, float> chosenTargets;
+    std::string presetCategory, presetTitle = "Custom settings";
+    bool presetEdited = false;
+    float width = 0, height = 0;
+    float narrowWidth = 0, wideWidth = 0;   // without and with the VOICE column
+    bool quickShown = true;
+    std::function<void()> onResize;         // the window should take width x height
+    std::vector<ui::Component*> quickColumn;
+    std::unique_ptr<Toggle> quickPanelSwitch;
+    Button editInFull;
+    bool quickWasOn = false;
+
+    mv::EqGraph eqGraph { theme };
+    mv::DynamicsGraph compGraph { theme };
+    mv::GateView gateView { theme };                       // (OxLite)
+    mv::GainReductionMeter compMeter { theme };            // (OxLite)
+    fx::PeakMeter compPeak;
+    mv::LevelMeter inMeter { theme }, outMeter { theme }, inMeterR { theme }, outMeterR { theme };
+    mv::SaturationView driveView { theme };
+    mv::LoudnessView loudnessView { theme };
+    mv::CorrelationView phaseView { theme };
+    fx::PeakMeter inPeakR, outPeakR, truePeak;
+    std::unique_ptr<fx::Effect> driveCopy = fx::createEffect ("Console Drive");
+    float drivePeak = 0.0f;
+    mv::GainReductionMeter gateMeter { theme }, limitMeter { theme };
+    fx::SpectrumAnalyzer before { 12 }, after { 12 };
+    fx::PeakMeter inPeak, outPeak, gatePeak, limitPeak;
+    // copies of the effects the displays draw from (their settings copied from the parameters; never processed)
+    std::unique_ptr<fx::Effect> filtersCopy = fx::createEffect ("Channel EQ"), eqCopy = fx::createEffect ("Channel EQ"),
+                                compCopy = fx::createEffect ("Channel Compressor");
+    double drawnFrom = -1.0;   // the parameters' fingerprint the curves were last built from
+    std::string latencyText;
+    std::optional<eacp::Threads::Timer> timer;
+
+    explicit Page (OxPlugin& p) : plugin (p)
+    {
+        setBackgroundColour (colour::panel);
+        plugin.params.forEach ([this] (MakeASound::Parameter& param, std::string_view id, std::string_view, bool, bool, auto)
+                               { params[std::string (id)] = &param; });
+        before.setTilt (3.0f); after.setTilt (3.0f);   // pink noise reads flat
+        before.setFallRate (36.0f); after.setFallRate (36.0f);
+        gatePeak.setFallRate (40.0f); limitPeak.setFallRate (40.0f);
+        if (lite) layoutLite(); else layout();
+        setRootComponent (root);
+        root.addAndMakeVisible (lockLayer);
+        root.addAndMakeVisible (presetBar);
+        for (ui::Component* c : { (ui::Component*) &confirm, (ui::Component*) &browser, (ui::Component*) &savePrompt,
+                                  (ui::Component*) &deletePrompt })
+        {
+            root.addChildComponent (*c);
+            c->setVisible (false);
+        }
+        userList = userPresets.list();
+        quickShown = ! on ("Panel/Quick panel");
+        if (lite) { quickShown = false; showQuickColumn (true); }   // (OxLite: its one size; places the overlays)
+        else showQuickColumn (! quickShown);
+        refresh (true, 0.0f);
+    }
+    ~Page() override { timer.reset(); }
+
+    void startTimer() { timer.emplace ([this] { refresh (false, 1.0f / 30.0f); }, 33); }
+    void stopTimer() { timer.reset(); }
+
+    Link link (const std::string& path)
+    {
+        auto it = params.find (path);
+        return { &plugin, it == params.end() ? nullptr : it->second, quickSlotOf (path) };
+    }
+    template <typename T, typename... A>
+    T& add (const std::string& path, Rect r, A&&... args)
+    {
+        auto c = std::make_unique<T> (link (path), std::forward<A> (args)...);
+        auto& ref = *c;
+        root.addAndMakeVisible (ref);
+        ref.setBounds (r);
+        controlFor[path] = &ref;
+        controls.push_back (std::move (c));
+        return ref;
+    }
+    Knob& knob (const std::string& path, const std::string& label, float x, float y) { return add<Knob> (path, { x, y, kW, kH }, label); }
+    Toggle& toggle (const std::string& path, const std::string& caption, Rect r, const std::string& onText = {})
+    {
+        auto& t = add<Toggle> (path, r, caption);
+        t.onText = onText;
+        return t;
+    }
+    Module& module (const std::string& title, Rect r, const std::string& section = {})
+    {
+        modules.push_back ({ title, r, nullptr });
+        if (! section.empty())
+            modules.back().light = &add<SectionLight> (section + "/On", { r.right() - 52, r.y + 4, 44, 16 });
+        return modules.back();
+    }
+
+    // ---------------------------------------------------------------- layout: two rows in signal order
+    void layout()
+    {
+        const float rowA = headerH, hA = titleH + 4 + 190 + 8 + 16 + kH + 8;
+        const float rowB = rowA + hA + gap, hB = titleH + 6 + 3 * kH + 8;
+        // bottom row widths set the window's
+        // (the window, VOICE column shown, must fit a 14" MacBook's 1512 x 982 points with room to spare: <= 1490 wide)
+        constexpr float compW = 240;   // the compressor's display
+        const float wGate = pad + 4 * kW + 10 + 28 + pad, wComp = pad + compW + 10 + 3 * kW + pad, wDrive = pad + 2 * kW + pad;
+        const float wLimit = pad + 3 * kW + 10 + 28 + pad, wOut = pad + kW + 8 + 46 + pad;
+        narrowWidth = cheekW + margin + wGate + wComp + wDrive + wLimit + wOut + 4 * gap + margin + cheekW;
+        constexpr float faderW = 34, wQuick = pad + 3 * faderW + pad;
+        wideWidth = narrowWidth + wQuick + gap;
+        width = narrowWidth;
+        height = rowB + hB + margin;
+        const float contentRight = narrowWidth - cheekW - margin;
+
+        // The grid. A knob cell (kH) is: ring 13..47 (centre 30), label line 54..66, value line 69..83 (centre 76).
+        // A switch (32 high: caption 12, pill 20 centred 22 below its top) sits LOWER (caption on the label line, pill
+        // on the value line: top = cell + 54) or UPPER (pill on the ring's centre: top = cell + 8). A small display
+        // fills a cell from 10 to 83; a meter runs from the first row's 10 to the last row's value line.
+        auto lower = [] (float cell) { return cell + 54.0f; };
+        auto upper = [] (float cell) { return cell + 8.0f; };
+        constexpr float sw = 32, dispTop = 10, dispBottom = 86;   // (86: a lower switch's pill bottom)
+
+        // ---- row A: INPUT | FILTERS | EQUALISER
+        const float cyA = rowA + titleH + 6;     // the caption line
+        const float knobsA = cyA + 36;           // the first knob row (FILTERS: 3 rows to the row's foot)
+        float x = cheekW + margin;
+        const float wIn = 86;
+        module ("INPUT", { x, rowA, wIn, hA });
+        captions.push_back ({ "POLARITY", { x + pad, cyA, wIn - 2 * pad, 14 } });
+        toggle ("Input/Polarity invert", "", { x + 14, cyA + 16, wIn - 28, 20 }, "\xC3\x98 INVERT");
+        knob ("Input/Trim", "TRIM", x + (wIn - kW) * 0.5f, knobsA);
+        root.addAndMakeVisible (inMeter);
+        root.addAndMakeVisible (inMeterR);
+        inMeter.caption = "L"; inMeterR.caption = "R"; inMeterR.showScale = false;
+        {
+            const float top = knobsA + kH + dispTop, bottom = knobsA + 2 * kH + dispBottom - 1;
+            inMeter.setBounds ({ x + 14, top, 30, bottom - top });
+            inMeterR.setBounds ({ x + 14 + 32, top, 12, bottom - top });
+        }
+        x += wIn + gap;
+
+        const float wF = pad + 2 * kW + 12 + pad;
+        module ("FILTERS", { x, rowA, wF, hA }, "Filters");
+        for (int col = 0; col < 2; ++col)
+        {
+            const std::string f = col == 0 ? "HPF" : "LPF";
+            const float cx = x + pad + (float) col * (kW + 12);
+            captions.push_back ({ col == 0 ? "HIGH-PASS" : "LOW-PASS", { cx, cyA, kW + 4, 14 } });
+            toggle ("Filters/" + f, "", { cx + 8, cyA + 16, kW - 16, 20 }, "ON");
+            knob ("Filters/" + f + " frequency", "FREQ", cx, knobsA);
+            knob ("Filters/" + f + " type", "SLOPE", cx, knobsA + kH);
+            knob ("Filters/" + f + " resonance", "RESO", cx, knobsA + 2 * kH);
+        }
+        separators.push_back ({ x + pad + kW + 6, cyA, 1, knobsA + 3 * kH - cyA });
+        x += wF + gap;
+
+        const float wEq = contentRight - x;
+        module ("EQUALISER", { x, rowA, wEq, hA }, "EQ");
+        const float eqKnobs = knobsA + 2 * kH;          // its knobs: the filters' last row
+        const float bandCaption = eqKnobs - 18;
+        root.addAndMakeVisible (eqGraph);
+        eqGraph.setBounds ({ x + pad, cyA, wEq - 2 * pad, bandCaption - 6 - cyA });
+        const char* bandNames[] = { "LOW", "LOW-MID", "HIGH-MID", "HIGH" };
+        const char* bandIds[] = { "Low", "Low-mid", "High-mid", "High" };
+        float bx = x + pad;
+        for (int b = 0; b < 4; ++b)
+        {
+            const std::string id = bandIds[b];
+            captions.push_back ({ bandNames[b], { bx, bandCaption, 3 * kW - 54, 14 } });
+            if (b == 0 || b == 3) toggle ("EQ/" + id + " shape", "", { bx + 3 * kW - 50, bandCaption - 2, 50, 18 });
+            knob ("EQ/" + id, "GAIN", bx, eqKnobs);
+            knob ("EQ/" + id + " frequency", "FREQ", bx + kW, eqKnobs);
+            knob ("EQ/" + id + " Q", "Q", bx + 2 * kW, eqKnobs);
+            separators.push_back ({ bx + 3 * kW + 6, bandCaption, 1, eqKnobs + kH - bandCaption });
+            bx += 3 * kW + 12;
+        }
+        captions.push_back ({ "OPTIONS", { bx, bandCaption, 3 * kW, 14 } });
+        knob ("EQ/Channels", "CHANNELS", bx, eqKnobs);
+        knob ("EQ/Q style", "Q STYLE", bx + kW, eqKnobs);
+        {
+            knob ("Panel/Analyser", "ANALYSER", bx + 2 * kW, eqKnobs);   // (a panel setting, not automatable)
+        }
+        knob ("EQ/Output", "OUTPUT", bx + 3 * kW, eqKnobs);
+
+        // ---- row B: GATE | COMPRESSOR | DRIVE | LIMITER | OUTPUT (three knob rows)
+        x = cheekW + margin;
+        const float r1 = rowB + titleH + 6, r2 = r1 + kH, r3 = r2 + kH;
+        auto grMeter = [&] (mv::GainReductionMeter& m, float mx)
+        {
+            // its number on the last row's label line, "GR" on its value line
+            root.addAndMakeVisible (m);
+            m.caption = "GR";
+            m.setBounds ({ mx, r1 + dispTop, 28, (lower (r3) - 1) - (r1 + dispTop) + 30 });
+        };
+
+        module ("GATE", { x, rowB, wGate, hB }, "Gate");
+        const std::array<std::pair<const char*, const char*>, 9> gateKnobs { { { "Threshold", "THRESH" }, { "Range", "RANGE" },
+            { "Ratio", "RATIO" }, { "Hysteresis", "HYST" }, { "Attack", "ATTACK" }, { "Hold", "HOLD" }, { "Release", "RELEASE" },
+            { "Key high-pass", "KEY HPF" }, { "Key low-pass", "KEY LPF" } } };
+        for (int i = 0; i < 9; ++i)
+            knob (std::string ("Gate/") + gateKnobs[(size_t) i].first, gateKnobs[(size_t) i].second, x + pad + (float) (i % 4) * kW, r1 + (float) (i / 4) * kH);
+        toggle ("Gate/Mode", "MODE", { x + pad + kW + 3, lower (r3), kW - 6, sw });
+        toggle ("Gate/Key", "KEY", { x + pad + 2 * kW + 3, lower (r3), kW - 6, sw });
+        toggle ("Gate/Listen", "LISTEN", { x + pad + 3 * kW + 3, lower (r3), kW - 6, sw });
+        grMeter (gateMeter, x + pad + 4 * kW + 10);
+        x += wGate + gap;
+
+        module ("COMPRESSOR", { x, rowB, wComp, hB }, "Compressor");
+        root.addAndMakeVisible (compGraph);
+        compGraph.minHistoryWidth = 62;
+        compGraph.setBounds ({ x + pad, r1 + dispTop, compW, lower (r3) - 8 - (r1 + dispTop) });
+        const std::array<std::pair<const char*, const char*>, 5> compSwitches { { { "Auto release", "AUTO REL" },
+            { "Detector", "DETECT" }, { "Character", "CHAR" }, { "Sidechain", "KEY" }, { "Auto makeup", "AUTO GAIN" } } };
+        for (int i = 0; i < 5; ++i)
+        {
+            auto& t = toggle (std::string ("Compressor/") + compSwitches[(size_t) i].first, compSwitches[(size_t) i].second,
+                              { x + pad + (float) i * compW / 5.0f, lower (r3), compW / 5.0f - 2, sw });
+            if (i == 0 || i == 4) t.onText = "ON";
+        }
+        const std::array<std::pair<const char*, const char*>, 9> compKnobs { { { "Threshold", "THRESH" }, { "Ratio", "RATIO" },
+            { "Knee", "KNEE" }, { "Attack", "ATTACK" }, { "Release", "RELEASE" }, { "Makeup", "MAKEUP" }, { "Mix", "MIX" },
+            { "Sidechain high-pass", "SC HPF" }, { "Stereo link", "LINK" } } };
+        for (int i = 0; i < 9; ++i)
+            knob (std::string ("Compressor/") + compKnobs[(size_t) i].first, compKnobs[(size_t) i].second,
+                  x + pad + compW + 10 + (float) (i % 3) * kW, r1 + (float) (i / 3) * kH);
+        x += wComp + gap;
+
+        module ("DRIVE", { x, rowB, wDrive, hB }, "Drive");
+        knob ("Drive/Drive", "DRIVE", x + pad, r1);
+        knob ("Drive/Character", "COLOUR", x + pad + kW, r1);
+        knob ("Drive/Output", "OUTPUT", x + pad, r2);
+        knob ("Drive/Mix", "MIX", x + pad + kW, r2);
+        root.addAndMakeVisible (driveView);
+        driveView.setBounds ({ x + pad, r3 + dispTop, 2 * kW, dispBottom - dispTop });
+        x += wDrive + gap;
+
+        module ("LIMITER", { x, rowB, wLimit, hB }, "Limiter");
+        knob ("Limiter/Gain", "GAIN", x + pad, r1);
+        knob ("Limiter/Ceiling", "CEILING", x + pad + kW, r1);
+        knob ("Limiter/Release", "RELEASE", x + pad + 2 * kW, r1);
+        knob ("Limiter/Look-ahead", "LOOK-AHEAD", x + pad, r2);
+        toggle ("Limiter/Mode", "MODE", { x + pad + kW + 4, lower (r2), 2 * kW - 8, sw });
+        toggle ("Limiter/Auto release", "AUTO REL", { x + pad + 3, upper (r3), kW - 6, sw }, "ON");
+        toggle ("Limiter/Style", "STYLE", { x + pad + 3, lower (r3), kW - 6, sw });
+        root.addAndMakeVisible (loudnessView);
+        loudnessView.setBounds ({ x + pad + kW + 4, r3 + dispTop, 2 * kW - 8, dispBottom - dispTop });
+        grMeter (limitMeter, x + pad + 3 * kW + 10);
+        limitMeter.rangeDb = 12.0f;
+        x += wLimit + gap;
+
+        module ("OUTPUT", { x, rowB, wOut, hB });
+        knob ("Output/Width", "WIDTH", x + pad, r1);
+        knob ("Output/Level", "LEVEL", x + pad, r2);
+        root.addAndMakeVisible (phaseView);
+        phaseView.setBounds ({ x + pad - 2, r3 + dispTop, kW + 4, 38 });
+        toggle ("Routing/Order", "ORDER", { x + pad - 2, lower (r3), kW + 4, sw });
+        root.addAndMakeVisible (outMeter);
+        root.addAndMakeVisible (outMeterR);
+        outMeter.caption = "L"; outMeterR.caption = "R"; outMeterR.showScale = false;
+        {
+            // the caption ("L") on the last row's value line
+            const float top = r1 + dispTop, bottom = r3 + 76 + 6;
+            outMeter.setBounds ({ x + pad + kW + 6, top, 30, bottom - top });
+            outMeterR.setBounds ({ x + pad + kW + 6 + 32, top, 12, bottom - top });
+        }
+
+        // ---- VOICE: a column on the right of both rows (shown or hidden: Panel/Voice panel)
+        {
+            const float vx = contentRight + gap, top = rowA, bottom = rowB + hB;
+            modules.push_back ({ "QUICK", { vx, top, wQuick, bottom - top }, nullptr, true });
+            auto& onSwitch = toggle ("Quick/On", "", { vx + pad + 4, cyA + 16, wQuick - 2 * pad - 8, 20 }, "ON");
+            onSwitch.offText = "OFF";
+            onSwitch.big = true;
+            quickColumn.push_back (&onSwitch);
+            // the mode: four buttons in two rows from the first knob row's ring (Bass, added last, shown before Drums)
+            {
+                using I = ModeButton::Icon;
+                struct M { int choice; const char* label; I icon; };
+                const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums } };
+                const float bw = (wQuick - 2 * pad - 4) * 0.5f, bh = 36;
+                for (int i = 0; i < 4; ++i)
+                {
+                    const Rect r { vx + pad + (float) (i % 2) * (bw + 4), upper (knobsA) + (float) (i / 2) * (bh + 4), bw, bh };
+                    quickColumn.push_back (&add<ModeButton> ("Quick/Mode", r, modes[i].choice, modes[i].label, modes[i].icon));
+                }
+            }
+            const char* names[] = { "Gate", "Comp", "Gain" };
+            const char* labels[] = { "GATE", "COMP", "GAIN" };
+            // names under the mode buttons, values on the last row's label line
+            const float fTop = upper (knobsA) + 2 * 36 + 4 + 12, fBottom = r3 + 66;
+            for (int i = 0; i < 3; ++i)
+            {
+                auto& fader = add<Fader> (std::string ("Quick/") + names[i], { vx + pad + (float) i * faderW, fTop, faderW, fBottom - fTop }, labels[i]);
+                fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
+                quickColumn.push_back (&fader);
+            }
+            editInFull.text = "EDIT IN FULL";
+            editInFull.usable = [this] { return plugin.quickActive(); };
+            editInFull.onClick = [this] { confirm.setVisible (true); confirm.toFront(); };
+            root.addAndMakeVisible (editInFull);
+            editInFull.setBounds ({ vx + pad, lower (r3) + 12, wQuick - 2 * pad, 20 });
+            quickColumn.push_back (&editInFull);
+        }
+        // the header's switch that shows or hides it
+        quickPanelSwitch = std::make_unique<Toggle> (link ("Panel/Quick panel"), "");
+        quickPanelSwitch->onText = "HIDE QUICK";
+        quickPanelSwitch->offText = "SHOW QUICK";
+        quickPanelSwitch->neverLit = true;
+        root.addAndMakeVisible (*quickPanelSwitch);
+        controlFor["Panel/Quick panel"] = quickPanelSwitch.get();
+
+        connectGraphs();
+    }
+
+    // ---------------------------------------------------------------- OxLite's layout (0.9.0, the owner's approved
+    // mockup): presets | the four modes | level and reduction meters beside the three faders | the spectrum, full
+    // width | the gate's view, the compressor's curve, loudness and phase. 424 x 750, one size.
+    void layoutLite()
+    {
+        constexpr float W = 424, H = 750;
+        narrowWidth = wideWidth = width = W;
+        height = H;
+        const float L = cheekW + margin, R = W - cheekW - margin, cw = R - L;
+        // the modes: one row of four
+        modules.push_back ({ "", { L, 78, cw, 52 }, nullptr, false, true });
+        {
+            using I = ModeButton::Icon;
+            struct M { int choice; const char* label; I icon; };
+            const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums } };
+            const float bw = (cw - 16 - 3 * 6) / 4;
+            for (int i = 0; i < 4; ++i)
+                add<ModeButton> ("Quick/Mode", { L + 8 + (float) i * (bw + 6), 84, bw, 40 }, modes[i].choice, modes[i].label, modes[i].icon);
+        }
+        // meters and faders
+        const float mTop = 138, mH = 314, top = mTop + 34, bottom = mTop + mH - 14;
+        modules.push_back ({ "", { L, mTop, cw, mH }, nullptr, false, true });
+        captions.push_back ({ "LEVEL", { L + 10, mTop + 10, 60, 12 } });
+        captions.push_back ({ "REDUCTION", { L + 72, mTop + 10, 90, 12 } });
+        for (auto* m : { &outMeter, &outMeterR }) root.addAndMakeVisible (*m);
+        outMeter.caption = "L"; outMeterR.caption = "R"; outMeterR.showScale = false;
+        outMeter.setBounds ({ L + 6, top, 30, bottom - top + 3 });
+        outMeterR.setBounds ({ L + 6 + 32, top, 12, bottom - top + 3 });   // (+3: room for the R's leg)
+        mv::GainReductionMeter* reductions[] { &gateMeter, &compMeter, &limitMeter };
+        const char* names[] { "GATE", "COMP", "LIM" };
+        for (int i = 0; i < 3; ++i)
+        {
+            root.addAndMakeVisible (*reductions[i]);
+            reductions[i]->caption = names[i];
+            reductions[i]->setBounds ({ L + 70 + (float) i * 30, top, 24, bottom - top });
+        }
+        separators.push_back ({ L + 164, mTop + 10, 1, mH - 20 });
+        {
+            const char* params[] { "Gate", "Comp", "Gain" };
+            const char* labels[] { "GATE", "COMP", "GAIN" };
+            const float fx0 = L + 170, fw = (R - 6 - fx0) / 3;
+            for (int i = 0; i < 3; ++i)
+            {
+                auto& fader = add<Fader> (std::string ("Quick/") + params[i], { fx0 + (float) i * fw, mTop + 10, fw, mH - 20 }, labels[i]);
+                fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
+            }
+        }
+        // the spectrum, full width
+        modules.push_back ({ "SPECTRUM", { L, 460, cw, 132 } });
+        root.addAndMakeVisible (eqGraph);
+        eqGraph.spectrumLabels = true;
+        eqGraph.setBounds ({ L + 4, 460 + titleH + 4, cw - 8, 132 - titleH - 8 });
+        // gate, compressor, loudness and phase
+        const float dTop = 600, dH = 140, dw = (cw - 16) / 3;
+        modules.push_back ({ "GATE", { L, dTop, dw, dH } });
+        modules.push_back ({ "COMP", { L + dw + 8, dTop, dw, dH } });
+        modules.push_back ({ "OUTPUT", { L + 2 * (dw + 8), dTop, dw, dH } });
+        root.addAndMakeVisible (gateView);
+        gateView.setBounds ({ L + 6, dTop + titleH + 6, dw - 12, dH - titleH - 12 });
+        root.addAndMakeVisible (compGraph);
+        compGraph.minHistoryWidth = 24;
+        compGraph.setBounds ({ L + dw + 14, dTop + titleH + 6, dw - 12, dH - titleH - 12 });
+        root.addAndMakeVisible (loudnessView);
+        loudnessView.setBounds ({ L + 2 * (dw + 8) + 6, dTop + titleH + 4, dw - 12, 68 });   // (68: its number clears its title)
+        root.addAndMakeVisible (phaseView);
+        phaseView.setBounds ({ L + 2 * (dw + 8) + 8, dTop + titleH + 76, dw - 16, 36 });
+        connectGraphs();
+        eqGraph.totalDb = nullptr;   // a spectrum only
+        eqGraph.bandDb.clear();
+    }
+
+    // the window with or without the VOICE column (the host is asked to resize it)
+    void showQuickColumn (bool shown)
+    {
+        if (shown == quickShown) return;
+        quickShown = shown;
+        width = shown ? wideWidth : narrowWidth;
+        for (auto* c : quickColumn) c->setVisible (shown);
+        if (lite)   // OxLite: the preset bar on a line of its own, the browser under it
+        {
+            presetBar.setBounds ({ cheekW + margin, 48, width - 2 * (cheekW + margin), 22 });
+            browser.maxHeight = height - 84;
+            browser.setBounds ({ cheekW + margin, 74, width - 2 * (cheekW + margin) + 4, browser.maxHeight });
+        }
+        else
+        {
+        // its right edge on the EQUALISER's, the QUICK column shown or not
+        const float switchRight = narrowWidth - cheekW - margin;
+        quickPanelSwitch->setBounds ({ switchRight - 88, 14, 88, 20 });
+        presetBar.setBounds ({ presetBarX(), 10, 380, 22 });
+        browser.maxHeight = std::min (560.0f, height - 46);
+        browser.setBounds ({ presetBarX() + 58, 36, 420, browser.maxHeight });
+        }
+        if (browser.isVisible()) browser.rebuild();
+        // the host first: its view's new size carries this one along (resizing this one first, the host's change
+        // was then applied to it again: hidden in Logic, the panel ended 126 points short)
+        if (onResize) onResize();
+        setBounds ({ 0, 0, width, height });
+        root.setBounds ({ 0, 0, width, height });
+        confirm.setBounds ({ 0, 0, width, height });
+        lockLayer.setBounds ({ 0, 0, width, height });
+        savePrompt.setBounds ({ 0, 0, width, height });
+        deletePrompt.setBounds ({ 0, 0, width, height });
+        root.resized();
+        root.repaint();
+    }
+
+    // Quick's settings into the sections' own parameters (with host gestures), then Quick off
+    void editQuickInFull()
+    {
+        if (! plugin.quickActive()) return;
+        const auto values = quickValues (plugin.params.quick.faders());
+        for (const auto& v : values)
+        {
+            auto l = link (std::string (v.path));
+            if (l.param == nullptr) continue;
+            l.begin();
+            l.set (l.param->toNormalized (v.value));
+            l.end();
+        }
+        link ("Quick/On").setOnce (0.0f);
+        refresh (true, 0.0f);
+    }
+
+    // ---------------------------------------------------------------- presets
+    float presetBarX() const { return std::round (width * 0.5f - 190); }
+    bool browserOpen() const { return browser.isVisible(); }
+    bool isCurrent (int factory, int user) const
+    {
+        if (factory >= 0) return factory == chosenFactory && chosenUser.empty();
+        return user >= 0 && user < (int) userList.size() && userList[(size_t) user].file == chosenUser;
+    }
+    void toggleBrowser()
+    {
+        if (browser.isVisible()) { browser.setVisible (false); }
+        else
+        {
+            userList = userPresets.list();
+            if (chosenFactory > 0 && chosenUser.empty())   // open on the current preset's tab
+                browser.tab = (int) plugin.presetList()[(size_t) chosenFactory].category + 1;
+            browser.rebuild();
+            browser.setVisible (true);
+            browser.toFront();
+        }
+        presetBar.repaint();
+    }
+    // every preset parameter to its target, as edits the host sees (undo, automation)
+    void applyTargets (const std::map<std::string, float>& targets)
+    {
+        for (const auto& [path, target] : targets)
+        {
+            auto l = link (path);
+            if (l.param == nullptr || std::abs (l.param->getValue() - target) < 1.0e-6f) continue;
+            l.begin();
+            l.set (l.param->toNormalized (target));
+            l.end();
+        }
+    }
+    void noteChosen (int factory, const std::filesystem::path& user)
+    {
+        chosenFactory = factory;
+        chosenUser = user;
+        chosenTargets = factory >= 0 ? plugin.targetsOfFactory (factory) : plugin.targetsOf (UserPresets::load (user));
+        updatePresetLabel();
+    }
+    void chooseFactory (int index)
+    {
+        applyTargets (plugin.targetsOfFactory (index));
+        plugin.noteProgram (index);
+        seenProgram = index;
+        noteChosen (index, {});
+        browser.setVisible (false);
+        refresh (true, 0.0f);
+    }
+    void chooseUser (int u)
+    {
+        if (u < 0 || u >= (int) userList.size()) return;
+        applyTargets (plugin.targetsOf (UserPresets::load (userList[(size_t) u].file)));
+        plugin.noteProgram (-1);
+        seenProgram = -1;
+        noteChosen (-1, userList[(size_t) u].file);
+        browser.setVisible (false);
+        refresh (true, 0.0f);
+    }
+    void stepPreset (int direction)
+    {
+        const int n = (int) plugin.presetList().size();
+        chooseFactory (chosenFactory < 0 ? (direction > 0 ? 0 : n - 1) : (chosenFactory + direction + n) % n);
+    }
+    void openSavePrompt()
+    {
+        browser.setVisible (false);
+        savePrompt.open (chosenUser.empty() ? std::string() : chosenUser.stem().string());
+        presetBar.repaint();
+    }
+    void saveUserPreset (const std::string& name)
+    {
+        if (! userPresets.save (name, plugin.presetValues())) return;
+        userList = userPresets.list();
+        for (const auto& u : userList)
+            if (u.name == UserPresets::cleanName (name)) { plugin.noteProgram (-1); seenProgram = -1; noteChosen (-1, u.file); }
+    }
+    void askDelete (int u)
+    {
+        deletePrompt.user = u;
+        deletePrompt.setVisible (true);
+        deletePrompt.toFront();
+        deletePrompt.repaint();
+    }
+    void deleteUserPreset (int u)
+    {
+        if (u < 0 || u >= (int) userList.size()) return;
+        const bool wasChosen = userList[(size_t) u].file == chosenUser;
+        userPresets.remove (userList[(size_t) u].name);
+        userList = userPresets.list();
+        if (wasChosen) { chosenUser.clear(); chosenTargets.clear(); }
+        updatePresetLabel();
+        if (browser.isVisible()) browser.rebuild();
+    }
+    // the bar's text: the preset in use (a * once changed); none known: a factory preset that matches exactly
+    void updatePresetLabel()
+    {
+        auto matches = [this] (const std::map<std::string, float>& t)
+        {
+            if (t.empty()) return false;
+            for (const auto& [path, target] : t)
+            {
+                auto it = params.find (path);
+                if (it == params.end()) continue;
+                const float span = std::max (1.0e-6f, it->second->maxValue() - it->second->minValue());
+                if (std::abs (it->second->getValue() - target) > 1.0e-4f * span) return false;
+            }
+            return true;
+        };
+        if (chosenFactory < 0 && chosenUser.empty())
+            for (int i = 0; i < (int) plugin.presetList().size(); ++i)
+                if (matches (plugin.targetsOfFactory (i))) { chosenFactory = i; chosenTargets = plugin.targetsOfFactory (i); break; }
+        std::string category, title = "Custom settings";
+        if (! chosenUser.empty()) { category = "USER"; title = chosenUser.stem().string(); }
+        else if (chosenFactory >= 0)
+        {
+            const auto& pr = plugin.presetList()[(size_t) chosenFactory];
+            static const char* oxNames[] { "VOCAL", "GUITAR", "BASS", "DRUMS", "KEYS", "MIX" };
+            static const char* liteNames[] { "VOICE", "GUITARS", "BASS", "DRUMS", "", "" };
+            const char* const* names = lite ? liteNames : oxNames;
+            title = std::string (pr.name);
+            if (chosenFactory > 0)
+            {
+                category = names[(int) pr.category];
+                // "Vocal - Clean Lead" under VOCAL reads "Clean Lead"
+                const auto dash = title.find (" - ");
+                std::string first = title.substr (0, dash);
+                for (auto& c : first) c = (char) std::toupper ((unsigned char) c);
+                if (dash != std::string::npos && category.rfind (first, 0) == 0) title = title.substr (dash + 3);
+            }
+        }
+        const bool edited = ! chosenTargets.empty() && ! matches (chosenTargets);
+        if (category != presetCategory || title != presetTitle || edited != presetEdited)
+        {
+            presetCategory = category; presetTitle = title; presetEdited = edited;
+            presetBar.repaint();
+        }
+    }
+
+    // a Quick fader in hand: which of Quick's settings it moves (any change along its whole travel, the other faders
+    // and the mode as they are), lit while it is held and fading out over half a second after
+    int quickFader = -1;
+    bool quickHeld = false;
+    float quickGlow = 0.0f;
+    std::array<bool, quickValueCount> quickMoves {};
+
+    void touchQuickFader (int fader, bool held)
+    {
+        quickHeld = held;
+        if (! held) { lockLayer.repaint(); return; }
+        quickFader = fader;
+        quickGlow = 1.0f;
+        const float lo[] { quickGateOffDb, 0.0f, quickGainMinDb }, hi[] { quickGateMaxDb, quickCompMaxDb, quickGainMaxDb };
+        auto faders = plugin.params.quick.faders();
+        auto at = [&] (float v)
+        {
+            (fader == 0 ? faders.gateDb : fader == 1 ? faders.compDb : faders.gainDb) = v;
+            return quickValues (faders);
+        };
+        const auto first = at (lo[fader]);
+        quickMoves.fill (false);
+        for (int k = 1; k <= 48; ++k)
+        {
+            const auto v = at (lo[fader] + (hi[fader] - lo[fader]) * (float) k / 48.0f);
+            for (size_t i = 0; i < v.size(); ++i) quickMoves[i] = quickMoves[i] || v[i].value != first[i].value;
+        }
+        lockLayer.repaint();
+    }
+
+    // while Quick is on: the controls it sets greyed, and a badge in place of a section's ON light
+    void paintQuickLocks (ui::Graphics& g)
+    {
+        if (lite || ! plugin.quickActive()) return;
+        for (const auto& [path, c] : controlFor)
+        {
+            const int slot = quickSlotOf (path);
+            if (slot < 0 || ! c->isVisible() || dynamic_cast<SectionLight*> (c) != nullptr) continue;
+            // a control the fader in hand moves: uncovered (its knob turns in full view) and ringed in red
+            const float lit = quickFader >= 0 && quickMoves[(size_t) slot] ? quickGlow : 0.0f;
+            if (lit < 0.99f)
+            {
+                g.setColour (colour::module.withAlpha (0.6f * (1.0f - lit)));
+                g.fillRect (c->getBounds());
+            }
+            if (lit <= 0.0f) continue;
+            const auto b = c->getBounds();
+            if (dynamic_cast<Knob*> (c) != nullptr)
+            {
+                const Point centre { b.x + kW * 0.5f, b.y + 30.0f };
+                g.setColour (colour::hot.withAlpha (0.25f * lit));
+                g.drawRoundedRect (centred (centre, 48, 48), 24, 5.0f);
+                g.setColour (colour::hot.withAlpha (0.95f * lit));
+                g.drawRoundedRect (centred (centre, 47, 47), 23.5f, 2.2f);
+            }
+            else if (auto* t = dynamic_cast<Toggle*> (c))
+            {
+                const float top = t->caption.empty() ? 0.0f : 12.0f;
+                const Rect pill { b.x - 2, b.y + top - 3, b.w + 4, std::min (20.0f, b.h - top) + 6 };
+                g.setColour (colour::hot.withAlpha (0.95f * lit));
+                g.drawRoundedRect (pill, 6, 2.0f);
+            }
+        }
+        for (const auto& m : modules)
+        {
+            if (m.light == nullptr || quickSlotOf (m.title == "GATE" ? "Gate/On" : m.title == "COMPRESSOR" ? "Compressor/On"
+                                                   : m.title == "LIMITER" ? "Limiter/On" : "") < 0) continue;
+            const Rect badge { m.bounds.right() - 98, m.bounds.y + 4, 90, 16 };
+            g.setColour (colour::ink);
+            g.fillRoundedRect (badge, 8);
+            g.setColour (colour::amber);
+            g.drawRoundedRect (badge, 8, 1);
+            g.setFont (uiFont (8.5f, true));
+            g.drawText ("QUICK MODE", badge, ui::Justification::Centred);
+        }
+    }
+
+    std::vector<std::pair<std::string, Rect>> captions;
+    std::vector<Rect> separators;
+
+    // ---------------------------------------------------------------- the EQ graph: curves, handles, dragging
+    struct HandleParams { std::string freq, gain, q, on; };
+    std::array<HandleParams, 6> handleParams { { { "Filters/HPF frequency", "", "", "Filters/HPF" },
+                                                 { "EQ/Low frequency", "EQ/Low", "EQ/Low Q", "" },
+                                                 { "EQ/Low-mid frequency", "EQ/Low-mid", "EQ/Low-mid Q", "" },
+                                                 { "EQ/High-mid frequency", "EQ/High-mid", "EQ/High-mid Q", "" },
+                                                 { "EQ/High frequency", "EQ/High", "EQ/High Q", "" },
+                                                 { "Filters/LPF frequency", "", "", "Filters/LPF" } } };
+
+    double rate() const { const double r = plugin.strip().sampleRate(); return r > 0 ? r : 48000.0; }
+    bool on (const std::string& path) { const auto l = link (path); return l.param != nullptr && l.plain() >= 0.5f; }
+
+    void connectGraphs()
+    {
+        auto bandView = [] (fx::Effect& e) { return dynamic_cast<fx::BandView*> (&e); };
+        eqGraph.totalDb = [this, bandView] (float hz)
+        {
+            double m = 1.0;
+            if (on ("Filters/On")) m *= filtersCopy->magnitudeAt (hz, rate());
+            if (on ("EQ/On")) m *= eqCopy->magnitudeAt (hz, rate());
+            return toDb ((float) m);
+        };
+        eqGraph.bandDb.clear();
+        for (int b = 0; b < 6; ++b)
+            eqGraph.bandDb.push_back ([this, b, bandView] (float hz)
+            {
+                auto* view = bandView (b == 0 || b == 5 ? *filtersCopy : *eqCopy);
+                return toDb ((float) view->bandMagnitudeAt (b, hz, rate()));
+            });
+        eqGraph.onHandleBegin = [this] (int h)
+        {
+            link (handleParams[(size_t) h].freq).begin();
+            if (! handleParams[(size_t) h].gain.empty()) link (handleParams[(size_t) h].gain).begin();
+        };
+        eqGraph.onHandleEnd = [this] (int h)
+        {
+            link (handleParams[(size_t) h].freq).end();
+            if (! handleParams[(size_t) h].gain.empty()) link (handleParams[(size_t) h].gain).end();
+        };
+        eqGraph.onHandleDrag = [this] (int h, float hz, float db)
+        {
+            link (handleParams[(size_t) h].freq).setPlain (hz);
+            if (! handleParams[(size_t) h].gain.empty()) link (handleParams[(size_t) h].gain).setPlain (std::round (db * 10.0f) / 10.0f);
+            refresh (true, 0.0f);
+        };
+        eqGraph.onHandleWheel = [this] (int h, float steps)
+        {
+            const auto& hp = handleParams[(size_t) h];
+            if (hp.q.empty()) return;
+            auto q = link (hp.q);
+            q.begin();
+            q.setPlain (q.plain() * (steps > 0 ? 1.12f : 1.0f / 1.12f));
+            q.end();
+            refresh (true, 0.0f);
+        };
+        eqGraph.onHandleReset = [this] (int h)
+        {
+            const auto& hp = handleParams[(size_t) h];
+            auto l = link (hp.gain.empty() ? hp.freq : hp.gain);
+            l.setOnce (l.defaultNorm());
+            refresh (true, 0.0f);
+        };
+        driveView.curve = [this] (float in) { return dynamic_cast<fx::DriveView*> (driveCopy.get())->shapeAt (in); };
+        compGraph.title = "COMP";
+        compGraph.curveDb = [this] (float in)
+        {
+            auto* view = dynamic_cast<fx::DynamicsView*> (compCopy.get());
+            return view->curveDb (in);
+        };
+    }
+
+    // the effects' copies take the parameters' values
+    void copyParameters()
+    {
+        for (const auto& group : plugin.params.sectionGroups)
+        {
+            fx::Effect* copy = group->section == filters ? filtersCopy.get() : group->section == eq ? eqCopy.get()
+                             : group->section == compressor ? compCopy.get() : group->section == drive ? driveCopy.get() : nullptr;
+            if (copy != nullptr)
+                for (size_t i = 0; i < group->settings.size(); ++i)
+                    copy->set (group->settings[i].second, plugin.effectiveValue (*group->settings[i].first, group->quickSlots[i]));
+        }
+    }
+
+    double fingerprint()
+    {
+        double f = 0.0;
+        int i = 1;
+        for (auto& [path, p] : params) f += (double) p->getValue() * (double) (i++ % 97 + 1) * 1.000003;
+        return f;
+    }
+
+    // ---------------------------------------------------------------- the timer: controls, curves, live displays
+    void refresh (bool force, float seconds)
+    {
+        if (! lite) showQuickColumn (on ("Panel/Quick panel"));
+        const bool voice = plugin.quickActive();
+        if (voice != quickWasOn) { quickWasOn = voice; editInFull.repaint(); root.repaint(); lockLayer.repaint(); }   // (usable or not; the locks)
+        if (! quickHeld && quickGlow > 0.0f)   // a fader let go: its red rings fade, the grey comes back
+        {
+            quickGlow = seconds > 0.0f ? std::max (0.0f, quickGlow - seconds / 0.5f) : quickGlow;
+            if (quickGlow <= 0.0f) quickFader = -1;
+            lockLayer.repaint();
+        }
+        for (auto& m : modules)
+            if (m.light != nullptr && m.light->link.quickSlot >= 0 && m.light->isVisible() == voice)
+            {
+                m.light->setVisible (! voice);
+                root.repaint();
+            }
+        if (quickPanelSwitch) quickPanelSwitch->sync();
+        for (auto& c : controls) c->sync();
+        const double f = fingerprint();
+        if (plugin.currentProgram() != seenProgram)   // the host's preset menu chose one
+        {
+            seenProgram = plugin.currentProgram();
+            if (seenProgram >= 0 && seenProgram != chosenFactory) noteChosen (seenProgram, {});
+        }
+        if (force || f != drawnFrom)
+        {
+            drawnFrom = f;
+            updatePresetLabel();
+            copyParameters();
+            eqGraph.responseChanged();
+            if (! lite)
+            {
+            std::vector<mv::EqGraph::Handle> handles;
+            const bool filtersOn = on ("Filters/On"), eqOn = on ("EQ/On");
+            const char* labels[] = { "H", "1", "2", "3", "4", "L" };
+            for (int h = 0; h < 6; ++h)
+            {
+                const auto& hp = handleParams[(size_t) h];
+                mv::EqGraph::Handle handle;
+                handle.hz = link (hp.freq).plain();
+                handle.gainFixed = hp.gain.empty();
+                handle.db = hp.gain.empty() ? 0.0f : link (hp.gain).plain();
+                handle.active = hp.gain.empty() ? (filtersOn && on (hp.on)) : (eqOn && std::abs (handle.db) > 0.05f);
+                handle.colour = theme.bands[(size_t) h];
+                handle.label = labels[h];
+                handles.push_back (handle);
+            }
+            eqGraph.setHandles (handles);
+            }
+            compGraph.curveChanged();
+            driveView.curveChanged();
+            compGraph.setThreshold (link ("Compressor/Threshold").plain());
+            const int latency = plugin.latencySamples();
+            char buf[64];
+            std::snprintf (buf, sizeof (buf), "LATENCY %d SAMPLES (%.1f ms)", latency, 1000.0 * latency / rate());
+            if (latencyText != buf) { latencyText = buf; root.repaint(); }
+        }
+        if (seconds <= 0.0f) return;
+
+        // the spectrum before and after the EQ
+        auto& strip = plugin.strip();
+        const int analyser = (int) std::lround (link ("Panel/Analyser").plain());   // 0 both, 1 after, 2 before, 3 off
+        const bool b1 = before.update (strip.beforeEq, rate(), seconds), b2 = after.update (strip.afterEq, rate(), seconds);
+        static const std::vector<float> none;
+        if (analyser == 3) eqGraph.clearSpectrum();
+        else if (b1 || b2 || before.levelsDb().front() > fx::SpectrumAnalyzer::floorDb || after.levelsDb().front() > fx::SpectrumAnalyzer::floorDb)
+            eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : before.levelsDb(), analyser == 2 ? none : after.levelsDb());
+
+        // the compressor: where the sound is on its curve, and how much it turns down
+        auto& comp = strip.effect (compressor);
+        const bool compOn = on ("Compressor/On");
+        if (auto* view = dynamic_cast<fx::DynamicsView*> (&comp))
+            compGraph.setLive (view->detectorDb(), compGraph.curveDb ? compGraph.curveDb (view->detectorDb()) : view->detectorDb(), compOn);
+        const float compReduction = compOn ? -toDb (comp.takeLowestGain()) : 0.0f;
+        compGraph.pushReduction (compReduction);
+        if (lite)
+        {
+            if (! compOn) compPeak.reset();
+            compPeak.update (fx::dbToGain (compReduction), seconds);
+            compMeter.setReduction (std::max (0.0f, compPeak.levelDb()), std::max (0.0f, compPeak.heldDb()), compOn);
+        }
+
+        // gate and limiter gain reduction, levels in and out
+        // (a section that is off shows no reduction, and forgets what it held)
+        if (! on ("Gate/On")) gatePeak.reset();
+        if (! on ("Limiter/On")) limitPeak.reset();
+        const float gateGain = strip.effect (gate).takeLowestGain();
+        gatePeak.update (1.0f / std::max (1.0e-6f, gateGain), seconds);
+        if (lite)   // the gate's view: what its detector hears against its threshold, shaded where it turned down
+        {
+            const bool gateOn = on ("Gate/On");
+            auto* gv = dynamic_cast<fx::DynamicsView*> (&strip.effect (gate));
+            gateView.setThreshold (link ("Gate/Threshold").plain(), gateOn);
+            gateView.push (gateOn && gv != nullptr ? gv->detectorDb() : -120.0f, gateOn && -toDb (gateGain) > 3.0f);
+        }
+        gateMeter.setReduction (std::max (0.0f, gatePeak.levelDb()), std::max (0.0f, gatePeak.heldDb()), on ("Gate/On"));
+        limitPeak.update (1.0f / std::max (1.0e-6f, strip.effect (limiter).takeLowestGain()), seconds);
+        limitMeter.setReduction (std::max (0.0f, limitPeak.levelDb()), std::max (0.0f, limitPeak.heldDb()), on ("Limiter/On"));
+        const bool stereo = strip.channelCount() > 1;
+        inPeak.update (strip.takeInputPeak (0), seconds);
+        inPeakR.update (strip.takeInputPeak (1), seconds);
+        outPeak.update (strip.takeOutputPeak (0), seconds);
+        outPeakR.update (strip.takeOutputPeak (1), seconds);
+        inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
+        outMeter.setLevels (outPeak.levelDb(), outPeak.heldDb(), outPeak.clipped());
+        inMeterR.setLevels (inPeakR.levelDb(), inPeakR.heldDb(), inPeakR.clipped());
+        outMeterR.setLevels (outPeakR.levelDb(), outPeakR.heldDb(), outPeakR.clipped());
+        inMeterR.setVisible (stereo);   // a mono track: one bar
+        outMeterR.setVisible (stereo);
+        auto caption = [] (mv::LevelMeter& m, const char* text) { if (m.caption != text) { m.caption = text; m.repaint(); } };
+        caption (inMeter, stereo ? "L" : "IN");
+        caption (outMeter, stereo ? "L" : "OUT");
+
+        // the drive: where the sound is on its curve, and the harmonics it adds there
+        const bool driveOn = on ("Drive/On");
+        const float driveIn = dynamic_cast<fx::DriveView*> (&strip.effect (drive))->takeInputPeak();
+        drivePeak = std::max (driveIn, drivePeak * std::exp (-seconds / 0.3f));   // (a slow fall, so the dot is readable)
+        float h2 = -120.0f, h3 = -120.0f;
+        if (driveOn && drivePeak > 0.001f) fx::harmonicsOf (driveView.curve, std::min (drivePeak, 1.0f), h2, h3);
+        driveView.setLive (drivePeak, h2, h3, driveOn);
+
+        // loudness and true peak at Ox's output; left / right correlation
+        truePeak.setHoldSeconds (3.0f);
+        truePeak.update (strip.loudness.takeTruePeak(), seconds);
+        loudnessView.setValues (strip.loudness.shortTermLufs(), truePeak.heldDb(), true);
+        phaseView.setValue (strip.correlation.correlation(), strip.correlation.isStereo());
+    }
+
+    // ---------------------------------------------------------------- the panel's own drawing
+    void paintPanel (ui::Graphics& g, Root& r)
+    {
+        r.left.paint (g);
+        r.right.paint (g);
+        // header: NY | Ox CHANNEL STRIP (as Chop's and Mug Synth's: the maker, a thin line, the name), the latency
+        const float nameX = cheekW + margin + 4 + 49;
+        // (measured on the drawn letters, 2026-12-12, the owner's choice: NY's letters centred on Ox's height (Ox's ink
+        // 13 .. 34.5, centre 23.75); the line runs that height, centred between NY's last ink (x 71) and the O's first (86.5))
+        // CHANNEL STRIP: its capitals centred on that height too
+        g.setColour (colour::cream);
+        g.setFont (nyFont (22));
+        g.drawText ("NY", { cheekW + margin + 4, 9.0f, 36, 30 }, ui::Justification::Left);
+        g.setColour (colour::dimCream.withAlpha (0.6f));
+        g.fillRect ({ 78.25f, 13, 1, 21.75f });
+        g.setColour (colour::amber);
+        g.setFont (serifFont (30));
+        g.drawText ("OX", { nameX, 4, 70, 40 }, ui::Justification::Left);
+        g.setColour (colour::dimCream);
+        g.setFont (uiFont (9.5f, true));
+        g.setLetterSpacing (2.0f);
+        g.drawText (lite ? "LITE" : "CHANNEL STRIP", { nameX + 58.5f, 17, 200, 14 }, ui::Justification::Left);
+        g.setLetterSpacing (0.0f);
+        g.setFont (uiFont (8.5f));
+        g.setFont (uiFont (8.0f));
+        if (! lite) g.drawText (latencyText, { presetBarX() + 58, 33, 270, 12 }, ui::Justification::Centred);
+        // the modules
+        for (const auto& m : modules)
+        {
+            if (m.quickColumn && ! quickShown) continue;
+            g.setColour (colour::module);
+            g.fillRoundedRect (m.bounds, 6);
+            g.setColour (colour::moduleEdge);
+            g.drawRoundedRect (m.bounds, 6, 1);
+            if (m.bare) continue;
+            g.drawLine ({ m.bounds.x + 8, m.bounds.y + titleH }, { m.bounds.right() - 8, m.bounds.y + titleH }, 1);
+            g.setColour (colour::amber);
+            g.setFont (uiFont (10.5f, true));
+            g.setLetterSpacing (1.5f);
+            g.drawText (m.title, { m.bounds.x + 10, m.bounds.y + 4, m.bounds.w - 70, 16 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+        }
+        g.setFont (uiFont (8.5f, true));
+        for (const auto& [text, area] : captions)
+        {
+            g.setColour (colour::amber.withAlpha (0.85f));
+            g.drawText (text, area, ui::Justification::Left);
+        }
+        g.setColour (colour::moduleEdge);
+        for (const auto& s : separators) g.fillRect (s);
+        if (lite)   // the spectrum's key
+        {
+            const auto& sp = modules[2].bounds;
+            g.setFont (uiFont (8.5f, true));
+            g.setColour (theme.spectrumAfter);
+            g.drawText ("OUT", { sp.right() - 40, sp.y + 6, 30, 12 }, ui::Justification::Right);
+            g.setColour (Color::fromARGB (0xff45c6cf));
+            g.drawText ("IN", { sp.right() - 72, sp.y + 6, 28, 12 }, ui::Justification::Right);
+        }
+    }
+};
+
+// ================================================================================================================
+OxEditor::OxEditor (OxPlugin& p) : plugin (p) {}
+OxEditor::~OxEditor() = default;
+
+OxEditor::Page& OxEditor::ensurePage() const
+{
+    auto& self = const_cast<OxEditor&> (*this);
+    if (self.page == nullptr)
+    {
+        self.page = std::make_unique<Page> (plugin);
+        self.page->setBounds ({ 0, 0, self.page->width, self.page->height });
+        self.page->resized();
+        self.page->onResize = [&self] { self.requestOwnResize ({ (int) self.page->width, (int) self.page->height }); };
+    }
+    return *self.page;
+}
+
+eacp::Graphics::View& OxEditor::view() { return ensurePage(); }
+MakeASound::EditorSize OxEditor::initialSize() const { return { (int) ensurePage().width, (int) ensurePage().height }; }
+void OxEditor::onAttached() { ensurePage().refresh (true, 0.0f); ensurePage().startTimer(); }
+void OxEditor::onRemoved() { if (page != nullptr) page->stopTimer(); }
+void OxEditor::tick (float seconds) { ensurePage().refresh (false, seconds); }
+void OxEditor::editQuickInFull() { ensurePage().editQuickInFull(); }
+void OxEditor::touchQuickFader (int fader, bool held) { ensurePage().touchQuickFader (fader, held); }
+void OxEditor::choosePreset (int factoryIndex) { ensurePage().chooseFactory (factoryIndex); }
+std::string OxEditor::presetLabel() const
+{
+    auto& p = ensurePage();
+    return (p.presetCategory.empty() ? "" : p.presetCategory + " ") + p.presetTitle + (p.presetEdited ? " *" : "");
+}
+void OxEditor::openPresetBrowser (int tab)
+{
+    auto& p = ensurePage();
+    if (! p.browser.isVisible()) p.toggleBrowser();
+    p.browser.tab = tab;
+    p.browser.rebuild();
+}
+bool OxEditor::saveUserPreset (const std::string& name, const std::string& folder)
+{
+    auto& p = ensurePage();
+    p.userPresets = ox::UserPresets (folder);
+    p.saveUserPreset (name);
+    return ! p.chosenUser.empty() && p.chosenUser.stem().string() == ox::UserPresets::cleanName (name);
+}
+void OxEditor::useUserPresetFolder (const std::string& folder)
+{
+    auto& p = ensurePage();
+    p.userPresets = ox::UserPresets (folder);
+    p.userList = p.userPresets.list();
+}
+std::pair<int, int> OxEditor::size() const { return { (int) ensurePage().width, (int) ensurePage().height }; }
+bool OxEditor::showsParameter (const std::string& path) const
+{
+    auto& p = ensurePage();
+    if (p.controlFor.count (path) > 0) return true;
+    for (const auto& hp : p.handleParams) if (hp.freq == path || hp.gain == path || hp.q == path) return true;
+    return false;
+}
+
+std::vector<unsigned char> OxEditor::snapshotPNG (float scale)
+{
+    auto& p = ensurePage();
+    const auto image = p.renderToImage (scale);
+    if (! image.isValid()) return {};
+    const auto png = image.toPng();
+    return { png.begin(), png.end() };
+}
+} // namespace ox::plugin

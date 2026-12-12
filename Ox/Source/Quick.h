@@ -1,0 +1,42 @@
+// Quick mode: three faders (GATE, COMP, GAIN) and a mode (Voice, Guitars, Drums, Bass) that set Ox's gate, compressor,
+// limiter and output level for that kind of sound. The faders never write those sections' own parameters: while Quick
+// is on, the plug-in uses quickValues() in their place (the panel shows them greyed), and turning Quick off brings the
+// sections' own settings back. "Edit in full" copies quickValues() into the sections' parameters and turns Quick off.
+//
+// quickValues() is plain arithmetic into a fixed array (no allocation): the audio thread calls it every block.
+// Paths are the parameters' ids ("Gate/Threshold"). What a mode does is what saved songs sound like: tune it before a
+// release, not after. A new mode goes at the end of quickModeNames (a song keeps the mode's number).
+#pragma once
+
+#include <array>
+#include <string_view>
+
+namespace ox
+{
+enum class QuickMode { voice, guitars, drums, bass };   // (Bass added in 0.8.0: shown before Drums)
+constexpr std::array<std::string_view, 4> quickModeNames { "Voice", "Guitars", "Drums", "Bass" };
+
+struct QuickFaders
+{
+    QuickMode mode = QuickMode::voice;
+    float gateDb = -80.0f;   // the gate's threshold; at its bottom (-80) the gate is off
+    float compDb = 6.0f;     // how hard it compresses (0: off)
+    float gainDb = 0.0f;     // up: the limiter's gain (it never clips); down: the output level
+};
+
+struct QuickValue
+{
+    std::string_view path;   // a parameter's id
+    float value;             // its plain value (On / Off: 1 / 0, a choice: its index)
+};
+
+constexpr float quickGateOffDb = -80.0f, quickGateMaxDb = -20.0f;
+constexpr float quickCompMaxDb = 24.0f;
+constexpr float quickGainMinDb = -12.0f, quickGainMaxDb = 18.0f;
+constexpr int quickValueCount = 37;
+
+std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& faders);
+
+// Its place in quickValues(), or -1 when Quick does not set it
+int quickSlotOf (std::string_view path);
+} // namespace ox

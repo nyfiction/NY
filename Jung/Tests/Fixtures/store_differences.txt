@@ -1,0 +1,2 @@
+# index	value number	JUCE's normalised, real value and real (bits) where the plain store differs
+212	25	00000000	41a00001	41a00000

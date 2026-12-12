@@ -1,0 +1,82 @@
+# Jung: builds Jung (the Audio Unit), runs its tests and makes the macOS installer on every change to Jung or the
+# libraries it uses. A tag "jung-v<version>" (the version in Jung/CMakeLists.txt) also publishes it as release
+# v<version> on https://github.com/nyfiction/jung-releases/releases, with Jung/docs/releases/<version>.md as the notes.
+#
+# Jung's sample sources (the owner's recordings and one-shots from commercial libraries) are NOT in this public
+# repository: they come from the private repository nyfiction/jung-content (Jung/Tools/push_content.sh sends them).
+# The Jungle OG pack is never built or published here.
+#
+# Secrets (repository settings > Secrets and variables > Actions):
+#   JUNG_CONTENT_TOKEN   a fine-grained token with "Contents: read" on nyfiction/jung-content
+#   JUNG_RELEASES_TOKEN  a fine-grained token with "Contents: read and write" on nyfiction/jung-releases (tags only)
+# (this repository's own token can't read or write another repository).
+name: Jung
+
+on:
+  push:
+    branches: [main]
+    tags: ["jung-v*"]
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**",
+            ".github/workflows/jung.yml"]
+  pull_request:
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**",
+            ".github/workflows/jung.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jung-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      JUNG_BUILD_DIR: ${{ github.workspace }}/../jung-build
+      JUNG_INSTALLERS: ${{ github.workspace }}/../jung-installers
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the sample sources (private)
+        uses: actions/checkout@v4
+        with:
+          repository: nyfiction/jung-content
+          token: ${{ secrets.JUNG_CONTENT_TOKEN }}
+          path: Jung/Content/Imported
+
+      - name: Cache fetched libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/../cpm
+          key: cpm-jung-${{ hashFiles('Jung/CMakeLists.txt') }}
+          restore-keys: cpm-jung-
+
+      - name: Build and test
+        run: Jung/Tools/build.sh
+
+      - name: Make the installer
+        run: |
+          mkdir -p "$JUNG_INSTALLERS"
+          Jung/Tools/make_installer.sh "$JUNG_INSTALLERS"
+
+      - name: Keep the installer and the screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: jung-macos
+          path: |
+            ${{ env.JUNG_INSTALLERS }}/Jung-*-macOS-AppleSilicon.zip
+            ${{ env.JUNG_BUILD_DIR }}/test-output/release/screenshot.png
+          if-no-files-found: error
+
+      - name: Publish on jung-releases
+        if: startsWith(github.ref, 'refs/tags/jung-v')
+        env:
+          GH_TOKEN: ${{ secrets.JUNG_RELEASES_TOKEN }}
+          JUNG_TAG: ${{ github.ref_name }}
+          JUNG_PUBLISH_DIST: ${{ env.JUNG_INSTALLERS }}
+        run: Jung/Tools/publish_release.sh

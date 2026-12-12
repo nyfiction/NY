@@ -1,0 +1,1948 @@
+#include "JungEngine.h"
+#include "VoiceRoles.h"
+#include "SampleNames.h"
+#include "KitStore.h"
+#include "BassKits.h"
+#include "Bundle.h"
+#include "State.h"
+#include "Presets.h"
+#include "Text.h"
+#include "Platform/MidiInputs.h"
+#include <cmath>
+
+namespace jung
+{
+namespace json = samplecore::json;
+
+namespace
+{
+    // Floats too small to matter are flushed to zero while a block renders (decaying tails would otherwise slow
+    // down), as every audio host expects of a plug-in.
+    struct FlushDenormals
+    {
+#if defined (__aarch64__)
+        uint64_t saved = 0;
+        FlushDenormals()
+        {
+            saved = __builtin_arm_rsr64 ("fpcr");
+            __builtin_arm_wsr64 ("fpcr", saved | (1ull << 24));
+        }
+        ~FlushDenormals() { __builtin_arm_wsr64 ("fpcr", saved); }
+#endif
+    };
+
+    template <typename T>
+    bool inRange (T v, T n) { return v >= T() && v < n; }
+
+    int roundHalfEven (float x) { return (int) std::nearbyint ((double) x); }
+
+    // Two floats count as the same when they differ by no more than rounding would make them.
+    bool nearlyEqual (float a, float b)
+    {
+        if (! (std::isfinite (a) && std::isfinite (b)))
+            return a == b;
+        const float diff = std::abs (a - b);
+        return diff <= std::numeric_limits<float>::min()
+            || diff <= std::numeric_limits<float>::epsilon() * std::max (std::abs (a), std::abs (b));
+    }
+
+    // The settings an imported recording starts with: a plain sampled bass, everything open (its takes are already tuned
+    // and levelled, -1 dBFS like the owner's fretless zone files).
+    const std::vector<std::pair<const char*, float>> importBassSettings {
+        { "bass_mode", 1.0f }, { "bass_level", -15.0f }, { "bass_attack", 1.0f }, { "bass_decay", 2500.0f },
+        { "bass_sustain", 0.9f }, { "bass_release", 80.0f }, { "bass_glide", 50.0f }, { "bass_cutoff", 20000.0f },
+        { "bass_vel", 0.4f }, { "bass_comp", -16.0f }, { "bass_duck", 0.2f } };
+
+    // A JSON number as a float (any other value: not a number).
+    double numberOrNan (const json::Value& v)
+    {
+        return v.isNumber() ? v.number() : std::nan ("");
+    }
+}
+
+//==============================================================================
+// The master volume's glide
+
+void JungEngine::GainGlide::setTarget (float v)
+{
+    if (nearlyEqual (v, target))
+        return;
+    if (rampSamples <= 0)
+    {
+        setNow (v);
+        return;
+    }
+    target = v;
+    countdown = rampSamples;
+    step = std::exp ((std::log (std::abs (target)) - std::log (std::abs (current))) / (float) countdown);
+}
+
+float JungEngine::GainGlide::skip (int n)
+{
+    if (n >= countdown)
+    {
+        setNow (target);
+        return target;
+    }
+    current *= (float) std::pow (step, n);
+    countdown -= n;
+    return current;
+}
+
+//==============================================================================
+
+JungEngine::JungEngine (ParamPort& params)
+    : port (params)
+{
+    for (const auto& g : presetGroups())   // 0.79.0: the preset keyboard's order = the window's menu
+        for (const auto* name : g.presets)
+            if (const int i = presetIndex (name); i >= 0 && menuOrderCount < (int) menuOrder.size())
+                menuOrder[(size_t) menuOrderCount++] = i;
+    selectFactoryGroove (factoryGrooves().front().id);   // the first factory Groove
+    variationStores.set (std::make_unique<VariationStore> (newInstanceSeed()));
+    launcher.getPlayer().setVariations (&variations);
+
+    // A new Jung is preset 0, "Flats Push" (0.109.0; "Fretless Push" 0.105.0-0.108.0, "Pushy" before). A song restore
+    // replaces it with what the song saved.
+    applyPreset (0, false);   // (a new store has nothing to clear)
+    resetPresetKeys();
+    resetPresetKeys2();   // 0.79.1 (the menu order is built above)
+}
+
+JungEngine::~JungEngine()
+{
+    deviceListener.reset();   // stop listening before anything it reports into goes
+}
+
+bool JungEngine::selectFactoryGroove (const std::string& id)
+{
+    const auto* g = findFactoryGroove (id);
+    std::string error;
+    const bool ok = g != nullptr && grooves.setFromJson (g->json, error);
+    if (ok)
+        grooveEdited = false;
+    return ok;
+}
+
+// Applies a factory preset (message thread / host): defaults first, then the preset's settings,
+// kit and Groove. A voice whose sample isn't installed (e.g. only the plugin was copied) plays its
+// synth sound instead, so a preset is never silent.
+void JungEngine::applyPreset (int index, bool clearStoredVariations)
+{
+    const auto& list = factoryPresets();
+    if (! inRange (index, (int) list.size()))
+        return;
+    const auto& preset = list[(size_t) index];
+
+    const auto& table = params::table();
+    for (int i = 0; i < (int) table.size(); ++i)
+    {
+        const auto& pid = table[(size_t) i].id;
+        if (pid != id::outputMode      // OUTPUTS is the host setup, not the preset's
+            && pid != id::presetKeys   // nor is SWITCHING
+            && pid != id::endOnOne     // nor "1st" (0.61.0)
+            && ! id::bass::isPlayingChoice (pid))  // nor the bass's Latch / Hold, pitch wheel
+            port.setDefault (i);
+    }
+    for (const auto& [paramId, value] : preset.globals)
+        port.setReal (paramId, value);
+
+    // 0.112.0: the preset names its drum kit AND its bass kit (no longer the drum kit's default bass)
+    if (const auto* presetKit = findFactoryKit (preset.kit))
+        applyFactoryKit (*presetKit, preset.bassKit == nullptr);
+    if (preset.bassKit != nullptr)
+        applyBassKit (preset.bassKit);
+    if (! preset.bassSettings.empty())   // 0.98.0: the preset's own bass settings, part of its bass kit as applied
+    {
+        for (const auto& [paramId, value] : preset.bassSettings)
+            port.setReal (paramId, value);
+        setBassKitState (getBassKitId(), getKitBassKitId());
+    }
+
+    selectFactoryGroove (preset.groove);
+    if (clearStoredVariations)
+        clearAllVariations();   // they belong to the previous Groove
+    currentPreset = index;
+    ++presetSerial;
+}
+
+int JungEngine::numPrograms() const
+{
+    return (int) factoryPresets().size();
+}
+
+void JungEngine::selectProgram (int index)
+{
+    if (index == currentPreset.load())
+        return;   // hosts may re-select the current preset when restoring: never reset a song
+    applyPreset (index);
+    if (onPresetChanged)
+        onPresetChanged();
+}
+
+std::string JungEngine::programName (int index) const
+{
+    const auto& list = factoryPresets();
+    return inRange (index, (int) list.size()) ? std::string (list[(size_t) index].name) : std::string();
+}
+
+//==============================================================================
+// Kits
+
+namespace
+{
+    // Calls fn (suffix, index) for every parameter of voice v ("v3_level" -> "level").
+    template <typename Fn>
+    void forEachVoiceParam (int v, Fn&& fn)
+    {
+        const auto& table = params::table();
+        std::string suffix;
+        for (int i = 0; i < (int) table.size(); ++i)
+            if (params::isVoiceParam (table[(size_t) i], v, &suffix))
+                fn (suffix, i);
+    }
+
+    // Calls fn (suffix, index) for every bass parameter that is the sound (not a playing choice).
+    template <typename Fn>
+    void forEachBassSoundParam (Fn&& fn)
+    {
+        const auto& table = params::table();
+        std::string suffix;
+        for (int i = 0; i < (int) table.size(); ++i)
+            if (params::isBassParam (table[(size_t) i], &suffix) && ! id::bass::isPlayingChoice (table[(size_t) i].id))
+                fn (suffix, i);
+    }
+}
+
+void JungEngine::applyFactoryKit (const Kit& factoryKit, bool withBass)
+{
+    for (int v = 0; v < numVoices; ++v)
+    {
+        forEachVoiceParam (v, [this] (const std::string&, int i) { port.setDefault (i); });
+        const auto& voice = factoryKit.voices[(size_t) v];
+        for (const auto& [suffix, value] : voice.settings)
+            port.setReal (voiceParamKey (v, suffix), value);
+        // The kit's sample, else its fallback (e.g. when the kits made from imported samples
+        // aren't installed), else the synth voice.
+        std::string id;
+        for (const char* candidate : { voice.sample, voice.fallback })
+            if (id.empty() && candidate != nullptr && library.find (candidate).has_value())
+                id = candidate;
+        bool useSample = ! id.empty();
+        samples.setSampleSync (v, id);
+        if (samples.getStatus (v) != SampleManager::Status::ok)
+            useSample = false;
+        port.setReal (voiceParamKey (v, id::mode), (float) (useSample ? VoiceMode::sample : VoiceMode::synth));
+    }
+    if (withBass)
+        applyBassPreset (factoryKitBass (factoryKit.id));
+    applyAutoOutputs();
+    setKitState (factoryKit.id);
+    const std::string bassKit (factoryBassKitForKit (factoryKit.id));   // 0.93.0
+    if (withBass)
+        setBassKitState (bassKit, bassKit);
+    else
+        setKitBassPointer (bassKit);   // 0.112.0: the bass stays as it is; "Kit's own bass" now means this kit's
+}
+
+void JungEngine::setKitBassPointer (const std::string& kitPointer)
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    kitBassKitId = kitPointer;
+}
+
+// The kit's bass (0.29.0): every bass parameter (but Latch / Hold) to its default, then the kit's
+// settings and sample. A sample bass whose sample isn't installed plays its synth settings.
+void JungEngine::applyBassPreset (const VoicePreset& preset)
+{
+    forEachBassSoundParam ([this] (const std::string&, int i) { port.setDefault (i); });
+    for (const auto& [pid, value] : preset.settings)
+        port.setReal (pid, value);
+    std::string id;
+    for (const char* candidate : { preset.sample, preset.fallback })
+        if (id.empty() && candidate != nullptr && library.find (candidate).has_value())
+            id = candidate;
+    samples.setSampleSync (SampleManager::bassSlot, id);
+    if (id.empty() || samples.getStatus (SampleManager::bassSlot) != SampleManager::Status::ok)
+        port.setReal (id::bass::mode, (float) VoiceMode::synth);
+}
+
+int JungEngine::bassNoteForPreview (const BassStep& step, const Pattern& pattern) const
+{
+    const int t = uiTonality.load();
+    const int root = t >= 0 ? t / 16 : 0;
+    const auto scale = t >= 0 && t % 16 != 15 ? (Scale) (t % 16) : pattern.bassScale;
+    return bassNoteFor (step, root, scale, pattern.bassLow);
+}
+
+// 0.108.0: by the voice's role (VoiceRoles.h: 1 kicks, 2 snares, 3 hi-hats, 4 cymbals, 6 toms, else its own output),
+// was voice n on output n. Main when the host can't play that output.
+int JungEngine::autoOutputFor (int voice) const
+{
+    if (! isMultiOutput())
+        return 0;
+    const auto* mode = port.realValue (params::indexOf (voiceParamKey (voice, id::mode)));
+    const bool sample = mode != nullptr && (int) std::lround (mode->load()) == (int) VoiceMode::sample;
+    const int out = roleOutput (voiceRole (voice, sample ? samples.getSampleId (voice) : std::string()), voice);
+    if (out <= 0 || out >= numOutputBuses)
+        return 0;
+    return busUsable (out) ? out : 0;
+}
+
+// Stereo or multi-output: the OUTPUTS switch (0.23.0). Logic's Stereo and Multi-Output versions
+// look the same from inside an AU (Logic sets the same formats on every bus and pulls all of them in both, measured
+// in 0.22.0), so the user says which.
+bool JungEngine::isMultiOutput() const
+{
+    return reader.multiOutput();
+}
+
+void JungEngine::applyAutoOutputs()
+{
+    for (int v = 0; v < numVoices; ++v)
+    {
+        autoOutputs[(size_t) v] = autoOutputFor (v);
+        port.setReal (voiceParamKey (v, id::output), (float) autoOutputs[(size_t) v]);
+    }
+    outputsAuto = true;
+}
+
+// The 30 Hz work (message thread).
+void JungEngine::tick()
+{
+    followOutputMode();
+    updateKeyboards();
+    applyPendingPresetKey();
+}
+
+// The host changed the outputs, or (tick) the OUTPUTS switch moved.
+// - A switch between Stereo and Multi re-routes every voice: all on Main, or each on its role's output.
+// - Any other change (e.g. a host enabling buses after the constructor) follows only while the
+//   outputs are still as Jung set them, not after they were set by hand or by a song.
+void JungEngine::followOutputMode()
+{
+    if (const bool multi = isMultiOutput(); multi != wasMultiOutput)
+    {
+        wasMultiOutput = multi;
+        applyAutoOutputs();
+        return;
+    }
+    if (! outputsAuto)
+        return;
+    for (int v = 0; v < numVoices; ++v)
+    {
+        const int i = params::indexOf (voiceParamKey (v, id::output));
+        if (i < 0 || roundHalfEven (port.real (i)) != autoOutputs[(size_t) v])
+        {
+            outputsAuto = false;   // someone chose an output: leave the routing alone
+            return;
+        }
+    }
+    applyAutoOutputs();
+}
+
+//==============================================================================
+// Two keyboards (0.79.0)
+
+double JungEngine::nowMs()
+{
+    return platform::millisecondsNow();
+}
+
+void JungEngine::testDeviceNote (const std::string& device, int note, int channel, double ms)
+{
+    const std::lock_guard<std::mutex> sl (deviceNoteLock);
+    if (deviceNotes.size() < 512)
+        deviceNotes.push_back ({ device, note, channel, ms });
+}
+
+int JungEngine::numPresetKeyboardKeys() const
+{
+    return std::min (maxPresetKeyboardKeys, (int) factoryPresets().size());
+}
+
+int JungEngine::presetForPresetKeyboardNote (int note) const
+{
+    return getPresetForKey2 (note - presetKeyboardLow);   // below C2 or past the list: nothing
+}
+
+int JungEngine::getPresetForKey2 (int key) const
+{
+    return inRange (key, numPresetKeyboardKeys()) ? presetKeyTable2[(size_t) key].load() : -1;
+}
+
+void JungEngine::setPresetForKey2 (int key, int preset)
+{
+    if (! inRange (key, numPresetKeyboardKeys()))
+        return;
+    if (! inRange (preset, (int) factoryPresets().size()))
+        preset = -1;
+    if (preset >= 0)
+        for (int k = 0; k < numPresetKeyboardKeys(); ++k)
+            if (k != key && presetKeyTable2[(size_t) k].load() == preset)
+                presetKeyTable2[(size_t) k] = presetKeyTable2[(size_t) key].load();   // no preset on two keys: swap
+    presetKeyTable2[(size_t) key] = preset;
+}
+
+void JungEngine::resetPresetKeys2()
+{
+    // 0.80.0: from C2 up, every preset in the preset menu's order (category by category); 0.79.1 put the main table on
+    // C2..B2 first.
+    const int n = numPresetKeyboardKeys();
+    std::array<bool, 256> used {};
+    int k = 0;
+    for (int i = 0; i < menuOrderCount && k < n; ++i)
+        if (const int p = menuOrder[(size_t) i]; ! used[(size_t) p])
+        {
+            used[(size_t) p] = true;
+            presetKeyTable2[(size_t) k++] = p;
+        }
+    for (; k < maxPresetKeyboardKeys; ++k)
+        presetKeyTable2[(size_t) k] = -1;
+}
+
+void JungEngine::setSecondKeyboard (bool on)
+{
+    secondKeyboardOn.store (on);
+    updateKeyboards();
+}
+
+void JungEngine::swapKeyboards()
+{
+    keyboardCards.push_back (keyboardRoles.swap());
+    updateKeyboards();
+}
+
+std::vector<KeyboardRoles::Card> JungEngine::takeKeyboardCards()
+{
+    auto out = std::move (keyboardCards);
+    keyboardCards.clear();
+    return out;
+}
+
+void JungEngine::updateKeyboards()
+{
+    const bool want = secondKeyboardOn.load() && keyboardRoles.needsListening();
+    identifyingKeyboards.store (want);
+    const double now = nowMs();
+    if (want && allowDeviceListening)
+    {
+        // (re)open the inputs; every 2 s look for a keyboard plugged in meanwhile
+        if (deviceListener == nullptr
+            || (now - deviceListOpenedMs > 2000.0 && MidiInputWatcher::deviceCount() != deviceListener->count()))
+        {
+            deviceListener.reset();
+            deviceListener = std::make_unique<MidiInputWatcher> ([this] (const std::string& device, int note, int channel, double ms)
+                                                                 { testDeviceNote (device, note, channel, ms); });
+            deviceListOpenedMs = now;
+        }
+    }
+    else if (deviceListener != nullptr)
+        deviceListener.reset();
+
+    // Match the notes Logic handed over to the devices that sent them: the same note within a moment, the same channel
+    // preferred (0.84.0: else any channel: Logic re-sends every key on one channel when the track's MIDI Out Channel is a
+    // number, e.g. an MPE keyboard's). A note of Logic's waits up to 0.7 s for its device's copy (0.84.0: before, one
+    // that came first was dropped); none by then = a keyboard Jung can't see (KeyboardRoles::unseen).
+    std::vector<HostNote> hosts;
+    hosts.swap (pendingHostNotes);
+    {
+        const uint32_t end = hostNoteWrite.load (std::memory_order_acquire);
+        uint32_t at = hostNoteRead.load (std::memory_order_relaxed);
+        for (; at != end; ++at)
+            hosts.push_back (hostNotes[at % hostNotes.size()]);
+        hostNoteRead.store (at, std::memory_order_release);
+    }
+    std::vector<DeviceNote> devices;
+    {
+        const std::lock_guard<std::mutex> sl (deviceNoteLock);
+        devices.swap (deviceNotes);
+    }
+    const int firstPreset = getPresetForKey2 (0);
+    const std::string first = firstPreset >= 0 ? std::string (factoryPresets()[(size_t) firstPreset].name) : std::string ("(none)");
+    for (const auto& h : hosts)
+    {
+        int best = -1;
+        double bestScore = 1.0e9;
+        for (size_t i = 0; i < devices.size(); ++i)
+        {
+            const auto& d = devices[i];
+            const double gap = h.ms - d.ms;   // Logic hands a live note over a little after the device sent it
+            if (d.note == h.note && gap > -100.0 && gap < 600.0)
+                if (const double score = std::abs (gap) + (d.channel == h.channel ? 0.0 : 10000.0); score < bestScore)
+                {
+                    best = (int) i;
+                    bestScore = score;
+                }
+        }
+        if (best < 0)
+        {
+            if (now - h.ms < 700.0 && h.ms <= now)
+                pendingHostNotes.push_back (h);   // its device's copy may still come
+            else if (want)
+                keyboardRoles.unseen (h.channel);
+            continue;
+        }
+        if (want)
+            if (auto card = keyboardRoles.observe (devices[(size_t) best].device, h.channel, first))
+                keyboardCards.push_back (*card);
+        devices.erase (devices.begin() + best);
+    }
+    if (! want)
+        pendingHostNotes.clear();
+    {
+        const std::lock_guard<std::mutex> sl (deviceNoteLock);   // device notes not matched yet wait up to 2 s for Logic's copy
+        for (auto& d : devices)
+            if (now - d.ms < 2000.0 || d.ms > now)
+                deviceNotes.push_back (std::move (d));
+    }
+    if (keyboardCards.size() > 4)
+        keyboardCards.erase (keyboardCards.begin(), keyboardCards.end() - 4);
+    presetChannelMask.store (keyboardRoles.routingMask());
+    identifyingKeyboards.store (secondKeyboardOn.load() && keyboardRoles.needsListening());
+}
+
+//==============================================================================
+// Preset keys (0.27.0)
+
+int JungEngine::getPresetForKey (int key) const
+{
+    return inRange (key, (int) numPresetKeys) ? presetKeyTable[(size_t) key].load() : -1;
+}
+
+void JungEngine::setPresetForKey (int key, int preset)
+{
+    if (! inRange (key, (int) numPresetKeys))
+        return;
+    if (! inRange (preset, (int) factoryPresets().size()))
+        preset = -1;
+    if (preset >= 0)
+        for (int k = 0; k < numPresetKeys; ++k)
+            if (k != key && presetKeyTable[(size_t) k].load() == preset)
+                presetKeyTable[(size_t) k] = presetKeyTable[(size_t) key].load();   // no preset on two keys: swap
+    presetKeyTable[(size_t) key] = preset;
+}
+
+void JungEngine::resetPresetKeys()
+{
+    // 1.1.4: the owner's order (was key k = preset k)
+    for (int k = 0; k < numPresetKeys; ++k)
+        presetKeyTable[(size_t) k] = defaultPresetKeyOrder()[(size_t) k];
+}
+
+void JungEngine::applyPendingPresetKey()
+{
+    // 0.79.0: a key on the preset keyboard: the preset itself
+    if (const int preset = pendingPresetIndex.exchange (-1); preset >= 0 && preset != currentPreset.load())
+    {
+        applyPreset (preset);
+        if (onPresetChanged)
+            onPresetChanged();
+    }
+    const int key = pendingPresetKey.exchange (-1);
+    if (key < 0)
+        return;
+    const int preset = getPresetForKey (key);
+    if (preset < 0 || preset == currentPreset.load())
+        return;   // an empty key, or the preset already loaded (pressing it again keeps your edits)
+    applyPreset (preset);
+    if (onPresetChanged)
+        onPresetChanged();
+}
+
+//==============================================================================
+// User kits
+
+void JungEngine::applyKitVoices (const json::Value& voices, bool withBass)
+{
+    // 0.29.0: the bass is a 9th entry, its params by suffix ("level" = bass_level). A kit saved
+    // before has none: the default bass. 0.112.0: only when the bass comes with it (a bundle), not from the KIT menu.
+    const auto count = voices.isList() ? voices.size() : 0;
+    if (withBass)
+        applyBassEntry (count > (size_t) numVoices ? voices.at (numVoices) : json::Value());
+    for (int v = 0; v < numVoices; ++v)
+    {
+        const auto voice = (size_t) v < count ? voices.at ((size_t) v) : json::Value();
+        const auto saved = voice.get ("params");
+        forEachVoiceParam (v, [&] (const std::string& suffix, int i)
+        {
+            const double x = numberOrNan (saved.get (suffix));
+            if (std::isfinite (x))
+                port.setReal (i, (float) x);
+            else
+                port.setDefault (i);
+        });
+        const auto id = currentSampleId (voice.get ("sample").text());
+        samples.setSampleSync (v, id.empty() || state::isValidSampleId (id) ? id : std::string());
+    }
+}
+
+void JungEngine::applyBassEntry (const json::Value& b)
+{
+    const auto saved = b.get ("params");
+    forEachBassSoundParam ([&] (const std::string& suffix, int i)
+    {
+        const double x = numberOrNan (saved.get (suffix));
+        if (std::isfinite (x))
+            port.setReal (i, (float) x);
+        else
+            port.setDefault (i);
+    });
+    const auto id = currentSampleId (b.get ("sample").text());   // user kits from before 0.47.0
+    samples.setSampleSync (SampleManager::bassSlot, id.empty() || state::isValidSampleId (id) ? id : std::string());
+}
+
+bool JungEngine::applyKit (const std::string& id, bool withBass)
+{
+    if (const auto* factoryKit = findFactoryKit (id.c_str()))
+    {
+        applyFactoryKit (*factoryKit, withBass);
+        return true;
+    }
+    for (const auto& k : listUserKits())
+        if (k.id == id)
+        {
+            applyKitVoices (k.voices, withBass);
+            applyAutoOutputs();   // the host's outputs, not the ones the kit was saved with
+            setKitState (k.id);
+            if (! withBass)   // 0.112.0: the bass stays as it is
+            {
+                setKitBassPointer (k.bassKit);
+                return true;
+            }
+            setBassKitState ({}, k.bassKit);
+            if (! k.bassKit.empty())   // 0.93.0: its bass kit (else its own saved bass, applied above)
+                applyBassKit (k.bassKit);
+            return true;
+        }
+    return false;
+}
+
+json::Value JungEngine::captureKit (bool withOutputs) const
+{
+    auto voices = json::Value::list();
+    for (int v = 0; v < numVoices; ++v)
+    {
+        auto values = json::Value::object();
+        forEachVoiceParam (v, [&] (const std::string& suffix, int i)
+        {
+            if (withOutputs || suffix != id::output)
+                values.set (suffix, (double) port.real (i));
+        });
+        auto voice = json::Value::object();
+        voice.set ("sample", const_cast<JungEngine&> (*this).samples.getSampleId (v));
+        voice.set ("params", values);
+        voices.add (voice);
+    }
+    // 0.29.0: the bass (9th entry), its params by suffix; Latch / Hold is a playing choice, not the sound.
+    auto values = json::Value::object();
+    forEachBassSoundParam ([&] (const std::string& suffix, int i) { values.set (suffix, (double) port.real (i)); });
+    auto bassEntry = json::Value::object();
+    bassEntry.set ("sample", const_cast<JungEngine&> (*this).samples.getSampleId (SampleManager::bassSlot));
+    bassEntry.set ("params", values);
+    voices.add (bassEntry);
+    return voices;
+}
+
+std::string JungEngine::drumsSnapshot() const
+{
+    const auto voices = captureKit (false);
+    auto drums = json::Value::list();
+    for (size_t v = 0; v < (size_t) numVoices && v < voices.size(); ++v)   // 0.93.0: the bass is its own kit's business
+        drums.add (voices.at (v));
+    return json::toText (drums, 15);
+}
+
+void JungEngine::setKitState (const std::string& id)
+{
+    const auto snapshot = drumsSnapshot();
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    kitId = id;
+    kitSnapshot = snapshot;
+}
+
+std::string JungEngine::getKitId() const
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return kitId;
+}
+
+bool JungEngine::isKitEdited() const
+{
+    const auto now = drumsSnapshot();
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return ! kitId.empty() && now != kitSnapshot;
+}
+
+//==============================================================================
+// 0.93.0: bass kits
+
+json::Value JungEngine::captureBass() const
+{
+    const auto voices = captureKit (false);
+    return voices.size() > (size_t) numVoices ? voices.at (numVoices) : json::Value();
+}
+
+void JungEngine::setBassKitState (const std::string& id, const std::string& kitPointer)
+{
+    const auto snapshot = json::toText (captureBass(), 15);
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    bassKitId = id;
+    bassSnapshot = snapshot;
+    kitBassKitId = kitPointer;
+}
+
+std::string JungEngine::getBassKitId() const
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return bassKitId;
+}
+
+std::string JungEngine::getKitBassKitId() const
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return kitBassKitId;
+}
+
+bool JungEngine::isBassKitEdited() const
+{
+    const auto now = json::toText (captureBass(), 15);
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return now != bassSnapshot;
+}
+
+bool JungEngine::applyBassKit (const std::string& requested)
+{
+    const auto pointer = getKitBassKitId();
+    auto id = requested;
+    if (id.empty())   // the drum kit's own bass
+    {
+        if (! pointer.empty())
+            id = pointer;
+        else
+        {
+            for (const auto& k : listUserKits())
+                if (k.id == getKitId())
+                {
+                    const auto& voices = k.voices;
+                    applyBassEntry (voices.isList() && voices.size() > (size_t) numVoices ? voices.at (numVoices) : json::Value());
+                    setBassKitState ({}, pointer);
+                    return true;
+                }
+            return false;
+        }
+    }
+    if (const auto* fb = findFactoryBassKit (id))
+    {
+        applyBassPreset (factoryBassKitPreset (*fb));
+        setBassKitState (id, pointer);
+        return true;
+    }
+    for (const auto& b : listUserBassKits())
+        if (b.id == id)
+        {
+            applyBassEntry (b.bass);
+            setBassKitState (id, pointer);
+            return true;
+        }
+    return false;
+}
+
+std::string JungEngine::saveBassKitAs (const std::string& name, std::string& error)
+{
+    const auto id = saveUserBassKit (name, captureBass(), error);
+    if (! id.empty())
+    {
+        setBassKitState (id, getKitBassKitId());
+        ++userBassKitRevision;
+    }
+    return id;
+}
+
+bool JungEngine::deleteBassKit (const std::string& id)
+{
+    if (! deleteUserBassKit (id))
+        return false;
+    if (getBassKitId() == id)
+        setBassKitState ({}, getKitBassKitId());   // the bass stays as it is, no longer a kit's
+    ++userBassKitRevision;
+    return true;
+}
+
+std::string JungEngine::createBassKitFromSample (const std::string& sampleId, const std::string& name, std::string& error)
+{
+    applyBassPreset ({ sampleId.c_str(), importBassSettings, nullptr });
+    if (samples.getSampleId (SampleManager::bassSlot) != sampleId
+        || samples.getStatus (SampleManager::bassSlot) != SampleManager::Status::ok)
+    {
+        error = "the imported sample could not be loaded";
+        return {};
+    }
+    return saveBassKitAs (name, error);
+}
+
+void JungEngine::beginImportPreview (std::unique_ptr<SampleData> zones)
+{
+    if (! importPreviewing)
+    {
+        importRestore = captureBass();
+        importRestoreId = getBassKitId();
+        importRestoreKitPointer = getKitBassKitId();
+        importPreviewing = true;
+    }
+    forEachBassSoundParam ([this] (const std::string&, int i) { port.setDefault (i); });
+    for (const auto& [pid, value] : importBassSettings)
+        port.setReal (pid, value);
+    samples.publishEdited (SampleManager::bassSlot, std::move (zones));
+    auditionSlot.store (SampleManager::bassSlot);
+}
+
+void JungEngine::endImportPreview (bool keep)
+{
+    if (! importPreviewing)
+        return;
+    auditionSlot.store (-1);
+    importPreviewing = false;
+    if (! keep)
+    {
+        applyBassEntry (importRestore);   // reloads the bass's own sample
+        setBassKitState (importRestoreId, importRestoreKitPointer);
+    }
+}
+
+std::string JungEngine::saveKitAs (const std::string& name, std::string& error)
+{
+    // 0.93.0: the kit points to its bass kit unless the bass was changed since (then its own saved bass)
+    const auto bassKit = isBassKitEdited() ? std::string() : getBassKitId();
+    const auto id = saveUserKit (name, captureKit(), error, bassKit);
+    if (! id.empty())
+    {
+        setKitState (id);
+        setBassKitState (bassKit, bassKit);
+        ++userKitRevision;
+    }
+    return id;
+}
+
+//==============================================================================
+// Bundles (0.77.0)
+
+bool JungEngine::exportBundle (const std::filesystem::path& dest, bool wholePreset, std::string& error)
+{
+    const auto voices = captureKit (false);   // outputs belong to the host's setup
+    auto manifest = json::Value::object();
+    manifest.set ("format", "jung-bundle");
+    manifest.set ("version", 1);
+    manifest.set ("kind", wholePreset ? "preset" : "kit");
+    manifest.set ("name", dest.stem().string());
+    manifest.set ("savedBy", JUNG_VERSION);
+    manifest.set ("kit", voices);
+    if (wholePreset)
+        manifest.set ("state", xml::packedText (saveState()));
+    std::vector<bundle::SampleToShip> ship;
+    auto factory = json::Value::list();
+    for (const auto& id : bundle::sampleIdsOf (voices))
+    {
+        if (id.rfind (SampleLibrary::userPrefix, 0) != 0)
+        {
+            factory.add (id);
+            continue;
+        }
+        const auto info = library.find (id);
+        if (! info)
+        {
+            error = "the user sample " + id.substr (id.find (':') + 1) + " is not on this Mac";
+            return false;
+        }
+        auto entry = json::Value::object();
+        auto ints = [] (const std::vector<int>& v) { auto a = json::Value::list(); for (int x : v) a.add (x); return a; };
+        if (! info->markers.empty()) entry.set ("slices", ints (info->markers));
+        if (! info->roots.empty()) entry.set ("roots", ints (info->roots));
+        if (! info->articulations.empty()) entry.set ("articulations", ints (info->articulations));
+        if (info->articulationReach > 0.0f) entry.set ("articulationReach", info->articulationReach);
+        writeZoneFields (entry, info->zoneScheme, info->kinds, info->chordNotes, info->heldChoice);   // 0.89.0
+        if (info->bpm > 0.0) entry.set ("bpm", info->bpm);
+        if (info->bars > 0) entry.set ("bars", info->bars);
+        ship.push_back ({ id, info->file, entry });
+    }
+    manifest.set ("factorySamples", factory);
+    return bundle::write (dest, manifest, ship, error);
+}
+
+bool JungEngine::importBundle (const std::filesystem::path& src, std::string& report, std::string& error)
+{
+    bundle::Contents c;
+    if (! bundle::readAndInstall (src, library.getUserRoot(),
+                                  [this] (const std::string& id) { return library.find (id).has_value(); }, c, error))
+        return false;
+    rescanUserSamples();
+    const auto name = ! c.name.empty() ? c.name : src.stem().string();
+    const auto voices = bundle::remapVoices (c.manifest.get ("kit"), c.remap);
+    std::string kitError;
+    const auto kitIdSaved = saveUserKit (name, voices, kitError);
+    ++userKitRevision;
+
+    if (c.kind == "kit")
+    {
+        if (kitIdSaved.empty() || ! applyKit (kitIdSaved, true))   // an imported kit brings its bass
+        {
+            error = "the kit could not be loaded" + (! kitError.empty() ? ": " + kitError : std::string());
+            return false;
+        }
+        report = "Kit \"" + name + "\" loaded and saved as a user kit.";
+    }
+    else
+    {
+        const auto state = xml::unpackedBytes (c.manifest.get ("state").text());
+        if (! state || state->empty())
+        {
+            error = "the preset in this file is unreadable";
+            return false;
+        }
+        auto tree = xml::fromBinary (state->data(), state->size());
+        if (! tree)
+        {
+            error = "the preset in this file is unreadable";
+            return false;
+        }
+        // The bundled samples' IDs on this Mac
+        auto remapAttr = [&] (xml::Element* t)
+        {
+            if (t == nullptr)
+                return;
+            if (const auto it = c.remap.find (t->get (state::sampleAttr)); it != c.remap.end())
+                t->set (state::sampleAttr, it->second);
+        };
+        if (auto* voicesNode = tree->child (state::voicesTag))
+            for (auto& v : voicesNode->children)
+                remapAttr (&v);
+        remapAttr (tree->child (state::bassTag));
+        if (auto* kb = tree->child ("KEYBOARDS"))   // 0.79.0: the keyboards are this Mac's
+            tree->children.erase (tree->children.begin() + (kb - tree->children.data()));
+        std::array<int, maxPresetKeyboardKeys> keys2 {};                     // 0.79.1: and so is the preset keyboard's list
+        for (int k = 0; k < maxPresetKeyboardKeys; ++k)
+            keys2[(size_t) k] = presetKeyTable2[(size_t) k].load();
+        const auto remapped = xml::toBinary (*tree);
+
+        // This instance's own choices stay: OUTPUTS (the host's setup), preset switching and its key table.
+        const float outMode = port.realValue (params::indexOf (id::outputMode))->load();
+        const float presetKeysOn = port.realValue (params::indexOf (id::presetKeys))->load();
+        std::array<int, numPresetKeys> keys {};
+        for (int k = 0; k < numPresetKeys; ++k)
+            keys[(size_t) k] = getPresetForKey (k);
+        loadState (remapped.data(), remapped.size());
+        port.setReal (id::outputMode, outMode);
+        port.setReal (id::presetKeys, presetKeysOn);
+        for (int k = 0; k < numPresetKeys; ++k)
+            setPresetForKey (k, keys[(size_t) k]);
+        for (int k = 0; k < maxPresetKeyboardKeys; ++k)
+            presetKeyTable2[(size_t) k] = keys2[(size_t) k];
+
+        report = "Preset \"" + name + "\" loaded; its kit is saved as a user kit";
+        // An edited Groove (or one this Mac doesn't have) is kept as a user Groove too.
+        const auto* groove = tree->child (state::grooveTag);
+        const auto grooveId = groove != nullptr ? groove->get (state::idAttr) : std::string();
+        bool known = false;
+        for (const auto& g : listUserGrooves())
+            known = known || g.id == grooveId;
+        if (grooveEdited.load() || (grooveId.rfind ("user-", 0) == 0 && ! known))
+        {
+            auto grooveJson = groove != nullptr ? state::unpackText (groove->get (state::jsonGzAttr)) : std::string();
+            if (grooveJson.empty() && groove != nullptr)
+                grooveJson = groove->get (state::jsonAttr);
+            std::string gError;
+            if (auto model = GrooveModel::fromJson (grooveJson, gError))
+            {
+                model->name = name;
+                if (! saveUserGroove (*model, gError).empty())
+                {
+                    ++userGrooveRevision;
+                    report += ", its Groove as a user Groove";
+                }
+            }
+        }
+        report += ".";
+    }
+    if (! c.installed.empty())
+        report += " " + std::to_string (c.installed.size()) + (c.installed.size() == 1 ? " user sample" : " user samples") + " installed.";
+    if (! c.reused.empty())
+        report += " " + std::to_string (c.reused.size()) + " already here.";
+    if (! c.remap.empty())
+        report += " " + std::to_string (c.remap.size()) + " renamed (another sample had the name).";
+    if (! c.missingFactory.empty())
+        report += " Not on this Mac (update Jung): " + text::join (c.missingFactory, ", ") + ".";
+    return true;
+}
+
+//==============================================================================
+// Grooves
+
+bool JungEngine::selectUserGroove (const std::string& id)
+{
+    for (const auto& g : listUserGrooves())
+        if (g.id == id)
+        {
+            std::string error;
+            if (grooves.setFromJson (g.json, error))
+            {
+                grooveEdited = false;
+                return true;
+            }
+        }
+    return false;
+}
+
+bool JungEngine::applyGrooveEdit (const std::string& json, int changedPattern, std::string& error)
+{
+    if (! grooves.setFromJson (json, error))
+        return false;
+    grooveEdited = true;
+    if (changedPattern == -1)
+        clearAllVariations();
+    else if (changedPattern >= 0)
+        clearVariations (changedPattern);   // they were made from the old notes
+    return true;
+}
+
+//==============================================================================
+// Audio
+
+void JungEngine::prepare (double sampleRate, int)
+{
+    engineRate = sampleRate;
+    internalSample = 0;
+    blockStartSample = 0;
+    keyDown.fill (false);
+    numKeysDown = 0;
+    keyRouter.reset();
+    keysQuietSince = std::numeric_limits<int64_t>::min() / 2;   // "long ago"
+    clock.prepare (sampleRate);
+    density.prepare (sampleRate);
+    bassDensity.prepare (sampleRate);
+    launcher.stopNow();
+    grooves.setAudioRunning (true);
+    variationStores.setAudioRunning (true);
+    kit.prepare (sampleRate);
+    bass.prepare ((float) sampleRate);
+    bassKeys.reset();
+    pitchWheel = 0.0f;                 // wheels start centred / untouched
+    modWheel = 0;
+    modWheelTouched = false;
+    reader.read (kitSettings);
+    kit.setSettings (kitSettings);
+    reader.read (bassSettings);
+    bass.setSettings (bassSettings);
+    masterGain.reset (sampleRate, 0.02);
+    masterGain.setNow (std::max (1.0e-4f, dsp::dbToGain (reader.masterDb())));
+    samples.setAudioRunning (true);
+}
+
+void JungEngine::release()
+{
+    samples.setAudioRunning (false);
+    grooves.setAudioRunning (false);
+    variationStores.setAudioRunning (false);
+}
+
+// The mod wheel's groove intensity (0..1). Untouched (since the plugin started) = as written.
+// 0.46.0: Up = busier is the only behaviour (the user's choice); the parameter is just on/off, and
+// "Both ways" (index 2, from older songs) plays as Up. At or below 1 % of the wheel (values 0..1)
+// nothing happens, so a keyboard whose wheel rests a value or two above 0 plays as written.
+float JungEngine::modWheelIntensity() const
+{
+    if (reader.modWheelMode() == 0 || ! modWheelTouched)
+        return 0.0f;
+    const float w = (float) modWheel / 127.0f;
+    return w <= 0.01f ? 0.0f : w;
+}
+
+Timeline JungEngine::timelineAt (int offset) const
+{
+    auto t = blockTimeline;
+    t.sample += offset;
+    t.ppq += offset * t.bpm / (60.0 * t.sampleRate);
+    return t;
+}
+
+int JungEngine::auditionZoneOf (int slot, int note, bool held) const
+{
+    if (slot == SampleManager::bassSlot)
+    {
+        const auto* smp = samples.getForAudio (slot);
+        if (smp == nullptr || smp->markers.empty() || smp->roots.size() != smp->markers.size())
+            return 0;
+        return BassVoice::pickZone (*smp, (float) note, held, 0);
+    }
+    const int count = kit.getSettings()[(size_t) slot].sliceCount;
+    const auto* smp = samples.getForAudio (slot);
+    const int n = count < 0 ? (smp != nullptr ? std::max (1, (int) smp->markers.size()) : 1) : std::max (1, count);
+    return (((note - 36) % n) + n) % n;
+}
+
+bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
+{
+    // 0.76.0: the sample editor's audition (see auditionSlot): before anything else, so these keys launch nothing.
+    if (msg.isNoteOn() || msg.isNoteOff() || msg.isKeyPressure())
+    {
+        const int note = msg.note();
+        const int slot = auditionSlot.load (std::memory_order_relaxed);
+        if (msg.isNoteOn() && slot >= 0)
+        {
+            if (! auditionNote[(size_t) note])
+                ++auditionNotesHeld;
+            auditionNote[(size_t) note] = true;
+            const float vel = msg.velocity();
+            const bool held = auditionHeldTakes.load (std::memory_order_relaxed);
+            // 0.78.1: the bass an octave below the key (the user's request), so Logic's key names match the editor's:
+            // Logic's C1 (MIDI 36) plays C1 (MIDI 24, 33 Hz), its E1 the bass's low E (41 Hz).
+            const bool isBass = slot == SampleManager::bassSlot;
+            const int pitch = isBass ? std::max (0, note - 12) : note;
+            const int zone = auditionZoneOf (slot, pitch, held);
+            if (isBass)
+            {
+                bass.noteOn ((float) pitch, vel, (int) (30.0 * engineRate), false, timelineAt (offset), held);
+                bassTriggers.fetch_add (1, std::memory_order_relaxed);
+                auditionWasBass = true;
+            }
+            else
+            {
+                kit.trigger (slot, vel, slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
+                voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
+                auditionWasBass = false;
+            }
+            auditionZone.store (zone, std::memory_order_relaxed);
+            auditionCount.fetch_add (1, std::memory_order_relaxed);
+            return false;
+        }
+        if (auditionNote[(size_t) note])
+        {
+            if (msg.isNoteOff())
+            {
+                auditionNote[(size_t) note] = false;
+                if (--auditionNotesHeld <= 0)
+                {
+                    auditionNotesHeld = 0;
+                    if (auditionWasBass)
+                        bass.release();
+                }
+            }
+            return false;   // its release and pressure stay with the audition
+        }
+    }
+
+    // Per-key pressure (0.36.0; since 0.38.0 the shared PerKeyPressure library's KeyRouter): an MPE
+    // keyboard (the PolyBrute 12, a Seaboard...) plays every key on its own MIDI channel and sends that
+    // key's pressure as CHANNEL pressure there. The router gives channel pressure on a channel with
+    // exactly one key held to the key still held; Jung then handles it exactly like poly aftertouch
+    // (re-sent as one): on a pattern key the drums' polyrhythm, on a bass key the bass variations, on a
+    // drum key (C0..G0) that voice's mod matrix, elsewhere nothing. Shared pressure (several keys on one
+    // channel) goes on below as channel pressure, as before.
+    {
+        const int ch = msg.channel();
+        if (msg.isNoteOn())
+            keyRouter.noteOn (ch, msg.note());
+        else if (msg.isNoteOff())
+            keyRouter.noteOff (ch, msg.note());
+        else if (msg.isChannelPressure())
+            if (const auto e = keyRouter.channelPressure (ch, msg.channelPressure());
+                e.kind == perkey::KeyRouter::Event::Kind::keyPressure)
+                return handleMidi (MidiMessage3::keyPressureOf (ch, e.note, e.value), offset);
+    }
+
+    // 0.79.0: two keyboards. While a role is unknown, every note Logic hands over is reported for matching to its device
+    // (updateKeyboards). With KBD 2 on, the preset keyboard's channel loads presets, and the main keyboard's preset keys
+    // (C3..B3) do nothing. Neither counts as "a key down" (the 0.19.0 fresh start).
+    if (msg.isNoteOn() && identifyingKeyboards.load (std::memory_order_relaxed))
+    {
+        const uint32_t w = hostNoteWrite.load (std::memory_order_relaxed);
+        if (w - hostNoteRead.load (std::memory_order_acquire) < hostNotes.size())
+        {
+            hostNotes[w % hostNotes.size()] = { msg.note(), msg.channel(), nowMs() };
+            hostNoteWrite.store (w + 1, std::memory_order_release);
+        }
+    }
+    // 0.79.1: a key's release (and pressure) goes where its press went. Before, a key pressed before its keyboard was
+    // recognised (or before KBD 2 went on) started a pattern, and its release, now on the preset keyboard's channel, was
+    // swallowed: the pattern never saw the key go up and never stopped (the user's "the drums just don't stop").
+    if (msg.isNoteOn() || msg.isNoteOff() || msg.isKeyPressure())
+    {
+        const int note = msg.note();
+        const auto b = KeyboardRoles::bit (msg.channel());
+        if (msg.isNoteOn())
+        {
+            kbdSwallowed[(size_t) note] &= (uint16_t) ~b;
+            if (secondKeyboardOn.load (std::memory_order_relaxed))
+            {
+                if ((presetChannelMask.load (std::memory_order_relaxed) & b) != 0)
+                {
+                    kbdSwallowed[(size_t) note] |= b;
+                    if (const int preset = presetForPresetKeyboardNote (note); preset >= 0)
+                        pendingPresetIndex.store (preset);
+                    return false;
+                }
+                if (inRange (note - presetKeyLow, (int) numPresetKeys))
+                {
+                    kbdSwallowed[(size_t) note] |= b;
+                    return false;   // the main keyboard's preset keys: no function while a second keyboard loads presets
+                }
+            }
+        }
+        else if ((kbdSwallowed[(size_t) note] & b) != 0)
+        {
+            if (msg.isNoteOff())
+                kbdSwallowed[(size_t) note] &= (uint16_t) ~b;
+            return false;
+        }
+    }
+
+    // Keys held (any note) and when the keyboard last went quiet (0.19.0): with the host stopped,
+    // a pattern key after more than 600 ms of no key down starts the internal clock again, so a
+    // new start is always bar 1, beat 1.
+    // 0.62.0: a preset key (SWITCHING on) is not "a key down": it plays nothing, and counting it made a pattern
+    // key pressed soon after a preset key join the old clock mid-bar instead of starting on bar 1, beat 1.
+    bool restartClock = false;
+    const bool isPresetKeyNote = inRange (msg.note() - presetKeyLow, (int) numPresetKeys) && reader.presetKeysOn();
+    if ((msg.isNoteOn() && ! isPresetKeyNote) || msg.isNoteOff())
+    {
+        const int note = msg.note();
+        const int64_t now = blockStartSample + offset;   // our own running count, host playing or not
+        if (msg.isNoteOn())
+        {
+            restartClock = numKeysDown == 0 && now - keysQuietSince > (int64_t) (0.6 * blockTimeline.sampleRate);
+            if (! keyDown[(size_t) note])
+                ++numKeysDown;
+            keyDown[(size_t) note] = true;
+        }
+        else if (keyDown[(size_t) note])
+        {
+            keyDown[(size_t) note] = false;
+            if (--numKeysDown == 0)
+                keysQuietSince = now;
+        }
+    }
+
+    // Preset keys (0.27.0): with SWITCHING on, C3..B3 load a preset (tick applies it, on the message thread: loading
+    // samples is no work for the audio thread). They win over pattern keys if FROM KEY is set that low; note-offs and
+    // pressure on them do nothing.
+    if (const int key = msg.note() - presetKeyLow;
+        inRange (key, (int) numPresetKeys) && reader.presetKeysOn()
+        && (msg.isNoteOn() || msg.isNoteOff() || msg.isKeyPressure()))
+    {
+        if (msg.isNoteOn())
+            pendingPresetKey.store (key);
+        return false;
+    }
+
+    // A pattern key or (0.30.0) a bass key going down starts Jung's own clock if nothing runs.
+    // 0.62.0: also after a preset change while nothing played: a new preset starts a new bar 1, beat 1, however
+    // quickly the key follows.
+    auto startClock = [&]
+    {
+        const uint32_t serial = presetSerial.load (std::memory_order_relaxed);
+        if (serial != presetSerialAtKey && ! launcher.getPlayer().isPlaying())
+            restartClock = true;
+        presetSerialAtKey = serial;
+        if (launcher.getPlayer().isPlaying())
+            restartClock = false;   // 0.74.0: a pattern still plays (a stop or a 1st ending waits): the key joins it in time
+        if (restartClock && blockTime.running && ! blockTime.fromHost)
+        {
+            launcher.stopNow();   // the old run ends here; the new one starts on this sample
+            clock.stopInternal();
+            blockTime.running = false;
+        }
+        if (! blockTime.running)
+        {
+            blockTime = clock.startInternal (offset);   // host stopped: this sample is bar 1, beat 1
+            blockTimeline.ppq = blockTime.ppqStart;
+            // 0.74.0: a new start a moment after a bass note was plucked (a 1st ending's root on the downbeat): the new
+            // line's first note takes that note over instead of plucking a second one a few ms later.
+            const int64_t now = timelineAt (offset).sample;
+            if (bass.isActive() && now - lastBassStart < (int64_t) (0.08 * engineRate))
+                bassLateUntil = now;
+        }
+    };
+
+    if (launcher.isPatternKey (msg.note()) && (msg.isNoteOn() || msg.isNoteOff()))
+    {
+        if (msg.isNoteOn())
+        {
+            startClock();
+            return launcher.noteOn (msg.note(), blockTime.ppqAt (offset), blockTime);
+        }
+        density.keyReleased (msg.note(), timelineAt (offset).sample);
+        return launcher.noteOff (msg.note(), blockTime.ppqAt (offset), blockTime);
+    }
+
+    // Bass keys (0.29.0): the root and scale of the bass line, from the next beat (BassKeys.h).
+    // Since 0.30.0 they also play: held without a pattern key, the last pattern's bass line plays
+    // alone (Launcher.h), on the same clock as the drums.
+    if (BassKeys::isBassKey (msg.note()) && (msg.isNoteOn() || msg.isNoteOff() || msg.isKeyPressure()))
+    {
+        if (msg.isKeyPressure())
+        {
+            // 0.35.0: poly pressure on a bass key -> the bass line's variations (on the next beat).
+            bassDensity.keyPressure (msg.note(), (float) msg.keyPressure() / 127.0f, timelineAt (offset).sample);
+            return false;
+        }
+        if (msg.isNoteOff())
+            bassDensity.keyReleased (msg.note(), timelineAt (offset).sample);
+        bool caught = false;
+        if (msg.isNoteOn())
+        {
+            startClock();
+            bassKeyPresses.fetch_add (1, std::memory_order_relaxed);
+            const bool wasSilent = ! bassKeys.current().active;
+            const double ppq = blockTime.ppqAt (offset);
+            bassKeys.noteOn (msg.note(), ppq, blockTime, launcher.patternKeysHeld() > 0);
+            // 0.73.0: the bass was silent, a pattern plays, and this key came just after a downbeat (within the late window,
+            // as a pattern key's 0.44.0 catch): its key applies at once and the bass line's note since the downbeat plays
+            // now, instead of the bass missing beat 1 (the user pressed a pattern key and a bass key "together").
+            auto& player = launcher.getPlayer();
+            if (wasSilent && player.isPlaying())   // playing, or starting in this very block (both keys in one block)
+                if (const double downbeat = Launcher::lateDownbeatOf (blockTime, ppq); downbeat >= 0.0)
+                    if (bassKeys.applyPendingNow (ppq) && bassKeys.current().active)
+                    {
+                        player.catchBass (downbeat, ppq);
+                        caught = true;
+                    }
+        }
+        else
+            bassKeys.noteOff (msg.note(), blockTime.ppqAt (offset), blockTime);
+        if (! bassKeys.current().active)
+            bass.release();   // Hold mode with no clock: silent at once
+        const bool relaunch = launcher.setBassKeysHeld (bassKeys.heldCount(), blockTime.ppqAt (offset), blockTime);
+        return relaunch || caught;   // caught: collect the rest of the block again (the bass note now)
+    }
+
+    // The wheels (0.7.0): pitch bends every drum live; the mod wheel sets the groove's intensity
+    // from this sample on (the rest of the block is collected again).
+    if (msg.isPitchWheel())
+    {
+        const int v = msg.pitchWheel();
+        pitchWheel = (float) (v - 8192) / (v >= 8192 ? 8191.0f : 8192.0f);
+        kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());
+        bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);
+        return false;
+    }
+    if (msg.isController (1))
+    {
+        modWheel = msg.controllerValue();
+        modWheelTouched = true;
+        const float intensity = modWheelIntensity();
+        if (std::abs (intensity - launcher.getPlayer().getIntensity()) < 1.0e-6f)
+            return false;
+        launcher.getPlayer().setIntensity (intensity);
+        return true;
+    }
+
+    // Pressure on a pattern key drives the pattern density (M7); it reaches no voice.
+    if (msg.isKeyPressure() && launcher.isPatternKey (msg.note()))
+    {
+        density.keyPressure (msg.note(), (float) msg.keyPressure() / 127.0f, timelineAt (offset).sample);
+        return false;
+    }
+
+    if (msg.isNoteOn())
+    {
+        const int voice = msg.note() - firstTestNote;
+        if (inRange (voice, (int) numVoices))
+        {
+            kit.setPolyPressure (voice, 0.0f);   // poly pressure starts at 0 for every new note
+            kit.trigger (voice, msg.velocity(), -1, timelineAt (offset));
+            if (voice == 0)
+                bass.kickAt (timelineAt (offset).sample, msg.velocity());   // direct play ducks too
+            voiceVelocity[(size_t) voice].store (msg.velocity(), std::memory_order_relaxed);
+            voiceTriggers[(size_t) voice].fetch_add (1, std::memory_order_relaxed);
+        }
+    }
+    else if (msg.isChannelPressure())
+    {
+        const float pressure = (float) msg.channelPressure() / 127.0f;
+        kit.setChannelPressure (pressure);                             // voices (mod matrix, M3)
+        density.sharedPressure (pressure, timelineAt (offset).sample); // pattern density (M7)
+    }
+    else if (msg.isKeyPressure())
+    {
+        const int voice = msg.note() - firstTestNote;
+        if (inRange (voice, (int) numVoices))
+            kit.setPolyPressure (voice, (float) msg.keyPressure() / 127.0f);
+    }
+    return false;
+}
+
+void JungEngine::renderVoices (int start, int numSamples)
+{
+    if (numSamples <= 0)
+        return;
+    for (int v = 0; v < numVoices; ++v)
+    {
+        const int ch = voiceChannel[(size_t) v];
+        kit.renderVoice (v, outChannels[ch] + start, outChannels[ch + 1] + start, numSamples, timelineAt (start));
+    }
+    bass.render (outChannels[bassChannel] + start, outChannels[bassChannel + 1] + start, numSamples, timelineAt (start));
+}
+
+void JungEngine::process (float* const* channels, int numChannels, int numSamples, const MidiEvent* midi, int numMidi,
+                          const HostInfo& host, const OutputLayout& layout)
+{
+    FlushDenormals noDenormals;   // avoid slow "denormal" floats in decaying tails
+
+    for (int ch = 0; ch < numChannels; ++ch)
+        std::fill (channels[ch], channels[ch] + numSamples, 0.0f);
+    if (numChannels < 2)
+        return;
+    outChannels = channels;
+    outChannelCount = numChannels;
+
+    updateTimeline (host, numSamples);
+    launcher.setGroove (grooves.getForAudio());   // lock-free; see GrooveHolder
+    launcher.setMeter (blockTime.numerator, blockTime.denominator);   // the set written for the host's meter
+    launcher.setLowestKey (reader.lowestPatternKey());
+    launcher.setEndOnOne (reader.endOnOne());   // 0.61.0
+    density.setSource ((DensityControl::Source) reader.patternPressureSource(), blockTimeline.sample);
+    density.setThreshold (reader.patternPressureThreshold());
+    density.setThreshold2 (reader.patternPolyThreshold());
+    // Bass pressure (0.35.0): poly pressure only (channel pressure can't tell the hands apart and stays
+    // the drums'); off when the pressure SOURCE is Off; the same LEVEL 1 / LEVEL 2 thresholds.
+    bassDensity.setSource (reader.patternPressureSource() == 0 ? DensityControl::Source::off
+                                                               : DensityControl::Source::poly, blockTimeline.sample);
+    bassDensity.setThreshold (reader.patternPressureThreshold());
+    bassDensity.setThreshold2 (reader.patternPolyThreshold());
+    kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());          // the range may have changed
+    bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);   // or the switch
+    launcher.getPlayer().setIntensity (modWheelIntensity());              // so may the mod wheel mode
+    swingTarget = reader.swing();
+    if (! launcher.getPlayer().isPlaying())
+        launcher.getPlayer().setSwing (swingTarget);   // while a pattern plays, only on beats
+
+    auto* store = variationStores.getForAudio();   // lock-free; see RetiringHolder
+    store->applyClearRequests();
+    variations.setStore (store);
+    variations.setGroove (grooves.getForAudio());
+    variations.setAmount (reader.variationAmount());
+    variations.setMode (reader.variationPatternOnly() ? Variations::Mode::patternOnly
+                                                     : Variations::Mode::patternAndBar);
+    variations.setCycle (reader.variationCycleBars());
+
+    reader.read (kitSettings);
+    kit.setSettings (kitSettings);
+    for (int v = 0; v < numVoices; ++v)
+        kit.setSample (v, samples.getForAudio (v));   // lock-free; see SampleManager
+    reader.read (bassSettings);
+    bass.setSettings (bassSettings);
+    bass.setSample (samples.getForAudio (SampleManager::bassSlot));
+    bassKeys.setHoldMode (reader.bassHoldMode());
+
+    // Route each voice to its bus. OUTPUTS = Stereo puts every voice on Main whatever its OUTPUT
+    // says (Logic's Stereo version only plays Main); a bus the host can't play also falls back to Main.
+    auto channelOf = [&] (int bus)
+    {
+        const int idx = bus > 0 && bus < numOutputBuses ? layout.busLeftChannel[(size_t) bus] : -1;
+        return idx > 0 && idx + 1 < numChannels ? idx : 0;
+    };
+    const bool multi = reader.multiOutput();
+    for (int v = 0; v < numVoices; ++v)
+        voiceChannel[(size_t) v] = multi ? channelOf (kitSettings[(size_t) v].outputBus) : 0;
+    // The bass has its own output, Out 9 (0.29.0), in Multi; Main in Stereo.
+    bassChannel = multi ? channelOf (bassBus) : 0;
+
+    // 0.76.0: a zone clicked in the sample editor
+    if (const int request = zonePreviewRequest.exchange (-1); request >= 0)
+    {
+        const int slot = request / 4096, zone = request % 4096;
+        if (slot == SampleManager::bassSlot)
+        {
+            const auto* smp = samples.getForAudio (slot);
+            if (smp != nullptr && (size_t) zone < smp->roots.size())
+            {
+                int a = 0, b = 0;
+                smp->region (-1, zone, a, b);
+                const int length = (int) ((b - a) * engineRate / smp->sampleRate);
+                bass.noteOn ((float) smp->roots[(size_t) zone], 0.85f, std::max (1, length), false, timelineAt (0), false, zone);
+                bassTriggers.fetch_add (1, std::memory_order_relaxed);
+            }
+        }
+        else if (slot >= 0 && slot < numVoices)
+        {
+            kit.trigger (slot, 0.85f, kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
+            voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
+        }
+        auditionZone.store (zone, std::memory_order_relaxed);
+    }
+    if (const int note = previewBassRequest.exchange (-1); note >= 0)
+        bass.noteOn ((float) note, 0.8f, (int) (0.4 * engineRate), false, timelineAt (0));
+    // A preview hit from the step editor (at the start of the block).
+    if (const int request = previewRequest.exchange (-1); request >= 0)
+    {
+        kit.trigger (request / 128, (float) (request % 128) / 127.0f, -1, timelineAt (0));
+        voiceVelocity[(size_t) (request / 128)].store ((float) (request % 128) / 127.0f, std::memory_order_relaxed);
+        voiceTriggers[(size_t) (request / 128)].fetch_add (1, std::memory_order_relaxed);
+    }
+
+    // Sample-accurate: pattern steps and MIDI events are applied in time order. A step and a
+    // MIDI event on the same sample: steps before it are played first, then the MIDI event.
+    blockSamples = numSamples;
+    collectSequencerEvents (0, false);
+    int pos = 0;
+    for (int m = 0; m < numMidi; ++m)
+    {
+        const int at = std::clamp (midi[m].offset, 0, numSamples);
+        renderUntil (pos, at);
+        if (handleMidi (midi[m].message, at))
+            collectSequencerEvents (at, false);   // a pattern was launched
+    }
+    renderUntil (pos, numSamples);
+
+    masterGain.setTarget (std::max (1.0e-4f, dsp::dbToGain (reader.masterDb())));
+    if (masterGain.gliding())
+    {
+        const float startGain = masterGain.current;
+        const float endGain = masterGain.skip (numSamples);
+        const float increment = (endGain - startGain) / (float) numSamples;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            float g = startGain;
+            for (int i = 0; i < numSamples; ++i)
+            {
+                channels[ch][i] *= g;
+                g += increment;
+            }
+        }
+    }
+    else if (masterGain.current != 1.0f)
+    {
+        const float g = masterGain.current;
+        for (int ch = 0; ch < numChannels; ++ch)
+            for (int i = 0; i < numSamples; ++i)
+                channels[ch][i] *= g;
+    }
+
+    playingPattern.store (launcher.currentPattern(), std::memory_order_relaxed);
+    drumsPlaying.store (launcher.drumsPlaying(), std::memory_order_relaxed);
+    hostMeter.store (blockTime.numerator * 100 + blockTime.denominator, std::memory_order_relaxed);
+    playingMeter.store (launcher.playingNumerator() * 100 + launcher.playingDenominator(), std::memory_order_relaxed);
+    pendingPattern.store (launcher.pendingPattern(), std::memory_order_relaxed);
+    stopPending.store (launcher.isStopPending(), std::memory_order_relaxed);
+    if (const auto* playingNow = launcher.getPlayer().getCurrent(); playingNow != nullptr && blockTime.running)
+    {
+        const int64_t bars = std::max (1, playingNow->bars);
+        const double inPattern = (double) (((blockTime.barIndex % bars) + bars) % bars) * playingNow->barLength()
+                               + std::max (0.0, blockTime.ppqStart - blockTime.barStartPpq);
+        playheadPosition.store ((float) inPattern, std::memory_order_relaxed);
+        playheadPattern.store (launcher.currentPattern(), std::memory_order_relaxed);
+    }
+    else
+        playheadPattern.store (-1, std::memory_order_relaxed);
+    patternPressure.store (density.smoothedAt (blockTimeline.sample + numSamples), std::memory_order_relaxed);
+    bassPressure.store (bassDensity.smoothedAt (blockTimeline.sample + numSamples), std::memory_order_relaxed);
+    densityLevel.store (launcher.getPlayer().getPolyLevel(), std::memory_order_relaxed);
+    styleLevel.store (launcher.getPlayer().getStyleLevel(), std::memory_order_relaxed);
+    grooveIntensity.store (launcher.getPlayer().getIntensity(), std::memory_order_relaxed);
+    modWheelPosition.store ((float) modWheel / 127.0f, std::memory_order_relaxed);
+    bassPressureLevel.store (launcher.getPlayer().getBassLevel(), std::memory_order_relaxed);
+    pitchWheelPosition.store (pitchWheel, std::memory_order_relaxed);
+    {
+        const auto& tone = bassKeys.current();
+        const int code = tone.active ? tone.root * 16 + (tone.usePatternScale ? 15 : (int) tone.scale)
+                                     : (bassKeys.isSilenced() ? -2 : -1);
+        bassTonality.store (code, std::memory_order_relaxed);
+        uiTonality.store (code, std::memory_order_relaxed);
+    }
+    if (const auto* current = launcher.getPlayer().getCurrent())
+    {
+        pressureStyle.store ((int) current->pressure, std::memory_order_relaxed);
+        polyKind.store ((int) current->poly, std::memory_order_relaxed);
+    }
+    samples.audioBlockDone();
+    grooves.audioBlockDone();
+    variationStores.audioBlockDone();
+    outChannels = nullptr;
+}
+
+// Reads the host's transport, advances the sequencer clock, and sets the song position the
+// voices use for modulation (see ModMatrix.h):
+//   - sample: the host's timeInSamples while it plays, otherwise our own running counter
+//   - ppq:    the clock's position while it runs (host or internal), otherwise the counter's
+void JungEngine::updateTimeline (const HostInfo& host, int numSamples)
+{
+    blockTime = clock.advance (host, numSamples);
+    if (clock.didTransportStop())
+    {
+        bass.stopNow();
+        bassKeys.reset();     // Hold: nothing held any more; Latch keeps its keys
+        launcher.stopNow();   // silence now (releasing the keys stops on the next beat)
+        density.reset();
+        bassDensity.reset();
+        launcher.getPlayer().setPolyLevel (0);
+        launcher.getPlayer().setStyleLevel (0);
+        launcher.getPlayer().setBassLevel (0);
+    }
+
+    const double sr = engineRate > 0.0 ? engineRate : 48000.0;
+    blockTimeline.bpm = host.bpm;
+    blockTimeline.sampleRate = sr;
+    blockTimeline.sample = host.playing && host.hasTimeInSamples ? host.timeInSamples : internalSample;
+    blockTimeline.ppq = blockTime.running ? blockTime.ppqStart
+                                          : (double) internalSample * host.bpm / (60.0 * sr);
+    blockStartSample = internalSample;
+    internalSample += numSamples;
+}
+
+// The pattern steps in this block, from sample `from` on (re-run after a launch mid-block).
+void JungEngine::collectSequencerEvents (int from, bool beatsAfterFrom)
+{
+    seqCount = launcher.getPlayer().process (blockTime, blockSamples, seqEvents.data(), (int) seqEvents.size());
+    seqNext = 0;
+    while (seqNext < seqCount && seqEvents[(size_t) seqNext].offset < from)
+        ++seqNext;
+
+    // Beat boundaries in this block (density changes only happen there).
+    beatCount = beatNext = 0;
+    if (blockTime.running && blockTime.ppqPerSample > 0.0)
+    {
+        const double p0 = blockTime.ppqStart, beat = blockTime.beatLengthPpq;
+        // Like steps, a beat belongs to the block holding its sample (the first sample at or after
+        // it), so start one beat early: a beat a fraction of a sample before p0 is this block's.
+        for (double b = blockTime.barStartPpq + (std::floor ((p0 - blockTime.barStartPpq) / beat) - 1.0) * beat;
+             beatCount < (int) beatOffsets.size(); b += beat)
+        {
+            const int offset = (int) std::ceil ((b - p0) / blockTime.ppqPerSample - 1.0e-6);
+            if (offset >= blockSamples)
+                break;
+            if (offset < 0)
+                continue;
+            if (offset > from || (offset == from && ! beatsAfterFrom))
+                beatOffsets[(size_t) beatCount++] = std::max (0, offset);
+        }
+    }
+}
+
+// Renders up to sample `to`, triggering every pattern step before it at its exact sample.
+void JungEngine::renderUntil (int& pos, int to)
+{
+    for (;;)
+    {
+        const int nextStep = seqNext < seqCount ? seqEvents[(size_t) seqNext].offset : std::numeric_limits<int>::max();
+        const int nextBeat = beatNext < beatCount ? beatOffsets[(size_t) beatNext] : std::numeric_limits<int>::max();
+        const int next = std::min (nextStep, nextBeat);
+        if (next >= to)
+            break;
+        renderVoices (pos, next - pos);
+        pos = next;
+
+        if (nextBeat <= nextStep)
+        {
+            // A beat boundary (before any step on the same sample): the polyrhythm level (aftertouch)
+            // and the style level (the top of the mod wheel: rolls, double-time) may change.
+            ++beatNext;
+            if (bassKeys.update (blockTime.ppqAt (next)))
+                bass.release();   // Hold: the last bass key was released
+            auto& player = launcher.getPlayer();
+            const int level = density.evaluate (timelineAt (next).sample);
+            const int style = PatternPlayer::styleLevelFor (player.getIntensity());
+            const int bassLevel = bassDensity.evaluate (timelineAt (next).sample);
+            const bool swingChanged = swingTarget != player.getSwing();
+            if (level != player.getPolyLevel() || style != player.getStyleLevel() || bassLevel != player.getBassLevel()
+                || swingChanged)
+            {
+                player.setPolyLevel (level);
+                player.setStyleLevel (style);
+                player.setBassLevel (bassLevel);
+                if (swingChanged)
+                {
+                    // The new swing may move a hit of the beat that just ended a little later:
+                    // it has played already, so it must not play again.
+                    player.setSwing (swingTarget);
+                    player.markPlayed (blockTime.ppqAt (next) - blockTime.ppqPerSample);
+                }
+                collectSequencerEvents (next, true);   // the rest of the block at the new levels
+            }
+            continue;
+        }
+
+        const auto e = seqEvents[(size_t) seqNext++];
+        if (e.kind == SeqEvent::bassRelease)
+        {
+            if (testBassReleaseLog != nullptr)
+                testBassReleaseLog->push_back (timelineAt (e.offset).sample);
+            bass.release();   // a pattern switch or stop (not marked played: a note may share its ppq)
+            continue;
+        }
+        if (e.kind == SeqEvent::bassNote && auditionSlot.load (std::memory_order_relaxed) == SampleManager::bassSlot)
+        {
+            launcher.getPlayer().markPlayed (e.ppq);
+            continue;   // 0.76.0: the sample editor is open on the bass: the line rests, the keys audition the takes
+        }
+        if (e.kind == SeqEvent::bassNote)
+        {
+            const auto& tone = bassKeys.current();
+            if (! tone.active || e.bass == nullptr || e.pattern == nullptr)
+            {
+                launcher.getPlayer().markPlayed (e.ppq);   // 0.73.0: emitted, but no bass note SOUNDED (for the late catches)
+                continue;   // no bass key yet (Latch) or none held (Hold): silent
+            }
+            launcher.getPlayer().markPlayed (e.ppq, 8);
+            const auto scale = tone.usePatternScale ? e.pattern->bassScale : tone.scale;
+            const int note = bassNoteFor (*e.bass, tone.root, scale, e.pattern->bassLow);
+            const int length = std::max (1, (int) std::lround (e.bass->length / blockTime.ppqPerSample));
+            const bool sustained = e.bass->length >= blockTime.beatLengthPpq * 0.99;   // 0.63.0: a beat or more: vibrato
+            // 0.73.0: a late-caught note while a note started a moment ago still rings: never a second pluck. The same pitch
+            // keeps ringing; another pitch takes the ringing note over (no new attack).
+            const int64_t at = timelineAt (e.offset).sample;
+            if ((e.late || at <= bassLateUntil) && bass.isActive() && at - lastBassStart < (int64_t) (0.1 * engineRate))
+            {
+                const bool same = note == bassNoteNow.load (std::memory_order_relaxed);
+                if (same || bass.takeOver ((float) note, e.velocity, length))
+                {
+                    bassNoteNow.store (note, std::memory_order_relaxed);
+                    if (testTriggerLog != nullptr)
+                        testTriggerLog->push_back ({ at, 8, e.velocity, note, same ? 2 : 1 });   // slice 2 = kept, 1 = taken over
+                    continue;
+                }
+            }
+            lastBassStart = at;
+            bass.noteOn ((float) note, e.velocity, length, e.bass->glide, timelineAt (e.offset), sustained, -1,
+                         e.bass->kind, e.bass->chordInterval);   // 0.89.0 / 0.91.0: a zone kind (and chord interval) the Groove asks for
+            bassTriggers.fetch_add (1, std::memory_order_relaxed);
+            bassNoteNow.store (note, std::memory_order_relaxed);
+            if (testTriggerLog != nullptr)
+                testTriggerLog->push_back ({ timelineAt (e.offset).sample, 8, e.velocity, note });
+            continue;
+        }
+        if (e.voice == auditionSlot.load (std::memory_order_relaxed))
+        {
+            launcher.getPlayer().markPlayed (e.ppq, e.voice);
+            continue;   // 0.76.0: the sample editor is open on this voice
+        }
+        kit.trigger (e.voice, e.velocity, e.slice, timelineAt (e.offset));
+        if (e.voice == 0)
+            bass.kickAt (timelineAt (e.offset).sample, e.velocity);   // the bass's kick duck (0.34.0)
+        voiceVelocity[(size_t) (e.voice & 7)].store (e.velocity, std::memory_order_relaxed);
+        voiceTriggers[(size_t) (e.voice & 7)].fetch_add (1, std::memory_order_relaxed);
+        launcher.getPlayer().markPlayed (e.ppq, e.voice);
+        if (testTriggerLog != nullptr)
+            testTriggerLog->push_back ({ timelineAt (e.offset).sample, e.voice, e.velocity, -1, e.slice });
+    }
+    renderVoices (pos, to - pos);
+    pos = to;
+}
+
+//==============================================================================
+// The song
+
+std::vector<uint8_t> JungEngine::saveState()
+{
+    state::Content content;
+    for (int v = 0; v < numVoices; ++v)
+        content.samples[(size_t) v] = samples.getSampleId (v);
+    content.grooveId = grooves.getId();
+    content.grooveJson = grooves.getJson();
+    content.preset = currentPreset.load();
+    if (inRange (content.preset, (int) factoryPresets().size()))
+        content.presetName = factoryPresets()[(size_t) content.preset].name;
+    content.kit = getKitId();
+    content.bassKit = getBassKitId();          // 0.93.0
+    content.kitBassKit = getKitBassKitId();
+    content.bassSample = samples.getSampleId (SampleManager::bassSlot);
+    content.variations = variationsToElement (*variationStores.get());
+    for (int k = 0; k < numPresetKeys; ++k)
+        if (const int preset = getPresetForKey (k); preset >= 0)
+            content.presetKeys[(size_t) k] = factoryPresets()[(size_t) preset].name;
+    auto tree = state::build (port, content);
+    xml::Element kb ("KEYBOARDS");   // 0.79.0
+    kb.set ("second", secondKeyboardOn.load());
+    kb.set ("main", keyboardRoles.mainDevice);
+    kb.set ("preset", keyboardRoles.presetDevice);
+    kb.set ("mainChannels", (int) keyboardRoles.mainChannels);
+    kb.set ("presetChannels", (int) keyboardRoles.presetChannels);
+    tree.add (std::move (kb));
+    xml::Element keys2 ("PRESETKEYS2");   // 0.79.1: the preset keyboard's list, by preset name
+    for (int k = 0; k < numPresetKeyboardKeys(); ++k)
+        if (const int preset = getPresetForKey2 (k); preset >= 0)
+        {
+            xml::Element key ("KEY");
+            key.set ("index", k);
+            key.set ("preset", std::string (factoryPresets()[(size_t) preset].name));
+            keys2.add (std::move (key));
+        }
+    tree.add (std::move (keys2));
+    return xml::toBinary (tree);
+}
+
+void JungEngine::loadState (const void* data, size_t size)
+{
+    // Samples load right here (hosts call this off the audio thread), so a song is complete
+    // before it plays or bounces. A missing sample keeps its ID and the voice stays silent.
+    state::Content content;
+    const auto saved = xml::fromBinary (data, size);
+    if (const auto* kb = saved ? saved->child ("KEYBOARDS") : nullptr)   // 0.79.0 (a song without it: off, roles unknown)
+    {
+        auto first200 = [] (const std::string& s)
+        {
+            size_t chars = 0, i = 0;
+            for (; i < s.size(); ++i)
+                if (((unsigned char) s[i] & 0xc0) != 0x80 && chars++ == 200)
+                    break;
+            return s.substr (0, i);
+        };
+        secondKeyboardOn.store (kb->getBool ("second", false));
+        keyboardRoles.mainDevice = first200 (kb->get ("main"));
+        keyboardRoles.presetDevice = first200 (kb->get ("preset"));
+        keyboardRoles.mainChannels = (uint16_t) std::clamp (kb->getInt ("mainChannels", 0), 0, 0xffff);
+        keyboardRoles.presetChannels = (uint16_t) std::clamp (kb->getInt ("presetChannels", 0), 0, 0xffff);
+        presetChannelMask.store (keyboardRoles.routingMask());
+        identifyingKeyboards.store (secondKeyboardOn.load() && keyboardRoles.needsListening());
+    }
+    if (! saved || ! state::restore (*saved, port, content))
+    {
+        if (size > 0)
+            setLoadReport ("The saved state was not readable as a Jung song; nothing was changed.");
+        return;
+    }
+    auto warnings = content.warnings;
+    outputsAuto = false;   // the song's own outputs win, whatever the host enables later
+    // The preset it started from, for the menu: by name when the song has it (since 0.15.0 the
+    // list can grow in the middle), else by number. Display only: the song's own settings win.
+    currentPreset = ! content.presetName.empty() ? presetIndexSavedBy (content.presetName, content.savedBy)
+                                                 : content.preset;   // 0.105.0: old names translated
+
+    for (int v = 0; v < numVoices; ++v)
+    {
+        if (content.samples[(size_t) v] != samples.getSampleId (v) || samples.getStatus (v) != SampleManager::Status::ok)
+            samples.setSampleSync (v, content.samples[(size_t) v]);
+        const auto status = samples.getStatus (v);
+        if (status == SampleManager::Status::missing || status == SampleManager::Status::error)
+            warnings.push_back ("Voice " + std::to_string (v + 1) + ": " + samples.getError (v));
+    }
+
+    // The bass sample (0.29.0; a song from before has none: the synth bass).
+    {
+        constexpr int b = SampleManager::bassSlot;
+        if (content.bassSample != samples.getSampleId (b) || samples.getStatus (b) != SampleManager::Status::ok)
+            samples.setSampleSync (b, content.bassSample);
+        const auto status = samples.getStatus (b);
+        if (status == SampleManager::Status::missing || status == SampleManager::Status::error)
+            warnings.push_back ("Bass: " + samples.getError (b));
+    }
+
+    // Stored variations (a song without any gets an empty store with a new seed).
+    std::string variationError;
+    variationStores.set (variationsFromElement (content.variations ? &*content.variations : nullptr, variationError));
+    if (! variationError.empty())
+        warnings.push_back ("The stored variations could not be read (" + variationError + "); new ones will be generated.");
+
+    // The Groove: the saved copy first (the song sounds as saved), then the factory Groove with
+    // that ID, else the default.
+    std::string grooveError;
+    const auto& savedGroove = content.grooveJson;
+    const auto& savedGrooveId = content.grooveId;
+    if (! savedGroove.empty() && grooves.setFromJson (savedGroove, grooveError))
+    {
+        // "Edited" = the song's copy differs from the factory or user Groove file it came from.
+        std::string source;
+        if (const auto* f = findFactoryGroove (savedGrooveId))
+            source = f->json;
+        for (const auto& u : listUserGrooves())
+            if (u.id == savedGrooveId)
+                source = u.json;
+        grooveEdited = source != savedGroove;
+        // 0.106.0: a copy that differs only in the Groove's name was saved before a factory rename (0.106.0 renamed
+        // Pushy, Pushy II, Produce, Produce II): take the factory file, so the menu shows the new name, not "(edited)".
+        if (grooveEdited && ! source.empty() && sameGrooveButName (source, savedGroove))
+        {
+            std::string ignored;
+            grooves.setFromJson (source, ignored);
+            grooveEdited = false;
+        }
+    }
+    else
+    {
+        if (! grooveError.empty())
+            warnings.push_back ("The saved Groove could not be read (" + grooveError + ").");
+        if (! selectFactoryGroove (content.grooveId))
+        {
+            selectFactoryGroove (factoryGrooves().front().id);
+            if (! content.grooveId.empty())
+                warnings.push_back ("Groove \"" + content.grooveId + "\" is not available; using \"" + grooves.getName() + "\".");
+        }
+    }
+
+    // A song from before 0.23.0 has no OUTPUTS: Multi if it was saved by a multi-output instance
+    // (0.21.0's "outputs" attribute) or routes any voice to Out 2..8, else Stereo. Its own outputs
+    // are kept either way.
+    if (! content.hadOutputMode)
+    {
+        bool multi = content.outputMode == 1;
+        if (content.outputMode < 0)
+            for (int v = 0; v < numVoices; ++v)
+                if (const int i = params::indexOf (voiceParamKey (v, id::output)); i >= 0)
+                    multi = multi || roundHalfEven (port.real (i)) > 0;
+        port.setNormalised (params::indexOf (id::outputMode), multi ? 1.0f : 0.0f);
+    }
+    wasMultiOutput = isMultiOutput();
+
+    // "1st" (0.61.0): a song saved before it ends as it always did (off); a new Jung has it on.
+    if (! content.hadEndOnOne)
+        port.setNormalised (params::indexOf (id::endOnOne), 0.0f);
+
+    // Preset keys (0.27.0): by name; an unknown name (a removed preset) or a preset already on an
+    // earlier key leaves the key empty. A song from before 0.27.0 gets the default table.
+    if (content.hadPresetKeys)
+    {
+        std::array<bool, 256> used {};
+        for (int k = 0; k < numPresetKeys; ++k)
+        {
+            const auto& name = content.presetKeys[(size_t) k];
+            int preset = name.empty() ? -1 : presetIndexSavedBy (name, content.savedBy);
+            if (inRange (preset, (int) used.size()) && ! used[(size_t) preset])
+                used[(size_t) preset] = true;
+            else
+                preset = -1;
+            presetKeyTable[(size_t) k] = preset;
+        }
+    }
+    else
+        resetPresetKeys();
+
+    // 0.79.1: the preset keyboard's list, by name (unknown names and a preset already on an earlier key: empty); a song
+    // without it: the default
+    if (const auto* keys2 = saved->child ("PRESETKEYS2"))
+    {
+        for (auto& slot : presetKeyTable2)
+            slot = -1;
+        std::array<bool, 256> used {};
+        for (const auto& key : keys2->children)
+        {
+            const int k = key.getInt ("index", -1);
+            int preset = presetIndexSavedBy (key.get ("preset"), content.savedBy);
+            if (! inRange (k, numPresetKeyboardKeys()) || ! inRange (preset, (int) used.size()) || used[(size_t) preset])
+                continue;
+            used[(size_t) preset] = true;
+            presetKeyTable2[(size_t) k] = preset;
+        }
+    }
+    else
+        resetPresetKeys2();
+
+    setKitState (content.kit);   // the song's voices are "as applied" for that kit
+    {   // 0.93.0: a song from before has no bass kit: a factory kit's own, as it was applied with it
+        auto pointer = currentBassKitId (content.kitBassKit);   // 1.2.0: removed bass kits mapped
+        if (! content.hasBassKit)
+            pointer = factoryBassKitForKit (content.kit);
+        setBassKitState (content.hasBassKit ? currentBassKitId (content.bassKit) : pointer, pointer);
+    }
+    setLoadReport (text::join (warnings, "\n"));
+}
+
+void JungEngine::setLoadReport (const std::string& report)
+{
+    const std::lock_guard<std::recursive_mutex> sl (reportLock);
+    loadReport = report;
+}
+
+std::string JungEngine::getLoadReport() const
+{
+    const std::lock_guard<std::recursive_mutex> sl (reportLock);
+    return loadReport;
+}
+} // namespace jung

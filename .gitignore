@@ -10,6 +10,7 @@
 !/Wuv/
 !/Chop/
 !/Mug Synth/
+!/Jung/
 !/Ox/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
@@ -23,6 +24,7 @@
 !/Libs/SampleCore/
 !/Libs/SamplePlay/
 !/Libs/PerKeyPressure/
+!/Libs/ToneCore/
 !/Libs/MeterViews/
 
 # Never: working notes, system files, builds
@@ -36,6 +38,11 @@ build/
 /Chop/docs/Jung prompt*
 /Chop/Tools/deploy_web.sh
 /Mug Synth/Tools/deploy_web.sh
+# Jung: its sample sources (the owner's recordings, commercial one-shots) are in the private nyfiction/jung-content;
+# the Jungle OG breaks (commercial) are local only; Listening/ holds the owner's comparison renders.
+/Jung/Content/Imported/
+/Jung/Content/JungleOG/
+/Jung/Listening/
 # Ox: the tuning tools and notes (they read and render another maker's commercial plug-in, and name it) and the
 # makeasound bug report stay private.
 /Ox/Tools/Tuning/

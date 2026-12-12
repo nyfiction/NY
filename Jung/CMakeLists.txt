@@ -1,0 +1,196 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Apple Silicon only. Must be set before project() so CMake picks it up.
+set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+
+project(Jung VERSION 1.2.1 LANGUAGES C CXX OBJC OBJCXX)   # (OBJC / OBJCXX: makeasound, eacp, Source/Platform)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Every symbol hidden unless something exports it on purpose (the AU's entry points), so a second plug-in in the same
+# process never binds to Jung's copies of shared code (Chop met this). Set before any library, so they all inherit it.
+foreach(lang C CXX OBJC OBJCXX)
+    set(CMAKE_${lang}_VISIBILITY_PRESET hidden)
+endforeach()
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
+# The project lives in Google Drive; nothing temporary may go there (the owner's rule, 2026-12-07): the build folder is
+# ~/Library/Caches/NY Builds/Jung (Tools/paths.sh, used by Tools/build.sh). A build folder inside Drive is refused.
+if(CMAKE_BINARY_DIR MATCHES "/Library/CloudStorage/" OR CMAKE_BINARY_DIR MATCHES "/Google Drive/")
+    message(FATAL_ERROR "The build folder ${CMAKE_BINARY_DIR} is inside Google Drive. Use Tools/build.sh (builds to ~/Library/Caches/NY Builds/Jung).")
+endif()
+
+# 1.1.0: Jung has no JUCE (the makeasound plan, docs/makeasound-plan.md). The plug-in shell is makeasound's, the window
+# eacp's (Source/Window), the tests Jung's own (Tests/Support).
+
+#==============================================================================
+# The shared libraries next to the project in DEV/Libs (relative paths: the project may move, with Libs beside it).
+# Each has a README.md to read before changing it; one session changes a shared library at a time.
+
+# PerKeyPressure (0.38.0): per-key aftertouch (header only).
+set(PERKEY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/PerKeyPressure")
+if(NOT EXISTS "${PERKEY_DIR}/include/PerKeyPressure.h")
+    message(FATAL_ERROR "PerKeyPressure not found at ${PERKEY_DIR} (expected in DEV/Libs, next to Jung)")
+endif()
+
+# SampleCore (0.93.0): recordings -> zones, audio files, JSON. Jung links its plain core (SampleCore::Core) and FLAC.
+set(SAMPLECORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/SampleCore")
+if(NOT EXISTS "${SAMPLECORE_DIR}/include/SampleCore/SampleCore.h")
+    message(FATAL_ERROR "SampleCore not found at ${SAMPLECORE_DIR} (expected in DEV/Libs, next to Jung)")
+endif()
+add_subdirectory("${SAMPLECORE_DIR}" "${CMAKE_BINARY_DIR}/SampleCore")
+
+# SamplePlay (0.101.0): plays recorded samples (the bass's and the drums' SAMPLE mode).
+set(SAMPLEPLAY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/SamplePlay")
+if(NOT EXISTS "${SAMPLEPLAY_DIR}/include/SamplePlay/SamplePlay.h")
+    message(FATAL_ERROR "SamplePlay not found at ${SAMPLEPLAY_DIR} (expected in DEV/Libs, next to Jung)")
+endif()
+add_subdirectory("${SAMPLEPLAY_DIR}" "${CMAKE_BINARY_DIR}/SamplePlay")
+
+# ToneCore (0.116.0): the bass's EQ and ladder, measuring a bass's tone and suggesting its EQ. Its own CMake links
+# SampleCore's JUCE adapter (which its code doesn't use), so Jung compiles its sources itself with the plain SampleCore;
+# a ToneCore change would let Jung add_subdirectory it again (to agree with the ToneDoctor session first).
+set(TONECORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/ToneCore")
+if(NOT EXISTS "${TONECORE_DIR}/include/ToneCore/ToneCore.h")
+    message(FATAL_ERROR "ToneCore not found at ${TONECORE_DIR} (expected in DEV/Libs, next to Jung)")
+endif()
+set(JUNG_TONECORE_SOURCES "${TONECORE_DIR}/src/Profile.cpp" "${TONECORE_DIR}/src/Targets.cpp"
+    "${TONECORE_DIR}/src/Suggest.cpp" "${TONECORE_DIR}/src/Issues.cpp")
+set(JUNG_TONECORE_INCLUDES "${TONECORE_DIR}/include")
+
+# makeasound (Eyal Amir, MIT): the plug-in shell (Audio Unit), eacp (the window), hosting (none used now), and miniaudio
+# (FLAC for SampleCore::Flac). Its dependencies come from the CPM cache in ~/Library/Caches (never Google Drive). It
+# vendors the VST3 SDK (MIT): ship its notice with anything built on it.
+# A local clone in ../Libs/makeasound wins; without one (a fresh checkout of the NY repository, the GitHub build
+# machines) the pinned commit below is fetched. Keep MAKEASOUND_COMMIT = the local clone's commit when updating it.
+set(MAKEASOUND_COMMIT f9af0a89c02e390313862f8cb6ac8a6b2dbd0b08)
+set(MAKEASOUND_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/makeasound")
+if(NOT EXISTS "${MAKEASOUND_DIR}/Lib/MakeASound/MakeASound.h")
+    include(FetchContent)
+    if(POLICY CMP0169)
+        cmake_policy(SET CMP0169 OLD)   # FetchContent_Populate only: added below with EXCLUDE_FROM_ALL
+    endif()
+    FetchContent_Declare(makeasound GIT_REPOSITORY https://github.com/eyalamirmusic/makeasound.git
+                         GIT_TAG ${MAKEASOUND_COMMIT})
+    FetchContent_Populate(makeasound)
+    set(MAKEASOUND_DIR "${makeasound_SOURCE_DIR}")
+    message(STATUS "makeasound: fetched ${MAKEASOUND_COMMIT}")
+endif()
+if(NOT CPM_SOURCE_CACHE)
+    if(DEFINED ENV{CPM_SOURCE_CACHE})
+        set(CPM_SOURCE_CACHE "$ENV{CPM_SOURCE_CACHE}")
+    else()
+        set(CPM_SOURCE_CACHE "$ENV{HOME}/Library/Caches/NY Builds/makeasound/cpm")
+    endif()
+endif()
+foreach(opt BUILD_ALL BUILD_APPS BUILD_TESTS BUILD_VALIDATOR BUILD_STRESSOR BUILD_VST3_VALIDATOR
+            BUILD_EXAMPLES BUILD_MSAMPLER BUILD_OGG_VORBIS INSTALL_PLUGINS BUILD_AAX BUILD_CLAP BUILD_HOSTING)
+    set(MAKEASOUND_${opt} OFF CACHE BOOL "Jung: makeasound's devices and plug-in parts" FORCE)
+endforeach()
+foreach(opt BUILD_DEVICES BUILD_PLUGIN)
+    set(MAKEASOUND_${opt} ON CACHE BOOL "Jung: makeasound's devices and plug-in parts" FORCE)
+endforeach()
+add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
+
+#==============================================================================
+# The factory Grooves (pattern data), compiled into the program (cmake/EmbedFiles.cmake: groovefiles::all()).
+include(cmake/EmbedFiles.cmake)
+file(GLOB JUNG_GROOVE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Grooves/*.json")
+jung_embed_files(JungGrooves groovefiles GrooveFiles.h ${JUNG_GROOVE_FILES})
+
+# The engine and everything it reads and writes (plain C++).
+set(JUNG_CORE_SOURCES
+    Source/JungEngine.cpp
+    Source/Engine/ParamTable.cpp
+    Source/StateXml.cpp
+    Source/Platform/MidiInputs.mm
+    Source/State.cpp
+    Source/KitStore.cpp
+    Source/Text.cpp
+    Source/Zip.cpp
+    Source/Platform/Trash.mm
+    Source/Bundle.cpp
+    Source/ToneCheck.cpp
+    Source/Samples/SampleLibrary.cpp
+    Source/Samples/SampleManager.cpp
+    Source/Samples/ZoneEdit.cpp
+    Source/Samples/Importer.cpp
+    Source/Seq/GrooveParser.cpp
+    Source/Seq/VariationState.cpp
+    Source/Seq/GrooveModel.cpp
+    ${JUNG_TONECORE_SOURCES})
+
+# The window (1.1.0, on eacp): the kit in Window/Kit (copied from the owner's Wuv and adapted), Jung's look, controls and
+# panels.
+set(JUNG_WINDOW_SOURCES
+    Source/Window/Kit/Kit.cpp Source/Window/Kit/Tooltip.cpp Source/Window/Kit/Widgets.cpp Source/Window/Kit/Snapshot.cpp
+    Source/Window/Look.cpp Source/Window/AboutCard.cpp Source/Window/Controls.cpp Source/Window/Dialogs.cpp Source/Window/Strips.cpp
+    Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
+    Source/Window/SampleViewer.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
+    Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp)
+set_source_files_properties(${JUNG_WINDOW_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+
+set(JUNG_LIBRARIES JungGrooves SampleCore::Core SampleCore::Flac z SamplePlay::SamplePlay
+    "-framework Accelerate" "-framework CoreMIDI" "-framework Foundation")
+set(JUNG_WINDOW_LIBRARIES MakeASoundPluginUI eacp-svg "-framework AppKit" "-framework UniformTypeIdentifiers")
+
+#==============================================================================
+# Jung, the Audio Unit: "NY: Jung", aumu Jung NYsy, bundle com.ny.jung (the identities every song names), on makeasound's
+# plug-in shell (Source/MS/JungPlugin.*). Output: <build>/AU/Jung.component. Never copied into ~/Library by the build:
+# Tools/install_local.sh does that.
+makeasound_add_plugin(Jung
+    FORMATS AU
+    NO_AUDIO_INPUT
+    OUTPUT_NAME "Jung"
+    AU_BUNDLE_ID com.ny.jung
+    COMPANY "NY"
+    VERSION "${PROJECT_VERSION}"
+    SOURCES Source/MS/JungPlugin.cpp ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
+target_compile_definitions(Jung PUBLIC JUNG_VERSION="${PROJECT_VERSION}")
+target_include_directories(Jung PUBLIC "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
+target_link_libraries(Jung PUBLIC ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
+
+#==============================================================================
+# Not shipped: the tests, the tool, the window drawn without a host.
+
+# JungTests (1.1.0): Jung's own test kit (Tests/Support) and the suites (Tests/Suites); Tests/Fixtures holds results frozen
+# from JUCE while the tests still compared with it. JUNG_TEST_SUITE_FILTER (file names without .cpp, "Core;Sequencer"):
+# build only those suites.
+file(GLOB JUNG_TEST_SUITES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/Suites/*.cpp")
+if(JUNG_TEST_SUITE_FILTER)
+    set(_kept)
+    foreach(_f ${JUNG_TEST_SUITES})
+        get_filename_component(_n "${_f}" NAME_WE)
+        if(_n IN_LIST JUNG_TEST_SUITE_FILTER)
+            list(APPEND _kept "${_f}")
+        endif()
+    endforeach()
+    set(JUNG_TEST_SUITES ${_kept})
+endif()
+add_executable(JungTests Tests/Support/TestMain.cpp Tests/Support/TestKit.cpp Tests/Support/TestHost.cpp Tests/Support/Helpers.cpp
+    ${JUNG_TEST_SUITES} Source/Content/FactoryLibrary.cpp Source/Content/OfflineDsp.cpp
+    ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
+target_compile_definitions(JungTests PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JUNG_BUILD_FOLDER="${CMAKE_BINARY_DIR}"
+    JUNG_IMPORTED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Content/Imported")
+target_include_directories(JungTests PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
+target_link_libraries(JungTests PRIVATE ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
+set_target_properties(JungTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungTests_artefacts/Release")
+
+# JungTool: the factory sample library, the Jungle OG pack, analysis, imports, the tone check (Tools/JungTool.cpp).
+add_executable(JungTool Tools/JungTool.cpp Source/Content/FactoryLibrary.cpp Source/Content/OfflineDsp.cpp ${JUNG_CORE_SOURCES})
+target_compile_definitions(JungTool PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JUNG_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
+target_include_directories(JungTool PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
+target_link_libraries(JungTool PRIVATE ${JUNG_LIBRARIES})
+set_target_properties(JungTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungTool_artefacts/Release")
+
+# JungShot (1.1.0): draws the window with no host into PNGs (Tools/JungShot.cpp).
+add_executable(JungShot Tools/JungShot.cpp ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
+target_compile_definitions(JungShot PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JUNG_BUILD_FOLDER="${CMAKE_BINARY_DIR}")
+target_include_directories(JungShot PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
+target_link_libraries(JungShot PRIVATE ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
+set_target_properties(JungShot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungShot_artefacts/Release")
+
+enable_testing()
+add_test(NAME JungTests COMMAND JungTests)

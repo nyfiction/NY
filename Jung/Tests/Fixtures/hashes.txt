@@ -1,0 +1,6 @@
+# 64-bit FNV-1a hashes of JUCE's results (Tests/Fixtures/FreezeInputs.h)
+json.double 020bd5ccb3e4bcac
+json.float 376a504478c268ce
+zip.plain 0c76761838741328
+xml.numbers 6733611825910f32
+packed.text c3b02da3fa785fdc

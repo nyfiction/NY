@@ -1,0 +1,716 @@
+// 1.0.1-1.0.2: Jung's plain code against what JUCE did (ported from the old test file, 1.1.0). Until 1.1.0 these suites
+// compared with JUCE directly; JUCE's results for exactly their inputs were frozen into Tests/Fixtures (the old file's
+// "Freeze" suite; the inputs: Tests/Fixtures/FreezeInputs.h) and are compared with here.
+
+#include "../Support/Helpers.h"
+#include "../Support/TestKit.h"
+#include "../Fixtures/FreezeInputs.h"
+#include "../../Source/Content/OfflineDsp.h"
+#include "../../Source/Kits.h"
+#include "../../Source/Platform/MidiInputs.h"
+#include "../../Source/Presets.h"
+#include "../../Source/Seq/VariationState.h"
+#include "../../Source/StateXml.h"
+#include "../../Source/Zip.h"
+
+#include <SampleCore/Json.h>
+#include <cstring>
+#include <map>
+#include <set>
+#include <tuple>
+
+using namespace jungtest;
+
+namespace
+{
+namespace fs = std::filesystem;
+
+fs::path fixtures() { return fs::path (__FILE__).parent_path().parent_path() / "Fixtures"; }
+
+std::string fixtureText (const std::string& name)
+{
+    std::string text;
+    jung::platform::readText (fixtures() / name, text);
+    return text;
+}
+
+std::vector<uint8_t> fixtureBytes (const std::string& name)
+{
+    std::vector<uint8_t> bytes;
+    jung::platform::readBytes (fixtures() / name, bytes);
+    return bytes;
+}
+
+// The file's lines (without "\n"); lines starting with "#" are comments
+std::vector<std::string> fixtureLines (const std::string& name)
+{
+    std::vector<std::string> lines;
+    const auto text = fixtureText (name);
+    size_t at = 0;
+    while (at < text.size())
+    {
+        auto end = text.find ('\n', at);
+        if (end == std::string::npos) end = text.size();
+        auto line = text.substr (at, end - at);
+        if (line.empty() || line[0] != '#') lines.push_back (std::move (line));
+        at = end + 1;
+    }
+    return lines;
+}
+
+std::vector<std::string> fields (const std::string& line)
+{
+    std::vector<std::string> out;
+    size_t at = 0;
+    for (;;)
+    {
+        const auto tab = line.find ('\t', at);
+        out.push_back (line.substr (at, tab == std::string::npos ? std::string::npos : tab - at));
+        if (tab == std::string::npos) return out;
+        at = tab + 1;
+    }
+}
+
+// "key value" lines of a fixture
+std::map<std::string, std::string> fixtureMap (const std::string& name)
+{
+    std::map<std::string, std::string> m;
+    for (const auto& l : fixtureLines (name))
+        if (const auto space = l.find (' '); space != std::string::npos)
+            m[l.substr (0, space)] = l.substr (space + 1);
+    return m;
+}
+
+bool sameBits (float a, float b) { return std::memcmp (&a, &b, sizeof (float)) == 0; }
+
+std::optional<std::vector<uint8_t>> inflatedAttr (const jung::xml::Element& root, const char* child, const char* attr)
+{
+    const auto* c = root.child (child);
+    if (c == nullptr) return std::nullopt;
+    const auto packed = jung::xml::unpackedBytes (c->get (attr));
+    if (! packed) return std::nullopt;
+    return jung::xml::inflate (packed->data(), packed->size(), 64u << 20);
+}
+
+int presetOf (const std::string& s) { return s[0] == '#' ? std::stoi (s.substr (1)) : jung::presetIndex (s); }
+
+//==============================================================================
+// 1.0.1 (makeasound step 1): Jung's files, text and lists are plain C++ now. These check the plain code against what
+// JUCE did before, so menus keep their order and the files Jung writes keep their bytes.
+struct PlainCoreSuite final : Suite
+{
+    PlainCoreSuite() : Suite ("1.0.1: the plain core matches the JUCE behaviour", "R20") {}
+
+    void run() override
+    {
+        section ("natural order as before");
+        {
+            // natural_order.txt: every name (the factory names of 1.1.0, the extras, 3000 random ones) sorted by JUCE, with
+            // its rank (equal names, equal rank); natural_order_exceptions.txt: pairs JUCE ordered otherwise than by rank (none)
+            std::vector<std::string> names;
+            std::vector<int> rank;
+            for (const auto& l : fixtureLines ("natural_order.txt"))
+            {
+                const auto tab = l.find ('\t');
+                rank.push_back (std::stoi (l.substr (0, tab)));
+                names.push_back (l.substr (tab + 1));
+            }
+            std::map<std::pair<size_t, size_t>, int> exceptions;
+            for (const auto& l : fixtureLines ("natural_order_exceptions.txt"))
+                if (const auto f = fields (l); f.size() == 3)
+                    exceptions[{ std::stoul (f[0]), std::stoul (f[1]) }] = std::stoi (f[2]);
+            atLeast ((int) names.size(), 2000, "names in the fixture");
+            int mismatches = 0;
+            for (size_t i = 0; i < names.size(); ++i)
+                for (size_t j = 0; j < names.size(); ++j)
+                {
+                    const int a = jung::text::compareNatural (names[i], names[j]);
+                    const int mine = a < 0 ? -1 : (a > 0 ? 1 : 0);
+                    const auto e = exceptions.find ({ i, j });
+                    const int juce = e != exceptions.end() ? e->second : (rank[i] < rank[j] ? -1 : (rank[i] > rank[j] ? 1 : 0));
+                    if (mine != juce)
+                        if (++mismatches <= 12) note ("  differs: \"" + names[i] + "\" vs \"" + names[j] + "\"");
+                }
+            same (mismatches, 0, "natural order mismatches");
+            // the inputs are the same as frozen
+            const auto random = freeze::randomNames();
+            int missing = 0;
+            std::set<std::string> known (names.begin(), names.end());
+            for (const auto& r : random) if (known.count (r) == 0) ++missing;
+            same (missing, 0, "the random names are the fixture's");
+        }
+
+        section ("JSON text as JUCE wrote it (kits, numbers)");
+        {
+            // json_kits.txt: four factory kits as JUCE wrote them: read and written again, the same text
+            const auto text = fixtureText ("json_kits.txt");
+            int checked = 0;
+            size_t at = 0;
+            while ((at = text.find ("== ", at)) != std::string::npos)
+            {
+                const auto idEnd = text.find ('\n', at);
+                const auto id = text.substr (at + 3, idEnd - at - 3);
+                auto next = text.find ("\n== ", idEnd);
+                const auto body = text.substr (idEnd + 1, (next == std::string::npos ? text.size() - 1 : next) - idEnd - 1);
+                const auto v = samplecore::json::parse (body);
+                check (v.has_value(), id + " reads");
+                if (v) same (samplecore::json::toText (*v, 15), body, id);
+                ++checked;
+                at = next == std::string::npos ? text.size() : next + 1;
+            }
+            same (checked, (int) freeze::frozenKits().size(), "kits");
+            // every factory kit as captured now: its text reads back to the same text
+            TestJung p;
+            int kits = 0;
+            for (const auto& k : jung::factoryKits())
+            {
+                p.engine.applyKit (k.id, true);
+                const auto t = samplecore::json::toText (p.engine.captureKit(), 15);
+                const auto back = samplecore::json::parse (t);
+                check (back && samplecore::json::toText (*back, 15) == t, k.id);
+                ++kits;
+            }
+            check (kits > 10);
+
+            // json_numbers.txt: JUCE's text of the first numbers (double, float); hashes.txt: of all 20000 each
+            const auto numbers = freeze::jsonNumbers();
+            const auto lines = fixtureLines ("json_numbers.txt");
+            const auto hashes = fixtureMap ("hashes.txt");
+            freeze::Hash hd, hf;
+            int bad = 0;
+            for (size_t i = 0; i < numbers.size(); ++i)
+            {
+                const double d = numbers[i];
+                const float f = (float) d;
+                const auto td = samplecore::json::toText (samplecore::json::Value (d), 15);
+                const auto tf = samplecore::json::toText (samplecore::json::Value (f), 15);
+                hd.text (td);
+                hf.text (tf);
+                if (i < lines.size() && td + "\t" + tf != lines[i] && ++bad <= 10)
+                    note ("  " + td + " / " + tf + " vs " + lines[i]);
+            }
+            same ((int) lines.size(), freeze::jsonNumbersShown, "numbers shown");
+            same (bad, 0, "numbers as JUCE wrote them");
+            same (hd.hex(), hashes.count ("json.double") ? hashes.at ("json.double") : std::string(), "all 20000 doubles");
+            same (hf.hex(), hashes.count ("json.float") ? hashes.at ("json.float") : std::string(), "all 20000 floats");
+        }
+
+        section ("note names, legal file names, whole words");
+        {
+            int notes = 0;
+            for (const auto& l : fixtureLines ("note_names.txt"))
+            {
+                const auto f = fields (l);
+                same (jung::text::noteName (std::stoi (f[0]), std::stoi (f[1])), f[2], l);
+                ++notes;
+            }
+            same (notes, 256);
+            int names = 0;
+            for (const auto& l : fixtureLines ("legal_file_names.txt"))
+            {
+                const auto f = fields (l);
+                same (jung::text::legalFileName (f[0]), f[1], f[0]);
+                ++names;
+            }
+            same (names, (int) freeze::legalNameInputs().size());
+            int words = 0;
+            for (const auto& l : fixtureLines ("whole_words.txt"))
+            {
+                const auto f = fields (l);
+                check (jung::text::containsWord (f[0], f[1]) == (f[2] == "1"), f[0] + " / " + f[1]);
+                ++words;
+            }
+            same (words, 30);
+        }
+
+        section ("bundles: zip written by JUCE read here, and the other way");
+        {
+            const auto audio = freeze::zipAudio();
+            const std::string text = freeze::zipManifest();
+            jung::zip::Reader r;
+            check (r.open (fixtures() / "zip_juce.jung"));
+            const auto m = r.read ("manifest.json");
+            const auto a = r.read ("samples/Bass/a.wav");
+            check (m && std::string (m->begin(), m->end()) == text, "the deflated manifest");
+            check (a && *a == audio, "the stored audio");
+
+            // Jung's archive: the bytes of the one JUCE read (hashes.txt "zip.plain", the entries' times zeroed)
+            const auto tmp = tempFolder ("JungZipCheck");
+            std::vector<jung::zip::Entry> entries (2);
+            entries[0].name = "samples/Bass/a.wav";
+            entries[0].data = audio;
+            entries[1].name = "manifest.json";
+            entries[1].data.assign (text.begin(), text.end());
+            entries[1].compress = true;
+            check (jung::zip::write (tmp / "plain.jung", entries));
+            std::vector<uint8_t> written;
+            jung::platform::readBytes (tmp / "plain.jung", written);
+            const auto zeroed = freeze::zipWithoutTimes (written);
+            freeze::Hash h;
+            h.bytes (zeroed.data(), zeroed.size());
+            same (h.hex(), fixtureMap ("hashes.txt")["zip.plain"], "the archive JUCE read, byte for byte");
+            jung::zip::Reader back;
+            check (back.open (tmp / "plain.jung"));
+            same ((int) back.names().size(), 2);
+            const auto bm = back.read ("manifest.json");
+            const auto ba = back.read ("samples/Bass/a.wav");
+            check (bm && std::string (bm->begin(), bm->end()) == text, "the manifest reads back");
+            check (ba && *ba == audio, "the audio reads back");
+            fs::remove_all (tmp);
+        }
+    }
+};
+
+//==============================================================================
+// 1.0.2 (the makeasound plan, step 2): the engine split out of the JUCE processor. These compare the plain code with
+// JUCE's, value for value and byte for byte: the parameter table with JUCE's parameter objects, and the song's reader
+// and writer with the code 1.0.1 used (its songs frozen in Tests/Fixtures).
+struct EngineSplitSuite final : Suite
+{
+    EngineSplitSuite() : Suite ("Engine split: plain parameters and state vs JUCE", "R21") {}
+
+    void run() override
+    {
+        const auto& table = jung::params::table();
+        // parameters.tsv: JUCE's facts per parameter, and hashes of its arithmetic for the inputs of FreezeInputs.h
+        std::vector<std::vector<std::string>> rows;
+        for (const auto& l : fixtureLines ("parameters.tsv"))
+            rows.push_back (fields (l));
+
+        section ("The parameter table is JUCE's parameters, one for one");
+        {
+            same ((int) table.size(), (int) rows.size(), "count");
+            int mismatches = 0;
+            freeze::Sequence conv (freeze::conversionSeed);
+            for (size_t i = 0; i < rows.size() && i < table.size(); ++i)
+            {
+                const auto& f = rows[i];
+                const auto& info = table[i];
+                auto bad = [&] (const std::string& what)
+                {
+                    if (++mismatches < 20)
+                        note ("  " + info.id + ": " + what);
+                };
+                if (f.size() < 17) { bad ("fixture line"); continue; }
+                if (f[1] != info.id) bad ("id " + f[1]);
+                if (f[2] != info.name) bad ("name " + f[2]);
+                if (f[3] != info.unit) bad ("unit " + f[3]);
+                if (std::stoi (f[4]) != info.versionHint) bad ("version hint");
+                if (f[5] != freeze::bitsHex (info.defaultNormalised())) bad ("default");
+                if (std::stoll (f[6]) != (info.numSteps() > 0 ? info.numSteps() : 0x7fffffff)) bad ("steps " + f[6]);
+                if ((f[7] == "1") != (info.kind == jung::params::Kind::choice || info.kind == jung::params::Kind::toggle)) bad ("discrete");
+                if ((f[8] == "1") != (info.kind == jung::params::Kind::toggle)) bad ("boolean");
+                if (info.kind == jung::params::Kind::choice && f[9] != jung::text::join (info.choices, "|")) bad ("choices");
+                if (f[10] != info.groupId || f[11] != info.groupName) bad ("group " + f[10]);
+                // the arithmetic, both ways, bit for bit; the text
+                const auto in = freeze::conversionInputs (conv);
+                freeze::Hash from, to, txt;
+                const float span = info.range.end - info.range.start;
+                for (int k = 0; k < freeze::conversionsPerParameter; ++k)
+                {
+                    const float n = in.n[(size_t) k];
+                    from.f32 (info.fromNormalised (n));
+                    to.f32 (info.toNormalised (info.range.start + span * in.x01[(size_t) k]));
+                    if (k % 4 == 0) txt.text (info.textFor (info.fromNormalised (n)));
+                }
+                if (from.hex() != f[12]) bad ("from 0..1");
+                if (to.hex() != f[13]) bad ("to 0..1");
+                if (txt.hex() != f[14]) bad ("text");
+            }
+            same (mismatches, 0, "mismatches");
+            note ("  " + std::to_string (table.size()) + " parameters compared");
+        }
+
+        section ("The plain store keeps values as JUCE's parameters do");
+        {
+            jung::ParamStore store;
+            freeze::Sequence values (freeze::storeSeed);
+            int mismatches = 0;
+            // store_differences.txt: the values where JUCE's parameter differed from the plain store while freezing (JUCE's
+            // three values). Known: v5_cutoff after -0.046 held a real value of 20.0000019 in JUCE, 20 here (the plain
+            // store's 0..1 value and real() are JUCE's). Those values must still differ by at most 1e-6 relative.
+            std::map<std::pair<int, int>, std::vector<std::string>> differences;
+            for (const auto& l : fixtureLines ("store_differences.txt"))
+                if (const auto f = fields (l); f.size() == 5)
+                    differences[{ std::stoi (f[0]), std::stoi (f[1]) }] = { f[2], f[3], f[4] };
+            note ("  " + std::to_string (differences.size()) + " known difference(s)");
+            auto close = [] (const std::string& bits, float mine)
+            {
+                const uint32_t u = (uint32_t) std::stoul (bits, nullptr, 16);
+                float theirs;
+                std::memcpy (&theirs, &u, 4);
+                return std::abs (theirs - mine) <= 1.0e-6f * std::max (1.0f, std::abs (mine));
+            };
+            for (size_t i = 0; i < rows.size() && i < table.size(); ++i)
+            {
+                if (rows[i].size() < 17) continue;
+                if (freeze::bitsHex (store.normalised ((int) i)) != rows[i][15] && ++mismatches < 10)
+                    note ("  default of " + table[i].id);
+                freeze::Hash h;
+                for (int k = 0; k < freeze::storeValuesPerParameter; ++k)
+                {
+                    const float n = freeze::storeValue (values);
+                    store.setNormalised ((int) i, n);
+                    const float v[3] { store.normalised ((int) i), store.realValue ((int) i)->load(), store.real ((int) i) };
+                    if (const auto d = differences.find ({ (int) i, k }); d != differences.end())
+                    {
+                        // JUCE's values go into the hash; the plain ones must be next to them
+                        for (int j = 0; j < 3; ++j)
+                        {
+                            check (close (d->second[(size_t) j], v[j]), table[i].id + ": near JUCE's value");
+                            const uint32_t u = (uint32_t) std::stoul (d->second[(size_t) j], nullptr, 16);
+                            float theirs;
+                            std::memcpy (&theirs, &u, 4);
+                            h.f32 (theirs);
+                        }
+                        continue;
+                    }
+                    for (float x : v) h.f32 (x);
+                }
+                if (h.hex() != rows[i][16] && ++mismatches < 10)
+                    note ("  " + table[i].id);
+            }
+            same (mismatches, 0);
+        }
+
+        section ("Numbers, packed bytes and XML as JUCE writes them");
+        {
+            const auto hashes = fixtureMap ("hashes.txt");
+            // xml_numbers.txt: the fixed numbers, then the first random ones; hashes.txt: all 200000
+            const auto lines = fixtureLines ("xml_numbers.txt");
+            const auto& fixed = freeze::fixedXmlNumbers();
+            int bad = 0;
+            for (size_t i = 0; i < fixed.size(); ++i)
+                if (i >= lines.size() || jung::xml::numberText (fixed[i]) != lines[i])
+                    if (++bad < 10) note ("  " + jung::xml::numberText (fixed[i]) + " vs " + (i < lines.size() ? lines[i] : std::string()));
+            freeze::Hash h;
+            const auto numbers = freeze::xmlNumbers();
+            for (size_t k = 0; k < numbers.size(); ++k)
+            {
+                const auto t = jung::xml::numberText (numbers[k]);
+                h.text (t);
+                const size_t line = fixed.size() + k;
+                if ((int) k < freeze::xmlNumbersShown && (line >= lines.size() || t != lines[line]) && ++bad < 10)
+                    note ("  " + t + " vs " + (line < lines.size() ? lines[line] : std::string()));
+            }
+            same (bad, 0, "numbers");
+            same (h.hex(), hashes.count ("xml.numbers") ? hashes.at ("xml.numbers") : std::string(), "all 200000 numbers");
+
+            int packBad = 0;
+            const auto packedLines = fixtureLines ("packed_text.txt");
+            freeze::Hash ph;
+            const auto blocks = freeze::packedBlocks();
+            for (size_t k = 0; k < blocks.size(); ++k)
+            {
+                const auto mine = jung::xml::packedText (blocks[k]);
+                ph.text (mine);
+                if ((int) k < freeze::packedShown && (k >= packedLines.size() || mine != packedLines[k])) ++packBad;
+                const auto back = jung::xml::unpackedBytes (mine);
+                if (! back || *back != blocks[k]) ++packBad;
+            }
+            same (packBad, 0, "packed bytes");
+            same (ph.hex(), hashes.count ("packed.text") ? hashes.at ("packed.text") : std::string(), "all 3000 blocks");
+
+            // xml_trees.bin: random trees with awkward text, JUCE's pretty-printed text and JUCE's blob for each. Jung
+            // reads the pretty text (line breaks, indentation, wrapped attributes) and writes JUCE's blob; and reads
+            // JUCE's blob and writes the same bytes again.
+            const auto file = fixtureBytes ("xml_trees.bin");
+            size_t at = 0;
+            auto record = [&] (char kind) -> std::optional<std::string>
+            {
+                if (at + 2 > file.size() || file[at] != (uint8_t) kind) return std::nullopt;
+                size_t nl = at;
+                while (nl < file.size() && file[nl] != '\n') ++nl;
+                const size_t len = std::stoul (std::string (file.begin() + (long) at + 2, file.begin() + (long) nl));
+                if (nl + 1 + len > file.size()) return std::nullopt;
+                std::string s (file.begin() + (long) nl + 1, file.begin() + (long) (nl + 1 + len));
+                at = nl + 1 + len + 1;
+                return s;
+            };
+            int xmlBad = 0, trees = 0;
+            while (at < file.size())
+            {
+                const auto pretty = record ('P');
+                const auto blob = record ('B');
+                if (! pretty || ! blob) { ++xmlBad; break; }
+                ++trees;
+                const std::vector<uint8_t> theirs (blob->begin(), blob->end());
+                const auto parsed = jung::xml::parse (*pretty);
+                if (! parsed || jung::xml::toBinary (*parsed) != theirs)
+                {
+                    if (++xmlBad < 5 && parsed)
+                    {
+                        const auto mine = jung::xml::toBinary (*parsed);
+                        note ("  xml differs: " + std::string (mine.begin() + 8, mine.begin() + (long) std::min<size_t> (mine.size(), 208)));
+                    }
+                    continue;
+                }
+                const auto read = jung::xml::fromBinary (theirs.data(), theirs.size());
+                if (! read || jung::xml::toBinary (*read) != theirs)
+                    ++xmlBad;
+            }
+            same (trees, freeze::xmlTrees, "trees");
+            same (xmlBad, 0, "xml");
+        }
+
+        section ("A song is saved as 1.0.1 (JUCE) saved it");
+        {
+            int checked = 0, compressedSame = 0, compressed = 0;
+            for (size_t s = 0; s < freeze::savedSongPresets().size(); ++s)
+            {
+                // song_save_<s>.bin: the song 1.0.1's JUCE writer saved for this setup
+                const auto old = fixtureBytes ("song_save_" + std::to_string (s) + ".bin");
+                const auto oldTree = jung::xml::fromBinary (old.data(), old.size());
+                check (oldTree.has_value(), "the frozen song reads");
+                if (! oldTree) continue;
+                // Jung writes 1.0.1's tree to the same bytes
+                check (jung::xml::toBinary (*oldTree) == old, "Jung writes JUCE's tree to the same bytes");
+                // the compressed parts are zlib streams: Jung's packing of what they hold, against JUCE's zlib
+                for (auto [child, attr, level] : { std::tuple { "GROOVE", "jsonGz", 6 }, std::tuple { "VARIATIONS", "data", 9 } })
+                {
+                    const auto raw = inflatedAttr (*oldTree, child, attr);
+                    check (raw.has_value(), std::string (child) + " inflates");
+                    if (! raw) continue;
+                    ++compressed;
+                    if (jung::xml::packedText (jung::xml::deflate (raw->data(), raw->size(), level)) == oldTree->child (child)->get (attr))
+                        ++compressedSame;
+                }
+
+                // The same setup now: the same song (but its version, its variations' random seed and what they hold)
+                TestJung p;
+                p.setLayout (true);
+                p.engine.selectProgram (presetOf (freeze::savedSongPresets()[s]));
+                p.set (jung::id::swing, 0.61f);
+                p.set (jung::id::bass::cutoff, 1234.5f);
+                p.setVoice (3, jung::id::level, -7.3f);
+                for (int k = 0; k < jung::JungEngine::numPresetKeys; ++k)
+                    p.engine.setPresetForKey (k, k);   // 1.0.1's default key table (1.1.4 has the owner's order)
+                p.engine.setPresetForKey (2, 5);
+                p.engine.setPresetForKey2 (4, 1);
+                // play a little so variations are stored
+                p.prepare (sr, 512);
+                p.set (jung::id::varAmount, 0.8f);
+                Audio buffer (p.outputChannels(), 512);
+                for (int b = 0; b < 200; ++b)
+                {
+                    Midi midi;
+                    if (b == 0) midi.noteOn (1, 72, 0.8f, 0);
+                    p.process (buffer, midi);
+                }
+                const auto mine = p.saveState();
+                auto newTree = jung::xml::fromBinary (mine.data(), mine.size());
+                check (newTree.has_value());
+                if (! newTree) continue;
+                check (inflatedAttr (*newTree, "GROOVE", "jsonGz") == inflatedAttr (*oldTree, "GROOVE", "jsonGz"), "GROOVE holds the same");
+                auto stored = [] (const std::optional<std::vector<uint8_t>>& raw)
+                {
+                    return raw && raw->size() >= 9 ? (int) ((*raw)[5] | ((*raw)[6] << 8) | ((*raw)[7] << 16) | ((*raw)[8] << 24)) : -1;
+                };
+                same (stored (inflatedAttr (*newTree, "VARIATIONS", "data")), stored (inflatedAttr (*oldTree, "VARIATIONS", "data")), "stored bars");
+                auto blank = [] (jung::xml::Element& t)
+                {
+                    t.set ("savedBy", "");
+                    if (auto* v = t.child ("VARIATIONS")) { v->set ("seed", ""); v->set ("data", ""); }
+                    if (auto* g = t.child ("GROOVE")) g->set ("jsonGz", "");
+                };
+                auto a = *oldTree;
+                blank (a);
+                blank (*newTree);
+                const auto ta = jung::xml::write (a), tb = jung::xml::write (*newTree);
+                check (ta == tb, "the rest as 1.0.1 wrote it");
+                if (ta != tb)
+                {
+                    size_t i = 0;
+                    while (i < ta.size() && i < tb.size() && ta[i] == tb[i]) ++i;
+                    const size_t from = i > 40 ? i - 40 : 0;
+                    note ("  first difference: " + ta.substr (from, 120) + "\n  vs " + tb.substr (from, 120));
+                }
+                ++checked;
+            }
+            note ("  " + std::to_string (checked) + " songs; compressed parts identical to JUCE's zlib: " + std::to_string (compressedSame)
+                  + " of " + std::to_string (compressed));
+        }
+
+        section ("A song saved by 1.0.1 (JUCE) loads as it did");
+        {
+            for (size_t s = 0; s < freeze::loadedSongPresets().size(); ++s)
+            {
+                // song_load_<s>.bin: as 1.0.1 wrote it; .txt: the saving processor's parameters (0..1 bits) and samples
+                const auto old = fixtureBytes ("song_load_" + std::to_string (s) + ".bin");
+                const auto facts = fixtureLines ("song_load_" + std::to_string (s) + ".txt");
+                TestJung b;
+                b.loadState (old);
+                int differ = 0, line = 0;
+                for (size_t i = 0; i < table.size() && i < facts.size(); ++i, ++line)
+                    if (freeze::bitsHex (b.params.normalised ((int) i)) != facts[i])
+                        ++differ;
+                same (differ, 0, "every parameter");
+                same (line, (int) table.size(), "parameters in the fixture");
+                const auto oldTree = jung::xml::fromBinary (old.data(), old.size());
+                const auto groove = oldTree ? inflatedAttr (*oldTree, "GROOVE", "jsonGz") : std::nullopt;
+                check (groove && b.engine.getGrooves().getJson() == std::string (groove->begin(), groove->end()), "the Groove");
+                for (int v = 0; v <= jung::numVoices; ++v)
+                {
+                    const size_t at = table.size() + (size_t) v;
+                    const auto f = at < facts.size() ? fields (facts[at]) : std::vector<std::string>();
+                    check (f.size() == 2 && b.engine.getSamples().getSampleId (v) == f[1], "sample " + std::to_string (v));
+                }
+                check (b.engine.getLoadReport().empty(), b.engine.getLoadReport());
+                // and Jung's own song of it loads to the same (1.0.1's other half: its own blob, read back)
+                TestJung c;
+                c.loadState (b.saveState());
+                same (b.engine.variationCounts()[0] + b.engine.variationCounts()[4], c.engine.variationCounts()[0] + c.engine.variationCounts()[4], "variations");
+                int differC = 0;
+                for (size_t i = 0; i < table.size(); ++i)
+                    if (! sameBits (c.params.normalised ((int) i), b.params.normalised ((int) i))) ++differC;
+                same (differC, 0, "every parameter, through Jung's own song");
+            }
+        }
+
+        section ("The MIDI inputs are named as JUCE named them");
+        {
+            // (JUCE's list of the inputs connected now can't be frozen: only that every input has a name)
+            const auto mine = jung::MidiInputWatcher::deviceNames();
+            for (const auto& name : mine)
+            {
+                check (! name.empty(), "a named input");
+                note ("  input: " + name);
+            }
+        }
+    }
+};
+
+//==============================================================================
+// 1.0.2: the factory library's offline tools (Content/OfflineDsp.h) against the JUCE classes the files were made with
+// (their results frozen in offline.txt).
+struct OfflineDspSuite final : Suite
+{
+    OfflineDspSuite() : Suite ("Offline tools vs JUCE (factory library)", "R21") {}
+
+    static std::string hashOf (const std::vector<float>& v)
+    {
+        freeze::Hash h;
+        h.bytes (v.data(), v.size() * sizeof (float));
+        return h.hex();
+    }
+
+    void run() override
+    {
+        // offline.txt, in order: "biquad" x 200, the two default-Q filters, "reverb" x 12, "text <hash> <sequence>" x 5,
+        // "decibels", "sound" x 50
+        std::vector<std::pair<std::string, std::string>> lines;
+        for (const auto& l : fixtureLines ("offline.txt"))
+            if (const auto space = l.find (' '); space != std::string::npos)
+                lines.push_back ({ l.substr (0, space), l.substr (space + 1) });
+        size_t next = 0;
+        auto expected = [&] (const std::string& key)
+        {
+            if (next < lines.size() && lines[next].first == key) return lines[next++].second;
+            ++next;
+            return std::string ("(missing)");
+        };
+
+        section ("Biquads");
+        {
+            int bad = 0;
+            for (const auto& c : freeze::biquadCases())
+            {
+                const float g = jung::offline::gainFromDb (c.gainDb);
+                const auto shape = c.which == 0 ? jung::offline::BiquadShape::lowPass (c.rate, c.hz, c.q)
+                                 : c.which == 1 ? jung::offline::BiquadShape::highPass (c.rate, c.hz, c.q)
+                                 : c.which == 2 ? jung::offline::BiquadShape::peak (c.rate, c.hz, c.q, g)
+                                                : jung::offline::BiquadShape::highShelf (c.rate, c.hz, c.q, g);
+                jung::offline::Biquad b (shape);
+                auto y = c.input;
+                b.process (y.data(), 1000);
+                b.process (y.data() + 1000, 2000);
+                if (hashOf (y) != expected ("biquad")) ++bad;
+            }
+            same (bad, 0);
+            // the two-argument forms (Q = 1/sqrt 2)
+            jung::offline::Biquad bl (jung::offline::BiquadShape::lowPass (44100.0, 100.0)), bh (jung::offline::BiquadShape::highPass (44100.0, 5000.0));
+            auto y = freeze::defaultQInput(), v = y;
+            bl.process (y.data(), 2000);
+            bh.process (v.data(), 2000);
+            const auto lp = expected ("defaultq.lowpass"), hp = expected ("defaultq.highpass");
+            check (hashOf (y) == lp && hashOf (v) == hp, "default Q");
+        }
+
+        section ("Room reverb");
+        {
+            int bad = 0;
+            for (auto& c : freeze::reverbCases())
+            {
+                jung::offline::RoomReverb mine ({ c.roomSize, c.damping, c.wet, c.dry, c.width }, 44100.0);
+                mine.process (c.left.data(), c.right.data(), 30000);
+                freeze::Hash h;
+                h.bytes (c.left.data(), c.left.size() * 4);
+                h.bytes (c.right.data(), c.right.size() * 4);
+                if (h.hex() != expected ("reverb")) ++bad;
+            }
+            same (bad, 0);
+        }
+
+        section ("Random sequence, text hash, decibels");
+        {
+            int bad = 0;
+            for (const auto* text : freeze::hashTexts())
+            {
+                const auto e = expected ("text");
+                const auto space = e.find (' ');
+                const int theirHash = space != std::string::npos ? std::stoi (e.substr (0, space)) : 0;
+                if (jung::offline::textHash (text) != theirHash) ++bad;
+                jung::offline::Lcg b (jung::offline::textHash (text));
+                freeze::Hash h;
+                for (int i = 0; i < freeze::lcgDraws; ++i)
+                {
+                    const int kind = i % 3;
+                    if (kind == 0) h.i64 (b.next());
+                    if (kind == 1) h.f64 (b.nextUnit());
+                    if (kind == 2) h.f32 (b.nextUnitFloat());
+                }
+                if (space == std::string::npos || h.hex() != e.substr (space + 1)) ++bad;
+            }
+            freeze::Hash h;
+            for (float db : freeze::decibelInputs()) h.f32 (jung::offline::gainFromDb (db));
+            if (h.hex() != expected ("decibels")) ++bad;
+            same (bad, 0);
+        }
+
+        section ("Sound: gain, fades, mixing, peaks as JUCE's buffer");
+        {
+            int bad = 0;
+            for (auto& c : freeze::soundCases())
+            {
+                jung::offline::Sound b (2, c.n), src (2, c.n);
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    std::copy (c.a[ch].begin(), c.a[ch].end(), b.write (ch));
+                    std::copy (c.src[ch].begin(), c.src[ch].end(), src.write (ch));
+                }
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    b.mix (ch, c.at, src, 1 - ch, 3, c.count, c.g);
+                    b.mix (ch, 0, src, ch, 0, c.count);
+                    b.fade (ch, c.at, c.count, 0.9f, 0.1f);
+                }
+                b.gain (c.g);
+                freeze::Hash h;
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    h.bytes (b.read (ch), (size_t) c.n * 4);
+                    h.f32 (b.peak (ch, 7, c.n - 9));
+                    h.f32 (b.rms (ch, 7, c.n - 9));
+                }
+                if (h.hex() != expected ("sound")) ++bad;
+            }
+            same (bad, 0);
+            same (next, lines.size(), "every frozen result used");
+        }
+    }
+};
+
+PlainCoreSuite plainCoreSuite;
+EngineSplitSuite engineSplitSuite;
+OfflineDspSuite offlineDspSuite;
+} // namespace

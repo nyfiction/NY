@@ -1,0 +1,719 @@
+<!doctype html>
+<!--
+  Jung - Getting Started. Usage only (no installation). At most 15 pages (the owner's rule, 2026-12-05; make_guide.sh
+  fails above it): a quick start, then the features in detail; presets only as their categories.
+  Tools/make_guide.sh prints this page to PDF with headless Chrome, with the window screenshots
+  that the tests write to <build>/test-output/guide/ copied next to it as images/*.png.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1280x728 frame (816 until 0.28.0).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jung - Getting Started</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 2mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .jung { color: var(--accent); }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 6mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.2mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot { position: relative; width: 100%; border-radius: 6px; overflow: hidden;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
+  .shot img { display: block; width: 100%; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
+  .crop img { position: absolute; display: block;
+              width: calc(1280 / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .half { width: 60%; }
+  .callout { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 11pt; text-align: center; line-height: 22px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  /* The tests' screenshots show a temporary library folder; cover it with the installed one. */
+  .libpath { position: absolute; left: 0; top: 95%; width: 52%; height: 5%; background: #121417;
+             color: #8a909c; font-size: 6.3pt; padding-left: 1.85%; display: flex; align-items: center;
+             white-space: pre; }
+  .legend { columns: 2; column-gap: 8mm; }
+  .page-break { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="jung">JUNG</span></h1>
+<div class="subtitle">Getting Started &mdash; a drum machine for jungle and drum&rsquo;n&rsquo;bass, played from your keyboard</div>
+
+<p>Jung is an instrument plug-in with two halves: an <b>8-voice drum kit</b> (each voice a sample or a
+synthesized drum) and a <b>pattern player</b>. You hold a key and Jung plays a whole drum pattern, locked
+to Logic&rsquo;s bars and tempo. Aftertouch, the mod wheel and the pitch wheel bend the groove while it plays.</p>
+<p>The <b>Quick start</b> below gets you playing in a few minutes; the sections after it explain every part in detail.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Insert Jung</b>: in Logic, create a Software Instrument track and choose <b>AU Instruments &rarr; NY &rarr; Jung</b>
+    (<b>Stereo</b>, or <b>Multi-Output</b> to mix every drum on its own channel: section 10).</li>
+  <li><b>Pick a preset</b> from the menu in Jung&rsquo;s top bar. The presets are grouped by style (section 1).</li>
+  <li><b>Set Logic&rsquo;s tempo</b> to the one shown next to the menu, <span class="ctl">PLAY AT</span> (e.g. <i>165 BPM 4/4</i>).
+    Any tempo works; this is the one the patterns were written for.</li>
+  <li><b>Hold a key from <kbd>C4</kbd> up</b>: a drum pattern starts on the next beat. <kbd>C</kbd>&ndash;<kbd>D#</kbd> are four
+    verses, <kbd>E</kbd>&ndash;<kbd>G</kbd> four choruses, <kbd>G#</kbd>&ndash;<kbd>B</kbd> four breaks, in any octave. Change
+    keys to change patterns; let go and it ends on the next bar&rsquo;s first beat.</li>
+  <li><b>Add the bass</b>: press a key between <kbd>C1</kbd> and <kbd>B2</kbd>. Its note is the bass line&rsquo;s key (hold a
+    chord to choose the scale too: <kbd>C</kbd>+<kbd>E&#9837;</kbd>+<kbd>G</kbd> = C minor). The key stays chosen after you let go.</li>
+  <li><b>Play it</b>: press harder on the pattern key (aftertouch) for polyrhythms, push the <b>mod wheel</b> up for a busier
+    groove (rolls at the top), use the <b>pitch wheel</b> to bend the drums.</li>
+  <li><b>Record</b> it into a MIDI region like any instrument. Playback and bounces repeat it exactly.</li>
+</ol>
+<table>
+  <tr><th>Keys (Logic&rsquo;s names)</th><th>Do</th></tr>
+  <tr><td><kbd>C0</kbd>&ndash;<kbd>G0</kbd></td><td>Play the 8 drums one by one</td></tr>
+  <tr><td><kbd>C1</kbd>&ndash;<kbd>B2</kbd></td><td>Play the bass line; choose its key and scale</td></tr>
+  <tr><td><kbd>C3</kbd>&ndash;<kbd>B3</kbd></td><td>Load presets (while SWITCHING is on, as in a new Jung)</td></tr>
+  <tr><td><kbd>C4</kbd> and up</td><td>Play the 12 patterns</td></tr>
+</table>
+
+<h2 class="page-break">The window at a glance</h2>
+<figure>
+  <div class="shot">
+    <img src="images/main.png" alt="The Jung window">
+    <div class="libpath">Samples:  /Library/Application Support/NY/Jung/Samples  (80 files)</div>
+    <div class="callout" style="left: 41%; top: 4.1%">1</div>
+    <div class="callout" style="left: 1.6%; top: 22%">2</div>
+    <div class="callout" style="left: 1.6%; top: 52%">3</div>
+    <div class="callout" style="left: 1.6%; top: 73%">4</div>
+    <div class="callout" style="left: 1.6%; top: 87%">5</div>
+    <div class="callout" style="left: 57.4%; top: 97.3%">6</div>
+  </div>
+  <figcaption>Jung playing the Flats Push preset, pattern 5 held (lit amber pad), with light aftertouch and the mod wheel half way up.</figcaption>
+</figure>
+<ol class="legend">
+  <li><b>Top bar</b>: the JUNG name (click it for <b>About Jung</b>: the version, who made it and the libraries it is built with), KBD 2 (a second keyboard for presets), 1st, the preset menu, the tempo and meter to play at, SWITCHING and its Edit button (one group, between two dividers), EDIT GROOVE, the outputs menu (Stereo Output or Multi-Output) and MASTER volume.</li>
+  <li><b>Voice strips</b>: the 8 drums and the bass (<b>B</b>, the last one). Click a strip to edit that voice.</li>
+  <li><b>Voice panel</b> and <b>KIT</b> row: the selected voice&rsquo;s sound (or the bass&rsquo;s); kits.</li>
+  <li><b>PATTERNS, VARIATION, PRESSURE</b>: the Groove and its SWING, variations and aftertouch.</li>
+  <li><b>Pattern pads</b>: the 12 patterns, which key plays each, and which one is playing.</li>
+  <li><b>Wheels</b>: pitch wheel range, mod wheel on/off and its meter.</li>
+</ol>
+
+<h2>1. Pick a preset</h2>
+<figure>
+  <div class="crop" style="--x:0; --y:0; --w:1280; --h:60"><img src="images/main.png" alt=""></div>
+  <figcaption>The preset menu, with PLAY AT showing the Groove&rsquo;s tempo and meter.</figcaption>
+</figure>
+<p>A <b>preset</b> is a complete setup: a <b>Groove</b> (12 patterns, each with drums and a bass line), a <b>kit</b> (the 8
+drum sounds and a bass) and settings. Choose one from the menu in the top bar, or from Logic&rsquo;s own preset menu at the
+top of the plug-in window. Jung&rsquo;s menu groups the presets by style, one sub-menu per group; the group of the preset
+playing is ticked. (A preset chosen in Jung&rsquo;s own menu or with the preset keys shows in Jung&rsquo;s menu; Logic&rsquo;s
+preset field keeps the name it last chose itself.)</p>
+<table>
+  <tr><th style="white-space: nowrap">Group</th><th>What it plays</th></tr>
+  <tr><td><b>Funk</b></td><td>Real acoustic drums and recorded electric or upright basses: deep, swung funk, tight 16th-note
+    funk, New Orleans grooves, with ghost notes, tambourine or cowbell and busy bass lines. 94&ndash;108 bpm.</td></tr>
+  <tr><td><b>Fusion</b></td><td>Jazz-rock and drill&rsquo;n&rsquo;bass: busy hats, linear figures, tom fills, and a singing
+    fretless bass with slides and double stops. 125&ndash;180 bpm.</td></tr>
+  <tr><td><b>Jungle</b></td><td>Early-90s jungle: chopped amen-style breaks, ragga subs, rolls and edits; acoustic and synth
+    kits, straight or shuffled. 165&ndash;166 bpm.</td></tr>
+  <tr><td><b>Drum &amp; Bass</b></td><td>Two-step, halftime, rollers and jazzy or laid-back breakbeat d&amp;b, with Reese and
+    sub basses. 153&ndash;174 bpm.</td></tr>
+  <tr><td style="white-space: nowrap"><b>Electronic D&amp;B</b></td><td>All-synth drums: dark techstep, clean neuro rollers. 174 bpm.</td></tr>
+  <tr><td><b>Dubstep</b></td><td>Fast halftime dubstep (snare on beat 3) with wobble and riddim synth basses. 150&ndash;160 bpm.</td></tr>
+  <tr><td><b>Jungle OG</b></td><td>The classic breakbeats themselves, sped up to jungle tempo the old way (rising in pitch) and
+    chopped, with a bass in each break&rsquo;s style. Each break is split into its kick, snare and cymbals (three voices
+    that together sound exactly as the break), so Multi-Output gives each its own channel. They need the <i>Jungle OG Pack</i>;
+    without it they play Jung&rsquo;s own amen-style break, split the same way. 155&ndash;165 bpm.</td></tr>
+</table>
+<ul>
+  <li><b>PLAY AT</b> shows the tempo the Groove was written for and the meter it is playing in, for example
+    <i>180 BPM 4/4</i>. Jung always follows Logic&rsquo;s tempo; the patterns sound as intended at this one.</li>
+  <li>Presets set <span class="ctl">MASTER</span>, <span class="ctl">SWING</span> (section 4) and, in some, the bass level, so
+    they play at about the same loudness and balance. If you keep a preset&rsquo;s kit and choose a busier Groove from the
+    Groove menu, lower MASTER if the meters reach the top.</li>
+  <li>Each Groove&rsquo;s patterns: verses (<kbd>C</kbd>&ndash;<kbd>D#</kbd>) are the main groove, choruses
+    (<kbd>E</kbd>&ndash;<kbd>G</kbd>) lift it, usually with a ride, breaks (<kbd>G#</kbd>&ndash;<kbd>B</kbd>) are edits,
+    stops, fills and half- or double-time.</li>
+  <li><b>Every Groove plays in 4/4, 3/4, 5/4 and 7/4.</b> Each of its 12 patterns is written four times, once
+    per meter, and Jung plays the one for the time signature at Logic&rsquo;s current position. Put a meter
+    change in your song (Logic&rsquo;s Signature track) and the patterns follow it from that bar, in phase.
+    5/4 is grouped 3+2 and 7/4 is 4+3. In any other meter (6/8, 7/8&hellip;) Jung plays the 4/4 patterns
+    and fits each bar to Logic&rsquo;s (it cuts extra beats or repeats the last beat).</li>
+</ul>
+
+<h3>Switch presets from the keyboard</h3>
+<figure>
+  <div class="crop half" style="--x:440; --y:121; --w:400; --h:486"><img src="images/preset_keys.png" alt=""></div>
+  <figcaption>Edit: which preset each key C3&ndash;B3 loads.</figcaption>
+</figure>
+<p>With <span class="ctl">SWITCHING</span> on (top bar, lit; it is on in a new Jung) the twelve keys <b>C3 to B3</b> load
+presets, one each, from C3 to B3: Big Apple, Amen Jungle (Acoustic Kit), Shuffle Jungle, Meter Maid, Produce, Flats Push,
+Cool Cat, Neuro Rollers (Synth), Pushy, Amen Jungle (Synth Kit), Wobble Dubstep (Synth), Riddim Dubstep (Synth). A preset loads
+the moment you press its key, while a pattern plays too: hold a pattern key with one hand and change presets
+with the other. Pressing the key of the preset already loaded does nothing, so your knob changes stay.</p>
+<ul>
+  <li><span class="ctl">Edit</span>, joined to SWITCHING, opens the key table. The keys are fixed; choose the
+    preset for each one (from the same genre sub-menus), or <i>(none)</i>. A preset can be on <b>one key only</b>: choose one that another key
+    has and the two keys swap. <span class="ctl">Default order</span> puts that order back; Done, Escape or a
+    click outside closes it. There are more presets than keys: the others are on no key by default;
+    give them one here.</li>
+  <li>The table and the switch are saved with the song. A preset doesn&rsquo;t change either of them.</li>
+  <li>While SWITCHING is on, C3&ndash;B3 only switch presets, even if pattern keys are set to start that low.
+    Switched off, those notes do what they did before.</li>
+  <li>Notes recorded in a region switch presets when Logic plays them back. Loading a preset takes a moment
+    (its samples load from disk), so put the note a little before the bar where you want the new sound, and
+    check offline bounces: the switch happens outside the audio, so its timing in a bounce can vary slightly.</li>
+</ul>
+<h3>A second keyboard for presets</h3>
+<p>A small keyboard or pad controller next to your main keyboard can load the presets, so the main keyboard keeps all
+its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, between SHOWOFF and 1st; lit when on).</p>
+<ul>
+  <li><b>Which keyboard is which</b>: with KBD 2 on, play a key on your main keyboard first, then one on the preset
+    keyboard. A card names each keyboard as Jung recognises it. If Jung can&rsquo;t see your main keyboard by name (it then
+    shows no card for it), whatever you played first still counts as the main keyboard, and the next keyboard you play is
+    the preset keyboard. Jung remembers them with the song.</li>
+  <li><b>The preset keyboard</b> has its own list, one key per preset, starting at <kbd>C2</kbd>. By default it follows
+    the preset menu, category by category: <kbd>C2</kbd> loads the first Funk preset (Big Apple), and each key up the next
+    preset, through Fusion, Jungle, Drum &amp; Bass, Electronic D&amp;B, Dubstep and Jungle OG, so every preset has a key. Keys below C2
+    (and above the last preset) do nothing. With KBD 2 on, <span class="ctl">Edit</span> (next to SWITCHING) shows this list
+    to change; <span class="ctl">Default order</span> puts the menu&rsquo;s order back. It is saved with the song. The main keyboard&rsquo;s <kbd>C3</kbd>&ndash;<kbd>B3</kbd> do nothing meanwhile; everything else on it works as usual.</li>
+  <li><b>Each keyboard needs its own MIDI channel.</b> Logic passes on a note&rsquo;s channel but not which keyboard sent it,
+    so once the keyboards are recognised, Jung tells them apart by channel. Set the preset keyboard to a channel the main
+    keyboard doesn&rsquo;t use (an MPE keyboard such as the PolyBrute uses channels 2&ndash;16, so channel 1 suits the preset
+    keyboard). If both send on one channel, a card says so, and the preset keyboard does nothing until it has its own
+    channel. Also keep the track&rsquo;s <i>MIDI Out Channel</i> on <b>All</b> (Inspector), or Logic puts every note on one
+    channel.</li>
+  <li><b>Hold</b> KBD 2 for a second to swap the two keyboards&rsquo; roles; then play a key on each to confirm. A click
+    switches KBD 2 off: the main keyboard&rsquo;s C3&ndash;B3 load presets again (with SWITCHING on).</li>
+  <li>Notes from the preset keyboard recorded in a region load presets when Logic plays them back, like SWITCHING keys.</li>
+</ul>
+
+<h2>2. Play patterns from the keyboard</h2>
+<figure>
+  <div class="crop" style="--x:0; --y:582; --w:1280; --h:108"><img src="images/main.png" alt=""></div>
+  <figcaption>The 12 pattern pads: key name, pattern name, and the number of stored variations. Amber = playing; teal = only its bass line plays; a cream outline = waiting for its beat.</figcaption>
+</figure>
+<p>The keyboard, in Logic&rsquo;s note names:</p>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td><kbd>C0</kbd>&ndash;<kbd>G0</kbd></td><td>Play the 8 drums one by one</td></tr>
+  <tr><td><kbd>C1</kbd>&ndash;<kbd>B2</kbd></td><td>Play the bass line, and choose its root and scale (section 3)</td></tr>
+  <tr><td><kbd>C3</kbd>&ndash;<kbd>B3</kbd></td><td>Load presets, while SWITCHING is on</td></tr>
+  <tr><td><kbd>C4</kbd> and up</td><td>Play the patterns</td></tr>
+</table>
+<p>Every key from <b>C4</b> upward plays a pattern by its note name, in any octave:</p>
+<table>
+  <tr><th>Keys</th><th>Patterns</th><th>Use</th></tr>
+  <tr><td><kbd>C</kbd> <kbd>C#</kbd> <kbd>D</kbd> <kbd>D#</kbd></td><td>1&ndash;4 Verse</td><td>The main groove.</td></tr>
+  <tr><td><kbd>E</kbd> <kbd>F</kbd> <kbd>F#</kbd> <kbd>G</kbd></td><td>5&ndash;8 Chorus</td><td>Busier; pattern 7 is a 4-bar phrase ending in a fill.</td></tr>
+  <tr><td><kbd>G#</kbd> <kbd>A</kbd> <kbd>A#</kbd> <kbd>B</kbd></td><td>9&ndash;12 Break</td><td>Edits, chops, rolls, double-time.</td></tr>
+</table>
+<ul>
+  <li><b>Hold</b> a key to play its pattern. It starts on the <b>next beat</b> and joins at the same place in the bar
+    (a key pressed on beat 3 plays the pattern&rsquo;s beats 3 and 4), so it is always in time with the song.</li>
+  <li><b>Release</b> the key and the pattern stops. Hold several keys and release one: Jung goes back to the most recent
+    key still held.</li>
+  <li><span class="ctl">1st</span> (top bar, left of PLAY AT; lit = on, the default) decides <b>how</b> it stops. On: when
+    you let go of every key, the pattern plays to the end of its bar and ends on the next bar&rsquo;s <b>first beat</b>
+    with one accented hit: kick and ride together, and the bass on its root if the bass is playing (the bass alone
+    ends on its root only). Press the key again before that beat and it simply keeps playing; another key switches
+    as usual. The pad keeps a cream outline while the ending waits. Off: the pattern stops on the next beat, as
+    described below. Songs saved before this switch existed open with it off, so they end as they always did.</li>
+  <li><b>Never silent on the one</b> (with 1st off): if that next beat is a bar&rsquo;s first beat, the pattern still plays it (drums and
+    bass) and stops a beat later. So letting go just before beat 1 and pressing a new key just after it leaves no gap (the
+    new pattern takes over on beat 2), and a stop ends on the downbeat.</li>
+  <li><b>Pressing on the one</b>: a key pressed just after a bar&rsquo;s first beat (up to about 80 ms late, as a hand on
+    the beat usually is once Logic&rsquo;s audio delay is counted) still counts as on that beat: the new pattern starts at
+    once, its beat-1 bass note sounds right away and the drums continue in time; a drum the old pattern already hit on
+    that beat isn&rsquo;t hit again. The same goes for the bass: press a pattern key and a bass key together, in either
+    order, and both start on beat 1. The bass is never plucked twice: a note that is already ringing keeps ringing, or
+    changes to the new note&rsquo;s pitch without a new pluck. On every other beat a late key waits for the next beat, as
+    before.</li>
+  <li>Longer patterns follow Logic&rsquo;s bar numbers, so a 4-bar phrase always ends its fill on bar 4, 8, 12&hellip;</li>
+  <li>Every verse and chorus is at least 2 bars long; 4-bar patterns end their phrase with a fill or a pickup.</li>
+  <li><b>With Logic stopped</b>, a key starts the pattern at once on Jung&rsquo;s own clock, at Logic&rsquo;s tempo.
+    After more than 0.6 s with no key down, the next key starts again from bar 1, beat 1, on the moment you press it;
+    within 0.6 s it joins the running clock on its next beat, so you can switch patterns in time. While the last pattern
+    is still playing out after you let go (until its next beat, or with <b>1st</b> until the next bar&rsquo;s first beat),
+    a new key always joins it in time. Preset keys
+    (SWITCHING) don&rsquo;t count as keys here, and after you change preset while nothing plays, the next key always
+    starts again from bar 1, beat 1. When you press Play, Logic&rsquo;s clock takes over. Stopping Logic silences Jung.</li>
+  <li><b>Single drums</b>: <kbd>C0</kbd>&ndash;<kbd>G0</kbd> play voices 1&ndash;8 directly, even while a pattern runs.</li>
+  <li><span class="ctl">FROM KEY</span> (PATTERNS section) moves the lowest pattern key if C4 doesn&rsquo;t suit your keyboard.</li>
+</ul>
+
+<h2>3. The bass</h2>
+<figure>
+  <div class="crop" style="--x:0; --y:58; --w:1280; --h:423"><img src="images/bass.png" alt=""></div>
+  <figcaption>The bass strip (<b>B</b>, last) and its panel: here the Flats Push kit&rsquo;s fretless bass, its keys on E and G (E minor).</figcaption>
+</figure>
+<p>Every pattern has a <b>bass line</b>, written for its style: held subs in jungle, Reese lines on the kicks in
+drum&amp;bass, wobbles and stabs in dubstep, busy fingered lines in funk, a singing fretless in fusion. The bass is locked to
+the drums and has its own output.</p>
+<ul>
+  <li><b>Bass and drums, together or apart</b>: <b>hold a bass key</b> and the bass line plays on its own, without
+    drums (the bass line of the last pattern you played, pattern 1 at first; its pad turns teal). Hold a pattern key
+    too and the drums come in on the next beat; release it and they go out on the next beat while the bass goes on.
+    It works the other way round as well, and pressing both at once starts them together. Drums and bass share one
+    clock, so whichever starts first, the other always falls in exactly in time. Release every key and everything stops
+    on the next beat.</li>
+  <li><b>The bass keys</b>, <kbd>C1</kbd>&ndash;<kbd>B2</kbd>, set where the line goes. The <b>lowest key</b> you hold is the
+    root; the others choose the scale: <kbd>C</kbd>+<kbd>E</kbd>+<kbd>G</kbd> plays the line in C major,
+    <kbd>C</kbd>+<kbd>E&#9837;</kbd>+<kbd>G</kbd> in C minor, and more keys shape it (add <kbd>D&#9837;</kbd> for Phrygian,
+    <kbd>A</kbd> for Dorian, <kbd>B&#9837;</kbd> over a major chord for Mixolydian). One key alone sets only the root, and the
+    pattern keeps its own scale. The two octaves let you put the root under the chord: <kbd>A1</kbd>+<kbd>C2</kbd>+<kbd>E2</kbd> is A minor.</li>
+  <li>Only the <b>note names</b> count: the pattern decides the octave, so the bass always sits in its register. Like a
+    real bass, each Groove has a lowest note, usually <b>E1</b> (a 4-string bass).
+    The root is always within an octave above it, and a note of the line that would go below it is played an octave up,
+    as a bass player does. So with a high root (A, B, C) the line can dip below the root; with a low one (D, E) it can&rsquo;t.</li>
+  <li>A new root or scale starts on the <b>next beat</b>, like a pattern.</li>
+  <li><span class="ctl">KEYS</span> (on the bass strip): <b>Latch</b> (the default) keeps the last keys&rsquo; root and scale after you let go,
+    so a pattern key alone plays the bass in that key; the bass is silent until you press the first bass key. <b>Hold</b>
+    plays the bass only while bass keys are held.</li>
+  <li><b>Changing patterns keeps the bass going</b>: when a new pattern starts, the bass note its line is holding at that
+    moment starts right there (for the rest of its length), so the bass never waits for the line&rsquo;s next note.</li>
+  <li><b>Latch, letting go of some keys</b>: if you hold two (or more) bass keys and release one, the keys you still hold
+    become the new set on the next beat: hold C and E, release C, and E becomes the root. Letting go of a whole chord
+    (all keys within one beat) keeps the chord.</li>
+  <li><b>Stopping the bass in Latch</b>: while a pattern key plays the drums, press the latched <b>lowest</b> bass key again,
+    on its own (the root; after a chord, its lowest note). The bass keeps playing while you hold it; when you let go it
+    stops on the next beat and the drums go on. The bass strip shows <b>off</b>. Any bass key (the same one too) brings
+    the bass back on its next beat. Without a pattern key held, a bass key just plays the bass line, as always.</li>
+  <li><b>Groove features</b>: SWING moves the bass with the drums. Aftertouch&rsquo;s polyrhythm leaves it on the straight grid,
+    except the notes written with a kick or snare, which move with that hit so they still land together. The mod wheel
+    brings in extra bass notes (octave jumps, approach notes); the pitch wheel bends the bass too, unless PB on the
+    bass strip is off.</li>
+  <li><b>The sound</b> is the bass kit&rsquo;s: every preset names its bass (a sine sub, a Reese, an acid square, a growl, the fretless).
+    <span class="ctl">MODE</span> Synth: WAVE (sine, triangle, saw, square), then DRIVE, DETUNE (a second, detuned oscillator: the Reese)
+    and SUB (a clean sine an octave below: it skips DRIVE and the FILTER, so the low end stays solid under a driven or
+    wobbling sound). Sample: any library sample, pitched from its root, with DRIVE and ZONES (the sample editor) under the menu. The recorded basses are <b>multi-samples</b>: many notes,
+    each recorded short, long and often with vibrato, each tuned exactly. Short notes play short takes (they end the way the
+    player muted the string), notes of a beat or more play long or vibrato takes, and repeated notes alternate between takes.
+    Some also hold the player&rsquo;s <b>slides</b>, <b>double stops</b> and <b>natural harmonics</b>, which a pattern asks for
+    where it wants them (at the end of a phrase, on a chorus&rsquo;s downbeat, on the mod wheel&rsquo;s octave pops). Then NOTE (TUNE, GLIDE: how long a slide takes, VELOCITY, and
+    <span class="ctl">VIB</span>: a finger vibrato Jung adds itself to notes of a beat or more, modelled on those
+    recordings: it starts about 150 ms after the pluck, fades in, and wobbles about 4.5 times a second by up to this many
+    cents; short notes stay plain; 0 = off; it leaves the fretless's own vibrato takes alone), FILTER (its type on the
+    <span class="ctl">LP</span> / <span class="ctl">BP</span> / <span class="ctl">HP</span> buttons: low-, band- or high-pass;
+    CUTOFF, RESO, and its own envelope: ENV, ENV DEC), AMP (ATTACK, DECAY, SUSTAIN, RELEASE), DYNAMICS, EQ and an LFO to the cutoff or the pitch.
+    In Sample mode DRIVE and the FILTER work on the notes as they sound (after AMP), so a note fading out or played
+    softly is driven a little less than a loud one.</li>
+  <li><b>DYNAMICS</b> on the bass panel: <span class="ctl">COMP</span> is a compressor made for bass. Turn it down from
+    <i>off</i> (0 dB) and the bass gets denser and steadier; its make-up gain keeps a full-level note where it was, so
+    it sounds fuller rather than quieter. <span class="ctl">DUCK</span> ducks the bass under every kick, like a
+    side-chain: each kick (voice 1) pulls the bass down, up to 20 dB at 100 % and a full-velocity kick, and it comes
+    back within about 150 ms. Because Jung plays the kick itself, the duck starts exactly on the kick, in Stereo and in
+    Multi-Output, even if you mute the kick&rsquo;s channel. Every kit sets both to suit its bass.</li>
+  <li><b>EQ</b> on the bass panel: three bands, LOW, LoMID and HiMID, each a cut / boost knob over its frequency knob (FREQ below), whose caption is its frequency, e.g. <i>1.10 kHz</i>.
+    <span class="ctl">LOW</span> cuts or boosts (up to 12 dB, the middle of the knob = <i>off</i>) at its
+    <span class="ctl">FREQ</span> (40&ndash;500 Hz), in one of two shapes chosen with the buttons under it:
+    <span class="ctl">SHELF</span> moves everything below FREQ (more or less weight, or less rumble), <span class="ctl">BELL</span>
+    only the area around FREQ, about an octave and a half wide (a gentle cut around 200&ndash;300 Hz is the usual cure for
+    a muddy bass, and leaves the low notes&rsquo; weight alone). LOW works just before the mid bands.
+    <span class="ctl">LoMID</span> and <span class="ctl">HiMID</span> are two of the same kind: each cuts or boosts (up to
+    12 dB, the middle of the knob = <i>off</i>) around its <span class="ctl">FREQ</span> (150 Hz to 3 kHz), about an octave and a
+    half wide, so you can use both at once: for example, cut around 200&ndash;400 Hz with LoMID to clear up a muddy bass, and boost
+    around 800 Hz&ndash;1.5 kHz with HiMID to bring out the finger growl so the line speaks in a mix and on small speakers. They
+    work after the filter and before the compressor. Some kits set a mild cut or boost where their bass needs it.</li>
+  <li><span class="ctl">SUGGEST</span> (under the EQ knobs, beside SHELF / BELL) lets Jung set the EQ for you: it plays the preset&rsquo;s verse 1
+    and chorus 1 with the bass on E, listens to the bass alone, and compares it with basses you approved of the same kind
+    (electric, fretless or upright, from the sample&rsquo;s name). It then shows its verdict (Sounds right, Small touch-up or Needs work), what it found,
+    and a card for each of LOW, LoMID, HiMID and CUTOFF with the value now and the proposed one: a LoMID cut for mud, a LOW cut for too much sub or a booming low end, a HiMID boost
+    where the twang that makes the pitch clear is missing, the cutoff opened if it hides that twang. It also lists problems in
+    the sample itself that no EQ can fix (noise, hum, clipping, rumble, notes out of tune). <span class="ctl">Apply</span> sets the
+    proposal (the bass kit then reads &ldquo;(edited)&rdquo;), <span class="ctl">Cancel</span> changes nothing. A synth bass is
+    measured but gets no proposal: its sound is designed, not recorded. It is a starting point; your ears decide.</li>
+</ul>
+
+<h2>4. Swing</h2>
+<figure>
+  <div class="crop" style="--x:16; --y:482; --w:412; --h:104; width: 42%"><img src="images/main.png" alt=""></div>
+  <figcaption>The PATTERNS section: the Groove, FROM KEY and the SWING knob.</figcaption>
+</figure>
+<p><span class="ctl">SWING</span> shuffles the whole Groove: every 16th that falls between two 8th notes is played a little
+late, so the beat rolls instead of ticking. The 8th notes themselves, and so the kick and snare backbone, stay where they are.</p>
+<table>
+  <tr><th>SWING</th><th>Feel</th></tr>
+  <tr><td>straight (50 %)</td><td>As written. Most presets.</td></tr>
+  <tr><td>54&ndash;58 %</td><td>A light shuffle, felt more than heard.</td></tr>
+  <tr><td>60&ndash;64 %</td><td>A clear swing, jazzy drum&amp;bass.</td></tr>
+  <tr><td>66 % and up</td><td>A triplet shuffle; 75 % is the most.</td></tr>
+</table>
+<ul>
+  <li>The setting belongs to the whole Groove, the song saves it, and every preset sets it.</li>
+  <li>A change takes effect on the next beat, so you can turn it while a pattern plays, or automate it in Logic.</li>
+  <li>Rolls and double-time from the mod wheel are swung too. With aftertouch polyrhythm, the tuplets take over;
+    in verses and choruses the hats and ride keep their swing (at least a triplet swing).</li>
+  <li>A break on voice 8 plays one slice per 8th note, so the 16ths <i>inside</i> its slices keep the swing the break was
+    recorded with: SWING doesn&rsquo;t move them. Every preset&rsquo;s break was made at its Groove&rsquo;s tempo with the
+    preset&rsquo;s own swing, so the kit and the break meet exactly. If you turn SWING far from the preset&rsquo;s setting,
+    the kit&rsquo;s ghost notes and hats start to flam against the break&rsquo;s; choose another break, or a one-shot, for
+    voice 8 then.</li>
+</ul>
+
+<h2>5. Bend the groove while it plays</h2>
+<h3>Aftertouch: polyrhythm</h3>
+<figure>
+  <div class="crop half" style="--x:818; --y:482; --w:440; --h:104"><img src="images/main.png" alt=""></div>
+  <figcaption>PRESSURE: the source, LEVEL 1 / LEVEL 2 (for drums and bass), and two meters: DRUMS (here at level 1, quintuplets) and BASS.</figcaption>
+</figure>
+<p>Press harder on the held key. Jung switches on the next beat, so the change always lands in time:</p>
+<ul>
+  <li><b>Level 1</b> (from <span class="ctl">LEVEL 1</span>, 40 %): <b>polyrhythm</b>. The kick and snare backbone stays
+    straight; ghost notes and off-beat hits move to triplets (or quintuplets, depending on the pattern).
+    In verses and choruses the hi-hats and ride keep their groove, swung; in breaks they turn into a
+    pulse of 3 or 5 per beat.</li>
+  <li><b>Level 2</b> (from <span class="ctl">LEVEL 2</span>, 80 %): <b>extra polyrhythm</b>. The kicks, snares and
+    break chops move too, onto <i>big triplets</i>: 3 hits across every 2 beats (triplets at half time).
+    Every 4th bar they stretch 3 across the whole bar, like a fill.</li>
+  <li>Ease off and the groove goes straight again. Each level holds until the pressure drops 10 % below its mark,
+    so a resting hand doesn&rsquo;t make it flicker.</li>
+  <li><span class="ctl">SOURCE</span> chooses which aftertouch counts: Channel, Poly (pressure on the pattern keys), both, or Off.</li>
+</ul>
+<h3>Aftertouch on the bass keys: a livelier bass</h3>
+<p>With a keyboard that has <b>per-key</b> aftertouch, pressure on a held <b>bass key</b> (C1&ndash;B2) varies the bass
+line, while pressure on the pattern keys keeps doing the polyrhythm above. Your two hands control different things.
+Pressure on any other key does nothing here. Both kinds of per-key keyboard work: those that send <i>poly aftertouch</i>,
+and <b>MPE</b> keyboards such as the PolyBrute 12, which play each key on its own MIDI channel and send its pressure on
+that channel. A plain keyboard with one shared (channel) aftertouch can&rsquo;t tell the keys apart: with one key held its
+pressure goes to that key, with several it stays the drums&rsquo;. The PRESSURE section has a meter for each: <b>DRUMS</b>
+and <b>BASS</b>, both using the same LEVEL 1 / LEVEL 2 marks. Bass pressure switches on the next beat, and adds to whatever
+the mod wheel brings in:</p>
+<p><b>Which per-key pressure works best:</b> <i>poly aftertouch</i> names the key in every message, so it always
+works, whatever Logic does with the MIDI channels. <i>MPE</i> (each key on its own channel, the PolyBrute 12&rsquo;s
+mode) only works if Logic keeps those channels: in the track Inspector (left of the tracks) Jung&rsquo;s track needs
+<span class="ctl">MIDI Out Channel</span> = <b>All</b>. A new track in Logic often starts with <b>1</b>
+(Logic 13 does, even for Track &gt; New Software Instrument Track), so check it on every new Jung track; then Logic puts every key on channel 1 and Jung can only tell the keys apart while you hold one key: with
+two keys held their pressure goes to the drums. So if your keyboard can send poly aftertouch instead of MPE, choose that;
+otherwise set MIDI Out Channel to All (it is saved with the song). Check it
+with the meters: press a bass key harder and only BASS should move. LEVEL 1 and LEVEL 2 start at 40 % and 80 %, because
+keyboards like the PolyBrute 12 send fairly high pressure even on a light touch; set them to suit your keyboard.</p>
+<ul>
+  <li><b>Level 1, human</b>: an uneven touch (softer and harder notes), an <b>approach note</b> a 16th before a note that
+    changes pitch (a half step from below, or the scale step above), and sometimes a ghosted &ldquo;dead&rdquo; note there.</li>
+  <li><b>Level 2, rolling</b>: plays more like a bass player: the gaps between notes become <b>walking lines</b>, step by
+    step through the scale toward the next note; long notes get a short figure (syncopated re-strikes, a bounce to the
+    octave below, or the fifth below and back); busy lines get quick <b>grace notes</b> from the step below; and every
+    second bar ends with a 16th run into the next bar. It stays in the line&rsquo;s register: no sudden high notes.</li>
+  <li>The notes written with a kick or snare never change, so the bass still locks with the drums. Every choice is fixed
+    for its place in the song: a loop or a bounce plays the same variation again.</li>
+  <li>The bass strip shows the level after the key: <i>E minor +</i> or <i>E minor ++</i>. Hold the bass key to use it
+    (in Latch, a tapped key has no pressure).</li>
+</ul>
+<h3>Mod wheel: intensity</h3>
+<figure>
+  <div class="crop half" style="--x:760; --y:692; --w:520; --h:36"><img src="images/main.png" alt=""></div>
+  <figcaption>PITCH WHEEL range, the MOD WHEEL on/off button, and the wheel&rsquo;s position, 0&ndash;100 % from the left (the light mark is 20 %, the two orange marks are where rolls start).</figcaption>
+</figure>
+<ul>
+  <li>At the bottom the pattern plays as written. Push up and it gets <b>busier</b>: extra kicks, ghost notes and
+    hats come in, and the hits get a little harder.</li>
+  <li>Near the top (from about 80 %) patterns built for it start to <b>roll</b> (snares repeat as 32nds, then 64ths
+    from about 95 %) or play <b>double-time</b>. The meter turns orange when that happens.</li>
+  <li>Above <b>20 %</b> of the wheel (the light mark), every chorus cycle starts with an accented <b>ride</b> on beat 1. A ride already
+    there gets louder; otherwise one is added.</li>
+  <li>A chorus that follows a <b>break</b> gets the same ride accent once, on the first beat 1 of its cycle, wherever the
+    wheel is: the band arrives back in the chorus. (No kit has a crash cymbal, so the ride marks it.)</li>
+  <li>The first 1 % of the wheel does nothing, so a wheel that rests a hair above the bottom still plays the pattern as written.</li>
+  <li>The <span class="ctl">MOD WHEEL</span> button turns the wheel <i>On</i> (default, lit) or <i>Off</i> (the wheel is ignored).</li>
+</ul>
+<h3>Pitch wheel</h3>
+<p>Bends every drum and the bass up or down, live, including sounds already ringing. <span class="ctl">PITCH WHEEL</span> sets the range
+(12 semitones by default) or turns it Off. The small <span class="ctl">PB</span> button on the bass strip, between
+LEVEL and PAN, decides whether the bass follows: lit (the default) = the wheel bends the drums and the bass; off = only
+the drums, the bass stays in tune. It is a playing choice: presets and kits leave it as you set it.</p>
+
+<h2>6. Variations: never the same bar twice</h2>
+<figure>
+  <div class="crop" style="--x:0; --y:482; --w:820; --h:104"><img src="images/main.png" alt=""></div>
+  <figcaption>PATTERNS (the Groove, the lowest key and SWING) and VARIATION.</figcaption>
+</figure>
+<p>With <span class="ctl">AMOUNT</span> above 0, each bar a pattern plays gets small changes in the style: humanized
+velocities, a dropped hat, extra ghost notes, a kick push, and fills at the ends of 4- and 8-bar phrases.
+The accented backbone never changes.</p>
+<ul>
+  <li>A bar&rsquo;s variation is made the first time it plays and then <b>kept</b>: replaying, looping or bouncing gives
+    exactly the same bar, and the song saves it.</li>
+  <li><span class="ctl">KEYED BY</span>: <i>Pattern + Bar</i> gives every song bar its own variation; <i>Pattern Only</i> repeats
+    a cycle (<span class="ctl">CYCLE</span>: 4, 8 or 16 bars) wherever the pattern plays.</li>
+  <li>Changing AMOUNT only affects bars not made yet. Press <b>clear</b> under a pad (or <b>Clear all variations</b>)
+    to make new ones. AMOUNT 0 plays the patterns exactly as written.</li>
+</ul>
+
+<h2>7. Shape the sounds</h2>
+<h3>Voice strips</h3>
+<figure>
+  <div class="crop" style="--x:0; --y:58; --w:1280; --h:204"><img src="images/main.png" alt=""></div>
+  <figcaption>The 8 drum voices and the bass (B). The light flashes on each hit; voice 8 (selected, orange frame) holds the break.</figcaption>
+</figure>
+<ul>
+  <li><span class="ctl">MODE</span>: <i>Sample</i> plays a recorded sound; <i>Synth</i> plays Jung&rsquo;s built-in kick, snare or hat model.</li>
+  <li><span class="ctl">LEVEL</span>, <span class="ctl">PAN</span>, and, with the outputs menu on <b>Multi-Output</b>, <span class="ctl">OUTPUT</span>
+    (see Multi-output below). With it on <b>Stereo Output</b> (the default) every voice plays on Jung&rsquo;s main channel and the strip shows &ldquo;Stereo (Main)&rdquo; instead.</li>
+  <li>The usual roles: 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 ghost snare, 6 tom or roll snare, 7 ride,
+    8 the break, a sampled loop that the patterns chop into slices.</li>
+  <li><b>Pedal hi-hat</b>: voice 4 holds two sounds, the open hat (slice 1) and the <i>pedal</i> &ldquo;chink&rdquo; of the
+    hi-hat closed by the foot (slice 2). A pattern picks one per hit. A pedal after an open hat closes it, as the foot
+    does. An open hat with no pedal after it rings out. Grooves use it on backbeats under a ride, and as &ldquo;open, then closed by the foot&rdquo; figures.
+    With a synth kit the pedal is a short, darker synth hat.</li>
+  <li>In some kits voice 8 holds only a break&rsquo;s hi-hats, and the break&rsquo;s kicks, snares and ghost notes are played
+    by voices 1, 2 and 5, so each drum has its own level and output.</li>
+  <li>A red <b>!</b> means the voice&rsquo;s sample is missing on this Mac. The voice stays silent; everything else works.</li>
+</ul>
+<h3>Voice panel</h3>
+<figure>
+  <div class="crop" style="--x:0; --y:263; --w:1280; --h:218"><img src="images/main.png" alt=""></div>
+  <figcaption>The selected voice (here the break, in Sample mode) and the KIT row.</figcaption>
+</figure>
+<ul>
+  <li><b>SOURCE</b>, Sample mode: the sample menu, <span class="ctl">SLICES</span> (cut the sample into 2&ndash;32 equal parts, or at
+    its <i>Markers</i>) and <span class="ctl">SLICE</span>, then START, ATTACK, HOLD, DECAY, PITCH and a resonant
+    LO-PASS filter. Synth mode: MODEL, FREQ, PITCH ENV, NOISE, CLICK and their decays.</li>
+  <li>Sample names read <i>instrument, type, character</i> and a number where needed, e.g. <i>Drum Snare Ghost Funky</i>,
+    <i>Drum Break Jungle 3</i>, <i>Bass Precision Fingers</i> (a multi-sample such as <i>Bass Fretless Flats Multi Steady</i> says so). The factory
+    basses hold only the takes their presets play; a song that named a bass Jung no longer ships plays the nearest one. The menu groups them in folders:
+    one per kit&rsquo;s sound, plus Kicks, Snares, Hats, Percussion, Breaks and Bass.</li>
+  <li><b>VOICE</b>: TUNE, VELOCITY (how much softer hits get quieter), CHOKE (voices in the same group cut each other
+    off, like closed and open hats).</li>
+  <li><b>FILTER</b>: low-, band- or high-pass with CUTOFF, RESO and DRIVE. On a voice in Sample mode, DRIVE, the
+    LO-PASS and the FILTER work on the hits as they sound (after VELOCITY), so a soft hit is driven a little less than
+    a hard one.</li>
+  <li><b>MODULATION</b>: an LFO (free or synced to the beat) and an envelope, routed in 4 slots: a source
+    (LFO, Mod Env, Velocity, Random, Aftertouch) to a destination (Pitch, Cutoff, Level, Pan, Decay, Start).</li>
+</ul>
+<h3>Your own recordings</h3>
+<ul>
+  <li>Every sample menu starts with <b>Import audio file&hellip;</b> (WAV, AIFF or FLAC, up to 6 minutes). Jung makes a
+    <i>user sample</i> from the file and keeps it in its own folder; it never plays the original file.</li>
+  <li><b>Bass</b>: <i>Import audio file&hellip;</i> on the bass opens <span class="ctl">IMPORT SAMPLES</span> (see
+    <a href="#bass-kits">Bass kits</a> below).</li>
+  <li><b>From Chop</b> (formerly Sample Cutter): give IMPORT SAMPLES a <i>&hellip; Multi.json</i> file (or its <i>Multi.wav</i>, with the .json
+    beside it) and Jung takes it <b>as it is</b>: no analysis, the audio copied unchanged into its own folder, every zone
+    with its root, its kind and, for a chord, its two notes. The user sample and its new bass kit keep the file&rsquo;s name.</li>
+  <li><b>Drums</b>: a file with one hit is trimmed to the hit; a file with several hits (a loop) gets a slice at every
+    hit, and the voice&rsquo;s SLICES is set to Markers.</li>
+  <li>Then the sample editor opens on the result, and a message lists what was found. Change anything there (a root, a
+    trim, a level) and <b>Save</b>.</li>
+</ul>
+<h3>Sample zones</h3>
+<figure>
+  <div class="crop" style="--x:16; --y:16; --w:1248; --h:696"><img src="images/sample_zones_bass.png" alt=""></div>
+  <figcaption>The sample editor on the bass: Flats Push&rsquo;s fretless, 59 takes. The take a held C2 plays is selected (a long B1, tinted amber: for held notes); below it, its settings.</figcaption>
+</figure>
+<ul>
+  <li><span class="ctl">ZONES</span>, next to the sample menu of a drum voice (under it on the bass), opens the sample editor: it shows
+    the sample the way Jung plays it, and lets you change its zones. Every change is heard at once; nothing on disk
+    changes until you save.</li>
+  <li><b>The whole file</b> at the top, cut into its zones (numbered). Below it is the selected zone, larger, with its
+    start, length, peak and loudness (RMS). Click a zone, or use the left and right arrow keys, to select another.</li>
+  <li><b>The bass</b>: a multi-sample holds many recorded notes (&ldquo;takes&rdquo;), each tuned to its root. Some
+    basses tag their takes: one kind for short notes (teal) and one for held notes of a beat or more (amber). The map at
+    the bottom shows, for every note from E0 to C4, which zone plays it and how many semitones that take is pitched to
+    get there. Green means little or no pitching, amber 3&ndash;5 semitones, red 6 or more: far-pitched notes sound less
+    natural (Jung reads a pitched-up sample through a filter, so it never aliases, but its tone still changes). A <b>*</b> means two equal takes alternate, as a player never plucks the same way twice. Notes below E1 are
+    dimmed: the bass lines never play them.</li>
+  <li><b>Kinds</b> (samples made by Chop): every take has a kind, shown in the zone line and as a letter on the
+    map (L long, S short, V vibrato). Patterns play only <i>long</i>, <i>short</i> and <i>vibrato</i> takes: a short note a short
+    take, a held note the <b>held choice</b> of its note (<i>vibrato</i>: its vibrato takes where it has one, else its long ones;
+    <i>plain</i>: the reverse). <i>Fall</i>, <i>rise</i>, <i>slide</i>, <i>harmonic</i> and <i>chord</i> (a double stop; the zone
+    line shows its two notes) play only where a Groove note asks for them. The KIND menu changes a take&rsquo;s kind and the
+    HELD menu the held choice; the short / held tags follow by themselves.</li>
+  <li><b>A drum voice</b>: the slices its <span class="ctl">SLICES</span> setting cuts the sample into (the
+    library&rsquo;s markers, or equal parts), listed with their start, length and peak. For a break, these are the chops the
+    patterns pick by number.</li>
+  <li><b>Play it from the keyboard</b>: while the page is open, every key plays this sample instead of patterns, bass
+    keys or presets. The bass plays each key at the pitch Logic names it (the key Logic calls E1 plays the low E string, as on the
+    map), using the take it would choose (switch
+    <span class="ctl">HELD NOTES</span> on to hear the takes for held notes). A drum voice plays its slices from
+    <kbd>C1</kbd> up: <kbd>C1</kbd> slice 1, <kbd>C#1</kbd> slice 2, and so on. The zone a key plays is selected, and
+    clicking a zone plays it. Patterns that are running keep going, but leave this voice alone until you close the page.</li>
+  <li><b>Edit a zone</b>: drag the handles at its start and end to trim it; click inside it to set a split point,
+    then <span class="ctl">SPLIT</span> cuts it in two. <span class="ctl">DELETE</span> removes a zone,
+    <span class="ctl">GAIN</span> sets its level. For the bass: <span class="ctl">ROOT</span> (the note the take plays),
+    <span class="ctl">TUNE</span> (a correction in cents), the tag (a take for short notes or for held ones), and
+    <span class="ctl">DETECT</span>, which finds the note and how far out of tune it is. <span class="ctl">REACH</span>
+    sets how far a note may go to find a take of its own kind. Drum slices share their edges, so trimming one moves its
+    neighbour too. Editing a drum voice that cut its sample into equal parts sets its SLICES to Markers.</li>
+  <li><b>Undo</b>, <b>Redo</b> and <b>Revert</b> (back to the file) work as usual. <b>Save As</b> keeps your version as a
+    <i>user sample</i> in Jung&rsquo;s own folder (<i>~/Library/Application Support/NY/Jung/User Samples</i>), and the voice
+    plays it from then on. The sample menus list user samples under <i>User</i>. <b>Save</b> updates a user sample; factory
+    samples are never changed. A song that uses a user sample needs that sample on any other Mac it opens on: take it there with
+    <span class="ctl">SHARE</span> (Kits, above).</li>
+  <li><span class="ctl">Done</span>, Escape, Return or a click outside the page closes it. With unsaved changes it asks
+    first; without saving, the voice goes back to the sample as it was.</li>
+</ul>
+<figure>
+  <div class="crop" style="--x:16; --y:16; --w:1248; --h:450"><img src="images/sample_zones_drum.png" alt=""></div>
+  <figcaption>ZONES on voice 8: the Flats Push kit&rsquo;s hi-hat break, 16 slices. Slice 5 is selected.</figcaption>
+</figure>
+<div class="tip">The thin amber ring around each knob shows its value (bipolar knobs such as PAN fill it from the middle). Double-click any knob to reset it. Drag a knob to see its exact value; the frequency knobs of the bass EQ and every CUTOFF knob show theirs all the time, in place of a caption.</div>
+<h3>Kits</h3>
+<ul>
+  <li><span class="ctl">KIT</span> swaps all 8 drum sounds at once and leaves the patterns and the bass alone, so any kit plays any
+    Groove under the bass you have. Try an acoustic Groove with a synth kit. A preset loads its drum kit and its own
+    <b>bass kit</b> (below).</li>
+  <li>After a change to the drums the menu says <i>(edited)</i>. <span class="ctl">SAVE KIT</span> keeps your version under
+    <i>User kits</i>, for every song. <span class="ctl">DELETE</span> removes a user kit.</li>
+  <li><span class="ctl">SHARE</span> takes a kit or a whole preset to another Mac. <i>Export kit</i> writes the 8 drum
+    voices and the bass to one <i>.jung</i> file. <i>Export preset</i> writes everything you hear: the Groove (with your
+    edits), the kit, the bass and all the settings. The file carries the audio of every user sample it uses; factory
+    samples travel by name, since every Jung has them. <i>Import</i> on the other Mac puts those samples into Jung&rsquo;s
+    own user folder and loads the kit or preset. An imported kit is also kept under <i>User kits</i>. An imported preset
+    keeps its kit as a user kit, and an edited Groove as a user Groove. Importing a preset keeps that Jung&rsquo;s own
+    outputs menu, SWITCHING and preset keys. If a sample of the same name is already there and differs, the imported one
+    gets a new name; nothing is overwritten.</li>
+</ul>
+<h3 id="bass-kits">Bass kits and IMPORT SAMPLES</h3>
+<ul>
+  <li>Select the bass strip (<b>B</b>) and the KIT row becomes the <span class="ctl">BASS KIT</span> row. A <b>bass kit</b>
+    is the bass&rsquo;s sound and all its settings: a sample or the synth, its envelope, filter, compressor, EQ and the rest
+    (not KEYS or PB, which are how you play). Every preset names its bass kit, so choosing a preset gives you its bass;
+    choosing another drum kit keeps the bass you have.</li>
+  <li>Pick another bass kit from the menu to play any bass with any drums: a fretless under synth drums, a Reese under a funk kit. Only the bass changes; the drum kit doesn&rsquo;t count as edited. The first item,
+    <i>Kit&rsquo;s own bass</i>, gives you the bass that goes with the drum kit now chosen. <span class="ctl">SAVE BASS</span> keeps the bass as it is now
+    under <i>User bass kits</i>; <span class="ctl">DELETE</span> removes one (its sample stays). A kit saved with
+    <span class="ctl">SAVE KIT</span> points to the bass kit it was saved with, unless you changed the bass after choosing it;
+    then it keeps that bass itself.</li>
+  <li><span class="ctl">IMPORT SAMPLES</span> turns a recording of your own bass into a bass kit. Record one WAV with many
+    notes: each note held long, a few times short, with vibrato if you like, slides and double stops too, with a little
+    silence between them. Drag the file onto the panel (or <i>Choose file&hellip;</i>). Jung analyses it the same way the Sample
+    Cutter app does: it finds every note, reads its pitch, tunes it exactly, sets every take to the same loudness and
+    sorts it by kind (long, short, vibrato, slide, double stop, harmonic&hellip;). Notes it can&rsquo;t read, or far too quiet,
+    are left out and listed. The warnings name notes with no long take, which held notes then borrow from the
+    nearest note; record them again if you like.</li>
+  <li>While the panel shows the result, <b>play your keyboard</b>: every key plays the new bass (an octave below the key, as
+    Logic names it), so you hear it before anything is saved. <span class="ctl">Import</span> keeps it as one sample in
+    Jung&rsquo;s own folder and makes a new user bass kit with the name you typed, already playing.
+    <span class="ctl">Cancel</span> puts the bass back as it was.</li>
+</ul>
+<figure>
+  <img src="images/import_samples.png" alt="">
+  <figcaption>IMPORT SAMPLES with a recording loaded: what was found, the warnings, and the name for the new bass kit.</figcaption>
+</figure>
+
+<h2>8. Edit the patterns</h2>
+<figure>
+  <div class="shot"><img src="images/groove_editor.png" alt="The Groove editor">
+    <div class="libpath">Samples:  /Library/Application Support/NY/Jung/Samples  (80 files)</div></div>
+  <figcaption>EDIT GROOVE opens the step editor. The amber line is the playhead.</figcaption>
+</figure>
+<ul>
+  <li>Choose a <span class="ctl">PATTERN</span> (1&ndash;12), rename it, and set its length with <span class="ctl">BARS</span>.</li>
+  <li><span class="ctl">METER</span> picks which version of the patterns you edit: 4/4, 3/4, 5/4 or 7/4. It follows the
+    meter Logic reports (shown next to the tabs), so you edit what you hear. Click a tab to edit another meter.
+    Logic only tells Jung about a new playhead position while it plays, or while Jung&rsquo;s track is selected:
+    if the tab doesn&rsquo;t follow, select Jung&rsquo;s track. A Groove with no version for a meter (an older
+    song or user Groove) shows that tab dimmed; clicking it makes one from the main patterns, as they play in
+    that meter, ready to edit.</li>
+  <li><b>Click</b> a cell to add or remove a hit; <b>shift-click</b> cycles accent / normal / soft / ghost;
+    <b>drag</b> to paint; <b>right-click</b> sets the velocity, or which slice a hit plays (a chop of the break; on voice 4, slice 2 = the pedal hi-hat).</li>
+  <li>The last row, <b>B bass</b>, is the bass line: <b>click</b> adds a note (the root) or removes one, a click inside a note
+    ends it there, <b>drag</b> from a new note sets its length, <b>shift-click</b> changes its velocity, and <b>right-click</b> sets
+    its degree (1&ndash;7 of the scale), octave, a flat or sharp, its length, and whether it <i>slides</i> from the note before.
+    Right-click also gives a note a <b>sample zone kind</b>: fall, rise, slide, harmonic or chord (a double stop), played where
+    the bass&rsquo;s sample has takes of that kind (made by Chop); with any other sample it plays as an ordinary note.
+    A chord can also ask for one interval (a fifth, a fourth, a minor or major third); if the sample has none of that
+    interval, the nearest chord plays.
+    Each note shows its degree (<i>5-</i> = the 5th, an octave down; <i>~</i> = a slide; a letter at the end = its kind: f fall,
+    r rise, l slide, h harmonic, c any chord, 5 / 4 / m / M a fifth / fourth / minor / major third). <span class="ctl">BASS</span> (next to the
+    meter tabs) sets the pattern&rsquo;s own scale, used when the keys give no third, and its register.</li>
+  <li><span class="ctl">EDIT LAYER</span>: <i>Base</i> is the pattern as written; <i>+</i> and <i>++</i> hold the extra hits that the
+    mod wheel brings in.</li>
+  <li><span class="ctl">PRESSURE</span> sets what the top of the mod wheel does (busier, rolls or double-time) and which tuplet
+    aftertouch uses (triplets or quintuplets).</li>
+  <li>Edits play at once and are saved with the song. <b>Save as User</b> keeps the Groove for other songs;
+    <b>Revert</b> goes back to the original. Undo, Redo, Copy and Paste work across patterns (Paste only
+    into a meter with as many steps per bar).</li>
+</ul>
+
+<h2>9. Recording, songs and bouncing</h2>
+<ul>
+  <li>Record the pattern keys, aftertouch and wheels into a MIDI region like any performance. Playback, loops and
+    bounces (offline or real time) give exactly the same drums every time.</li>
+  <li>The song saves everything: every setting, the sample names, its own copy of the Groove (with your edits),
+    and the stored variations.</li>
+  <li>If a song can&rsquo;t find something, a red note in the top bar says what.</li>
+</ul>
+
+<h2>10. Multi-output</h2>
+<ul>
+  <li>To mix the drums separately, insert Jung&rsquo;s <b>Multi-Output (9xStereo)</b> version when you create the track,
+    then set the outputs menu (top of the window, left of MASTER) to <b>Multi-Output</b>.
+    Jung can&rsquo;t see which version Logic made (both look the same from inside the plugin), so this one setting tells it.</li>
+</ul>
+<figure>
+  <div class="crop half" style="--x:1020; --y:8; --w:132; --h:44"><img src="images/main.png" alt=""></div>
+  <figcaption>The outputs menu: Stereo Output (the default) or Multi-Output. It is saved with the song; presets and kits don&rsquo;t change it.</figcaption>
+</figure>
+<ul>
+  <li><b>Multi</b>: every preset and kit puts each drum on the channel of its kind, and the bass always on <b>Out 9</b>.
+    Add the extra channels in Logic&rsquo;s mixer (the <b>+</b> button on Jung&rsquo;s channel strip).
+    <table>
+      <tr><th>Channel</th><th>Gets</th></tr>
+      <tr><td>1 (Main)</td><td>Kicks (and a split break&rsquo;s kick)</td></tr>
+      <tr><td>Out 2</td><td>Snares: the snare, ghost snare, roll snare, claps (and a split break&rsquo;s snare)</td></tr>
+      <tr><td>Out 3</td><td>Hi-hats: closed, open and pedal (and a split break&rsquo;s hats)</td></tr>
+      <tr><td>Out 4</td><td>Ride and cymbals</td></tr>
+      <tr><td>Out 6</td><td>Toms; with two toms the high one is panned left, the floor tom right</td></tr>
+      <tr><td>Its own number</td><td>Anything else: a whole break (voice 8 on Out 8), tambourine, cowbell, shaker</td></tr>
+      <tr><td>Out 9</td><td>The bass</td></tr>
+    </table></li>
+  <li><b>Stereo</b>: every voice plays on Jung&rsquo;s one channel, whatever its OUTPUT says. Use it in the plain Stereo version:
+    there Logic only plays Main, so Multi would leave voices 2&ndash;8 silent.</li>
+  <li>With Multi you can still send any voice elsewhere with its <span class="ctl">OUTPUT</span>; voices on Main stay on the main channel.
+    Changing the outputs menu sets every voice back to its channel (Multi-Output) or to Main (Stereo Output).</li>
+  <li>An output with no channel of its own yet is heard on Jung&rsquo;s main channel: add the channels first, then judge the mix.</li>
+  <li>A break is one recording: in most kits voice 8 carries the whole break, its kick and snare included, on Out 8. The
+    Jungle OG kits split theirs into three voices (kick, snare, cymbals), and kits whose break holds only hi-hats send it
+    to Out 3 (section 7).</li>
+  <li>With Multi, choosing a preset or a kit sets every voice back to its channel, replacing outputs you chose by hand.
+    To change only the sound of one voice, use its sample menu. OUTPUT is not part of a kit: changing it doesn&rsquo;t mark the kit &ldquo;(edited)&rdquo;.</li>
+  <li>The snare, ghost and roll snare share Out 2, so one mute silences every snare.</li>
+</ul>
+
+<h2>Quick reference</h2>
+<table>
+  <tr><th>Do this</th><th>To</th></tr>
+  <tr><td>Hold a key from C4 up</td><td>Play pattern 1&ndash;12 (C to B), from the next beat</td></tr>
+  <tr><td>Release the key</td><td>With <span class="ctl">1st</span> on: end on the next bar&rsquo;s beat 1 (kick + ride + bass root). Off: stop on the next beat (after the downbeat if that is beat 1). Or go back to a key still held</td></tr>
+  <tr><td>C0&ndash;G0</td><td>Play voices 1&ndash;8 directly</td></tr>
+  <tr><td>Import audio file&hellip; (top of a sample menu)</td><td>Make a user sample from your own recording (bass notes, a drum hit or a loop)</td></tr>
+  <tr><td><span class="ctl">SHARE</span> by the KIT menu</td><td>Export the kit or the whole preset to one .jung file (with its user samples), or import one</td></tr>
+  <tr><td><span class="ctl">ZONES</span> by a sample menu</td><td>Open the sample editor: see and edit the zones or slices; keys play the sample while it is open</td></tr>
+  <tr><td>Hold C1&ndash;B2</td><td>Play the bass line (alone, or with a pattern key held); its root (lowest key) and scale (the others), from the next beat</td></tr>
+  <tr><td>KEYS on the bass strip</td><td>Latch (keeps the keys) or Hold (only while held)</td></tr>
+  <tr><td>Bass off (Latch)</td><td>With the drums playing, press the latched lowest bass key again and let go; any bass key brings it back</td></tr>
+  <tr><td>C3&ndash;B3 with SWITCHING on</td><td>Load a preset (Edit chooses which key loads which)</td></tr>
+  <tr><td>KBD 2 on, the preset keyboard</td><td>From C2 one key per preset (its own list, Edit changes it; the main keyboard&rsquo;s C3&ndash;B3 do nothing). Hold KBD 2: swap the keyboards</td></tr>
+  <tr><td>Aftertouch past LEVEL 1 / LEVEL 2</td><td>Polyrhythm / extra polyrhythm</td></tr>
+  <tr><td>Poly aftertouch on a held bass key</td><td>Bass variations: human / rolling</td></tr>
+  <tr><td>SWING knob</td><td>Shuffle the 16ths (50 % = straight)</td></tr>
+  <tr><td>Mod wheel up</td><td>Busier; near the top, rolls or double-time</td></tr>
+  <tr><td>Pitch wheel</td><td>Bend all drums (and the bass, while PB on the bass strip is lit)</td></tr>
+  <tr><td>Outputs menu &rarr; Multi-Output</td><td>One channel per drum, the bass on Out 9 (Logic&rsquo;s Multi-Output version)</td></tr>
+  <tr><td>KIT menu</td><td>Change the sounds, keep the patterns</td></tr>
+  <tr><td>BASS KIT menu (bass strip selected)</td><td>Change only the bass; <i>Kit&rsquo;s own bass</i> goes back</td></tr>
+  <tr><td><span class="ctl">IMPORT SAMPLES</span></td><td>Your own bass recording as a new bass kit: drag, play, Import</td></tr>
+  <tr><td>EDIT GROOVE</td><td>Edit the patterns</td></tr>
+  <tr><td>Time signature in Logic</td><td>4/4, 3/4, 5/4, 7/4: the patterns written for it</td></tr>
+  <tr><td>Double-click a knob</td><td>Reset it</td></tr>
+</table>
+
+</body>
+</html>

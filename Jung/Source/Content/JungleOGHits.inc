@@ -1,0 +1,8 @@
+// 0.108.0: the hits of each Jungle OG break, in 16ths from its downbeat (K kick, S snare, C cymbals only): measured on
+// the pack's audio (onsets clustered by spectrum), checked on band plots and corrected by hand where the clustering
+// erred (Amen 2nd bar's ghost snare; the downbeat kicks at the files' starts; Sesame Street's kicks, under a bass line).
+#define AMEN_HITS "K-0.15 K1.8 S3.87 C6.01 S7.04 C7.99 S8.98 K9.84 K11.03 S11.86 C13.96 S14.98 K15.94 K17.89 S20.03 C22.07 S22.97 C24.02 S25.01 K26.06 K27.12 S27.98 C29.93 S31.11 K32 K34.01 S36.09 C38.16 S39.15 C39.98 S41.1 K41.96 C44.07 S45.95 C48.06 S49.12 K49.95 K51.03 S51.92 C54 S55.05 C55.98 S56.94 K57.77 S61.82 K63.87"
+#define THINK_HITS "K0 C1.38 S2 C3.11 S3.95 S6.02 K7.01 C7.91 C9.03 K9.77 C11.07 S11.75 C13.73 K15.68"
+#define APACHE_HITS "C2.15 S4.07 C6.07 C8.05 S8.98 K9.91 S12.07 C13.99 S15.04 K15.79 K17.92 S19.18 S19.96 C21.88 S23.05 C24.04 S24.91 K25.81 S27.82 S30.97 K31.84 K33.94 S35.8 C37.93 S38.98 C40.03 S40.99 K41.77 S43.93 S45.87 K47.79 K49.92 S51.87 S53.97 C55.92 C56.97 K57.72 S59.88 C61.83"
+#define HOTPANTS_HITS "K0 C2.13 S4 S7.14 C8.14 S9.13 K9.95 S11.85 K14.08 S15.14 K15.92 C18.01 S19.94 C22.05 S23.08 K23.83 S25.86 K27.91 C29 K29.84 C30.93"
+#define SESAME_HITS "K0.02 C1.97 C2.65 S4.01 C6.09 K8.07 S10.08 C11.91 C13.98 S15.03"

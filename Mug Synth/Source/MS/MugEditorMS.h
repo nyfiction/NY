@@ -1,0 +1,83 @@
+// Mug Synth's panel on eacp (1.4.0, step 4 of the move off JUCE): the same window as before (1438 x 628, the same
+// modules, knobs, sliders, switches, displays, PRESET menu, SAVE / SAVE AS, the "?" help and the MOD MATRIX), drawn
+// with eacp's component tier (GPU). Every control reads and writes the plug-in's parameters (with host gestures,
+// so automation records), and a 30 Hz timer keeps the panel in step with the host and the engine's displays.
+//
+// The test tool drives it through the methods marked "test tool" (it has no mouse).
+
+#pragma once
+
+#include <MakeASound/Plugin/MakeASoundPlugin.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace eacp::Graphics
+{
+class View;
+}
+
+namespace mug::ms
+{
+class MugSynthMS;
+
+class MugEditorMS final : public MakeASound::Editor
+{
+public:
+    explicit MugEditorMS (MugSynthMS& plugin);
+    ~MugEditorMS() override;
+
+    eacp::Graphics::View& view() override;
+    MakeASound::EditorSize initialSize() const override;
+    void onAttached() override;
+    void onRemoved() override;
+
+    // ---- test tool ----------------------------------------------------------------------------------------------
+    void tick();                                       // one pass of the timer (displays, preset box, SAVE, ...)
+    bool showsParameter (const std::string& paramId) const;
+    void showHelp (bool shown);
+    void showModMatrix (bool shown);
+    bool isHelpShown() const;
+    void showAbout (bool shown);                       // the "i" button's About card
+    bool isAboutShown() const;
+    static int shapeBuildCount();                      // vector shapes built so far (idle ticks must build none)
+    bool isModMatrixShown() const;
+
+    // PRESET menu: open / close (as Escape would), its state, choosing an item (as a click would: item id =
+    // factory preset index + 1, or userIdBase + i).
+    static constexpr int userIdBase = 10000;
+    bool openPresetMenu();
+    bool isPresetMenuOpen() const;
+    void closePresetMenu();
+    void choose (int itemId);
+    std::string presetBoxText() const;
+    struct MenuEntry { std::string text; bool ticked = false; std::vector<std::pair<std::string, bool>> items; };   // items: (text, ticked)
+    std::vector<MenuEntry> presetMenu() const;        // the menu as it opens now
+
+    // SAVE / SAVE AS and its dialogs.
+    std::string saveButtonText() const;
+    bool isSaveEnabled() const;
+    void savePressed();
+    enum class Dialog { none, overwrite, name, replace, error };
+    Dialog openDialog() const;
+    std::string dialogNameText() const;                // the name field's text (name dialog)
+    void overwriteChosen (int result);                 // 1 overwrite, 2 save as new, 0 cancel
+    void nameChosen (int result, const std::string& name);   // 1 save, 0 cancel
+    void replaceChosen (int result, const std::string& name);
+
+    // The voice monitor's columns as it shows them: (note, state 0 free / 1 held / 2 release), in pitch order.
+    std::vector<std::pair<int, int>> voiceMonitorColumns() const;
+
+    // A picture of the panel (scale 2 = Retina), as PNG bytes; empty if it could not be drawn.
+    std::vector<unsigned char> snapshotPNG (float scale);
+
+    struct Page;
+
+private:
+    MugSynthMS& plugin;
+    std::unique_ptr<Page> page;
+    Page& ensurePage() const;
+};
+
+} // namespace mug::ms

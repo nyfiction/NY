@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Apple Silicon only. Must be set before project() so CMake picks it up.
+set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+
+project(MugSynth VERSION 1.4.7 LANGUAGES C CXX OBJC OBJCXX)   # OBJC / OBJCXX: makeasound (1.2.0)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# PerKeyPressure (Libs/PerKeyPressure): NY's header-only per-key aftertouch library (poly aftertouch + MPE), shared with
+# other NY instruments. Referenced relative to this project (Libs next to Mug Synth), never copied in.
+set(PERKEY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/PerKeyPressure")
+if(NOT EXISTS "${PERKEY_DIR}/include/PerKeyPressure.h")
+    message(FATAL_ERROR "PerKeyPressure not found at ${PERKEY_DIR} (expected in Libs, next to this project)")
+endif()
+
+# EffectsCore (Libs/EffectsCore, shared with Wuv; 1.1.1): Mug's filters and random sources come from its header-only
+# Filters.h (fx::filters) and its stereo effects from StereoBlocks.h. Only the include folder is used: nothing of the
+# library is built here. Changes to it are made in the library, one session at a time.
+set(EFFECTSCORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/EffectsCore")
+if(NOT EXISTS "${EFFECTSCORE_DIR}/include/EffectsCore/Filters.h")
+    message(FATAL_ERROR "EffectsCore not found at ${EFFECTSCORE_DIR} (expected in Libs, next to this project)")
+endif()
+
+# ---------------------------------------------------------------------------------------------------------------
+# makeasound (Eyal Amir, MIT, https://github.com/eyalamirmusic/makeasound): the plug-in shell, the Audio Unit and the
+# panel (eacp). Since 1.4.0 Mug Synth is built on it alone. Only makeasound's plug-in part is built (no devices, apps,
+# hosting or tests), and the build installs nothing (MAKEASOUND_INSTALL_PLUGINS off: install by hand).
+# A local clone in ../Libs/makeasound wins; without one (a fresh checkout, the GitHub build machines) the pinned
+# commit below is fetched. Keep MAKEASOUND_COMMIT = the local clone's commit when updating it.
+# Its own dependencies (eacp, Miro, the AudioUnitSDK ...) are fetched into a CPM cache outside the project.
+set(MAKEASOUND_COMMIT f9af0a89c02e390313862f8cb6ac8a6b2dbd0b08)
+set(MAKEASOUND_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/makeasound")
+if(NOT EXISTS "${MAKEASOUND_DIR}/Lib/MakeASound/Plugin/MakeASoundPlugin.h")
+    include(FetchContent)
+    if(POLICY CMP0169)
+        cmake_policy(SET CMP0169 OLD)   # FetchContent_Populate only: added below with EXCLUDE_FROM_ALL
+    endif()
+    FetchContent_Declare(makeasound GIT_REPOSITORY https://github.com/eyalamirmusic/makeasound.git
+                         GIT_TAG ${MAKEASOUND_COMMIT})
+    FetchContent_Populate(makeasound)
+    set(MAKEASOUND_DIR "${makeasound_SOURCE_DIR}")
+    message(STATUS "makeasound: fetched ${MAKEASOUND_COMMIT}")
+endif()
+if(NOT CPM_SOURCE_CACHE)
+    if(DEFINED ENV{CPM_SOURCE_CACHE})
+        set(CPM_SOURCE_CACHE "$ENV{CPM_SOURCE_CACHE}")
+    else()
+        set(CPM_SOURCE_CACHE "$ENV{HOME}/Library/Caches/NY Builds/makeasound/cpm")
+    endif()
+endif()
+foreach(opt BUILD_ALL BUILD_APPS BUILD_TESTS BUILD_DEVICES BUILD_HOSTING BUILD_VALIDATOR BUILD_STRESSOR BUILD_VST3_VALIDATOR
+            BUILD_EXAMPLES BUILD_MSAMPLER BUILD_OGG_VORBIS INSTALL_PLUGINS BUILD_AAX BUILD_CLAP)
+    set(MAKEASOUND_${opt} OFF CACHE BOOL "Mug Synth: makeasound plug-in part only" FORCE)
+endforeach()
+set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Mug Synth: makeasound plug-in part only" FORCE)
+add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
+
+# The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
+# find it). Output: <build>/AU/Mug Synth.component.
+makeasound_add_plugin(MugSynth
+    FORMATS AU
+    NO_AUDIO_INPUT
+    OUTPUT_NAME "Mug Synth"
+    AU_BUNDLE_ID com.NY.MugSynth
+    COMPANY "NY"
+    VERSION "${PROJECT_VERSION}"
+    SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp)
+target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI)   # Mug's own panel on eacp
+target_include_directories(MugSynth PUBLIC "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
+target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION}")
+
+# Offline test tool: checks, renders and screenshots without a host. Not shipped.
+# Output: <build>/MugSynthTool_artefacts/Release/MugSynthTool.
+add_executable(MugSynthTool Tools/MugSynthTool.cpp Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp)
+target_include_directories(MugSynthTool PRIVATE "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
+target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI)
+target_compile_definitions(MugSynthTool PRIVATE MUG_VERSION_STRING="${PROJECT_VERSION}")
+set_target_properties(MugSynthTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MugSynthTool_artefacts/Release")

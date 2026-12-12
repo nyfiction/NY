@@ -29,17 +29,24 @@ jobs:
     name: macOS (Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 90
-    env:
-      MUG_BUILD_DIR: ${{ github.workspace }}/../mug-build
-      MUG_TRASH_DIR: ${{ github.workspace }}/../mug-trash
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
     steps:
       - uses: actions/checkout@v4
+
+      # Work folders beside the checkout, as absolute paths (upload-artifact refuses a path with "..").
+      - name: Work folders
+        run: |
+          up="$(cd .. && pwd)"
+          {
+            echo "MUG_BUILD_DIR=$up/mug-build"
+            echo "MUG_TRASH_DIR=$up/mug-trash"
+            echo "MUG_INSTALLERS=$up/mug-installers"
+            echo "CPM_SOURCE_CACHE=$up/cpm"
+          } >> "$GITHUB_ENV"
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/../cpm
+          path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-mug-macos-${{ hashFiles('Mug Synth/CMakeLists.txt') }}
           restore-keys: cpm-mug-macos-
 
@@ -53,15 +60,15 @@ jobs:
 
       - name: Make the installer
         run: |
-          mkdir -p ../mug-installers "$MUG_TRASH_DIR"
-          "Mug Synth/Tools/make_installer.sh" ../mug-installers
+          mkdir -p "$MUG_INSTALLERS" "$MUG_TRASH_DIR"
+          "Mug Synth/Tools/make_installer.sh" "$MUG_INSTALLERS"
 
       - name: Keep the installer and the screenshot
         uses: actions/upload-artifact@v4
         with:
           name: mug-macos
           path: |
-            ${{ github.workspace }}/../mug-installers/MugSynth-*-macOS-AppleSilicon.zip
+            ${{ env.MUG_INSTALLERS }}/MugSynth-*-macOS-AppleSilicon.zip
             ${{ env.MUG_BUILD_DIR }}/test-output/release/screenshot.png
           if-no-files-found: error
 

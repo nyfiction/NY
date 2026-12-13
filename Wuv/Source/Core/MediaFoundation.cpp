@@ -84,7 +84,8 @@ Gapless lameGapless (const std::filesystem::path& path)
     if (x + 24 >= b.size() || std::memcmp (&b[x], "LAME", 4) != 0) return g;   // delay / padding: LAME's tag only
     const unsigned char* d = &b[x + 21];
     const int delay = (d[0] << 4) | (d[1] >> 4), padding = ((d[1] & 0x0f) << 8) | d[2];
-    g.skip = frameSamples + delay;      // the tag frame (decoded as silence) and the encoder's delay
+    g.skip = frameSamples + delay + 1;  // the tag frame (decoded as silence) and the encoder's delay (Windows' decoder
+                                        // takes 528 of the 529 decoder-delay samples itself: measured on GitHub's machines)
     g.padding = std::max (0, padding - 529);
     g.found = true;
     return g;
@@ -174,7 +175,12 @@ Decoded readWithSystem (const fs::path& path)
 // and 192 kbps: the nearest of those is used.
 std::string writeAacWithSystem (const Buffer& audioIn, double sampleRate, const std::filesystem::path& dest, int bitrateKbps)
 {
-    Buffer audio (audioIn);
+    // 1024 samples of silence after the end: Windows' encoder drops the last partial block (about 5 ms at 48 kHz) and
+    // starts the file with its own priming (about 10 ms, which macOS's files mark to be skipped; these don't)
+    Buffer audio (audioIn.numChannels(), audioIn.numFrames() + 1024);
+    audio.clear();
+    for (int c = 0; c < audioIn.numChannels(); ++c)
+        std::memcpy (audio.writeChannel (c), audioIn.readChannel (c), sizeof (float) * (size_t) audioIn.numFrames());
     double rate = sampleRate;
     if (std::lround (rate) != 44100 && std::lround (rate) != 48000)
     {

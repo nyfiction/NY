@@ -86,7 +86,7 @@ std::vector<Preset> make()
     //      gain reduction, fast to medium attack, 100-250 ms release
     preset ("Vocal - Clean Lead", C::vocal, "full lows at 110 Hz, air on top, moderate levelling",
             Recipe {}.hpf (28.1).low (9.8f, 109, true, 1.06f).lowMid (-1.1f, 354, 1.48f).highMid (0.1f, 3000, 1.50f).high (3.3f, 7280, false, 0.39f).comp (-10.5f, 3.08f, 12, 270).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 0.7f).level (1.6f));
-    preset ("Vocal - Warm & Close", C::vocal, "tube colour, fuller lows, a softer top",
+    preset ("Vocal - Close", C::vocal, "tube colour, fuller lows, a softer top",
             Recipe {}.hpf (80).low (1.5f, 150).lowMid (-2, 400).highMid (1, 3000).high (-1, 12000)
                                         .comp (-26.5, 3, 8, 250, 12, true, true, 100).drive (Tube, 35).level (-2));
     preset ("Vocal - Bright Pop", C::vocal, "bright and dense: low-mids down, air up, heavy compression",
@@ -130,7 +130,7 @@ std::vector<Preset> make()
     //      definition 700 Hz-2.5 kHz; 3-6 dB of gain reduction
     preset ("Bass - Direct", C::bass, "weight, growl at 1.6 kHz, steady level",
             Recipe {}.hpf (23.3).lpf (7790).low (2.5f, 88.5, true, 1.26f).lowMid (-1.1f, 625, 0.70f).highMid (4.2f, 1590, 0.61f).high (4.5f, 7500, true, 0.49f).set ("EQ/Q style", 1).comp (-34.1f, 2.50f, 12, 130).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 4.5f).level (9.8f).lift (2.1f));
-    preset ("Bass - Round & Warm", C::bass, "deep lows at 50 Hz, soft top, heavy levelling",
+    preset ("Bass - Round & Deep", C::bass, "deep lows at 50 Hz, soft top, heavy levelling",
             Recipe {}.hpf (24.5).lpf (11100).low (10.8f, 47.6, true, 1.00f).lowMid (1.2f, 154, 0.50f).highMid (-0.1f, 2500, 0.50f).high (0.0f, 8000, true, 1.00f).gate (false, -80.0f, 40.0f, 0.1f, 0, 1250).comp (-40.0f, 2.26f, 12, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 10.2f).level (8.3f).lift (4.4f));
     preset ("Bass - Growl", C::bass, "upper-mid grit, fast firm compression",
             Recipe {}.hpf (26.5).lpf (13100).low (4.1f, 119, true, 1.26f).lowMid (2.2f, 584, 1.47f).highMid (2.5f, 2320, 1.59f).high (2.2f, 5970, true, 0.70f).gate (false, -75.2f, 0.0f, 1.5f, 100, 400).comp (-13.7f, 5.36f, 3, 160).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", 1.1f).level (-2.2f).lift (2.8f));
@@ -180,7 +180,7 @@ std::vector<Preset> make()
     // ---- Keys
     preset ("Piano - Pop Bright", C::keys, "very bright top, light peak control",
             Recipe {}.hpf (35.2).low (0.2f, 109, false, 1.14f).lowMid (-0.6f, 595, 0.94f).highMid (11.4f, 4360, 0.56f).high (10.4f, 9900, false, 0.71f).set ("EQ/Q style", 1).comp (-2.5f, 4.10f, 3, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", 19.6f).level (-16.7f).lift (2.2f));
-    preset ("Piano - Warm Ballad", C::keys, "warm and gentle, the dynamics kept",
+    preset ("Piano - Ballad", C::keys, "warm and gentle, the dynamics kept",
             Recipe {}.hpf (40).low (1, 100).lowMid (-1.5f, 400).high (-1, 10000)
                                        .comp (-25.5, 2.5f, 30, 250, 12, true).drive (Tube, 20).level (-1.5));
     preset ("Electric Piano - Smooth", C::keys, "tube warmth, a touch wider",
@@ -193,7 +193,7 @@ std::vector<Preset> make()
     // ---- Mix bus and mastering (a mix around -14 to -18 LUFS): 1-3 dB of glue, a limiter at -1 dBTP
     preset ("Mix Bus - Glue", C::mix, "light glue, lows and air lifted, a little iron",
             Recipe {}.hpf (29.7).low (4.7f, 53.5, false, 0.56f).lowMid (-1.0f, 595, 0.94f).highMid (-2.2f, 1360, 0.66f).high (10.4f, 14300, false, 0.44f).set ("EQ/Q style", 1).comp (0.0f, 3.20f, 12, 400).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 9.4f).level (-7.8f).lift (4.1f));
-    preset ("Mix Bus - Warm Tape", C::mix, "fuller lows, 500 Hz-1 kHz scooped, iron colour, light glue",
+    preset ("Mix Bus - Tape", C::mix, "fuller lows, 500 Hz-1 kHz scooped, iron colour, light glue",
             Recipe {}.hpf (30.1).low (2.7f, 87.8, false, 0.63f).lowMid (-9.1f, 642, 1.00f).highMid (-0.6f, 1170, 0.80f).high (0.2f, 14400, false, 0.71f).set ("EQ/Q style", 1).comp (-0.9f, 2.53f, 12, 190).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 16.3f).level (-11.3f).lift (4.0f));
     preset ("Mastering - Transparent", C::mix, "gentle compression, true-peak limiter at -1 dBTP",
             Recipe {}.hpf (20, 3).high (0.5f, 14000).comp (-23, 1.5f, 30, 300, 12, true, false, 100)
@@ -201,9 +201,14 @@ std::vector<Preset> make()
     preset ("Mastering - Loud", C::mix, "loud and dense, limiter at -1 dBTP",
             Recipe {}.hpf (20, 3).comp (-13, 2, 20, 0, 6, false, false, 100).drive (Console, 15)
                                     .limiter (7, -1, 2, 1));
-    preset ("Mastering - Warm", C::mix, "tape warmth and a limiter at -1 dBTP",
+    preset ("Mastering - Tape", C::mix, "tape warmth and a limiter at -1 dBTP",
             Recipe {}.hpf (20, 3).low (1, 80).high (-0.5f, 12000).comp (-24, 1.5f, 30, 0, 12, true, true, 100)
                                     .drive (Tape, 20).limiter (4, -1, 2));
+    // 0.10.2 (the owner): fitted to a reference mix processor on two mixes and checked on drum, voice and snare buses
+    // (tone 0.2-0.4 dB, dynamics 0.2-0.5 dB from it); its gain goes into the limiter, the output takes it back at Match
+    preset ("Mix Bus - Warm", C::mix, "a gentle smile, tube colour and light levelling, pushed into a brickwall limiter",
+            Recipe {}.low (1.5f, 60).lowMid (-1.4f, 700, 0.5f).highMid (0, 3000).high (1.0f, 10000).comp (-8, 1.5f, 30, 300, 12).set ("Compressor/Auto makeup", 0)
+                     .drive (Tube, 20).limiter (9.3f, -0.5f, 2).level (-7.9f).lift (7.9f));
     return p;
 }
 } // namespace
@@ -230,7 +235,7 @@ std::vector<Preset> makeLite()
 
     preset ("Voice - Clear", C::vocal, "a high-pass, mud out, presence and air",
             Recipe {}.hpf (90).lowMid (-2, 300).highMid (2, 3000).high (2, 10000).quick (0, 6));
-    preset ("Voice - Warm", C::vocal, "fuller lows, a softer top, tube colour",
+    preset ("Voice - Full", C::vocal, "fuller lows, a softer top, tube colour",
             Recipe {}.hpf (80).low (1.5f, 150).lowMid (-1.5f, 400).high (-1, 12000).drive (Tube, 25).quick (0, 6));
     preset ("Voice - Spoken", C::vocal, "clear speech, a gentle expander, firmer levelling",
             Recipe {}.hpf (100).lowMid (-2, 350).highMid (2, 3500).quick (0, 9, -50, 0.5f));

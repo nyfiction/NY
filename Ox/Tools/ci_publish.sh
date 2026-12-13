@@ -14,8 +14,9 @@
 #     duplicate; older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
 #     refused if they contain a path, an e-mail address or a recording / project file name;
-#   - commits screenshot.png, screenshot-lite.png and README.md to ox-releases (only when they changed), as the
-#     account's no-reply address. Screenshots are never attached to a release as downloads.
+#   - commits screenshot.png (0.10.1: Ox and OxLite side by side, Tools/side_by_side.swift) and README.md to
+#     ox-releases (only when they changed), as the account's no-reply address, and removes the separate
+#     screenshot-lite.png of 0.10.0. The picture is never attached to a release as a download.
 set -euo pipefail
 
 ART="${1:?usage: ci_publish.sh <artifacts-folder>}"
@@ -34,10 +35,9 @@ VERSION="$(sed -n 's/^project(Ox VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.t
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no OX_RELEASES_TOKEN secret (see .github/workflows/ox.yml)" >&2; exit 1; }
 
 ZIP="$(find "$ART" -name "Ox-$VERSION-macOS-AppleSilicon.zip" | head -1)"
-SHOT="$(find "$ART" -name panel.png | head -1)"
-LITE_SHOT="$(find "$ART" -name panel-lite.png | head -1)"
+SHOT="$(find "$ART" -name screenshot.png | head -1)"
 [[ -n "$ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
-[[ -n "$SHOT" && -n "$LITE_SHOT" ]] || { say "error: no screenshots (panel.png, panel-lite.png) in $ART" >&2; exit 1; }
+[[ -n "$SHOT" ]] || { say "error: no screenshot.png (Ox and OxLite side by side) in $ART" >&2; exit 1; }
 
 # Release notes, for users. Refuse anything that looks like a path, an address or a recording.
 NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
@@ -87,14 +87,23 @@ json.dump(d, open(sys.argv[4], "w"))' "$file" "$message" "$remote" "$body" "$NAM
     gh api "repos/$REPO/commits?path=$path&per_page=1" -q '.[0].sha'
 }
 
-SHOT_COMMIT="$(put_file screenshot.png "$SHOT" "Screenshot: Ox $VERSION")"
-put_file screenshot-lite.png "$LITE_SHOT" "Screenshot: OxLite $VERSION" >/dev/null
+SHOT_COMMIT="$(put_file screenshot.png "$SHOT" "Screenshot: Ox and OxLite $VERSION")"
+# 0.10.0's separate OxLite picture: the side-by-side one replaces it
+OLD_LITE="$(gh api "repos/$REPO/contents/screenshot-lite.png" -q .sha 2>/dev/null || true)"
+if [[ -n "$OLD_LITE" ]]; then
+    if [[ -n "$DRY" ]]; then say "dry run: would remove screenshot-lite.png" >&2
+    else
+        gh api -X DELETE "repos/$REPO/contents/screenshot-lite.png" -f message="Screenshot: OxLite now beside Ox" -f sha="$OLD_LITE" \
+           -f "author[name]=$NAME" -f "author[email]=$NOREPLY" -f "committer[name]=$NAME" -f "committer[email]=$NOREPLY" >/dev/null
+        say "removed screenshot-lite.png" >&2
+    fi
+fi
 
 README_FILE="$(mktemp)"
 cat > "$README_FILE" <<EOF
 # Ox and OxLite
 
-![The Ox window](screenshot.png)
+![Ox and OxLite](screenshot.png)
 
 **Ox** is a channel strip for the Mac: an Audio Unit effect with filters, a gate, a four-band equaliser with a live
 spectrum, a compressor, drive, a limiter and the output, all with live displays. Its three-fader QUICK mode sets the
@@ -103,8 +112,6 @@ instruments, drums, the mix bus and mastering.
 
 **OxLite** has all of Ox's sound behind just the QUICK panel: pick the source, set GATE, COMP and GAIN, and watch the
 meters, the spectrum and the gate, compressor and loudness displays. Presets saved in one open in the other.
-
-![The OxLite window](screenshot-lite.png)
 
 ## Requirements
 
@@ -147,7 +154,7 @@ EOF
 put_file README.md "$README_FILE" "README: Ox $VERSION" >/dev/null
 rm -f "$README_FILE"
 
-BODY="![The Ox $VERSION window](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)
+BODY="![Ox and OxLite $VERSION](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)
 
 $NOTES"
 REL="v$VERSION"

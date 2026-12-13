@@ -112,7 +112,7 @@ bool OxPlugin::acceptsLayout (const BusLayout& proposed) const
 float OxPlugin::quickValue (int quickSlot) const noexcept
 {
     if (quickSlot < 0 || quickSlot >= quickValueCount) return 0.0f;
-    return quickValues (params.quick.faders())[(size_t) quickSlot].value;
+    return quickValues (quickFaders())[(size_t) quickSlot].value;
 }
 
 float OxPlugin::effectiveValue (const Parameter& param, int quickSlot) const noexcept
@@ -125,7 +125,7 @@ void OxPlugin::applyParameters() noexcept
     // Quick mode: its values in place of the parameters it sets (worked out once a block, no allocation); a change
     // glides in each effect as any setting does, and a section switched on or off cross-fades: no click
     const bool voice = quickActive();
-    const auto voiced = quickValues (params.quick.faders());
+    const auto voiced = quickValues (quickFaders());
     auto value = [&] (const Parameter& p, int slot) { return voice && slot >= 0 ? voiced[(size_t) slot].value : p.getValue(); };
     static const int levelSlot = quickSlotOf ("Output/Level");
 
@@ -134,7 +134,9 @@ void OxPlugin::applyParameters() noexcept
     s.invert = params.input.polarity.isOn();
     s.order = params.routing.order.getIndex();
     s.widthPercent = params.output.width.get();
-    s.outputDb = value (params.output.level, levelSlot);
+    // the LEVEL switch's lift: at the output (after the limiter) as a console's output gain; in Quick it went into
+    // Quick's GAIN (quickFaders): its limiter keeps the peaks under -1 dBTP
+    s.outputDb = value (params.output.level, levelSlot) + (voice ? 0.0f : params.output.liftDb());
     for (const auto& group : params.sectionGroups)
     {
         s.on[(size_t) group->section] = value (group->on, group->onQuickSlot) >= 0.5f;

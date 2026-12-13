@@ -4,10 +4,12 @@
   Tools/make_guide.sh --lite prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
   (<build>/test-output/panel-lite.png, panel-lite-presets.png) next to it as images/main.png, presets.png, and replaces
   @VERSION@ with the version from CMakeLists.txt.
-  The window's frame is 424 x 750 (0.9.x). Callouts are % of that frame, on each part's bottom edge: preset bar
-  (y 70), modes (y 130), meters and faders (y 452: x 93 between the level and reduction meters, REDUCTION x 147, faders x 323 between COMP's and GAIN's
-  values), SPECTRUM (y 592, its right corner x 392), GATE / COMP / OUTPUT (y 740: x 88, 163 (clear of COMP's value),
-  334). The browser in panel-lite-presets.png: x 32, y 74, w 364, h 666.
+  The window's frame is 424 x 780 (0.10.0). Callouts are % of that frame, on each part's bottom edge: preset bar
+  (y 70), the LEVEL switch (on its right end, in the cheek: x 405, y 24), modes (y 130), meters (y 467, under their
+  captions: x 93 between the level and reduction meters, REDUCTION x 147), the faders (on the module's right edge: x
+  392, y 296), SPEED (left of its caption: x 178, y 461), SPECTRUM (y 622, its
+  right corner x 392), GATE / COMP / OUTPUT (y 770: x 88, 163 (clear of COMP's value), 334). The browser in
+  panel-lite-presets.png: x 32, y 74, w 364, h 696.
   Rules (as Ox's and Mug Synth's guides): a Quick start first; presets only as categories (no preset names) so a new
   preset needs no guide edit; no music-app names ("your music app"); at most 10 pages (make_guide.sh fails above).
   KEEP THIS GUIDE CURRENT: update it with every change to OxLite's operation or panel.
@@ -90,32 +92,37 @@ meters and displays show what it is doing as the music plays.</p>
   <div class="pic" style="width: 36%">
     <div class="shot">
       <img src="images/main.png" alt="The OxLite window">
-      <!-- positions in % of the 424 x 750 window: on each part's bottom edge (never on a label) -->
-      <div class="callout" style="left: 50%; top: 9.3%">1</div>
-      <div class="callout" style="left: 50%; top: 17.3%">2</div>
-      <div class="callout" style="left: 22%; top: 60.3%">3</div>
-      <div class="callout" style="left: 34.7%; top: 60.3%">4</div>
-      <div class="callout" style="left: 76.2%; top: 60.3%">5</div>
-      <div class="callout" style="left: 92.5%; top: 78.9%">6</div>
-      <div class="callout" style="left: 20.8%; top: 98.7%">7</div>
-      <div class="callout" style="left: 38.5%; top: 98.7%">8</div>
-      <div class="callout" style="left: 78.8%; top: 98.7%">9</div>
+      <!-- positions in % of the 424 x 780 window: on each part's bottom edge (never on a label) -->
+      <div class="callout" style="left: 50%; top: 9%">1</div>
+      <div class="callout" style="left: 95.5%; top: 3.1%">2</div>
+      <div class="callout" style="left: 50%; top: 16.7%">3</div>
+      <div class="callout" style="left: 22%; top: 59.9%">4</div>
+      <div class="callout" style="left: 34.7%; top: 59.9%">5</div>
+      <div class="callout" style="left: 92.5%; top: 37.9%">6</div>
+      <div class="callout" style="left: 42%; top: 59.1%">7</div>
+      <div class="callout" style="left: 92.5%; top: 79.7%">8</div>
+      <div class="callout" style="left: 20.8%; top: 98.7%">9</div>
+      <div class="callout" style="left: 38.5%; top: 98.7%">10</div>
+      <div class="callout" style="left: 78.8%; top: 98.7%">11</div>
     </div>
     <figcaption>OxLite with sound going through it.</figcaption>
   </div>
   <div>
     <ol class="legend">
       <li><b>Presets</b>: &lt; &gt;, the preset&rsquo;s name (click it for the browser) and <span class="ctl">SAVE</span>.</li>
+      <li>The <span class="ctl">LEVEL</span> switch: <span class="ctl">MATCH</span> or <span class="ctl">LIFT</span>.</li>
       <li><b>The source</b>: Voice, Guitars, Bass or Drums.</li>
-      <li><span class="ctl">LEVEL</span>: the output, left and right.</li>
+      <li><span class="ctl">LEVEL</span> meters: the output, left and right.</li>
       <li><span class="ctl">REDUCTION</span>: how far the gate, the compressor and the limiter turn the sound down now,
         with the deepest recent value as a line and a number.</li>
       <li><span class="ctl">GATE</span>, <span class="ctl">COMP</span>, <span class="ctl">GAIN</span>: the three faders.</li>
+      <li><span class="ctl">SPEED</span>: how quickly COMP grabs.</li>
       <li><span class="ctl">SPECTRUM</span>: the sound coming in (shaded) and going out (line), low to high.</li>
       <li><span class="ctl">GATE</span> display: the level the gate hears against its threshold, the last few seconds.</li>
       <li><span class="ctl">COMP</span> display: the compressor&rsquo;s curve, where the sound is on it, and its gain
         reduction over time.</li>
-      <li><span class="ctl">OUTPUT</span>: loudness, true peak and phase.</li>
+      <li><span class="ctl">OUTPUT</span>: loudness (and how much louder or quieter than what comes in), true peak and
+        phase.</li>
     </ol>
   </div>
 </div>
@@ -140,7 +147,20 @@ meters and displays show what it is doing as the music plays.</p>
   <li><span class="ctl">GAIN</span>: the level. Below 0 it turns the track down; above 0 it pushes it into the
     limiter, which keeps the peaks under &minus;1 dB, so it gets louder without clipping.</li>
 </ul>
+<ul>
+  <li><span class="ctl">SPEED</span>: how quickly COMP grabs each word or note. <b>NORMAL</b> is the source&rsquo;s
+    own timing. <b>SLOW</b> lets more of each start through (consonants, the pick, the hit) for a more open, forward
+    sound; <b>FAST</b> holds the peaks tighter for a smoother, denser one.</li>
+</ul>
 <p>While you hold a fader, OxLite works out the new settings at once; the meters and displays follow as you move it.</p>
+
+<h3>The LEVEL switch: MATCH or LIFT</h3>
+<p><b>MATCH</b> keeps a track at about the loudness it came in, so that switching presets or OxLite on and off
+compares the sound, not the level. <b>LIFT</b> adds a lift on top, after the compressor, the way a console channel
+strip&rsquo;s own output gain does: how much louder the track gets depends on how hard it is compressed (a quiet track
+gains more than a loud one). Each preset brings its own setting; presets made to sound louder come in LIFT. The
+<b>OUTPUT</b> display shows what is happening now: <b>&ldquo;+3.1 vs in&rdquo;</b> means the track leaves 3.1 LU
+louder than it came in.</p>
 
 <h2>2. Reading the meters and displays</h2>
 <ul>
@@ -152,14 +172,15 @@ meters and displays show what it is doing as the music plays.</p>
   <li><b>COMP display</b>: the curve shows how the compressor turns loud sounds down; the dot is where the sound is now.
     The strip on its right is the gain reduction over the last few seconds.</li>
   <li><b>SPECTRUM</b>: compare the shaded (in) and the line (out) to see what the preset&rsquo;s tone does.</li>
-  <li><b>OUTPUT</b>: short-term loudness in LUFS, the true peak (<b>TP</b>), and the phase meter: towards +1 is good;
-    towards &minus;1 means left and right cancel when played in mono.</li>
+  <li><b>OUTPUT</b>: short-term loudness in LUFS, how many LU louder (+) or quieter (&minus;) than what comes in
+    (<b>vs in</b>), the true peak (<b>TP</b>), and the phase meter: towards +1 is good; towards &minus;1 means left and
+    right cancel when played in mono.</li>
 </ul>
 
 <h2>3. Presets</h2>
 <div class="side">
   <div class="pic" style="width: 42%">
-    <div class="crop" style="--x:32; --y:74; --w:364; --h:666"><img src="images/presets.png" alt="The preset browser"></div>
+    <div class="crop" style="--x:32; --y:74; --w:364; --h:696"><img src="images/presets.png" alt="The preset browser"></div>
   </div>
   <div>
     <p>A new OxLite starts on <b>Init</b>: Voice, every fader at its default, no tone shaping. Click the preset name
@@ -176,8 +197,9 @@ meters and displays show what it is doing as the music plays.</p>
       <tr><td><b>BASS</b></td><td>Electric and synth bass.</td></tr>
       <tr><td><b>DRUMS</b></td><td>Kick, snare and toms (with gates), whole kits and rooms, and the drum bus / drum mix.</td></tr>
     </table>
-    <p>The presets assume a track recorded at a sensible level (around &minus;18 LUFS); each keeps it about as loud as
-    it came in, so comparing presets is fair.</p>
+    <p>The presets assume a track recorded at a sensible level (around &minus;18 LUFS). At <b>MATCH</b> each keeps it
+    about as loud as it came in, so comparing presets is fair; a preset that comes in <b>LIFT</b> makes it louder on
+    purpose (switch it to MATCH to compare).</p>
   </div>
 </div>
 <div class="tip"><b>Your own presets:</b> <span class="ctl">SAVE</span> asks for a name (<kbd>Return</kbd> saves,
@@ -189,7 +211,9 @@ Ox: a preset saved in one opens in the other, with every setting.</div>
 <ul>
   <li>Start from a preset for the source, then move COMP until the REDUCTION meter shows what you want.</li>
   <li>Set GATE last, with the track playing: raise it until the noise between notes goes, then back it off a little.</li>
-  <li>Keep comparisons fair: when a change makes things louder, bring GAIN back so you judge the sound, not the level.</li>
+  <li>Keep comparisons fair: switch LEVEL to MATCH, or when a change makes things louder, bring GAIN back so you judge
+    the sound, not the level.</li>
+  <li>A vocal that sounds held back: try SPEED at SLOW before raising COMP.</li>
   <li>On a drum bus, a little COMP (2&ndash;6) holds the kit together; push it for energy.</li>
   <li>Need a knob OxLite doesn&rsquo;t show? Save a preset and open it in Ox: every setting is there.</li>
 </ul>

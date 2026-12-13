@@ -93,6 +93,14 @@ void LoudnessView::setValues (float shortTermLufs, float truePeakDb, bool active
     repaint();
 }
 
+void LoudnessView::setDelta (float lu, bool shown)
+{
+    const float d = std::round (lu * 10.0f) / 10.0f;
+    if (d == delta && shown == deltaShown) return;
+    delta = d; deltaShown = shown;
+    repaint();
+}
+
 void LoudnessView::paint (ui::Graphics& g)
 {
     const auto b = getLocalBounds();
@@ -108,7 +116,13 @@ void LoudnessView::paint (ui::Graphics& g)
     g.drawText (buf, { 0, b.h * 0.5f - 18, b.w, 19 }, ui::Justification::Centred);
     g.setColour (theme.label);
     g.setFont (theme.font (8.0f));
-    g.drawText ("LUFS (3 s)", { 0, b.h * 0.5f + 1, b.w, 11 }, ui::Justification::Centred);
+    if (deltaShown && lufs > -70.0f)
+    {
+        std::snprintf (buf, sizeof (buf), "LUFS  %+.1f vs in", (double) (delta == 0.0f ? 0.0f : delta));
+        g.drawText (buf, { 0, b.h * 0.5f + 1, b.w, 11 }, ui::Justification::Centred);
+    }
+    else
+        g.drawText ("LUFS (3 s)", { 0, b.h * 0.5f + 1, b.w, 11 }, ui::Justification::Centred);
     if (peak > -70.0f) std::snprintf (buf, sizeof (buf), "TP  %.1f dB", (double) peak); else std::snprintf (buf, sizeof (buf), "TP  -inf");
     g.setColour (peak > -0.05f ? theme.clip : theme.curve);
     g.setFont (theme.font (9.0f, true));

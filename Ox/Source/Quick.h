@@ -15,6 +15,9 @@ namespace ox
 {
 enum class QuickMode { voice, guitars, drums, bass };   // (Bass added in 0.8.0: shown before Drums)
 constexpr std::array<std::string_view, 4> quickModeNames { "Voice", "Guitars", "Drums", "Bass" };
+// SPEED (0.10.0): how quickly COMP grabs. Normal is each mode's own timing (as before 0.10.0); Slow lets more of each
+// word's or note's start through; Fast holds peaks tighter. (The parameter's choices in this order.)
+enum class QuickSpeed { fast, normal, slow };
 
 struct QuickFaders
 {
@@ -22,6 +25,8 @@ struct QuickFaders
     float gateDb = -80.0f;   // the gate's threshold; at its bottom (-80) the gate is off
     float compDb = 6.0f;     // how hard it compresses (0: off)
     float gainDb = 0.0f;     // up: the limiter's gain (it never clips); down: the output level
+    QuickSpeed speed = QuickSpeed::normal;
+    float liftDb = 0.0f;     // the LEVEL switch's lift (0 at Match), added to GAIN
 };
 
 struct QuickValue

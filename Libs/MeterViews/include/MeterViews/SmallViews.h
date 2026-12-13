@@ -35,11 +35,14 @@ class LoudnessView : public eacp::UI::Component
 public:
     explicit LoudnessView (Theme theme = {});
     void setValues (float shortTermLufs, float truePeakDb, bool active);   // <= -70 LUFS shows "-inf"
+    // 1.4.0: the output's loudness against the input's (LU), shown in place of "LUFS (3 s)" as "LUFS  +3.1 vs in";
+    // shown = false (or either side silent) brings the plain caption back
+    void setDelta (float lu, bool shown);
     void paint (eacp::UI::Graphics& g) override;
 private:
     Theme theme;
-    float lufs = -120.0f, peak = -120.0f;
-    bool live = true;
+    float lufs = -120.0f, peak = -120.0f, delta = 0.0f;
+    bool live = true, deltaShown = false;
 };
 
 // GateView (1.3.0): a gate's or expander's last few seconds: the level its detector hears (a line), its threshold

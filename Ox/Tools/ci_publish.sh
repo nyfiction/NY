@@ -65,6 +65,7 @@ put_file()   # repo path, local file, commit message
 {
     local path="$1" file="$2" message="$3" remote body emails
     remote="$(gh api "repos/$REPO/contents/$path" -q .sha 2>/dev/null || true)"
+    [[ "$remote" =~ ^[0-9a-f]{40}$ ]] || remote=""   # (a missing file answers with an error body, not a sha)
     if [[ -n "$DRY" ]]; then
         cp "$file" "$DRY_DIR/$path"
         [[ "$remote" == "$(git hash-object "$file")" ]] && say "dry run: $path unchanged" >&2 || say "dry run: would update $path" >&2
@@ -90,6 +91,7 @@ json.dump(d, open(sys.argv[4], "w"))' "$file" "$message" "$remote" "$body" "$NAM
 SHOT_COMMIT="$(put_file screenshot.png "$SHOT" "Screenshot: Ox and OxLite $VERSION")"
 # 0.10.0's separate OxLite picture: the side-by-side one replaces it
 OLD_LITE="$(gh api "repos/$REPO/contents/screenshot-lite.png" -q .sha 2>/dev/null || true)"
+[[ "$OLD_LITE" =~ ^[0-9a-f]{40}$ ]] || OLD_LITE=""   # (gone already: GitHub answers 404 with an error body)
 if [[ -n "$OLD_LITE" ]]; then
     if [[ -n "$DRY" ]]; then say "dry run: would remove screenshot-lite.png" >&2
     else

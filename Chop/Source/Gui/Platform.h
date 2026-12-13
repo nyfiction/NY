@@ -20,7 +20,11 @@ struct Platform
     bool canChooseFolders = true;
     // show a written file or folder: Finder on the Mac; the web downloads the folder as a zip
     std::function<void (const std::filesystem::path&)> reveal;
+#if defined (_WIN32)
+    std::string revealLabel = "Show in Explorer";
+#else
     std::string revealLabel = "Show in Finder";
+#endif
     // the Record panel's Auto Detect (scanning every interface's inputs): not on the web (one microphone, the owner)
     bool canAutoDetect = true;
     // Write (the owner, for the web: "Write ... doesn't mean a preset, it means writing the files to a local folder (ask

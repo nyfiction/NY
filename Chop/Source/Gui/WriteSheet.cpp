@@ -1,6 +1,7 @@
 #include "WriteSheet.h"
 #include "../Presets/Presets.h"
 #include "../Text.h"
+#include "../AppFolders.h"
 #include <eacp/Core/App/App.h>
 #include <algorithm>
 #include <cstdlib>
@@ -71,8 +72,10 @@ void WriteSheet::setLocation (const fs::path& parent)
     renameTo = ! own.empty() && isRecordingFolder (own, &ownMode) && ownMode != mode && cutFilesIn (own, source).empty()
                    ? nextRecordingFolder (own.parent_path(), mode) : fs::path();
     std::string shown = parent.string();
-    if (const char* home = std::getenv ("HOME"); home != nullptr && text::startsWith (shown, home))
-        shown = "~" + shown.substr (std::string (home).size());
+#if ! defined (_WIN32)
+    if (const auto home = folders::homeFolder().string(); ! home.empty() && text::startsWith (shown, home))
+        shown = "~" + shown.substr (home.size());
+#endif
     locationText = ! platform().writeLocationText.empty() ? platform().writeLocationText : "New folders go in: " + shown;
     intro = ! own.empty() ? "The recording has its own folder:" : "Into a new folder, with a copy of the recording:";
     newFolder.label = "New folder \"" + text::name (next) + "\"" + (! own.empty() ? " (a copy of the recording in it)" : "");

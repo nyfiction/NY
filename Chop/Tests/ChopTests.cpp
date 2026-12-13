@@ -39,6 +39,27 @@
 #include <ctime>
 #include <fstream>
 #include <thread>
+
+namespace
+{
+// The tests point CHOP_DATA_DIR at a scratch folder (never the real NY/Chop); Windows has no setenv (2.20.0)
+void setDataDir (const std::filesystem::path& p)
+{
+#if defined (_WIN32)
+    ::_wputenv_s (L"CHOP_DATA_DIR", p.wstring().c_str());
+#else
+    ::setenv ("CHOP_DATA_DIR", p.string().c_str(), 1);
+#endif
+}
+void clearDataDir()
+{
+#if defined (_WIN32)
+    ::_wputenv_s (L"CHOP_DATA_DIR", L"");
+#else
+    clearDataDir();
+#endif
+}
+}
 #include <chrono>
 #include "TestRecording.h"   // SampleCore/tests: the generated recording
 #include "Check.h"
@@ -1912,7 +1933,7 @@ check::Group presetTests ("Presets (0.36.0)", []
 {
     const auto data = outputDir / "ChopPresetTest";
     fresh (data);
-    ::setenv ("CHOP_DATA_DIR", data.string().c_str(), 1);   // never the real NY/Chop
+    setDataDir (data);   // never the real NY/Chop
     const auto work = data / "work";
     fs::create_directories (work);
     std::vector<sctest::Tone> tones;
@@ -2057,7 +2078,7 @@ check::Group presetTests ("Presets (0.36.0)", []
     c.zoneWav = multi;
     c.name = "  ";
     that (! sc::presets::save (c, error, false), "no name");
-    ::unsetenv ("CHOP_DATA_DIR");
+    clearDataDir();
     std::error_code ec;
     fs::remove_all (data, ec);
 });
@@ -2474,7 +2495,7 @@ check::Group settingsTests ("Settings: Chop Settings.json, the older file's valu
     writeTextFile (data / "Chop.settings", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n<PROPERTIES>\n"
         "  <VALUE name=\"recordFolder\" val=\"/Users/someone/Down &amp; loads\"/>\n  <VALUE name=\"recordDevice\" val=\"GoliathHD\"/>\n"
         "  <VALUE name=\"recordChannels/GoliathHD\" val=\"33+34\"/>\n  <VALUE name=\"instrument\" val=\"1\"/>\n</PROPERTIES>\n");
-    ::setenv ("CHOP_DATA_DIR", data.string().c_str(), 1);
+    setDataDir (data);
     {
         sc::Settings s;
         that (s.get ("recordDevice") == "GoliathHD" && s.get ("recordChannels/GoliathHD") == "33+34" && s.get ("instrument") == "1");
@@ -2492,7 +2513,7 @@ check::Group settingsTests ("Settings: Chop Settings.json, the older file's valu
               && again.get ("recordFolder") == "/tmp" && again.get ("recordChannels/GoliathHD") == "33+34");
         that (again.get ("missing", "x") == "x" && ! again.has ("missing"));
     }
-    ::unsetenv ("CHOP_DATA_DIR");
+    clearDataDir();
     std::error_code ec;
     fs::remove_all (data, ec);
 });

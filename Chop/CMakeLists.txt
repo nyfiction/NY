@@ -12,7 +12,22 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.19.1 LANGUAGES C CXX OBJC OBJCXX)   # (OBJC / OBJCXX: makeasound, the window)
+project(Chop VERSION 2.19.1 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
+endif()
+
+# The formats (2.20.0): on macOS the Audio Unit and the Standalone app; on Windows (x64 and Arm64, built on GitHub's
+# Windows machines) the VST3. CHOP_VST3=ON adds a VST3 to the macOS build too (only to check the VST3 code here).
+option(CHOP_VST3 "macOS: also build the VST3 (a check, not shipped)" OFF)
+if(APPLE)
+    set(CHOP_FORMATS AU Standalone)
+    if(CHOP_VST3)
+        list(APPEND CHOP_FORMATS VST3)
+    endif()
+else()
+    set(CHOP_FORMATS VST3)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 
@@ -103,7 +118,6 @@ endif()
 set(SC_CORE_SOURCES
     Source/AppFolders.cpp
     Source/Text.cpp
-    Source/Platform/Trash.mm
     Source/Export/Writer.cpp
     Source/Review/Review.cpp
     Source/Play/BassKeyboard.cpp
@@ -118,6 +132,14 @@ set(SC_CORE_SOURCES
     Source/Presets/Presets.cpp
     Source/Presets/ZoneDocument.cpp
     Source/Generate/Generate.cpp)
+if(APPLE)
+    list(APPEND SC_CORE_SOURCES Source/Platform/Trash.mm)
+    set(CHOP_PLATFORM_LIBS "-framework Foundation")
+elseif(WIN32)
+    list(APPEND SC_CORE_SOURCES Source/Platform/TrashWindows.cpp)
+    set(CHOP_PLATFORM_LIBS shell32)
+    add_compile_definitions(NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # Unit tests: the core, without a window, plain C++ (1.3.0: Chop's own runner, Tests/Check.h). Not shipped.
 add_executable(ChopTests Tests/ChopTests.cpp ${SC_CORE_SOURCES})
@@ -129,14 +151,15 @@ target_link_libraries(ChopTests
         MakeASound::Core   # (its MIDI events: the plug-in shell's MIDI test)
         SampleCore::Core
         SampleCore::Flac
-        "-framework Foundation"
+        ${CHOP_PLATFORM_LIBS}
         SamplePlay::SamplePlay
         AudioInputsMS::AudioInputs
         EffectsCore::EffectsCore
         signalsmith-stretch)   # 2.16.0: generated samples (Source/Generate)
 
 # The command-line tool (analyse a recording, probe chords / pitch tracks, write, au-check, virtual keys). Not shipped.
-# 1.3.0: plain C++; au-check hosts the AU through AudioToolbox, the test keys are a CoreMIDI source.
+# 1.3.0: plain C++; au-check hosts the AU through AudioToolbox, the test keys are a CoreMIDI source: macOS only.
+if(APPLE)
 add_executable(ChopTool Tools/ChopTool.cpp ${SC_CORE_SOURCES})
 target_compile_features(ChopTool PRIVATE cxx_std_20)
 target_compile_definitions(ChopTool PRIVATE CHOP_VERSION="${PROJECT_VERSION}")
@@ -154,6 +177,7 @@ target_link_libraries(ChopTool
         AudioInputsMS::AudioInputs
         EffectsCore::EffectsCore
         signalsmith-stretch)
+endif()
 
 # Chop (2.0.0, on makeasound): an AU instrument for Logic ("NY: Chop", aumu Scut NYsy: the same identity, parameter ids
 # and order as every Chop since 0.16.0, so songs and automation carry over; a song saved before 2.0.0 is read too) and
@@ -171,7 +195,7 @@ set(CHOP_GUI_SOURCES
     Source/Gui/RecordPanel.cpp
     Source/Gui/MainView.cpp)
 makeasound_add_plugin(Chop
-    FORMATS AU Standalone
+    FORMATS ${CHOP_FORMATS}
     OUTPUT_NAME "Chop"
     BUNDLE_ID com.ny.chop
     COMPANY NY
@@ -181,6 +205,9 @@ makeasound_add_plugin(Chop
     STANDALONE_SOURCES Source/Shell/App.mm)
 target_compile_definitions(Chop PRIVATE CHOP_VERSION="${PROJECT_VERSION}" CHOP_PLUGIN_NAME="Chop" CHOP_PLUGIN_CODE="Scut")
 target_include_directories(Chop PRIVATE "${PERKEY_DIR}/include")
+target_link_libraries(Chop PRIVATE SampleCore::Core SampleCore::Flac SamplePlay::SamplePlay AudioInputsMS::AudioInputs
+                                       EffectsCore::EffectsCore signalsmith-stretch eacp-ui ${CHOP_PLATFORM_LIBS})   # (2.1.0: eacp-ui, the window)
+if(APPLE)
 set_source_files_properties(Source/Shell/App.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_compile_definitions(Chop-Standalone PRIVATE CHOP_VERSION="${PROJECT_VERSION}")
 target_include_directories(Chop-Standalone PRIVATE "${PERKEY_DIR}/include")
@@ -188,8 +215,7 @@ target_link_libraries(Chop-Standalone PRIVATE SampleCore::Core SamplePlay::Sampl
 eacp_set_app_icon(Chop-Standalone IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png")
 # Finder's "Open With" for recordings
 eacp_append_plist_xml(Chop-Standalone "\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array><string>wav</string><string>aif</string><string>aiff</string><string>flac</string></array>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>Audio recording</string>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Viewer</string>\n\t\t\t<key>LSHandlerRank</key>\n\t\t\t<string>Alternate</string>\n\t\t</dict>\n\t</array>\n")
-target_link_libraries(Chop PRIVATE SampleCore::Core SampleCore::Flac SamplePlay::SamplePlay AudioInputsMS::AudioInputs
-                                       EffectsCore::EffectsCore signalsmith-stretch eacp-ui "-framework Foundation")   # (2.1.0: eacp-ui, the window)
+endif()
 
 enable_testing()
 add_test(NAME ChopTests COMMAND ChopTests)

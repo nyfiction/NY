@@ -1,6 +1,7 @@
 #include "Writer.h"
 #include "../Platform/Trash.h"
 #include "../Text.h"
+#include "../AppFolders.h"
 #include <cmath>
 #include <map>
 #include <numeric>
@@ -50,8 +51,7 @@ std::string baseNameOf (const fs::path& source)
 
 fs::path downloadsFolder()
 {
-    const char* home = std::getenv ("HOME");
-    return fs::path (home != nullptr ? home : "/tmp") / "Downloads";
+    return folders::downloadsFolder();
 }
 
 bool isSampleCutFolder (const fs::path& dir)

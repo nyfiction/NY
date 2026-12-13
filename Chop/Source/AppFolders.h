@@ -20,6 +20,12 @@
 
 namespace sc::folders
 {
+// Windows (2.20.0): %APPDATA%\NY\Chop for the data folder, %PROGRAMDATA%\NY\Chop\Factory Presets for the
+// installer's factory presets, %USERPROFILE% for home.
+std::string environment (const char* name);               // an environment variable as UTF-8 ("" if unset)
+std::filesystem::path pathFromText (const std::string& utf8);   // UTF-8 text -> a path (Windows: not the code page)
+std::filesystem::path homeFolder();                       // HOME, Windows: USERPROFILE
+std::filesystem::path downloadsFolder();                  // <home>/Downloads
 std::filesystem::path dataFolder();
 std::filesystem::path presetsFolder();                    // <data>/Presets
 // 0.36.0: the factory presets (read only): the installer's (all users), then install_local.sh's (this user). With

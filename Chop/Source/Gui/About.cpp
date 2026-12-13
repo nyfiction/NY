@@ -55,14 +55,23 @@ struct Credit
 
 // the same as docs/credits.txt
 const Credit credits[] = {
+#if defined (_WIN32)
+    { "MakeASound", "Eyal Amir", true, "the VST3 plug-in, audio devices and MIDI" },
+#else
     { "MakeASound", "Eyal Amir", true, "the Audio Unit and the app, audio devices and MIDI" },
+#endif
     { "eacp", "Eyal Amir", true, "the window: its drawing, menus and file dialogs" },
     { "EA Data Structures  \xc2\xb7  esimd  \xc2\xb7  miro  \xc2\xb7  resembed", "Eyal Amir", true,
       "what MakeASound and eacp build on" },
     { "SampleCore  \xc2\xb7  SamplePlay  \xc2\xb7  EffectsCore  \xc2\xb7  AudioInputsMS  \xc2\xb7  PerKeyPressure", "Nir Yaniv", false,
       "the notes found and measured, played, effects, recording, aftertouch" },
+#if defined (_WIN32)
+    { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  VST 3 SDK", "David Reid, Signalsmith Audio, Steinberg", false,
+      "audio devices and FLAC, pitch, the VST3 format" },
+#else
     { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  AudioUnitSDK", "David Reid, Signalsmith Audio, Apple", false,
       "audio devices and FLAC, pitch, the AU format" },
+#endif
 };
 
 // pieces of one line, left to right, each in its own colour; the last one cut to what is left

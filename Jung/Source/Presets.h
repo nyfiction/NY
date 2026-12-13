@@ -101,11 +101,11 @@ inline const std::vector<Preset>& factoryPresets()
         // on chorus 1, as in the Jungle group (Amen (Acoustic) -2.7, Classic Jungle -1.6, Shuffle Jungle -1.2 dB rms).
         // 0.109.0: OG Amen, Think and Apache play basses of their own (bass kits "OG Ragga", "OG Reese", "OG Dark Square",
         // their levels there), brighter so the notes are heard (the user: too sub-heavy, the pitch hard to hear).
-        { "OG Amen",                    "og-amen",        "og-amen", "bass-og-ragga",      { { "varAmount", 0.3f } } },
-        { "OG Think",                   "og-think",       "og-think", "bass-og-reese",     { { "varAmount", 0.3f }, { "masterVol", -2.0f } } },   // 0.109.0: -2 (was -1): the louder bass
-        { "OG Apache",                  "og-apache",      "og-apache", "bass-og-dark-square",    { { "varAmount", 0.25f }, { "masterVol", -0.5f } } },
-        { "OG Hot Pants",               "og-hotpants",    "og-hotpants", "bass-upright-jazz",  { { "varAmount", 0.3f }, { "masterVol", -1.0f } }, { { "bass_level", -11.6f } } },
-        { "OG Sesame Street",           "og-sesame",      "og-sesame", "bass-techstep-reese",    { { "varAmount", 0.25f }, { "masterVol", -1.0f } }, { { "bass_level", -18.4f } } },
+        { "OG Amen",                    "og-amen",        "og-amen", "bass-og-ragga",      { { "varAmount", 0.3f }, { "masterVol", -1.0f } } },   // 1.3.1: -1 (every OG preset 1 dB down: rare peaks over full scale)
+        { "OG Think",                   "og-think",       "og-think", "bass-og-reese",     { { "varAmount", 0.3f }, { "masterVol", -3.0f } } },   // 0.109.0: -2 (was -1): the louder bass; 1.3.1: -3
+        { "OG Apache",                  "og-apache",      "og-apache", "bass-og-dark-square",    { { "varAmount", 0.25f }, { "masterVol", -1.5f } } },   // 1.3.1: -1.5 (was -0.5)
+        { "OG Hot Pants",               "og-hotpants",    "og-hotpants", "bass-upright-jazz",  { { "varAmount", 0.3f }, { "masterVol", -2.0f } }, { { "bass_level", -11.6f } } },   // 1.3.1: -2 (was -1)
+        { "OG Sesame Street",           "og-sesame",      "og-sesame", "bass-techstep-reese",    { { "varAmount", 0.25f }, { "masterVol", -2.0f } }, { { "bass_level", -18.4f } } },   // 1.3.1: -2 (was -1)
     };
     return list;
 }

@@ -520,6 +520,8 @@ struct EngineSplitSuite final : Suite
                 TestJung p;
                 p.setLayout (true);
                 p.engine.selectProgram (presetOf (freeze::savedSongPresets()[s]));
+                if (freeze::savedSongPresets()[s] == "OG Amen")
+                    p.set (jung::id::masterVolume, 0.0f);   // the preset's level when frozen (1.3.1 trimmed it 1 dB)
                 p.set (jung::id::swing, 0.61f);
                 p.set (jung::id::bass::cutoff, 1234.5f);
                 p.setVoice (3, jung::id::level, -7.3f);

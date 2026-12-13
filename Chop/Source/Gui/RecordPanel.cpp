@@ -1,6 +1,7 @@
 #include "RecordPanel.h"
 #include "../Export/Writer.h"
 #include "../Text.h"
+#include "../AppFolders.h"
 #include "../Record/NoteSpectrum.h"
 #include "../Core.h"
 #include <eacp/Core/App/App.h>
@@ -19,13 +20,15 @@ namespace
 
     float toDb (float v) { return v > 1.0e-6f ? 20.0f * std::log10 (v) : -120.0f; }
 
-    fs::path downloads() { const char* home = std::getenv ("HOME"); return fs::path (home != nullptr ? home : "/") / "Downloads"; }
+    fs::path downloads() { return folders::downloadsFolder(); }
 
     std::string tildePath (const fs::path& p)
     {
         std::string s = p.string();
-        if (const char* home = std::getenv ("HOME"); home != nullptr && text::startsWith (s, home))
-            s = "~" + s.substr (std::string (home).size());
+#if ! defined (_WIN32)
+        if (const auto home = folders::homeFolder().string(); ! home.empty() && text::startsWith (s, home))
+            s = "~" + s.substr (home.size());
+#endif
         return s;
     }
 
@@ -581,7 +584,11 @@ void RecordPanel::updateFormat()
             f.rate = info.currentRate;
         formatText = "Records " + record::formatText (f, std::max (1, (int) chosenChannels().size()));
         if (recorder.keepDeviceSettings)
+#if defined (_WIN32)
+            formatText += " (the interface's own rate: inside your music app it isn't changed)";
+#else
             formatText += " (the interface's own rate: inside Logic it isn't changed)";
+#endif
         else if (std::abs (f.rate - record::defaultRate) > 0.5 || f.bits != record::defaultBits)
             formatText += " (the best " + device + " can do; 48 kHz / 24-bit is the default)";
     }
@@ -723,7 +730,13 @@ void RecordPanel::updateState()
         w->setActive (mode == State::idle);
     detectButton.show (platform().canAutoDetect);
     detectButton.setActive (mode == State::idle && ! interfaceNames.empty());
-    detectButton.setTip (interfaceNames.empty() ? "No audio interface connected: the Mac's own input is used."
+    detectButton.setTip (interfaceNames.empty() ? 
+#if defined (_WIN32)
+                                                  "No audio interface connected: the computer's own input is used."
+#else
+                                                  "No audio interface connected: the Mac's own input is used."
+#endif
+
                                                 : "Play or sing: Chop finds the interface and input it comes in on.");
     footerText = stopped ? "Save and Process writes the folder at once: the recording, the zone file, its Cut Notes."
                          : recording ? "Recording: Stop when you're done." : "Pick the input, set the level, then Record.";

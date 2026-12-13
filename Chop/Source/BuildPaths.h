@@ -20,8 +20,12 @@ inline std::filesystem::path buildDir()
 {
     if (const char* env = std::getenv ("CHOP_BUILD_DIR"); env != nullptr && *env != 0)
         return std::filesystem::absolute (env);
+#if defined (_WIN32)
+    return std::filesystem::temp_directory_path() / "NY Builds" / "Chop";
+#else
     const char* home = std::getenv ("HOME");
     return std::filesystem::path (home != nullptr ? home : "/") / "Library/Caches/NY Builds/Chop";
+#endif
 }
 
 inline bool isInCloudDrive (const std::filesystem::path& f)

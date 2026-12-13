@@ -107,8 +107,13 @@ MainView::MainView (Player& p) : player (p), dimmer (std::make_unique<Dimmer>())
     // 0.35.0 / 0.36.0: the presets, a sub-menu per category; marked afresh each time it opens; a choice loads at once
     presetBox.placeholder = "No preset";
     presetBox.textColour = look::accent;
+#if defined (_WIN32)
+    presetBox.setTip ("Presets: Write makes one (the recording, its zone file, every setting), kept in "
+                      "%APPDATA%\\NY\\Chop\\Presets; your music app saves the one in use with the song");
+#else
     presetBox.setTip ("Presets: Write makes one (the recording, its zone file, every setting), kept in "
                       "~/Library/Application Support/NY/Chop/Presets; Logic lists them too and saves the one in use with the song");
+#endif
     presetBox.menuToShow = [this] (int& marked) { return presetMenu (marked); };
     presetBox.onPick = [this] (int id) { choosePreset (id); };
     for (auto* b : { &heldBox, &presetBox, &modeBox, &pitchBox, &midiBox })

@@ -1,30 +1,62 @@
 #include "AppFolders.h"
 #include <SampleCore/Files.h>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 
 namespace sc::folders
 {
-namespace
+std::string environment (const char* name)
 {
-    std::string environment (const char* name)
-    {
-        const char* v = std::getenv (name);
-        return v != nullptr ? std::string (v) : std::string();
-    }
-    std::filesystem::path home()
-    {
-        const auto h = environment ("HOME");
-        return h.empty() ? std::filesystem::path ("/tmp") : std::filesystem::path (h);
-    }
+#if defined (_WIN32)
+    // Windows: the wide value, as UTF-8 (a user name may hold any letters)
+    const std::wstring wname (name, name + std::strlen (name));
+    const wchar_t* v = ::_wgetenv (wname.c_str());
+    if (v == nullptr)
+        return {};
+    const auto u8 = std::filesystem::path (v).u8string();
+    return std::string (u8.begin(), u8.end());
+#else
+    const char* v = std::getenv (name);
+    return v != nullptr ? std::string (v) : std::string();
+#endif
 }
+
+std::filesystem::path pathFromText (const std::string& utf8)
+{
+#if defined (_WIN32)
+    return std::filesystem::path (std::u8string (utf8.begin(), utf8.end()));
+#else
+    return std::filesystem::path (utf8);
+#endif
+}
+
+std::filesystem::path homeFolder()
+{
+#if defined (_WIN32)
+    const auto h = environment ("USERPROFILE");
+    return h.empty() ? std::filesystem::temp_directory_path() : pathFromText (h);
+#else
+    const auto h = environment ("HOME");
+    return h.empty() ? std::filesystem::path ("/tmp") : std::filesystem::path (h);
+#endif
+}
+
+std::filesystem::path downloadsFolder() { return homeFolder() / "Downloads"; }
 
 std::filesystem::path dataFolder()
 {
     if (const auto env = environment ("CHOP_DATA_DIR"); ! env.empty())
-        return env;
-    return home() / "Library/Application Support/NY/Chop";
+        return pathFromText (env);
+#if defined (_WIN32)
+    // %APPDATA%\NY\Chop (as Mug Synth's NY folder there)
+    if (const auto appData = environment ("APPDATA"); ! appData.empty())
+        return pathFromText (appData) / "NY" / "Chop";
+    return homeFolder() / "AppData" / "Roaming" / "NY" / "Chop";
+#else
+    return homeFolder() / "Library/Application Support/NY/Chop";
+#endif
 }
 
 std::filesystem::path presetsFolder() { return dataFolder() / "Presets"; }
@@ -33,7 +65,14 @@ std::vector<std::filesystem::path> factoryFolders()
 {
     if (! environment ("CHOP_DATA_DIR").empty())
         return { dataFolder() / "Factory Presets" };
+#if defined (_WIN32)
+    // the installer's: %PROGRAMDATA%\NY\Chop\Factory Presets (all users)
+    const auto programData = environment ("PROGRAMDATA");
+    return { (programData.empty() ? std::filesystem::path ("C:/ProgramData") : pathFromText (programData)) / "NY" / "Chop" / "Factory Presets",
+             dataFolder() / "Factory Presets" };
+#else
     return { "/Library/Application Support/NY/Chop/Factory Presets", dataFolder() / "Factory Presets" };
+#endif
 }
 
 std::filesystem::path settingsFile() { return dataFolder() / "Chop Settings.json"; }

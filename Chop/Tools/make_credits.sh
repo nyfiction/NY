@@ -1,10 +1,12 @@
 #!/bin/bash
 # Writes "Credits and Licenses.txt" (2.0.1): docs/credits.txt (who made Chop, what it is built with), then the licence
 # of every outside library built into it, taken from the source folders this build used (its CMakeCache).
-# Usage: Tools/make_credits.sh <out.txt>      (make_installer.sh puts it in the zip)
+# Usage: Tools/make_credits.sh <out.txt> [windows]   (make_installer.sh puts it in the zip; "windows" (2.20.0): the
+# Windows installer's, with Steinberg's VST 3 SDK in place of Apple's AudioUnitSDK)
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/paths.sh"
-OUT="${1:?usage: make_credits.sh <out.txt>}"
+OUT="${1:?usage: make_credits.sh <out.txt> [windows]}"
+FOR="${2:-mac}"
 CACHE="$BUILD/CMakeCache.txt"
 [[ -f "$CACHE" ]] || { echo "make_credits: no build (run Tools/build.sh)" >&2; exit 1; }
 dir_of () { grep -E "^($1):(STATIC|INTERNAL)=" "$CACHE" | head -1 | cut -d= -f2-; }
@@ -21,14 +23,24 @@ ENTRIES=(
     "miniaudio (David Reid)|$(dir_of CPM_PACKAGE_miniaudio_SOURCE_DIR)|LICENSE"
     "Signalsmith Stretch (Signalsmith Audio)|$LIBS/signalsmith/stretch|LICENSE.txt"
     "Signalsmith Linear (Signalsmith Audio)|$LIBS/signalsmith/linear|LICENSE.txt"
-    "AudioUnitSDK (Apple)|$(dir_of CPM_PACKAGE_AudioUnitSDK_SOURCE_DIR)|LICENSE.txt"
 )
+if [[ "$FOR" == windows ]]; then
+    ENTRIES+=("VST 3 SDK (Steinberg)|$(dir_of MakeASound_SOURCE_DIR)/ThirdParty/VST3_SDK|LICENSE.txt")
+else
+    ENTRIES+=("AudioUnitSDK (Apple)|$(dir_of CPM_PACKAGE_AudioUnitSDK_SOURCE_DIR)|LICENSE.txt")
+fi
 
 {
     echo "Chop $(sed -n 's/^project(Chop VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
     echo "=========="
     echo
-    cat "$ROOT/docs/credits.txt"
+    if [[ "$FOR" == windows ]]; then
+        sed -e 's/the Audio Unit and the app, audio devices and MIDI/the VST3 plug-in, audio devices and MIDI/' \
+            -e "s/^- Apple's AudioUnitSDK\./- Steinberg's VST 3 SDK. VST is a trademark of Steinberg Media Technologies GmbH./" \
+            "$ROOT/docs/credits.txt"
+    else
+        cat "$ROOT/docs/credits.txt"
+    fi
     echo
     echo "The licences of the libraries built into Chop follow."
     for e in "${ENTRIES[@]}"; do

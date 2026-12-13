@@ -1,11 +1,15 @@
 #!/bin/bash
-# Installs the built Chop (after Tools/build.sh), replacing older copies, signed ad-hoc:
+# Installs the built Chop (after Tools/build.sh), replacing older copies (the app signed as below, the AU ad-hoc):
 #   the Standalone app -> /Applications/Chop.app
 #   the AU (0.16.0)    -> ~/Library/Audio/Plug-Ins/Components/Chop.component (this user only), then macOS
 #                         re-scans Audio Units. Restart Logic to load a new build.
 # The owner's rule (2026-11-29): run this after every change to the app. Quit a running copy first.
 set -euo pipefail
 source "$(dirname "$0")/paths.sh"   # ROOT, BUILD (outside Google Drive), DIST, refuse_drive
+# Signed with the "NY Local Signing" certificate in the login keychain when this Mac has it (self-made, this Mac only):
+# macOS then keeps the microphone permission across new builds. Without it: ad-hoc ("-"), asked again after each build.
+SIGN_ID="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"NY Local Signing"/ { split($0, a, " "); print a[2]; exit }')"
+SIGN_ID="${SIGN_ID:--}"
 DEST="${CHOP_INSTALL_DIR:-/Applications}"
 AUDEST="$HOME/Library/Audio/Plug-Ins/Components"
 [[ -d "$APP" && -d "$AU" ]] || { echo "No built app / AU in $BUILD: run Tools/build.sh first" >&2; exit 1; }
@@ -26,7 +30,7 @@ fi
 mkdir -p "$DEST" "$AUDEST"
 rm -rf "$DEST/Chop.app"
 ditto "$APP" "$DEST/Chop.app"
-codesign --force --deep --sign - "$DEST/Chop.app"
+codesign --force --deep --sign "$SIGN_ID" "$DEST/Chop.app"
 echo "Installed: $DEST/Chop.app"
 rm -rf "$AUDEST/Chop.component"
 ditto "$AU" "$AUDEST/Chop.component"

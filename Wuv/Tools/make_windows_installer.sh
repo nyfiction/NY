@@ -5,9 +5,10 @@
 #   Wuv/Tools/make_windows_installer.sh <x64 folder> <arm64 folder> <guide pdf> <output folder>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-X64="$(cygpath -w "$1")"; ARM="$(cygpath -w "$2")"; GUIDE="$3"; OUT="$4"
-VERSION="$(sed -n 's/^project(Wuv VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
+GUIDE="$3"; OUT="$4"
 for d in "$1" "$2"; do [[ -f "$d/Wuv.exe" ]] || { echo "error: no Wuv.exe in $d" >&2; exit 1; }; done
+X64="$(cygpath -w "$(cd "$1" && pwd)")"; ARM="$(cygpath -w "$(cd "$2" && pwd)")"   # absolute: Inno Setup reads paths from the .iss's folder
+VERSION="$(sed -n 's/^project(Wuv VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 [[ -s "$GUIDE" ]] || { echo "error: no guide at $GUIDE" >&2; exit 1; }
 ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 [[ -x "$ISCC" ]] || { choco install innosetup -y --no-progress >/dev/null; }

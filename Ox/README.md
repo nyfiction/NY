@@ -10,7 +10,7 @@ and turning it off brings your own settings back. Over 40 factory presets, and y
 and gain-reduction meters, a spectrum, and gate, compressor, loudness and phase displays. Its presets are made for
 the four sources. Both use the same parameters, so presets saved in one open in the other.
 
-**Downloads** (installers, Getting Started guides): https://github.com/nyfiction/ox-releases/releases
+**Downloads** (one installer for both, Getting Started guides): https://github.com/nyfiction/ox-releases/releases
 
 ![The Ox window](https://raw.githubusercontent.com/nyfiction/ox-releases/main/screenshot.png)
 
@@ -23,8 +23,7 @@ Requirements: macOS 12 or later on Apple Silicon, Xcode's command-line tools, CM
 Ox/Tools/build.sh                     # configure, build both plug-ins, run the tests
 Ox/Tools/install_local.sh             # copy both into ~/Library/Audio/Plug-Ins/Components
 Ox/Tools/validate.sh                  # Apple's auval, strict, and the bus layouts
-Ox/Tools/make_installer.sh <folder>   # Ox's installer zip (.pkg, READ ME, guide, licences)
-Ox/Tools/make_installer.sh --lite <folder>   # OxLite's
+Ox/Tools/make_installer.sh <folder>   # the installer zip: one .pkg for both plug-ins, READ ME, both guides, licences
 ```
 
 The build folder is `~/Library/Caches/NY Builds/Ox` (set `OX_BUILD_DIR` to change it). The project finds its

@@ -9,7 +9,8 @@
 # nyfiction/mugsynth-releases. MUG_PUBLISH_DRY_RUN=1 writes nothing to GitHub: README and notes go to ./publish-dry-run.
 #
 # What it does:
-#   - creates (or updates) release v<version> on mugsynth-releases with MugSynth-<version>-macOS-AppleSilicon.zip, as
+#   - creates (or updates) release v<version> on mugsynth-releases with MugSynth-<version>-macOS-AppleSilicon.zip and
+#     (1.4.8) MugSynth-<version>-Windows.zip, as
 #     Latest (an existing release gets its zip and notes replaced, never a duplicate; older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
 #     refused if they contain a path, an e-mail address or a recording / project file name;
@@ -32,21 +33,30 @@ VERSION="$(sed -n 's/^project(MugSynth VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeL
 [[ "${TAG:-}" == "mug-v$VERSION" ]] || { say "error: tag '${TAG:-}' doesn't match CMakeLists.txt ($VERSION): tag mug-v$VERSION" >&2; exit 1; }
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no MUG_RELEASES_TOKEN secret (see .github/workflows/mug.yml)" >&2; exit 1; }
 
-ZIP="$(find "$ART" -name "MugSynth-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+MAC_ZIP="$(find "$ART" -name "MugSynth-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+WIN_ZIP="$(find "$ART" -name "MugSynth-$VERSION-Windows.zip" | head -1)"   # (1.4.8: the VST3 for Windows)
 SHOT="$(find "$ART" -name screenshot.png | head -1)"
-[[ -n "$ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$MAC_ZIP" || -n "$WIN_ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { say "error: no screenshot in $ART" >&2; exit 1; }
 
 # Release notes, for users. Refuse anything that looks like a path, an address or a recording.
 NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { say "error: no release notes: Mug Synth/docs/release-notes/$VERSION.md" >&2; exit 1; }
 NOTES="$(cat "$NOTES_FILE")"
-NOTES+=$'\n\n'"Requires macOS 12 or later on a Mac with Apple Silicon. Download the zip below, open it and"
-NOTES+=" double-click the installer; the first time, approve it in System Settings > Privacy & Security >"
-NOTES+=" Open Anyway (the zip's READ ME FIRST explains each step)."
+if [[ -n "$MAC_ZIP" ]]; then
+    NOTES+=$'\n\n'"**macOS (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the macOS zip below,"
+    NOTES+=" open it and double-click the installer; the first time, approve it in System Settings > Privacy & Security >"
+    NOTES+=" Open Anyway (the zip's READ ME FIRST explains each step)."
+fi
+if [[ -n "$WIN_ZIP" ]]; then
+    NOTES+=$'\n\n'"**Windows (VST3):** requires Windows 10 or 11 (64-bit, Intel / AMD or Arm) and a music app that loads VST3"
+    NOTES+=" instruments. Download the Windows zip below, open it and run the installer; if Windows SmartScreen stops it,"
+    NOTES+=" click More info > Run anyway."
+fi
 NOTES+=$'\n\n'"Mug Synth was created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir,"
 NOTES+=" and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's AudioUnitSDK"
-NOTES+=" (Apache License 2.0); and NY's own EffectsCore and PerKeyPressure. The zip's Licenses.txt holds their licences."
+NOTES+=" (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore and PerKeyPressure."
+NOTES+=" The zips' Licenses.txt holds their licences. VST is a trademark of Steinberg Media Technologies GmbH."
 NOTES+=$'\n\n'"Source code: https://github.com/$SOURCE_REPO (MIT licence)."
 if grep -Eqi '(/Users/|~/|My Drive|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|\.(wav|aif|aiff|mid|logicx)\b)' <<<"$NOTES"; then
     say "error: the release notes contain a path, an address or a file name; fix $NOTES_FILE" >&2
@@ -93,24 +103,24 @@ cat > "$README_FILE" <<EOF
 
 ![The $PRODUCT window](screenshot.png)
 
-$PRODUCT is a polyphonic, analog-style synthesizer: an Audio Unit plug-in for the Mac. Every note plays through two complete sound chains, one for the left side and one for the
+$PRODUCT is a polyphonic, analog-style synthesizer: an Audio Unit plug-in for the Mac and a VST3 plug-in for Windows. Every note plays through two complete sound chains, one for the left side and one for the
 right, so pads, brass and strings can breathe and drift across the stereo field while basses stay
 solid in the centre. It has three stackable oscillators, a analog ladder and a brighter bright
 filter, a modulation matrix, expressive velocity, aftertouch (including MPE) and ribbon control,
 a hall reverb, and dozens of ready-to-play presets.
 
-## Requirements
-
-- macOS 12 or later
-- A Mac with Apple Silicon (M1 or later)
-- A music app that loads Audio Unit instrument plug-ins
-
 ## Download
 
-**[Download the latest version](https://github.com/$REPO/releases/latest)** and open the zip. It contains
-the installer, a READ ME FIRST, a Getting Started guide and the licences of the libraries it uses.
+**[Download the latest version](https://github.com/$REPO/releases/latest)** and pick the zip for your system under
+"Assets". Each zip holds the installer, a READ ME FIRST, a Getting Started guide and the licences of the libraries
+it uses.
 
-## Installing the first time ("Open Anyway")
+## macOS (Audio Unit)
+
+**Requirements**: macOS 12 or later, on a Mac with Apple Silicon (M1 or later), and a music app that loads Audio Unit
+instrument plug-ins. Download \`MugSynth-<version>-macOS-AppleSilicon.zip\`.
+
+**Installing the first time ("Open Anyway")**:
 
 The installer isn't signed with a paid Apple developer certificate, so macOS stops it the first time:
 
@@ -124,6 +134,16 @@ The installer isn't signed with a paid Apple developer certificate, so macOS sto
 
 Then load **$PRODUCT** as an Audio Unit instrument; it is listed under **NY > $PRODUCT**.
 
+## Windows (VST3)
+
+**Requirements**: Windows 10 or 11, 64-bit (Intel / AMD, or Arm), and a music app that loads VST3 instrument
+plug-ins. Download \`MugSynth-<version>-Windows.zip\`; one installer covers both kinds of PC.
+
+The installer isn't signed with a paid certificate, so Windows SmartScreen may stop it the first time: click
+**More info**, then **Run anyway**. It installs **Mug Synth.vst3** into C:\\Program Files\\Common Files\\VST3. If your
+music app was open, close it and open it again (or rescan its plug-ins), then load **$PRODUCT** as an instrument; it
+is listed under **NY**.
+
 ## Source code
 
 $PRODUCT is open source (MIT licence): its code is in https://github.com/$SOURCE_REPO, with the libraries it
@@ -133,9 +153,9 @@ shares with the other NY audio apps.
 
 $PRODUCT was created by **Nir Yaniv**. It is built with **MakeASound**, the audio plug-in library by
 **Eyal Amir**, and his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD and
-ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); and NY's own EffectsCore (filters and
-stereo effects) and PerKeyPressure (per-key aftertouch) libraries. Their licence texts are in the zip's
-Licenses.txt.
+ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's
+own EffectsCore (filters and stereo effects) and PerKeyPressure (per-key aftertouch) libraries. Their licence texts
+are in each zip's Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
 EOF
 put_file README.md "$README_FILE" "README: $PRODUCT $VERSION" >/dev/null
 rm -f "$README_FILE"
@@ -144,16 +164,19 @@ BODY="![The $PRODUCT $VERSION window](https://raw.githubusercontent.com/$REPO/$S
 
 $NOTES"
 REL="v$VERSION"
+ZIPS=()
+[[ -z "$MAC_ZIP" ]] || ZIPS+=("$MAC_ZIP")
+[[ -z "$WIN_ZIP" ]] || ZIPS+=("$WIN_ZIP")
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    say "dry run: would publish $REL with ${ZIP##*/}"; exit 0
+    say "dry run: would publish $REL with ${ZIPS[*]##*/}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "$ZIP" -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "${ZIPS[@]}" -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --notes "$BODY" --latest >/dev/null
     say "updated $REL"
 else
-    gh release create "$REL" "$ZIP" -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "${ZIPS[@]}" -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
     say "created $REL"
 fi
 say "https://github.com/$REPO/releases/tag/$REL"

@@ -36,9 +36,19 @@ struct UserPresetFiles
     {
         if (! folderOverride().empty())
             return folderOverride();
+#if defined (_WIN32)
+        // Windows (the VST3, 1.4.8): %APPDATA%\NY\Mug Synth\User Presets (read wide: a user name may be non-ASCII)
+        const wchar_t* appData = _wgetenv (L"APPDATA");
+        return fs::path (appData != nullptr ? appData : L"") / L"NY" / L"Mug Synth" / L"User Presets";
+#else
         const char* home = std::getenv ("HOME");
         return fs::path (home != nullptr ? home : "") / "Library/Application Support/NY/Mug Synth/User Presets";
+#endif
     }
+
+    // Names are UTF-8 everywhere; on Windows a plain std::string path would be read in the ANSI code page.
+    static fs::path pathFromUtf8 (const std::string& s) { return fs::path (std::u8string (s.begin(), s.end())); }
+    static std::string utf8 (const fs::path& p) { const auto u = p.u8string(); return std::string (u.begin(), u.end()); }
 
     static std::string trimmed (const std::string& s)
     {
@@ -57,7 +67,7 @@ struct UserPresetFiles
         return trimmed (out);
     }
 
-    static fs::path fileFor (const std::string& name) { return folder() / (fileNameFor (name) + ".mugpreset"); }
+    static fs::path fileFor (const std::string& name) { return folder() / pathFromUtf8 (fileNameFor (name) + ".mugpreset"); }
 
     static std::optional<std::string> readFile (const fs::path& p)
     {
@@ -90,7 +100,7 @@ struct UserPresetFiles
             if (const auto tree = parse (entry.path()))
             {
                 const auto* n = tree->property ("name");
-                const std::string name = n != nullptr ? *n : entry.path().stem().string();
+                const std::string name = n != nullptr ? *n : utf8 (entry.path().stem());
                 if (std::find (result.begin(), result.end(), name) == result.end())
                     result.push_back (name);
             }

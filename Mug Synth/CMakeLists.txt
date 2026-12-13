@@ -1,10 +1,25 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Apple Silicon only. Must be set before project() so CMake picks it up.
+# macOS: Apple Silicon only. Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.4.7 LANGUAGES C CXX OBJC OBJCXX)   # OBJC / OBJCXX: makeasound (1.2.0)
+project(MugSynth VERSION 1.4.8 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
+endif()
+
+# The plug-in formats (1.4.8): the Audio Unit on macOS, VST3 on Windows (x64 and Arm64, built on GitHub's Windows
+# machines). MUG_VST3=ON adds a VST3 to the macOS build too (only to check the VST3 code here; not shipped).
+option(MUG_VST3 "macOS: also build the VST3 (a check, not shipped)" OFF)
+if(APPLE)
+    set(MUG_FORMATS AU)
+    if(MUG_VST3)
+        list(APPEND MUG_FORMATS VST3)
+    endif()
+else()
+    set(MUG_FORMATS VST3)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,12 +74,14 @@ set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Mug Synth: makeasound plug-in part on
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
 # The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
-# find it). Output: <build>/AU/Mug Synth.component.
+# find it). Output: <build>/AU/Mug Synth.component. The VST3 (Windows, 1.4.8): <build>/VST3/Mug Synth.vst3, its class
+# id from the same codes (IdScheme::JUCE).
 makeasound_add_plugin(MugSynth
-    FORMATS AU
+    FORMATS ${MUG_FORMATS}
     NO_AUDIO_INPUT
     OUTPUT_NAME "Mug Synth"
     AU_BUNDLE_ID com.NY.MugSynth
+    VST3_BUNDLE_ID com.NY.MugSynth.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp)

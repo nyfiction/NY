@@ -1490,7 +1490,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         good &= ! editor.isAboutShown();
         editor.showModMatrix (true);
         good &= editor.isModMatrixShown() && savePng (editor, outDir / "mug_gui_mod.png");
-        std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
+        std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
         ok &= good;
     }
 
@@ -1524,7 +1524,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         editor.showHelp (false);
         editor.showModMatrix (true);
         good &= savePng (editor, guideDir / "mod.png");
-        std::printf ("guide screenshots -> %s; release screenshot %d x %d: %s\n", guideDir.c_str(), w, h, good ? "ok" : "FAILED");
+        std::printf ("guide screenshots -> %s; release screenshot %d x %d: %s\n", mug::ms::UserPresetFiles::utf8 (guideDir).c_str(), w, h, good ? "ok" : "FAILED");
         ok &= good;
     }
 

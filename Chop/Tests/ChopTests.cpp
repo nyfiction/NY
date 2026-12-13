@@ -2519,8 +2519,24 @@ check::Group settingsTests ("Settings: Chop Settings.json, the older file's valu
 });
 } // namespace
 
+#if defined (_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <csignal>
+#endif
+
 int main (int argc, char** argv)
 {
+#if defined (_WIN32)
+    // (2.20.0) a crash on GitHub's Windows machines says what and where (which group) instead of a bare exit code
+    ::SetUnhandledExceptionFilter ([] (EXCEPTION_POINTERS* e) -> LONG
+    {
+        std::cout << "\nCRASH in \"" << check::current() << "\": exception 0x" << std::hex
+                  << e->ExceptionRecord->ExceptionCode << std::endl;
+        return EXCEPTION_EXECUTE_HANDLER;
+    });
+    std::signal (SIGABRT, [] (int) { std::cout << "\nABORT in \"" << check::current() << "\"" << std::endl; std::_Exit (3); });
+#endif
     // 2026-12-07 (the owner: nothing temporary in Google Drive): the default is <build>/test-output
     // (~/Library/Caches/NY Builds/Chop, CHOP_BUILD_DIR), a relative name goes there too, and Google Drive is refused
     outputDir = sc::buildpaths::outputFile (argc > 1 ? std::string (argv[1]) : std::string ("test-output"));

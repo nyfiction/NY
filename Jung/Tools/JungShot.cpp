@@ -26,7 +26,7 @@ int main (int argc, char** argv)
     const std::filesystem::path out = argv[1];
     if (buildpaths::inCloudDrive (out))
     {
-        std::fprintf (stderr, "refused: %s is inside Google Drive\n", out.string().c_str());
+        std::fprintf (stderr, "refused: %s is inside Google Drive\n", jung::platform::utf8 (out).c_str());
         return 2;
     }
     std::filesystem::create_directories (out);
@@ -47,7 +47,7 @@ int main (int argc, char** argv)
     {
         w.refreshNow();
         if (! kit::snapshot (w, out / name, 2.0f)) { std::fprintf (stderr, "could not draw %s\n", name); ++failed; }
-        else std::printf ("%s\n", (out / name).string().c_str());
+        else std::printf ("%s\n", jung::platform::utf8 (out / name).c_str());
     };
     w.selectVoice (0);
     shot ("main.png");

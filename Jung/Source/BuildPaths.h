@@ -9,12 +9,13 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include "Text.h"
 
 namespace jung::buildpaths
 {
 inline bool inCloudDrive (const std::filesystem::path& f)
 {
-    const auto p = f.string();
+    const auto p = jung::platform::utf8 (f);
     return p.find ("/Library/CloudStorage/") != std::string::npos || p.find ("/Google Drive/") != std::string::npos;
 }
 
@@ -23,18 +24,18 @@ inline void refuseCloud (const std::filesystem::path& f, const std::string& what
 {
     if (! inCloudDrive (f))
         return;
-    std::cerr << "error: " << what << " would be written inside Google Drive:\n       " << f.string()
+    std::cerr << "error: " << what << " would be written inside Google Drive:\n       " << jung::platform::utf8 (f)
               << "\n       Temporary output belongs in ~/Library/Caches/NY Builds/Jung (the build folder).\n";
     std::exit (1);
 }
 
 // The build folder this program was built in.
-inline std::filesystem::path buildFolder() { return std::filesystem::path (JUNG_BUILD_FOLDER); }
+inline std::filesystem::path buildFolder() { return jung::platform::u8path (JUNG_BUILD_FOLDER); }
 
 // An output path from the command line: absolute as given, relative inside <build>/tool-output; refused inside Drive.
 inline std::filesystem::path outputPath (const std::string& arg, const std::string& what)
 {
-    const auto f = ! arg.empty() && arg.front() == '/' ? std::filesystem::path (arg) : buildFolder() / "tool-output" / arg;
+    const auto f = jung::platform::u8path (arg).is_absolute() ? jung::platform::u8path (arg) : buildFolder() / "tool-output" / jung::platform::u8path (arg);
     refuseCloud (f, what);
     return f;
 }

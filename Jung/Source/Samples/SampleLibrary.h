@@ -2,8 +2,9 @@
 //
 // Location (first that exists):
 //   1. $JUNG_SAMPLE_DIR                              (tests, development)
-//   2. /Library/Application Support/NY/Jung/Samples  (what the installer writes, all users)
-//   3. ~/Library/Application Support/NY/Jung/Samples (local development installs, no admin)
+//   2. /Library/Application Support/NY/Jung/Samples  (what the installer writes, all users; Windows:
+//      %PROGRAMDATA%\NY\Jung\Samples)
+//   3. ~/Library/Application Support/NY/Jung/Samples (local development installs, no admin; Windows: %APPDATA%\NY\Jung)
 //
 // Layout:
 //   <root>/library.json        optional index with extra info per file (see below)

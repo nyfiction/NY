@@ -1,7 +1,7 @@
 # Jung
 
 A drum machine and bass player for jungle, drum & bass and their relatives, as an Audio Unit instrument (macOS,
-Apple Silicon). Eight drum voices (each a sample or a synthesized sound) and a bass voice; a MIDI key launches a whole
+Apple Silicon) and a VST3 instrument (Windows x64 and Arm64, since 1.3.0). Eight drum voices (each a sample or a synthesized sound) and a bass voice; a MIDI key launches a whole
 pattern, bar-aligned and in sync with the host. Downloads: https://github.com/nyfiction/jung-releases/releases
 
 ## Building
@@ -14,7 +14,10 @@ Tools/install_local.sh    # copy the plug-in to ~/Library/Audio/Plug-Ins/Compone
 Tools/make_installer.sh   # the installer zip (factory samples included)
 ```
 
-The build folder is `~/Library/Caches/NY Builds/Jung` (`JUNG_BUILD_DIR` changes it). Jung uses the NY libraries in
+The build folder is `~/Library/Caches/NY Builds/Jung` (`JUNG_BUILD_DIR` changes it). The Windows VST3 is built by the
+GitHub pipeline (`.github/workflows/jung.yml`: clang-cl and Ninja on GitHub's x64 and Arm64 Windows machines, then an
+Inno Setup installer, `Tools/make_windows_installer.sh`). On the Mac, `-DJUNG_VST3=ON` builds the VST3 too, as a check,
+and `JungFormatCheck <Jung.vst3>` plays it and the installed Audio Unit the same way and compares every sample. Jung uses the NY libraries in
 `../Libs` (SampleCore, SamplePlay, PerKeyPressure, ToneCore) and [makeasound](https://github.com/eyalamirmusic/makeasound)
 (a local clone in `../Libs/makeasound`, else the build fetches the pinned commit).
 

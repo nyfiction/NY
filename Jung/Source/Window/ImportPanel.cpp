@@ -40,7 +40,7 @@ namespace
     // A file this panel takes: audio, or a Sample Cutter zone file (.json)
     bool isImportable (const std::filesystem::path& f)
     {
-        const auto ext = lower (f.extension().string());
+        const auto ext = lower (jung::platform::utf8 (f.extension()));
         return ext == ".wav" || ext == ".aif" || ext == ".aiff" || ext == ".flac" || ext == ".json";
     }
 }
@@ -96,12 +96,12 @@ ImportPanel::ImportPanel (Context& c) : context (c), detailText (std::make_uniqu
     {
         eacp::Apps::FilePickerOptions options;   // 1.1.2: eacp's panel, modeless (Logic keeps running)
         options.title = "Import a bass recording (a WAV of many notes)";
-        options.initialDirectory = (platform::home() / "Music").string();
+        options.initialDirectory = jung::platform::utf8 (platform::musicFolder());
         options.allowedExtensions = { "wav", "aif", "aiff", "flac", "json" };   // + Sample Cutter zone files
         eacp::Apps::chooseFileAsync (options, [alive = watch.handle(), this] (const std::optional<std::string>& chosen)
         {
-            if (auto token = alive.lock(); token && *token && chosen && std::filesystem::is_regular_file (*chosen))
-                load (*chosen);
+            if (auto token = alive.lock(); token && *token && chosen && std::filesystem::is_regular_file (jung::platform::u8path (*chosen)))
+                load (jung::platform::u8path (*chosen));
         });
     };
     importButton.onClick = [this] { doImport(); };
@@ -170,7 +170,7 @@ void ImportPanel::paint (Painter& g)
     }
     g.setFont (font (14.0f));
     const auto area = d.reduced (14.0f, 10.0f).withTrimmedRight (140.0f);
-    const auto name = file.filename().string();
+    const auto name = jung::platform::utf8 (file.filename());
     std::string line1, line2;
     switch (stage)
     {
@@ -220,7 +220,7 @@ bool ImportPanel::keyPressed (const kit::Key& k)
 
 bool ImportPanel::isInterestedInFileDrop (const eacp::Vector<std::string>& files)
 {
-    return files.size() == 1 && isImportable (std::filesystem::path (files[0]));
+    return files.size() == 1 && isImportable (jung::platform::u8path (files[0]));
 }
 
 void ImportPanel::filesDropped (const eacp::Vector<std::string>& files, eacp::UI::Point)
@@ -228,7 +228,7 @@ void ImportPanel::filesDropped (const eacp::Vector<std::string>& files, eacp::UI
     dragging = false;
     repaint();
     if (! files.empty())
-        load (std::filesystem::path (files[0]));
+        load (jung::platform::u8path (files[0]));
 }
 
 void ImportPanel::open()
@@ -277,7 +277,7 @@ void ImportPanel::load (const std::filesystem::path& f)
         {
             engine.endImportPreview (false);
             engine.rescanUserSamples();
-            const auto kit = engine.createBassKitFromSample (id, wav.stem().string(), err);
+            const auto kit = engine.createBassKitFromSample (id, jung::platform::utf8 (wav.stem()), err);
             ok = ! kit.empty();
         }
         if (ok)
@@ -358,7 +358,7 @@ void ImportPanel::showResult (std::unique_ptr<importer::BassRecording> rec, cons
             for (const auto& l : recording->leftOut)
                 lines.push_back (l);
         }
-        auto name = file.stem().string();
+        auto name = jung::platform::utf8 (file.stem());
         if (name.size() >= 8 && lower (name.substr (name.size() - 8)) == " samples")
             name.resize (name.size() - 8);
         nameEditor.setText (name, false);
@@ -386,7 +386,7 @@ bool ImportPanel::importNow (const std::string& name, std::string& id, std::stri
         return false;
     }
     auto& engine = context.engine;
-    const auto clean = ! trimmed (name).empty() ? trimmed (name) : file.stem().string();
+    const auto clean = ! trimmed (name).empty() ? trimmed (name) : jung::platform::utf8 (file.stem());
     std::string sampleId;
     if (! importer::writeBassRecording (*recording, clean, engine.getLibrary().getUserRoot(), sampleId, err))
         return false;

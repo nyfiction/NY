@@ -1,5 +1,7 @@
 #include "OfflineDsp.h"
-#include <Accelerate/Accelerate.h>
+#if defined (__APPLE__)
+ #include <Accelerate/Accelerate.h>   // (the Mac: as the factory files were made)
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -44,7 +46,13 @@ void Sound::gain (float g)
         return;
     for (auto& ch : data)
         if (! ch.empty())
+        {
+#if defined (__APPLE__)
             vDSP_vsmul (ch.data(), 1, &g, ch.data(), 1, (vDSP_Length) ch.size());
+#else
+            for (auto& v : ch) v *= g;
+#endif
+        }
 }
 
 void Sound::fade (int ch, int start, int count, float g0, float g1)
@@ -64,10 +72,17 @@ void Sound::mix (int ch, int at, const Sound& src, int srcCh, int srcStart, int 
         return;
     float* d = write (ch) + at;
     const float* s = src.read (srcCh) + srcStart;
+#if defined (__APPLE__)
     if (g == 1.0f)
         vDSP_vadd (s, 1, d, 1, d, 1, (vDSP_Length) count);
     else
         vDSP_vsma (s, 1, &g, d, 1, d, 1, (vDSP_Length) count);
+#else
+    if (g == 1.0f)
+        for (int i = 0; i < count; ++i) d[i] = s[i] + d[i];
+    else
+        for (int i = 0; i < count; ++i) d[i] = std::fma (s[i], g, d[i]);
+#endif
 }
 
 void Sound::copy (int ch, int at, const Sound& src, int srcCh, int srcStart, int count)

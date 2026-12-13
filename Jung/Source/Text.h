@@ -118,15 +118,45 @@ std::string noteName (int midi, int octaveOfMiddleC);
 
 namespace jung::platform
 {
-// $NAME, or "" when not set
-inline std::string env (const char* name) { const char* v = std::getenv (name); return v != nullptr ? std::string (v) : std::string(); }
-// The user's home folder ($HOME)
-inline std::filesystem::path home() { return std::filesystem::path (env ("HOME")); }
+// $NAME, or "" when not set (UTF-8; Windows reads the wide environment)
+std::string env (const char* name);
+
+// Paths and UTF-8 text (Windows 1.3.0): a std::filesystem::path made from a plain std::string, or turned back with
+// .string(), uses Windows' ANSI code page, not UTF-8 (and .string() throws on a name that code page can't hold). Jung's
+// strings are UTF-8 everywhere, so every crossing goes through these two. On the Mac they are the plain conversions.
+inline std::filesystem::path u8path (std::string_view utf8)
+{
+    return std::filesystem::path (std::u8string (reinterpret_cast<const char8_t*> (utf8.data()), utf8.size()));
+}
+inline std::string utf8 (const std::filesystem::path& p)
+{
+    const auto s = p.u8string();
+    return std::string (reinterpret_cast<const char*> (s.data()), s.size());
+}
+
+// the same with '/' between folders on every system (sample IDs, library.json entries)
+inline std::string utf8Generic (const std::filesystem::path& p)
+{
+    const auto s = p.generic_u8string();
+    return std::string (reinterpret_cast<const char*> (s.data()), s.size());
+}
+
+// The user's home folder ($HOME; Windows: the profile folder)
+std::filesystem::path home();
+// Jung's folders: the user's own (Mac ~/Library/Application Support/NY/Jung, Windows %APPDATA%\NY\Jung) and the one
+// for all users that the installer fills (Mac /Library/Application Support/NY/Jung, Windows %PROGRAMDATA%\NY\Jung).
+std::filesystem::path userDataFolder();
+std::filesystem::path sharedDataFolder();
+std::filesystem::path musicFolder();
+std::filesystem::path desktopFolder();
 // $NAME as a folder if it is set and absolute, else `fallback`
 inline std::filesystem::path folderFromEnv (const char* name, const std::filesystem::path& fallback)
 {
     const auto v = env (name);
-    return ! v.empty() && v.front() == '/' ? std::filesystem::path (v) : fallback;
+    if (v.empty())
+        return fallback;
+    const auto p = u8path (v);
+    return p.is_absolute() ? p : fallback;
 }
 
 // Moves a file or folder to the Finder's Trash (it can be put back).

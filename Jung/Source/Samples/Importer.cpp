@@ -147,7 +147,7 @@ bool importFile (const std::filesystem::path& file, bool bass, const std::filesy
         report = rec.summary;
         report.insert (report.end(), rec.leftOut.begin(), rec.leftOut.end());
         report.insert (report.end(), rec.warnings.begin(), rec.warnings.end());
-        return writeBassRecording (rec, file.stem().string(), userRoot, id, error);
+        return writeBassRecording (rec, jung::platform::utf8 (file.stem()), userRoot, id, error);
     }
     SampleInfo info;
     info.file = file;
@@ -159,7 +159,7 @@ bool importFile (const std::filesystem::path& file, bool bass, const std::filesy
     report = result.report;
     if (result.state.zones.empty())
     {
-        error = "nothing was found in " + file.filename().string();
+        error = "nothing was found in " + jung::platform::utf8 (file.filename());
         return false;
     }
     auto data = renderEdit (*source, result.state, {});
@@ -174,7 +174,7 @@ bool importFile (const std::filesystem::path& file, bool bass, const std::filesy
             for (auto& v : data->channels[c])
                 v *= gain;
     }
-    const auto name = uniqueUserSampleName (userRoot, result.category, file.stem().string());
+    const auto name = uniqueUserSampleName (userRoot, result.category, jung::platform::utf8 (file.stem()));
     return writeUserSample (*data, userRoot, result.category, name, 0.0, id, error);
 }
 //==============================================================================
@@ -182,7 +182,7 @@ bool importFile (const std::filesystem::path& file, bool bass, const std::filesy
 
 bool isZonePair (const std::filesystem::path& file, std::filesystem::path& jsonFile, std::filesystem::path& wav)
 {
-    const auto ext = text::lower (file.extension().string());
+    const auto ext = text::lower (jung::platform::utf8 (file.extension()));
     const bool audioFile = ext == ".wav" || ext == ".aif" || ext == ".aiff";
     if (ext == ".json")
         jsonFile = file;
@@ -199,7 +199,7 @@ bool isZonePair (const std::filesystem::path& file, std::filesystem::path& jsonF
     if (! v || ! v->isObject() || ! v->get ("slices").isList() || ! v->get ("roots").isList())
         return false;
     // the WAV it names, in the same folder (its name only: a zone file never points elsewhere)
-    wav = jsonFile.parent_path() / std::filesystem::path (text::afterLast (v->get ("file").text(), '/')).filename();
+    wav = jsonFile.parent_path() / jung::platform::u8path (text::afterLast (v->get ("file").text(), '/')).filename();
     if (audioFile && wav != file)
         return false;
     return std::filesystem::is_regular_file (wav);
@@ -214,7 +214,7 @@ bool importZonePair (const std::filesystem::path& file, const std::filesystem::p
     std::string body;
     platform::readText (jsonFile, body);
     const auto v = json::parse (body).value_or (json::Value());
-    const auto jsonName = jsonFile.filename().string(), wavName = wav.filename().string();
+    const auto jsonName = jung::platform::utf8 (jsonFile.filename()), wavName = jung::platform::utf8 (wav.filename());
     samplecore::Audio audio;
     std::string readError;
     if (! samplecore::loadAudio (wav, audio, readError) || audio.frames() <= 0 || audio.frames() > (int64_t) (audio.rate * 600))
@@ -247,18 +247,18 @@ bool importZonePair (const std::filesystem::path& file, const std::filesystem::p
             return false;
         }
     // copy the WAV unchanged, named as the file is (made unique), then its entry with every field
-    const auto name = uniqueUserSampleName (userRoot, "Bass", wav.stem().string());
+    const auto name = uniqueUserSampleName (userRoot, "Bass", jung::platform::utf8 (wav.stem()));
     const auto folder = userRoot / "Bass";
-    const auto target = folder / (name + wav.extension().string());
+    const auto target = folder / jung::platform::u8path (name + jung::platform::utf8 (wav.extension()));
     std::error_code ec;
     std::filesystem::create_directories (folder, ec);
     std::vector<std::uint8_t> bytes;
     if (! platform::readBytes (wav, bytes) || ! platform::writeBytes (target, bytes.data(), bytes.size()))
     {
-        error = "can't write " + target.string();
+        error = "can't write " + jung::platform::utf8 (target);
         return false;
     }
-    if (! bundle::setLibraryEntry (userRoot, "Bass/" + target.filename().string(), v, error))
+    if (! bundle::setLibraryEntry (userRoot, "Bass/" + jung::platform::utf8 (target.filename()), v, error))
         return false;
     id = std::string ("user:Bass/") + name;
     // the report: zones by kind, the range, the held choice
@@ -295,7 +295,7 @@ bool analyseBassRecording (const std::filesystem::path& file, BassRecording& rec
     rec = {};
     if (! samplecore::loadAudio (file, rec.audio, error))
         return false;
-    const auto fileName = file.filename().string();
+    const auto fileName = jung::platform::utf8 (file.filename());
     if (rec.audio.frames() > (int) (rec.audio.rate * 600.0))
     {
         error = fileName + " is longer than 10 minutes";
@@ -367,9 +367,9 @@ bool writeBassRecording (const BassRecording& rec, const std::string& name, cons
                          std::string& error)
 {
     // the zone file into a temporary folder, then into User Samples/Bass as a Sample Cutter pair (0.89.0's import)
-    const auto temp = userRoot / (".import-" + text::hex64 (platform::randomBits()));
+    const auto temp = userRoot / jung::platform::u8path (".import-" + text::hex64 (platform::randomBits()));
     const auto clean = text::legalFileName (! text::trim (name).empty() ? text::trim (name) : std::string ("Imported Bass"));
-    const auto wav = temp / (uniqueUserSampleName (userRoot, "Bass", clean) + ".wav");
+    const auto wav = temp / jung::platform::u8path (uniqueUserSampleName (userRoot, "Bass", clean) + ".wav");
     std::vector<std::string> ignored;
     std::error_code ec;
     const bool ok = std::filesystem::create_directories (temp, ec)

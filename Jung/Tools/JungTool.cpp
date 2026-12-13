@@ -119,10 +119,10 @@ int main (int argc, char* argv[])
         const auto imports = argc == 4 ? std::filesystem::absolute (argv[3]) : std::filesystem::path();
         if (jung::writeFactoryLibrary (root, log, imports) < 0)
         {
-            std::cerr << "error writing the factory library to " << root.string() << std::endl;
+            std::cerr << "error writing the factory library to " << jung::platform::utf8 (root) << std::endl;
             return 1;
         }
-        std::cout << "Factory library: " << log << " -> " << root.string() << std::endl;
+        std::cout << "Factory library: " << log << " -> " << jung::platform::utf8 (root) << std::endl;
         return 0;
     }
     // 0.47.0: the factory files' names before the rename, one relative path per line (".wav"),
@@ -175,7 +175,7 @@ int main (int argc, char* argv[])
             std::cerr << error << std::endl;
             return 1;
         }
-        std::cout << "Wrote " << wav.string() << " and its .json" << std::endl;
+        std::cout << "Wrote " << jung::platform::utf8 (wav) << " and its .json" << std::endl;
         return 0;
     }
     // (1.0.1: the audio files under a folder, in name order, read by SampleCore; the paths relative to the folder)
@@ -194,7 +194,7 @@ int main (int argc, char* argv[])
             if (! samplecore::loadAudio (file, audio, error) || audio.frames() <= 0 || audio.frames() > (int64_t) (audio.rate * 60))
                 continue;
             const auto f = jung::analysis::analyse (audio.channels, audio.rate);
-            std::cout << file.lexically_relative (root).string() << "\t" << f.rate << "\t" << f.channels << "\t" << f.seconds
+            std::cout << jung::platform::utf8 (file.lexically_relative (root)) << "\t" << f.rate << "\t" << f.channels << "\t" << f.seconds
                       << "\t" << f.peakDb << "\t" << f.rmsDb << "\t" << f.sub << "\t" << f.low << "\t" << f.mid << "\t" << f.high
                       << "\t" << f.attackMs << "\t" << f.decayMs << "\t" << f.tailDb << "\t" << f.onsets << "\t" << f.bpm << "\n";
         }
@@ -225,7 +225,7 @@ int main (int argc, char* argv[])
                 for (float v : c)
                     peak = std::max (peak, std::abs (v));
             const double median = jung::pitch::medianNote (x, 0, n, rate);
-            std::cout << file.lexically_relative (root).string() << "  " << jung::text::fixed (n / rate, 2) << " s  peak "
+            std::cout << jung::platform::utf8 (file.lexically_relative (root)) << "  " << jung::text::fixed (n / rate, 2) << " s  peak "
                       << jung::text::fixed (jung::analysis::decibels (peak), 1) << " dB  median "
                       << (median > 0 ? noteName (median) + " (" + jung::text::fixed (jung::pitch::midiToHz (median), 2) + " Hz)" : std::string ("-"))
                       << "\n   ";

@@ -22,11 +22,11 @@ namespace
 
     std::string saveDocument (const std::filesystem::path& folder, const std::string& id, const json::Value& doc, std::string& error)
     {
-        const auto file = folder / (id + ".json");
+        const auto file = folder / jung::platform::u8path (id + ".json");
         std::string writeError;
         if (! samplecore::writeText (file, json::toText (doc, 15), writeError))
         {
-            error = "can't write " + file.string();
+            error = "can't write " + jung::platform::utf8 (file);
             return {};
         }
         return id;
@@ -44,7 +44,7 @@ std::string idFromName (const std::string& prefix, const std::string& cleanName,
 
 std::filesystem::path userKitFolder()
 {
-    return platform::folderFromEnv ("JUNG_USER_KIT_DIR", platform::home() / "Library/Application Support/NY/Jung/User Kits");
+    return platform::folderFromEnv ("JUNG_USER_KIT_DIR", platform::userDataFolder() / "User Kits");
 }
 
 std::vector<UserKit> listUserKits()
@@ -74,13 +74,13 @@ std::string saveUserKit (const std::string& name, const json::Value& voices, std
     std::filesystem::create_directories (folder, ec);
     if (! std::filesystem::is_directory (folder))
     {
-        error = "can't create " + folder.string();
+        error = "can't create " + jung::platform::utf8 (folder);
         return {};
     }
     const auto cleanName = text::trim (name).empty() ? std::string ("My Kit") : text::trim (name);
     const auto base = idFromName ("user-kit-", cleanName, "kit");
     auto id = base;
-    for (int n = 2; std::filesystem::exists (folder / (id + ".json")); ++n)
+    for (int n = 2; std::filesystem::exists (folder / jung::platform::u8path (id + ".json")); ++n)
         id = base + "-" + std::to_string (n);
 
     auto doc = json::Value::object();
@@ -112,7 +112,7 @@ bool deleteUserKit (const std::string& id)
 // 0.93.0: user bass kits
 std::filesystem::path userBassKitFolder()
 {
-    return platform::folderFromEnv ("JUNG_USER_BASS_KIT_DIR", platform::home() / "Library/Application Support/NY/Jung/User Bass Kits");
+    return platform::folderFromEnv ("JUNG_USER_BASS_KIT_DIR", platform::userDataFolder() / "User Bass Kits");
 }
 
 std::vector<UserBassKit> listUserBassKits()
@@ -140,13 +140,13 @@ std::string saveUserBassKit (const std::string& name, const json::Value& bass, s
     std::filesystem::create_directories (folder, ec);
     if (! std::filesystem::is_directory (folder))
     {
-        error = "can't create " + folder.string();
+        error = "can't create " + jung::platform::utf8 (folder);
         return {};
     }
     const auto cleanName = text::trim (name).empty() ? std::string ("My Bass") : text::trim (name);
     const auto base = idFromName ("user-bass-", cleanName, "bass");
     auto id = base;
-    for (int n = 2; std::filesystem::exists (folder / (id + ".json")); ++n)
+    for (int n = 2; std::filesystem::exists (folder / jung::platform::u8path (id + ".json")); ++n)
         id = base + "-" + std::to_string (n);
     auto doc = json::Value::object();
     doc.set ("format", "jung-bass-kit");

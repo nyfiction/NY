@@ -64,7 +64,7 @@ bool write (const std::filesystem::path& dest, json::Value manifest, const std::
         zip::Entry e;
         if (! std::filesystem::is_regular_file (s.file) || ! platform::readBytes (s.file, e.data))
         {
-            error = "the sample file is missing: " + s.file.string();
+            error = "the sample file is missing: " + jung::platform::utf8 (s.file);
             return false;
         }
         const auto path = "samples/" + text::afterFirst (s.id, ':') + ".wav";
@@ -85,7 +85,7 @@ bool write (const std::filesystem::path& dest, json::Value manifest, const std::
     entries.push_back (std::move (m));
     if (! zip::write (dest, entries))
     {
-        error = "can't write " + dest.string();
+        error = "can't write " + jung::platform::utf8 (dest);
         return false;
     }
     return true;
@@ -104,7 +104,7 @@ bool readAndInstall (const std::filesystem::path& src, const std::filesystem::pa
     out.manifest = manifest.value_or (json::Value());
     if (out.manifest.get ("format").text() != "jung-bundle")
     {
-        error = src.filename().string() + " is not a Jung kit or preset file";
+        error = jung::platform::utf8 (src.filename()) + " is not a Jung kit or preset file";
         return false;
     }
     out.kind = out.manifest.get ("kind").text();
@@ -126,7 +126,7 @@ bool readAndInstall (const std::filesystem::path& src, const std::filesystem::pa
             continue;
         const auto cat = text::beforeLast (path, '/');
         auto name = text::afterLast (path, '/');
-        auto file = userRoot / cat / (name + ".wav");
+        auto file = userRoot / jung::platform::u8path (cat) / jung::platform::u8path (name + ".wav");
         if (std::filesystem::is_regular_file (file))
         {
             std::vector<std::uint8_t> existing;
@@ -137,13 +137,13 @@ bool readAndInstall (const std::filesystem::path& src, const std::filesystem::pa
                 continue;   // the same sample is here already
             }
             name = uniqueUserSampleName (userRoot, cat, name);   // another sample of that name: this one is renamed
-            file = userRoot / cat / (name + ".wav");
+            file = userRoot / jung::platform::u8path (cat) / jung::platform::u8path (name + ".wav");
         }
         std::error_code ec;
         std::filesystem::create_directories (file.parent_path(), ec);
         if (! platform::writeBytes (file, audio->data(), audio->size()))
         {
-            error = "can't write " + file.string();
+            error = "can't write " + jung::platform::utf8 (file);
             return false;
         }
         if (! setLibraryEntry (userRoot, cat + "/" + name + ".wav", s, error))

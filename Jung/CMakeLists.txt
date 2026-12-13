@@ -1,20 +1,41 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Apple Silicon only. Must be set before project() so CMake picks it up.
+# macOS: Apple Silicon only. Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.2.1 LANGUAGES C CXX OBJC OBJCXX)   # (OBJC / OBJCXX: makeasound, eacp, Source/Platform)
+project(Jung VERSION 1.3.0 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
+endif()
+
+# The plug-in formats (1.3.0): the Audio Unit on macOS, VST3 on Windows (x64 and Arm64, built on GitHub's Windows
+# machines). JUNG_VST3=ON adds a VST3 to the macOS build too (only to check the VST3 code here; not shipped).
+option(JUNG_VST3 "macOS: also build the VST3 (a check, not shipped)" OFF)
+if(APPLE)
+    set(JUNG_FORMATS AU)
+    if(JUNG_VST3)
+        list(APPEND JUNG_FORMATS VST3)
+    endif()
+else()
+    set(JUNG_FORMATS VST3)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Every symbol hidden unless something exports it on purpose (the AU's entry points), so a second plug-in in the same
 # process never binds to Jung's copies of shared code (Chop met this). Set before any library, so they all inherit it.
-foreach(lang C CXX OBJC OBJCXX)
+foreach(lang C CXX OBJC OBJCXX)   # (on Windows a DLL exports nothing unless asked anyway)
     set(CMAKE_${lang}_VISIBILITY_PRESET hidden)
 endforeach()
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+
+# Windows (1.3.0): M_PI and friends (SampleCore uses them), no min / max macros from windows.h, no "unsafe" warnings
+# for the C library's plain functions.
+if(WIN32)
+    add_compile_definitions(_USE_MATH_DEFINES NOMINMAX _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # The project lives in Google Drive; nothing temporary may go there (the owner's rule, 2026-12-07): the build folder is
 # ~/Library/Caches/NY Builds/Jung (Tools/paths.sh, used by Tools/build.sh). A build folder inside Drive is refused.
@@ -82,17 +103,37 @@ if(NOT CPM_SOURCE_CACHE)
     if(DEFINED ENV{CPM_SOURCE_CACHE})
         set(CPM_SOURCE_CACHE "$ENV{CPM_SOURCE_CACHE}")
     else()
-        set(CPM_SOURCE_CACHE "$ENV{HOME}/Library/Caches/NY Builds/makeasound/cpm")
+        set(CPM_SOURCE_CACHE "$ENV{HOME}/Library/Caches/NY Builds/makeasound/cpm")   # (GitHub's machines set the variable)
     endif()
 endif()
 foreach(opt BUILD_ALL BUILD_APPS BUILD_TESTS BUILD_VALIDATOR BUILD_STRESSOR BUILD_VST3_VALIDATOR
             BUILD_EXAMPLES BUILD_MSAMPLER BUILD_OGG_VORBIS INSTALL_PLUGINS BUILD_AAX BUILD_CLAP BUILD_HOSTING)
     set(MAKEASOUND_${opt} OFF CACHE BOOL "Jung: makeasound's devices and plug-in parts" FORCE)
 endforeach()
+if(APPLE AND JUNG_VST3)   # (JungFormatCheck hosts both formats)
+    set(MAKEASOUND_BUILD_HOSTING ON CACHE BOOL "Jung: makeasound's hosting, for JungFormatCheck" FORCE)
+endif()
 foreach(opt BUILD_DEVICES BUILD_PLUGIN)
     set(MAKEASOUND_${opt} ON CACHE BOOL "Jung: makeasound's devices and plug-in parts" FORCE)
 endforeach()
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
+
+# zlib (songs' packed parts, the .jung bundles): the Mac's own; on Windows zlib 1.3.1, fetched and built here.
+if(APPLE)
+    set(JUNG_ZLIB z)
+else()
+    include(FetchContent)
+    FetchContent_Declare(jungzlib URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+                         URL_HASH SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+    FetchContent_Populate(jungzlib)
+    add_library(JungZlib STATIC)
+    foreach(f adler32 compress crc32 deflate infback inffast inflate inftrees trees uncompr zutil)
+        target_sources(JungZlib PRIVATE "${jungzlib_SOURCE_DIR}/${f}.c")
+    endforeach()
+    target_include_directories(JungZlib PUBLIC "${jungzlib_SOURCE_DIR}")
+    target_compile_definitions(JungZlib PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+    set(JUNG_ZLIB JungZlib)
+endif()
 
 #==============================================================================
 # The factory Grooves (pattern data), compiled into the program (cmake/EmbedFiles.cmake: groovefiles::all()).
@@ -105,12 +146,10 @@ set(JUNG_CORE_SOURCES
     Source/JungEngine.cpp
     Source/Engine/ParamTable.cpp
     Source/StateXml.cpp
-    Source/Platform/MidiInputs.mm
     Source/State.cpp
     Source/KitStore.cpp
     Source/Text.cpp
     Source/Zip.cpp
-    Source/Platform/Trash.mm
     Source/Bundle.cpp
     Source/ToneCheck.cpp
     Source/Samples/SampleLibrary.cpp
@@ -121,6 +160,11 @@ set(JUNG_CORE_SOURCES
     Source/Seq/VariationState.cpp
     Source/Seq/GrooveModel.cpp
     ${JUNG_TONECORE_SOURCES})
+if(APPLE)
+    list(APPEND JUNG_CORE_SOURCES Source/Platform/MidiInputs.mm Source/Platform/Trash.mm)
+else()
+    list(APPEND JUNG_CORE_SOURCES Source/Platform/Windows.cpp)
+endif()
 
 # The window (1.1.0, on eacp): the kit in Window/Kit (copied from the owner's Wuv and adapted), Jung's look, controls and
 # panels.
@@ -130,21 +174,29 @@ set(JUNG_WINDOW_SOURCES
     Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
     Source/Window/SampleViewer.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
     Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp)
-set_source_files_properties(${JUNG_WINDOW_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+if(APPLE)
+    set_source_files_properties(${JUNG_WINDOW_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+endif()
 
-set(JUNG_LIBRARIES JungGrooves SampleCore::Core SampleCore::Flac z SamplePlay::SamplePlay
-    "-framework Accelerate" "-framework CoreMIDI" "-framework Foundation")
-set(JUNG_WINDOW_LIBRARIES MakeASoundPluginUI eacp-svg "-framework AppKit" "-framework UniformTypeIdentifiers")
+set(JUNG_LIBRARIES JungGrooves SampleCore::Core SampleCore::Flac ${JUNG_ZLIB} SamplePlay::SamplePlay)
+set(JUNG_WINDOW_LIBRARIES MakeASoundPluginUI eacp-svg)
+if(APPLE)
+    list(APPEND JUNG_LIBRARIES "-framework Accelerate" "-framework CoreMIDI" "-framework Foundation")
+    list(APPEND JUNG_WINDOW_LIBRARIES "-framework AppKit" "-framework UniformTypeIdentifiers")
+else()
+    list(APPEND JUNG_LIBRARIES winmm shell32 ole32)
+endif()
 
 #==============================================================================
 # Jung, the Audio Unit: "NY: Jung", aumu Jung NYsy, bundle com.ny.jung (the identities every song names), on makeasound's
 # plug-in shell (Source/MS/JungPlugin.*). Output: <build>/AU/Jung.component. Never copied into ~/Library by the build:
-# Tools/install_local.sh does that.
+# Tools/install_local.sh does that. The VST3 (Windows, 1.3.0): <build>/VST3/Jung.vst3, its class id from the same codes.
 makeasound_add_plugin(Jung
-    FORMATS AU
+    FORMATS ${JUNG_FORMATS}
     NO_AUDIO_INPUT
     OUTPUT_NAME "Jung"
     AU_BUNDLE_ID com.ny.jung
+    VST3_BUNDLE_ID com.ny.jung.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/MS/JungPlugin.cpp ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
@@ -191,6 +243,14 @@ target_compile_definitions(JungShot PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JU
 target_include_directories(JungShot PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(JungShot PRIVATE ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
 set_target_properties(JungShot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungShot_artefacts/Release")
+
+# JungFormatCheck (1.3.0, macOS with JUNG_VST3=ON): plays the installed Audio Unit and the VST3 the same way and compares
+# every sample (Tools/JungFormatCheck.cpp).
+if(APPLE AND JUNG_VST3)
+    add_executable(JungFormatCheck Tools/JungFormatCheck.cpp)
+    target_link_libraries(JungFormatCheck PRIVATE MakeASoundHosting)
+    set_target_properties(JungFormatCheck PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungFormatCheck_artefacts/Release")
+endif()
 
 enable_testing()
 add_test(NAME JungTests COMMAND JungTests)

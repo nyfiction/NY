@@ -1,4 +1,5 @@
 #include "Snapshot.h"
+#include "../../Text.h"
 
 namespace jung::kit
 {
@@ -29,7 +30,7 @@ bool snapshot (Component& c, const std::filesystem::path& png, float scale)
 {
     auto image = renderImage (c, scale);
     if (! image.isValid()) return false;
-    image.save (eacp::FilePath (png.string()));
+    image.save (eacp::FilePath (jung::platform::utf8 (png)));
     return true;
 }
 } // namespace jung::kit

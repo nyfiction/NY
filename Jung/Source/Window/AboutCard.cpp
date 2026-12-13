@@ -108,10 +108,18 @@ void AboutCard::paint (Painter& g)
     y += 22;
     g.setColour (colours::text);
     g.setFont (font (13.0f));
+#if defined (_WIN32)
+    g.drawWrapped ("makeasound, the audio plug-in library by Eyal Amir, and his libraries eacp, Miro, EADataStructures, "
+                   "ESIMD and ResEmbed (MIT licence): the VST3 and the window.\n"
+                   "Steinberg's VST 3 SDK (MIT), {fmt} (MIT), miniaudio (public domain) and zlib. "
+                   "VST is a trademark of Steinberg Media Technologies GmbH.\n"
+                   "SampleCore, SamplePlay, ToneCore and PerKeyPressure, NY's own libraries.",
+#else
     g.drawWrapped ("makeasound, the audio plug-in library by Eyal Amir, and his libraries eacp, Miro, EADataStructures, "
                    "ESIMD and ResEmbed (MIT licence): the Audio Unit and the window.\n"
                    "Apple's AudioUnitSDK (Apache License 2.0), {fmt} (MIT) and miniaudio (public domain).\n"
                    "SampleCore, SamplePlay, ToneCore and PerKeyPressure, NY's own libraries.",
+#endif
                    Box { x, y, w, 90 }, kit::Align::topLeft, 1.15f);
 
     g.setColour (colours::dimText);

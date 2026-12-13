@@ -834,7 +834,7 @@ bool JungEngine::exportBundle (const std::filesystem::path& dest, bool wholePres
     manifest.set ("format", "jung-bundle");
     manifest.set ("version", 1);
     manifest.set ("kind", wholePreset ? "preset" : "kit");
-    manifest.set ("name", dest.stem().string());
+    manifest.set ("name", jung::platform::utf8 (dest.stem()));
     manifest.set ("savedBy", JUNG_VERSION);
     manifest.set ("kit", voices);
     if (wholePreset)
@@ -876,7 +876,7 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
                                   [this] (const std::string& id) { return library.find (id).has_value(); }, c, error))
         return false;
     rescanUserSamples();
-    const auto name = ! c.name.empty() ? c.name : src.stem().string();
+    const auto name = ! c.name.empty() ? c.name : jung::platform::utf8 (src.stem());
     const auto voices = bundle::remapVoices (c.manifest.get ("kit"), c.remap);
     std::string kitError;
     const auto kitIdSaved = saveUserKit (name, voices, kitError);

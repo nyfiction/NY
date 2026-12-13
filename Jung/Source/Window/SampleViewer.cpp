@@ -184,8 +184,13 @@ SampleViewer::SampleViewer (Context& c) : context (c)
             showSaveError (error);
     };
     saveAsButton.onClick = [this] { askName(); };
+#if defined (_WIN32)
+    undoButton.setTooltip ("Undo the last change (Ctrl-Z)");
+    redoButton.setTooltip ("Redo (Shift-Ctrl-Z)");
+#else
     undoButton.setTooltip ("Undo the last change (Cmd-Z)");
     redoButton.setTooltip ("Redo (Shift-Cmd-Z)");
+#endif
     revertButton.setTooltip ("Back to the sample as it is on disk");
     saveButton.setTooltip ("Save the changes into this user sample");
     saveAsButton.setTooltip ("Save as a new user sample, in Jung's own user folder; this voice then plays it");

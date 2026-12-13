@@ -77,10 +77,24 @@ Font uiFont (float size, bool bold)
     return f;
 }
 
+// The shortcut key: Cmd on the Mac, Ctrl on Windows (eacp's "command" there is the Windows key).
+template <typename M> static bool commandKey (const M& m)
+{
+#if defined (_WIN32)
+    return m.control;
+#else
+    return m.command;
+#endif
+}
+
 Font monoFont (float size)
 {
     Font f;
+#if defined (_WIN32)
+    f.family = "Consolas";
+#else
     f.family = "Menlo";
+#endif
     f.pointSize = size;
     return f;
 }
@@ -303,7 +317,7 @@ Mouse toMouse (const eacp::UI::MouseEvent& e)
     m.position = { e.position.x / scaleNow, e.position.y / scaleNow };
     m.downPosition = { e.downPosition.x / scaleNow, e.downPosition.y / scaleNow };
     m.mods.shift = e.modifiers.shift;
-    m.mods.command = e.modifiers.command;
+    m.mods.command = commandKey (e.modifiers);
     m.mods.alt = e.modifiers.alt;
     m.mods.control = e.modifiers.control;
     m.mods.rightButton = e.button == eacp::Graphics::MouseButton::Right;
@@ -320,7 +334,7 @@ Key toKey (const eacp::UI::KeyEvent& e)
     namespace kc = eacp::Graphics::KeyCode;
     Key k;
     k.mods.shift = e.modifiers.shift;
-    k.mods.command = e.modifiers.command;
+    k.mods.command = commandKey (e.modifiers);
     k.mods.alt = e.modifiers.alt;
     k.mods.control = e.modifiers.control;
     k.text = e.characters;
@@ -355,7 +369,7 @@ Modifiers currentModifiers()
 {
     const auto m = eacp::Graphics::Keyboard::getModifiers();   // (the whole app's, not one window's)
     Modifiers out;
-    out.shift = m.shift; out.command = m.command; out.alt = m.alt; out.control = m.control;
+    out.shift = m.shift; out.command = commandKey (m); out.alt = m.alt; out.control = m.control;
     return out;
 }
 

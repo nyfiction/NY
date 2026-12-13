@@ -18,7 +18,11 @@ namespace
     {
         const auto t = std::chrono::system_clock::to_time_t (std::chrono::system_clock::now());
         std::tm tm {};
+#if defined (_WIN32)
+        localtime_s (&tm, &t);
+#else
         localtime_r (&t, &tm);
+#endif
         time = (std::uint32_t) ((tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec / 2));
         date = (std::uint32_t) ((std::max (0, tm.tm_year - 80) << 9) | ((tm.tm_mon + 1) << 5) | tm.tm_mday);
     }

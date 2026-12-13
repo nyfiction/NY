@@ -40,19 +40,18 @@ void writeZoneFields (json::Value& entry, int zoneScheme, const std::vector<int>
 
 std::filesystem::path SampleLibrary::defaultRoot()
 {
-    const auto env = platform::env ("JUNG_SAMPLE_DIR");
-    if (! env.empty() && env.front() == '/')
+    if (const auto env = platform::folderFromEnv ("JUNG_SAMPLE_DIR", {}); ! env.empty())
         return env;
-    const std::filesystem::path system ("/Library/Application Support/NY/Jung/Samples");
+    const auto system = platform::sharedDataFolder() / "Samples";
     std::error_code ec;
     if (std::filesystem::is_directory (system, ec))
         return system;
-    return platform::home() / "Library/Application Support/NY/Jung/Samples";
+    return platform::userDataFolder() / "Samples";
 }
 
 std::filesystem::path SampleLibrary::defaultUserRoot()
 {
-    return platform::folderFromEnv ("JUNG_USER_SAMPLE_DIR", platform::home() / "Library/Application Support/NY/Jung/User Samples");
+    return platform::folderFromEnv ("JUNG_USER_SAMPLE_DIR", platform::userDataFolder() / "User Samples");
 }
 
 SampleLibrary::SampleLibrary (std::filesystem::path rootDir, std::filesystem::path userDir) : root (std::move (rootDir)), userRoot (std::move (userDir))
@@ -85,12 +84,12 @@ std::vector<SampleInfo> SampleLibrary::scan (const std::filesystem::path& root, 
     std::map<std::string, size_t> byRelative;
     for (const auto& file : platform::filesIn (root, { "*.wav", "*.aif", "*.aiff", "*.flac" }, true))
     {
-        if (file.filename().string().starts_with ("."))
+        if (jung::platform::utf8 (file.filename()).starts_with ("."))
             continue;
-        const auto rel = file.lexically_relative (root).generic_string();
+        const auto rel = jung::platform::utf8Generic (file.lexically_relative (root));
         SampleInfo info;
         info.file = file;
-        info.name = file.stem().string();
+        info.name = jung::platform::utf8 (file.stem());
         info.id = prefix + text::beforeLast (rel, '.');
         info.category = rel.find ('/') != std::string::npos ? text::beforeFirst (rel, '/') : std::string();
         byRelative[rel] = samples.size();
@@ -116,7 +115,7 @@ std::vector<SampleInfo> SampleLibrary::scan (const std::filesystem::path& root, 
             const auto& fileField = item.get ("file");
             if (! fileField.isText())
                 continue;
-            const auto found = byRelative.find ((root / fileField.text()).lexically_normal().lexically_relative (root).generic_string());
+            const auto found = byRelative.find (jung::platform::utf8Generic ((root / jung::platform::u8path (fileField.text())).lexically_normal().lexically_relative (root)));
             if (found == byRelative.end())
                 continue;
             auto& s = samples[found->second];

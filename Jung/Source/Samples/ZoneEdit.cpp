@@ -169,7 +169,7 @@ std::string uniqueUserSampleName (const std::filesystem::path& userRoot, const s
     auto base = cleanName (wanted);
     if (base.empty())
         base = "My Sample";
-    const auto dir = userRoot / category;
+    const auto dir = userRoot / jung::platform::u8path (category);
     auto name = base;
     for (int k = 2; std::filesystem::exists (dir / (name + ".wav")); ++k)
         name = base + " " + std::to_string (k);
@@ -186,22 +186,22 @@ bool writeUserSample (const SampleData& d, const std::filesystem::path& userRoot
         error = "nothing to save, or no name";
         return false;
     }
-    const auto dir = userRoot / cat;
+    const auto dir = userRoot / jung::platform::u8path (cat);
     std::error_code ec;
     std::filesystem::create_directories (dir, ec);
     if (! std::filesystem::is_directory (dir))
     {
-        error = "can't create " + dir.string();
+        error = "can't create " + jung::platform::utf8 (dir);
         return false;
     }
-    const auto file = dir / (legal + ".wav");
+    const auto file = dir / jung::platform::u8path (legal + ".wav");
     samplecore::Channels channels;
     for (int c = 0; c < d.numChannels; ++c)
         channels.push_back (d.channels[c]);
     std::string writeError;
     if (! samplecore::writeWav (file, channels, d.sampleRate, 24, false, writeError))   // (through a temporary file)
     {
-        error = "can't write " + file.string();
+        error = "can't write " + jung::platform::utf8 (file);
         return false;
     }
 
@@ -247,7 +247,7 @@ bool setLibraryEntry (const std::filesystem::path& root, const json::Value& entr
     std::string writeError;
     if (! samplecore::writeText (indexFile, json::toText (index, 15), writeError))
     {
-        error = "can't write " + indexFile.string();
+        error = "can't write " + jung::platform::utf8 (indexFile);
         return false;
     }
     return true;

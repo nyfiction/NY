@@ -18,12 +18,6 @@ namespace
     constexpr float panelY = panelLabelY + 22;
     constexpr float sequencerY = panelY + VoicePanel::panelHeight + 8;
 
-    std::filesystem::path homeFolder (const char* sub)
-    {
-        const char* home = std::getenv ("HOME");
-        return home != nullptr ? std::filesystem::path (home) / sub : std::filesystem::path();
-    }
-
     std::string withoutEdited (std::string s)
     {
         if (const auto p = s.find (" (edited)"); p != std::string::npos) s = s.substr (0, p);
@@ -452,20 +446,20 @@ void JungWindow::importAudio (int slot)
     }
     eacp::Apps::FilePickerOptions options;   // 1.1.2: eacp's panels, modeless (Logic keeps running)
     options.title = "Import a drum recording (one hit, or a loop)";
-    options.initialDirectory = homeFolder ("Music").string();
+    options.initialDirectory = jung::platform::utf8 (platform::musicFolder());
     options.allowedExtensions = { "wav", "aif", "aiff", "flac", "json" };
     eacp::Apps::chooseFileAsync (options, [this, slot, alive = std::weak_ptr<bool> (aliveToken)] (const std::optional<std::string>& picked)
     {
         if (alive.expired() || ! picked)
             return;
-        const std::vector<std::filesystem::path> chosen { *picked };
+        const std::vector<std::filesystem::path> chosen { jung::platform::u8path (*picked) };
         std::vector<std::string> lines;
         std::string error;
         if (importAudioFrom (chosen.front(), slot, lines, error))
         {
             std::string text;
             for (const auto& l : lines) text += l + "\n";
-            dialogs.message ("Imported " + chosen.front().filename().string(),
+            dialogs.message ("Imported " + jung::platform::utf8 (chosen.front().filename()),
                              text + "\nSaved as a user sample. Check it in the sample editor; change what you like and Save.");
         }
         else
@@ -492,7 +486,7 @@ bool JungWindow::importAudioFrom (const std::filesystem::path& file, int slot, s
     }
     else if (file.extension() == ".json")
     {
-        error = file.filename().string() + " is not a Sample Cutter zone file (or its WAV is not beside it)";
+        error = jung::platform::utf8 (file.filename()) + " is not a Sample Cutter zone file (or its WAV is not beside it)";
         return false;
     }
     else
@@ -535,25 +529,25 @@ void JungWindow::showShareMenu()
                 name = preset ? "My Preset" : "My Kit";
             eacp::Apps::FileSaveOptions options;
             options.title = preset ? "Export preset" : "Export kit";
-            options.initialDirectory = homeFolder ("Desktop").string();
+            options.initialDirectory = jung::platform::utf8 (platform::desktopFolder());
             options.suggestedName = text::legalFileName (name) + bundle::extension;
             options.allowedExtensions = { "jung" };
             eacp::Apps::chooseSaveFileAsync (options, [this, preset, alive] (const std::optional<std::string>& chosen)
             {
                 if (! alive.expired() && chosen)
-                    exportBundleTo (std::filesystem::path (*chosen).replace_extension (bundle::extension), preset);
+                    exportBundleTo (jung::platform::u8path (*chosen).replace_extension (bundle::extension), preset);
             });
         }
         else if (result == 3)
         {
             eacp::Apps::FilePickerOptions options;
             options.title = "Import a kit or preset";
-            options.initialDirectory = homeFolder ("Desktop").string();
+            options.initialDirectory = jung::platform::utf8 (platform::desktopFolder());
             options.allowedExtensions = { "jung" };
             eacp::Apps::chooseFileAsync (options, [this, alive] (const std::optional<std::string>& chosen)
             {
                 if (! alive.expired() && chosen)
-                    importBundleFrom (*chosen);
+                    importBundleFrom (jung::platform::u8path (*chosen));
             });
         }
     });
@@ -563,7 +557,7 @@ void JungWindow::exportBundleTo (const std::filesystem::path& file, bool wholePr
 {
     std::string error;
     if (context.engine.exportBundle (file, wholePreset, error))
-        dialogs.message ("Jung", std::string (wholePreset ? "Preset" : "Kit") + " exported to " + file.string()
+        dialogs.message ("Jung", std::string (wholePreset ? "Preset" : "Kit") + " exported to " + jung::platform::utf8 (file)
                                      + ". Open it with SHARE > Import on any Mac with Jung.");
     else
         dialogs.message ("Jung", "Could not export: " + error, true);
@@ -836,7 +830,7 @@ void JungWindow::paint (Painter& g)
             g.fillRect (Box { m.x + m.w * t - 0.5f, m.y - 2.0f, 1.0f, m.h + 4.0f });
     }
 
-    const auto libraryText = "Samples: " + (shownLibraryPath.empty() ? e.getLibrary().getRoot().string() : shownLibraryPath);
+    const auto libraryText = "Samples: " + (shownLibraryPath.empty() ? jung::platform::utf8 (e.getLibrary().getRoot()) : shownLibraryPath);
     const Box footer { margin, height - 26, pitchWheelBox.getX() - 100 - margin, 18 };
     if (grooveEditor->isVisible())
     {

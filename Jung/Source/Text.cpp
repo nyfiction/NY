@@ -1,6 +1,13 @@
 #include "Text.h"
 #include <fstream>
 #include <random>
+#if defined (_WIN32)
+ #define WIN32_LEAN_AND_MEAN
+ #define NOMINMAX
+ #include <windows.h>
+ #include <shlobj.h>
+ #include <knownfolders.h>
+#endif
 
 namespace jung::text
 {
@@ -101,6 +108,77 @@ std::string noteName (int midi, int octaveOfMiddleC)
 
 namespace jung::platform
 {
+#if defined (_WIN32)
+namespace
+{
+    std::filesystem::path knownFolder (const KNOWNFOLDERID& id)
+    {
+        PWSTR p = nullptr;
+        std::filesystem::path out;
+        if (SUCCEEDED (SHGetKnownFolderPath (id, 0, nullptr, &p)) && p != nullptr)
+            out = std::filesystem::path (p);
+        CoTaskMemFree (p);
+        return out;
+    }
+}
+
+std::string env (const char* name)
+{
+    std::wstring wide;
+    for (const char* c = name; *c != 0; ++c)
+        wide.push_back ((wchar_t) (unsigned char) *c);
+    const wchar_t* v = _wgetenv (wide.c_str());
+    return v != nullptr ? utf8 (std::filesystem::path (v)) : std::string();
+}
+
+std::filesystem::path home()
+{
+    if (auto f = knownFolder (FOLDERID_Profile); ! f.empty())
+        return f;
+    return u8path (env ("USERPROFILE"));
+}
+
+std::filesystem::path userDataFolder()
+{
+    if (auto f = knownFolder (FOLDERID_RoamingAppData); ! f.empty())
+        return f / "NY" / "Jung";
+    return home() / "AppData" / "Roaming" / "NY" / "Jung";
+}
+
+std::filesystem::path sharedDataFolder()
+{
+    if (auto f = knownFolder (FOLDERID_ProgramData); ! f.empty())
+        return f / "NY" / "Jung";
+    return std::filesystem::path (L"C:\\ProgramData\\NY\\Jung");
+}
+
+std::filesystem::path musicFolder()
+{
+    if (auto f = knownFolder (FOLDERID_Music); ! f.empty())
+        return f;
+    return home() / "Music";
+}
+
+std::filesystem::path desktopFolder()
+{
+    if (auto f = knownFolder (FOLDERID_Desktop); ! f.empty())
+        return f;
+    return home() / "Desktop";
+}
+#else
+std::string env (const char* name)
+{
+    const char* v = std::getenv (name);
+    return v != nullptr ? std::string (v) : std::string();
+}
+
+std::filesystem::path home() { return std::filesystem::path (env ("HOME")); }
+std::filesystem::path userDataFolder() { return home() / "Library/Application Support/NY/Jung"; }
+std::filesystem::path sharedDataFolder() { return "/Library/Application Support/NY/Jung"; }
+std::filesystem::path musicFolder() { return home() / "Music"; }
+std::filesystem::path desktopFolder() { return home() / "Desktop"; }
+#endif
+
 bool readText (const std::filesystem::path& file, std::string& out)
 {
     std::ifstream in (file, std::ios::binary);
@@ -122,7 +200,7 @@ bool readBytes (const std::filesystem::path& file, std::vector<std::uint8_t>& ou
 bool writeBytes (const std::filesystem::path& file, const void* data, size_t size)
 {
     std::error_code ec;
-    const auto temp = file.parent_path() / ("." + file.filename().string() + ".tmp");
+    const auto temp = file.parent_path() / (u8path ("." + utf8 (file.filename()) + ".tmp"));
     {
         std::ofstream out (temp, std::ios::binary | std::ios::trunc);
         if (! out)
@@ -182,7 +260,7 @@ std::vector<std::filesystem::path> filesIn (const std::filesystem::path& folder,
         std::error_code ec2;
         if (! e.is_regular_file (ec2))
             return;
-        const auto name = e.path().filename().string();
+        const auto name = utf8 (e.path().filename());
         for (const auto& pat : patterns)
             if (matchesPattern (name, pat))
             {
@@ -195,7 +273,7 @@ std::vector<std::filesystem::path> filesIn (const std::filesystem::path& folder,
         for (auto it = std::filesystem::recursive_directory_iterator (folder, std::filesystem::directory_options::skip_permission_denied, ec);
              ! ec && it != std::filesystem::recursive_directory_iterator(); it.increment (ec))
         {
-            if (it->is_directory() && it->path().filename().string().starts_with ("."))
+            if (it->is_directory() && utf8 (it->path().filename()).starts_with ("."))
             {
                 it.disable_recursion_pending();   // hidden folders (".import-..." while an import runs)
                 continue;

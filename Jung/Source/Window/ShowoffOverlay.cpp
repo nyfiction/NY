@@ -89,7 +89,11 @@ namespace showoffdraw
 kit::Font helvetica (float height, bool bold)
 {
     kit::Font f;
+#if defined (_WIN32)
+    f.family = "Arial";
+#else
     f.family = "Helvetica Neue";
+#endif
     f.pointSize = height / 1.19f;
     f.style = bold ? eacp::UI::FontStyle::Bold : eacp::UI::FontStyle::Regular;
     return f;

@@ -29,6 +29,25 @@
 #include <type_traits>
 #include <vector>
 
+#if defined (_WIN32)
+ #include <cstdlib>
+ #include <filesystem>
+// POSIX setenv on Windows (1.3.0): the tests set Jung's folders this way; values are UTF-8 text or paths, set in the wide
+// environment that Jung reads (jung::platform::env).
+inline int setenv (const char* name, const wchar_t* value, int)
+{
+    std::wstring n;
+    for (const char* c = name; *c != 0; ++c) n.push_back ((wchar_t) (unsigned char) *c);
+    return _wputenv_s (n.c_str(), value);
+}
+inline int setenv (const char* name, const char* value, int overwrite)
+{
+    const std::string v (value);
+    const auto w = std::filesystem::path (std::u8string (reinterpret_cast<const char8_t*> (v.data()), v.size())).wstring();
+    return setenv (name, w.c_str(), overwrite);
+}
+#endif
+
 namespace jungtest
 {
 class Suite

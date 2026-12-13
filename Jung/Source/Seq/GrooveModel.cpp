@@ -479,7 +479,7 @@ void GrooveModel::removeBassNote (int pattern, int layer, int step)
 //==============================================================================
 std::filesystem::path userGrooveFolder()
 {
-    return platform::folderFromEnv ("JUNG_USER_GROOVE_DIR", platform::home() / "Library/Application Support/NY/Jung/User Grooves");
+    return platform::folderFromEnv ("JUNG_USER_GROOVE_DIR", platform::userDataFolder() / "User Grooves");
 }
 
 std::vector<UserGroove> listUserGrooves()
@@ -504,7 +504,7 @@ std::filesystem::path saveUserGroove (GrooveModel& model, std::string& error)
     std::filesystem::create_directories (folder, ec);
     if (! std::filesystem::is_directory (folder))
     {
-        error = "can't create " + folder.string();
+        error = "can't create " + jung::platform::utf8 (folder);
         return {};
     }
     auto base = text::trim (text::keepOnly (text::lower (model.name), "abcdefghijklmnopqrstuvwxyz0123456789 -"));
@@ -512,17 +512,17 @@ std::filesystem::path saveUserGroove (GrooveModel& model, std::string& error)
     if (base.empty())
         base = "groove";
     std::string id = "user-" + base;
-    for (int n = 2; std::filesystem::exists (folder / (id + ".json")) || findFactoryGroove (id) != nullptr; ++n)
+    for (int n = 2; std::filesystem::exists (folder / jung::platform::u8path (id + ".json")) || findFactoryGroove (id) != nullptr; ++n)
         id = "user-" + base + "-" + std::to_string (n);
 
     const auto previous = model.id;
     model.id = id;
-    const auto file = folder / (id + ".json");
+    const auto file = folder / jung::platform::u8path (id + ".json");
     std::string writeError;
     if (! samplecore::writeText (file, model.toJson(), writeError))
     {
         model.id = previous;
-        error = "can't write " + file.string();
+        error = "can't write " + jung::platform::utf8 (file);
         return {};
     }
     return file;

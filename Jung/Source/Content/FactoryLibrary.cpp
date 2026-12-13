@@ -41,7 +41,7 @@ std::vector<std::filesystem::path> filesMatching (const std::filesystem::path& d
     std::vector<std::filesystem::path> out;
     std::error_code ec;
     for (std::filesystem::directory_iterator it (dir, ec), end; ! ec && it != end; it.increment (ec))
-        if (it->is_regular_file() && platform::matchesPattern (it->path().filename().string(), pattern))
+        if (it->is_regular_file() && platform::matchesPattern (jung::platform::utf8 (it->path().filename()), pattern))
             out.push_back (it->path());
     return out;
 }
@@ -1126,7 +1126,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
         const auto ac = acousticKit (importDir);
         const auto pu = pushyKit (importDir);
         if (! ac.ok || ! pu.ok)
-            log << "(some imported samples are missing: " << importDir.string() << ") ";
+            log << "(some imported samples are missing: " << jung::platform::utf8 (importDir) << ") ";
         if (ac.ok)
         {
             const char* types[] { "Kick", "Snare", "Snare Ghost", "Hihat Closed", "Hihat Open", "Ride", "Tom", "Rimshot" };
@@ -1390,10 +1390,10 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
             std::vector<ZoneSource> takes;
             for (const auto& f : filesMatching (importDir, std::string (prefix) + " *(source).wav"))
             {
-                const auto words = text::split (f.stem().string(), ' ');
+                const auto words = text::split (jung::platform::utf8 (f.stem()), ' ');
                 if ((int) words.size() != prefixWords + 4 || midiOf (words[(size_t) prefixWords]) < 0)
                     continue;
-                takes.push_back ({ f.filename().string(), midiOf (words[(size_t) prefixWords]), words[(size_t) prefixWords + 1] == "Long" ? 1 : 0 });
+                takes.push_back ({ jung::platform::utf8 (f.filename()), midiOf (words[(size_t) prefixWords]), words[(size_t) prefixWords + 1] == "Long" ? 1 : 0 });
             }
             std::sort (takes.begin(), takes.end(), [] (const ZoneSource& x, const ZoneSource& y)
                        { return std::tie (x.midi, x.articulation, x.file) < std::tie (y.midi, y.articulation, y.file); });
@@ -1432,12 +1432,12 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
             };
             for (const auto& f : filesMatching (importDir, "Bass Fretless Flats Multi *(source).wav"))
             {
-                const auto words = text::split (f.stem().string(), ' ');
+                const auto words = text::split (jung::platform::utf8 (f.stem()), ' ');
                 // Bass Fretless Flats Multi <note> <Short|Long|Vibrato> <take> (source)   (0.91.0: "Flats")
                 if (words.size() != 8 || midiOf (words[4]) < 0)
                     continue;
                 const int kind = words[5] == "Vibrato" ? 2 : words[5] == "Long" ? 1 : 0;
-                fretlessTakes.push_back ({ f.filename().string(), midiOf (words[4]), kind });
+                fretlessTakes.push_back ({ jung::platform::utf8 (f.filename()), midiOf (words[4]), kind });
             }
         }
         // the takes of one sample: short = 0, `heldKind` = 1, the other long kind = 1 only for a note without `heldKind`

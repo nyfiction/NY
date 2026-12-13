@@ -1,8 +1,11 @@
 #include "SampleManager.h"
 #include "../Engine/ZoneKinds.h"
+#include "../Text.h"
 #include <SampleCore/Audio.h>
 #include <chrono>
-#include <pthread.h>
+#if defined (__APPLE__)
+ #include <pthread.h>
+#endif
 
 namespace jung
 {
@@ -33,7 +36,9 @@ SampleManager::~SampleManager()
 
 void SampleManager::loaderLoop()
 {
+#if defined (__APPLE__)
     pthread_setname_np ("Jung sample loader");
+#endif
     for (;;)
     {
         std::function<void()> job;
@@ -63,7 +68,7 @@ std::string SampleManager::getError (int voice) const
 
 std::unique_ptr<SampleData> SampleManager::load (const SampleInfo& info, std::string& error)
 {
-    const auto fileName = info.file.filename().string();
+    const auto fileName = jung::platform::utf8 (info.file.filename());
     samplecore::Audio audio;
     std::string readError;
     if (! samplecore::loadAudio (info.file, audio, readError))

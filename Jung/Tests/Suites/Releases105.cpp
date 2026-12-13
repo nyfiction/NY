@@ -404,7 +404,10 @@ struct Release108Suite final : Suite
                         same (p.getVoice (v, suffix), p.getVoice (7, suffix), std::string (kid) + " " + suffix);
                 same (outputOf (p, 7), 0, "the kick stem on 1");
                 same (outputOf (p, 1), 1, "the snare stem on 2");
-                same (outputOf (p, 2), std::string (kid) == "og-amen" ? 3 : 2, "the cymbal stem on 3 (the Amen's ride on 4)");
+                // the Amen's ride stem goes to Out 4 (a ride); without the Jungle OG pack (never on the GitHub machines) voice 3
+                // plays the fallback, Jung's own hats stem, which goes to Out 3 like the other kits' hats
+                const bool amenRide = jung::text::endsWith (p.engine.getSamples().getSampleId (2), " OG Ride");
+                same (outputOf (p, 2), amenRide ? 3 : 2, "the cymbal stem on 3 (the Amen's ride on 4)");
             }
         }
 

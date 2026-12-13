@@ -95,6 +95,10 @@ std::vector<Preset> make()
                                             .drive (Console, 15).limiter (3).level (-4));
     preset ("Vocal - Quick", C::vocal, "Quick mode (Voice): three faders, a high-pass",
             Recipe {}.hpf (90).quick (0, 6));
+    // 0.9.2 (the owner's request): fitted to a reference strip's forward vocal preset on a lead vocal, checked on a
+    // voice mix and a tenor (tone 0.2-0.8 dB, dynamics 0.4-1.5 dB from it)
+    preset ("Vocal - Light & Present", C::vocal, "lows cut away, low-mids eased, firm levelling: a vocal that sits forward",
+            Recipe {}.hpf (26.4).low (-9.2f, 104, false, 0.44f).lowMid (-2.4f, 679, 0.74f).highMid (0.0f, 3000, 1.50f).high (0.0f, 8000, false, 0.71f).set ("EQ/Q style", 1).comp (-26.0f, 4.70f, 30, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Compressor/Makeup", 1.3f).set ("Input/Trim", 0.1f).level (12.0f));
 
     // ---- Guitars: high-pass 80-100 Hz, tubby 200-300 Hz down, bite 1.5-3 kHz; clean ones compressed 2-4 dB with a
     //      slower attack, distorted ones hardly at all (they are compressed already)
@@ -224,6 +228,8 @@ std::vector<Preset> makeLite()
             Recipe {}.hpf (100).lowMid (-2, 350).highMid (2, 3500).quick (0, 9, -50, 0.5f));
     preset ("Voice - Harmonies", C::vocal, "thinned low-mids, air, heavy levelling to sit behind a lead",
             Recipe {}.hpf (140).lowMid (-4, 300).high (2, 10000).quick (0, 12));
+    preset ("Voice - Light & Present", C::vocal, "lows cut away, low-mids eased, firm levelling: a vocal that sits forward",
+            Recipe {}.hpf (26.4).low (-9.2f, 104, false, 0.44f).lowMid (-2.4f, 679, 0.74f).set ("EQ/Q style", 1).drive (Iron, 25).set ("Routing/Order", 1).quick (0, 9, -80, 2));
 
     preset ("Guitars - Electric Glassy", C::guitar, "tubby lows out, a little bite and sparkle",
             Recipe {}.hpf (90).lowMid (-2, 280).highMid (1.5f, 2500).high (1.5f, 10000).quick (1, 6, -80, -4));

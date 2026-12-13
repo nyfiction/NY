@@ -194,6 +194,10 @@ set(CHOP_GUI_SOURCES
     Source/Gui/WriteSheet.cpp
     Source/Gui/RecordPanel.cpp
     Source/Gui/MainView.cpp)
+set(CHOP_STANDALONE_ARGS)
+if(APPLE)
+    set(CHOP_STANDALONE_ARGS STANDALONE_SOURCES Source/Shell/App.mm)   # the Mac app's own main, menus, snapshot modes
+endif()
 makeasound_add_plugin(Chop
     FORMATS ${CHOP_FORMATS}
     OUTPUT_NAME "Chop"
@@ -202,7 +206,7 @@ makeasound_add_plugin(Chop
     VERSION ${PROJECT_VERSION}
     NO_INSTALL
     SOURCES Source/Shell/ChopPlugin.cpp ${CHOP_GUI_SOURCES} ${SC_CORE_SOURCES}
-    STANDALONE_SOURCES Source/Shell/App.mm)
+    ${CHOP_STANDALONE_ARGS})
 target_compile_definitions(Chop PRIVATE CHOP_VERSION="${PROJECT_VERSION}" CHOP_PLUGIN_NAME="Chop" CHOP_PLUGIN_CODE="Scut")
 target_include_directories(Chop PRIVATE "${PERKEY_DIR}/include")
 target_link_libraries(Chop PRIVATE SampleCore::Core SampleCore::Flac SamplePlay::SamplePlay AudioInputsMS::AudioInputs

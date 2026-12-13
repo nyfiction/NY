@@ -706,6 +706,9 @@ std::map<std::string, std::string> Engine::state() const
     s["version"] = CHOP_VERSION;
     s["document"] = ! doc.file.empty() ? doc.file.string() : pendingDocument;
     s["preset"] = currentPreset;   // 0.35.0: the song reopens with this preset
+    if (const int asked = programAsked.load(); asked >= 0)   // 2.20.0: one a host picked, still loading
+        if (const auto list = presetList(); asked < (int) list.size() && ! list[(size_t) asked].empty())
+            s["preset"] = list[(size_t) asked];
     {   // 2.6.0: each instrument's Reverb amount (the current one's is fxReverb's)
         auto r = reverbFor;
         r[(size_t) instrumentChoice()] = param (params::fxReverb);
@@ -718,6 +721,7 @@ std::map<std::string, std::string> Engine::state() const
 
 void Engine::restore (const std::map<std::string, std::string>& s)
 {
+    programAsked = -1;   // 2.20.0: the song's preset, not one a host asked for before it
     for (int p = 0; p < params::count; ++p)
         if (const auto it = s.find (params::info ((params::Id) p).id); it != s.end())
             set ((params::Id) p, (float) std::atof (it->second.c_str()));
@@ -786,6 +790,8 @@ int Engine::numPrograms() const
 
 int Engine::currentProgram() const
 {
+    if (const int asked = programAsked.load(); asked >= 0)
+        return asked;
     std::lock_guard<std::mutex> l (presetLock);
     const auto it = std::find (presetNames.begin(), presetNames.end(), currentPreset);
     return it == presetNames.end() ? 0 : (int) (it - presetNames.begin());
@@ -806,9 +812,18 @@ void Engine::setCurrentProgram (int i)
         return;
     const auto name = list[(size_t) i];
     if (host.onMessageThread())
+    {
+        programAsked = -1;
         loadPreset (name);
-    else
-        host.post ([this, name, token = alive] { if (*token) loadPreset (name); });
+        return;
+    }
+    programAsked = i;
+    host.post ([this, i, name, token = alive]
+    {
+        int expected = i;
+        if (*token && programAsked.compare_exchange_strong (expected, -1))   // (not if a song's state came since)
+            loadPreset (name);
+    });
 }
 
 bool Engine::savePreset (const std::string& name, const WriteResult& written, std::string& error)

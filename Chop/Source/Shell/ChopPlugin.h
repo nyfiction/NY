@@ -96,6 +96,8 @@ public:
 
 protected:
     bool loadLegacy (const MS::ForeignState&) override;   // a song saved by Chop 0.16.0-1.2.0
+    // 2.20.0: the engine's preset into the state first (a VST3 host's program pick, read back and saved at once)
+    std::string saveState (MS::StateContext context) override { publishSong(); return StatePlugin::saveState (context); }
 
 private:
     // Engine::Host (param / setParam: above)

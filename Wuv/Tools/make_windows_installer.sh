@@ -16,7 +16,9 @@ ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 WORK="$(mktemp -d)"
 FOLDER="$WORK/Wuv $VERSION"
 mkdir -p "$FOLDER" "$OUT"
-"$ISCC" /Q "/DVersion=$VERSION" "/DX64Dir=$X64" "/DArm64Dir=$ARM" "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/wuv.iss")"
+# (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DX64Dir=$X64" "/DArm64Dir=$ARM" "/DOutDir=$(cygpath -w "$FOLDER")" \
+    "$(cygpath -w "$ROOT/Tools/wuv.iss")"
 [[ -f "$FOLDER/Wuv $VERSION Setup.exe" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
 cp "$GUIDE" "$FOLDER/Wuv - Getting Started.pdf"
 cp "$ROOT/Resources/Licences.txt" "$FOLDER/Licences.txt"

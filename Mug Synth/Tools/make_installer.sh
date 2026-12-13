@@ -7,7 +7,8 @@
 #         The output folder defaults to DEV/INSTALLERS (next to the project) when it exists,
 #         otherwise to the project's dist/ folder. A given folder must already exist.
 #         Once the new zip is built and checked, every previous MugSynth-*.zip (in the output
-#         folder, and in DEV/Misc/Older installers) goes to the Trash (user's rule, 2026-12-10);
+#         folder, its Windows/ sub-folder and DEV/Misc/Older installers) goes to the Trash (user's
+#         rule, 2026-12-10); this version's Windows zip is kept, in <output-folder>/Windows;
 #         MUG_TRASH_DIR overrides the Trash folder for one run (tests).
 #
 # How it works:
@@ -219,17 +220,29 @@ ZIP_LIST="$(unzip -l "$DIST/$ZIP_NAME")"
 # DEV/Misc/Older installers): every earlier MugSynth-*.zip in the output folder and in that old
 # folder goes to the Trash (recoverable until the Trash is emptied). This runs only after the new
 # zip exists and contains the guide and licences, so there is always a working installer.
+# Windows installers live in <output folder>/Windows (the owner's rule, 2026-12-13: every non-macOS
+# installer in INSTALLERS/<OS name>): this version's Windows zip, if found at the top, moves there;
+# older Windows zips there go to the Trash too.
 # Other plug-ins' installers in the shared folders (e.g. Jung-*.zip) are never touched.
-OLD_ZIPS=("$DIST"/MugSynth-*.zip)
-[[ -n "$OLDER" ]] && OLD_ZIPS+=("$OLDER"/MugSynth-*.zip)
-for old in "${OLD_ZIPS[@]}"; do
-    [[ -e "$old" && "$old" != "$DIST/$ZIP_NAME" ]] || continue
-    [[ "$(basename "$old")" == "MugSynth-$VERSION-"* ]] && continue   # this version's Windows zip (1.4.8) stays beside it
-    name="$(basename "$old")"
+WIN_DIST="$DIST/Windows"
+to_trash() {
+    local name dest
+    name="$(basename "$1")"
     dest="$TRASH/$name"
     [[ -e "$dest" ]] && dest="$TRASH/${name%.zip} $(date +%H.%M.%S).zip"
-    mv "$old" "$dest"
+    mv "$1" "$dest"
     echo "Moved $name to the Trash"
+}
+if [[ -e "$DIST/MugSynth-$VERSION-Windows.zip" ]]; then
+    mkdir -p "$WIN_DIST"
+    mv -f "$DIST/MugSynth-$VERSION-Windows.zip" "$WIN_DIST/"
+    echo "Moved MugSynth-$VERSION-Windows.zip to $WIN_DIST"
+fi
+OLD_ZIPS=("$DIST"/MugSynth-*.zip "$WIN_DIST"/MugSynth-*.zip)
+[[ -n "$OLDER" ]] && OLD_ZIPS+=("$OLDER"/MugSynth-*.zip)
+for old in "${OLD_ZIPS[@]}"; do
+    [[ -e "$old" && "$old" != "$DIST/$ZIP_NAME" && "$old" != "$WIN_DIST/MugSynth-$VERSION-Windows.zip" ]] || continue
+    to_trash "$old"
 done
 
 # The staging folder (copies of the plugin and packages, ~9 MB) is only needed while building.

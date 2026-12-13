@@ -8,6 +8,7 @@
 //   check::runAll (only)              every group (or the one named), prints and returns the failures
 
 #pragma once
+#include <exception>
 
 #include <cmath>
 #include <functional>
@@ -85,7 +86,14 @@ inline int runAll (const std::string& only = {})
         {
             std::cout << g.name << std::endl;
             current() = g.name;
-            g.body();
+            try
+            {
+                g.body();
+            }
+            catch (const std::exception& e)   // (2.20.0: a group that throws fails, and the rest still run)
+            {
+                that (false, std::string ("threw: ") + e.what());
+            }
         }
     return failures();
 }

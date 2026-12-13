@@ -147,6 +147,11 @@ public:
     std::map<std::string, float> targetsOf (const std::vector<std::pair<std::string, float>>& values) const;
     std::map<std::string, float> targetsOfFactory (int index) const;
     void noteProgram (int index) { program = index; }   // the panel chose a factory preset (-1: a user preset)
+    // A state the host restores (a song, undo, a VST3 host's state round trip) brings back the factory preset its
+    // values equal, as the program (0.11.0; the VST3 validator checks the program parameter survives a restore)
+    void loadState (std::string_view data, StateContext context) override;
+    void loadParameters (std::string_view data, StateContext context) override;
+    int matchingProgram();   // the first factory preset the parameters equal now, else -1
     static bool inPresets (std::string_view path) { return ! path.starts_with ("Panel/") && path != "Bypass"; }
 
     Strip& strip() { return sound; }   // (tests, and later the panel's meters)

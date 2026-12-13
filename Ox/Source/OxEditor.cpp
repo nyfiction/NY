@@ -37,6 +37,16 @@ constexpr float titleH = 24, pad = 8, gap = 8, cheekW = 22, margin = 10, headerH
 constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
 constexpr float twoPi = 6.28318531f;
 
+// where a deleted user preset goes (0.11.0: Windows too)
+#if defined (_WIN32)
+constexpr const char* trashName = "Recycle Bin";
+#else
+constexpr const char* trashName = "Trash";
+#endif
+
+// a file's name as UTF-8 text (0.11.0: on Windows a plain string() would use the ANSI code page)
+std::string utf8Name (const std::filesystem::path& p) { const auto u = p.stem().u8string(); return std::string (u.begin(), u.end()); }
+
 namespace colour
 {
     const Color panel = Color::fromARGB (0xff151413);
@@ -899,7 +909,7 @@ struct OxEditor::Page final : ui::ComponentHost
             g.setLetterSpacing (0.0f);
             g.setColour (colour::dimCream); g.setFont (uiFont (9.0f));
             const bool replaces = page.userPresets.exists (field.getText());
-            g.drawText (replaces ? "A preset of this name exists: saving replaces it." : "Kept in ~/Library/Audio/Presets/NY/Ox.",
+            g.drawText (replaces ? "A preset of this name exists: saving replaces it." : "Kept in " + UserPresets::folderText() + ".",
                         { box.x + 20, box.y + 74, box.w - 40, 14 }, ui::Justification::Left);
             const bool ok = ! UserPresets::cleanName (field.getText()).empty();
             for (const auto& [r, label, lit] : { std::tuple { yes, "SAVE", ok }, std::tuple { no, "CANCEL", false } })
@@ -940,7 +950,7 @@ struct OxEditor::Page final : ui::ComponentHost
             g.setLetterSpacing (0.0f);
             g.setColour (colour::cream); g.setFont (uiFont (10.0f));
             const std::string name = user >= 0 && user < (int) page.userList.size() ? page.userList[(size_t) user].name : "";
-            g.drawText ("\"" + name + "\" goes to the Trash (you can take it back from there).", { box.x + 20, box.y + 40, box.w - 40, 16 }, ui::Justification::Left);
+            g.drawText ("\"" + name + "\" goes to the " + std::string (trashName) + " (you can take it back from there).", { box.x + 20, box.y + 40, box.w - 40, 16 }, ui::Justification::Left);
             for (const auto& [r, label, lit] : { std::tuple { yes, "MOVE TO TRASH", true }, std::tuple { no, "CANCEL", false } })
             {
                 g.setColour (lit ? colour::amber : colour::ink); g.fillRoundedRect (r, 4);
@@ -1540,7 +1550,7 @@ struct OxEditor::Page final : ui::ComponentHost
     void openSavePrompt()
     {
         browser.setVisible (false);
-        savePrompt.open (chosenUser.empty() ? std::string() : chosenUser.stem().string());
+        savePrompt.open (chosenUser.empty() ? std::string() : utf8Name (chosenUser));
         presetBar.repaint();
     }
     void saveUserPreset (const std::string& name)
@@ -1586,7 +1596,7 @@ struct OxEditor::Page final : ui::ComponentHost
             for (int i = 0; i < (int) plugin.presetList().size(); ++i)
                 if (matches (plugin.targetsOfFactory (i))) { chosenFactory = i; chosenTargets = plugin.targetsOfFactory (i); break; }
         std::string category, title = "Custom settings";
-        if (! chosenUser.empty()) { category = "USER"; title = chosenUser.stem().string(); }
+        if (! chosenUser.empty()) { category = "USER"; title = utf8Name (chosenUser); }
         else if (chosenFactory >= 0)
         {
             const auto& pr = plugin.presetList()[(size_t) chosenFactory];
@@ -2022,7 +2032,7 @@ bool OxEditor::saveUserPreset (const std::string& name, const std::string& folde
     auto& p = ensurePage();
     p.userPresets = ox::UserPresets (folder);
     p.saveUserPreset (name);
-    return ! p.chosenUser.empty() && p.chosenUser.stem().string() == ox::UserPresets::cleanName (name);
+    return ! p.chosenUser.empty() && utf8Name (p.chosenUser) == ox::UserPresets::cleanName (name);
 }
 void OxEditor::useUserPresetFolder (const std::string& folder)
 {

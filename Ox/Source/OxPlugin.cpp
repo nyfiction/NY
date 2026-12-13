@@ -1,6 +1,7 @@
 #include "OxPlugin.h"
 #include "OxEditor.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <map>
 
@@ -249,6 +250,38 @@ void OxPlugin::setCurrentProgram (int index)
         if (auto it = targets.find (std::string (id)); it != targets.end()) p.setValue (it->second);
     });
     program = index;
+}
+
+int OxPlugin::matchingProgram()
+{
+    std::map<std::string, Parameter*> byId;
+    params.forEach ([&byId] (Parameter& p, std::string_view id, std::string_view, bool, bool, auto) { byId[std::string (id)] = &p; });
+    for (int i = 0; i < (int) presetList().size(); ++i)
+    {
+        const auto targets = targetsOfFactory (i);
+        bool same = ! targets.empty();
+        for (const auto& [id, target] : targets)
+        {
+            auto it = byId.find (id);
+            if (it == byId.end()) continue;
+            const float span = std::max (1.0e-6f, it->second->maxValue() - it->second->minValue());
+            if (std::abs (it->second->getValue() - target) > 1.0e-4f * span) { same = false; break; }
+        }
+        if (same) return i;
+    }
+    return -1;
+}
+
+void OxPlugin::loadState (std::string_view data, StateContext context)
+{
+    StatePlugin::loadState (data, context);
+    program = matchingProgram();
+}
+
+void OxPlugin::loadParameters (std::string_view data, StateContext context)
+{
+    StatePlugin::loadParameters (data, context);
+    program = matchingProgram();
 }
 
 bool OxPlugin::takeLatencyChanged() noexcept

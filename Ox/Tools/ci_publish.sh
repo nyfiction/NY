@@ -10,7 +10,7 @@
 #
 # What it does:
 #   - creates (or updates) release v<version> on ox-releases with Ox-<version>-macOS-AppleSilicon.zip (one installer
-#     for both plug-ins since 0.10.1), as Latest (an existing release gets its zip and notes replaced, never a
+#     for both plug-ins since 0.10.1) and (0.11.0) Ox-<version>-Windows.zip, as Latest (an existing release gets its zip and notes replaced, never a
 #     duplicate; older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
 #     refused if they contain a path, an e-mail address or a recording / project file name;
@@ -35,20 +35,26 @@ VERSION="$(sed -n 's/^project(Ox VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.t
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no OX_RELEASES_TOKEN secret (see .github/workflows/ox.yml)" >&2; exit 1; }
 
 ZIP="$(find "$ART" -name "Ox-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+WIN_ZIP="$(find "$ART" -name "Ox-$VERSION-Windows.zip" | head -1)"   # (0.11.0: the VST3s for Windows)
 SHOT="$(find "$ART" -name screenshot.png | head -1)"
-[[ -n "$ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$ZIP" ]] || { say "error: no macOS installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$WIN_ZIP" ]] || { say "error: no Windows installer zip for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { say "error: no screenshot.png (Ox and OxLite side by side) in $ART" >&2; exit 1; }
 
 # Release notes, for users. Refuse anything that looks like a path, an address or a recording.
 NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { say "error: no release notes: Ox/docs/release-notes/$VERSION.md" >&2; exit 1; }
 NOTES="$(cat "$NOTES_FILE")"
-NOTES+=$'\n\n'"Requires macOS 12 or later on a Mac with Apple Silicon. Download the zip below, open it and"
-NOTES+=" double-click the installer (it installs both Ox and OxLite; Customize lets you pick one); the first time, approve it in System Settings > Privacy & Security >"
-NOTES+=" Open Anyway (the zip's READ ME FIRST explains each step)."
-NOTES+=$'\n\n'"Ox and OxLite were created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir,"
+NOTES+=$'\n\n'"**Mac (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the macOS zip below, open it"
+NOTES+=" and double-click the installer (it installs both Ox and OxLite; Customize lets you pick one); the first time,"
+NOTES+=" approve it in System Settings > Privacy & Security > Open Anyway (the zip's READ ME FIRST explains each step)."
+NOTES+=$'\n\n'"**Windows (VST3):** requires Windows 10 or 11 (64-bit, Intel / AMD or Arm) and a music app that loads VST3"
+NOTES+=" effects. Download the Windows zip below, open it and run the installer (both plug-ins; its Select Components page"
+NOTES+=" lets you pick one); if Windows SmartScreen stops it, click More info > Run anyway."
+NOTES+=$'\n\n'"Ox and OxLite were created by Nir Yaniv. They are built with MakeASound, the audio plug-in library by Eyal Amir,"
 NOTES+=" and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's AudioUnitSDK"
-NOTES+=" (Apache License 2.0); and NY's own EffectsCore and MeterViews. The zip's Licenses.txt holds their licences."
+NOTES+=" (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore and MeterViews. Each zip's"
+NOTES+=" Licenses.txt holds their licences. VST is a trademark of Steinberg Media Technologies GmbH."
 NOTES+=$'\n\n'"Source code: https://github.com/$SOURCE_REPO (MIT licence)."
 if grep -Eqi '(/Users/|~/|My Drive|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|\.(wav|aif|aiff|mid|logicx)\b)' <<<"$NOTES"; then
     say "error: the release notes contain a path, an address or a file name; fix $NOTES_FILE" >&2
@@ -107,7 +113,7 @@ cat > "$README_FILE" <<EOF
 
 ![Ox and OxLite](screenshot.png)
 
-**Ox** is a channel strip for the Mac: an Audio Unit effect with filters, a gate, a four-band equaliser with a live
+**Ox** is a channel strip for the Mac (Audio Unit) and Windows (VST3): an effect with filters, a gate, a four-band equaliser with a live
 spectrum, a compressor, drive, a limiter and the output, all with live displays. Its three-fader QUICK mode sets the
 gate, compressor and limiter for voice, guitars, bass or drums in one move, and over 40 factory presets cover vocals,
 instruments, drums, the mix bus and mastering.
@@ -115,19 +121,18 @@ instruments, drums, the mix bus and mastering.
 **OxLite** has all of Ox's sound behind just the QUICK panel: pick the source, set GATE, COMP and GAIN, and watch the
 meters, the spectrum and the gate, compressor and loudness displays. Presets saved in one open in the other.
 
-## Requirements
-
-- macOS 12 or later
-- A Mac with Apple Silicon (M1 or later)
-- A music app that loads Audio Unit effect plug-ins
-
 ## Download
 
-**[Download the latest version](https://github.com/$REPO/releases/latest)**: one zip with one installer for both
-plug-ins (its Customize button lets you install just one), a READ ME FIRST, a Getting Started guide for each and the
-licences of the libraries they use.
+**[Download the latest version](https://github.com/$REPO/releases/latest)**: one zip for the Mac and one for Windows.
+Each holds one installer for both plug-ins (it lets you install just one), a READ ME FIRST, a Getting Started guide for
+each and the licences of the libraries they use.
 
-## Installing the first time ("Open Anyway")
+## Mac (Audio Unit)
+
+**Requirements**: macOS 12 or later, a Mac with Apple Silicon (M1 or later), and a music app that loads Audio Unit
+effect plug-ins. Download \`Ox-<version>-macOS-AppleSilicon.zip\`.
+
+### Installing the first time ("Open Anyway")
 
 The installer isn't signed with a paid Apple developer certificate, so macOS stops it the first time:
 
@@ -141,6 +146,16 @@ The installer isn't signed with a paid Apple developer certificate, so macOS sto
 
 Then load **Ox** or **OxLite** as an Audio Unit effect; they are listed under **NY**.
 
+## Windows (VST3)
+
+**Requirements**: Windows 10 or 11, 64-bit (Intel / AMD, or Arm), and a music app that loads VST3 effect plug-ins.
+Download \`Ox-<version>-Windows.zip\`; one installer covers both kinds of PC.
+
+The installer isn't signed with a paid certificate, so Windows SmartScreen may stop it the first time: click
+**More info**, then **Run anyway**. It installs both plug-ins into C:\\Program Files\\Common Files\\VST3 (choose
+"Choose" on its Select Components page to install just one). If your music app was open, close it and open it again,
+then insert **Ox** or **OxLite** as an effect; they are listed under **NY**.
+
 ## Source code
 
 Ox and OxLite are open source (MIT licence): their code is in https://github.com/$SOURCE_REPO, with the libraries
@@ -150,8 +165,9 @@ they share with the other NY audio apps.
 
 Ox and OxLite were created by **Nir Yaniv**. They are built with **MakeASound**, the audio plug-in library by
 **Eyal Amir**, and his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD and
-ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); and NY's own EffectsCore (every sound) and
-MeterViews (the live displays) libraries. Their licence texts are in the zip's Licenses.txt.
+ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own
+EffectsCore (every sound) and MeterViews (the live displays) libraries. Their licence texts are in each zip's
+Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
 EOF
 put_file README.md "$README_FILE" "README: Ox $VERSION" >/dev/null
 rm -f "$README_FILE"
@@ -162,14 +178,14 @@ $NOTES"
 REL="v$VERSION"
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    say "dry run: would publish $REL with ${ZIP##*/}"; exit 0
+    say "dry run: would publish $REL with ${ZIP##*/} and ${WIN_ZIP##*/}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "$ZIP" -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "$ZIP" "$WIN_ZIP" -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --notes "$BODY" --latest >/dev/null
     say "updated $REL"
 else
-    gh release create "$REL" "$ZIP" -R "$REPO" --title "Ox and OxLite $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "$ZIP" "$WIN_ZIP" -R "$REPO" --title "Ox and OxLite $VERSION" --notes "$BODY" --latest >/dev/null
     say "created $REL"
 fi
 say "https://github.com/$REPO/releases/tag/$REL"

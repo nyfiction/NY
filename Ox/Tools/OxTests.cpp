@@ -361,7 +361,7 @@ int main()
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         std::filesystem::create_directories (dir);
         std::ofstream (dir / "panel.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
-        std::printf ("panel: %s (%zu bytes)\n", (dir / "panel.png").c_str(), png.size());
+        std::printf ("panel: %s (%zu bytes)\n", (dir / "panel.png").string().c_str(), png.size());   // (.string(): Windows)
     }
     // a mono track: the panel draws (one bar each for in and out; the phase dim)
     {
@@ -374,6 +374,20 @@ int main()
         CHECK (! png.empty());
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         std::ofstream (dir / "panel-mono.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    }
+    // A restored state brings back the factory preset its values equal (0.11.0: the VST3 hosts' program parameter)
+    {
+        Host h;
+        auto& p = h.plugin;
+        p.setCurrentProgram (5);
+        const auto saved = p.saveState (MakeASound::StateContext::Session);
+        p.setCurrentProgram (9);
+        CHECK (p.currentProgram() == 9);
+        p.loadState (saved, MakeASound::StateContext::Session);
+        CHECK (p.currentProgram() == 5);
+        h.set ("EQ/Low", 7.5f);   // no factory preset is that any more
+        p.loadState (p.saveState (MakeASound::StateContext::Session), MakeASound::StateContext::Session);
+        CHECK (p.currentProgram() == -1);
     }
     // LEVEL and SPEED (0.10.0): Match by default (the sound as before); Lift adds its gain at the output, or in Quick
     // to the limiter's GAIN; SPEED Normal is each mode's timing, Fast / Slow change only the attack and release

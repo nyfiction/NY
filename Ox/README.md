@@ -1,6 +1,6 @@
 # Ox and OxLite
 
-**Ox** is a channel strip: an Audio Unit effect for the Mac (Apple Silicon). Input trim and polarity, high- and
+**Ox** is a channel strip: an Audio Unit effect for the Mac (Apple Silicon) and a VST3 effect for Windows (0.11.0). Input trim and polarity, high- and
 low-pass filters, a gate, a four-band equaliser with a live before / after spectrum, a compressor, drive (tube, iron,
 tape), a limiter and the output (width, level), with the compressor before or after the equaliser. A three-fader
 QUICK mode (GATE, COMP, GAIN for voice, guitars, bass or drums) sets the gate, compressor and limiter in one move,
@@ -17,7 +17,9 @@ the four sources. Both use the same parameters, so presets saved in one open in 
 ## Building
 
 Requirements: macOS 12 or later on Apple Silicon, Xcode's command-line tools, CMake 3.22 or later, and Google Chrome
-(only to print the guides to PDF for the installers).
+(only to print the guides to PDF for the installers). The Windows VST3s are built on GitHub's Windows machines
+(`.github/workflows/ox.yml`: clang-cl, Ninja, Inno Setup for the installer, `Tools/make_windows_installer.sh`,
+`Tools/ox.iss`); `-DOX_VST3=ON` builds the VST3s on the Mac too, as a check.
 
 ```bash
 Ox/Tools/build.sh                     # configure, build both plug-ins, run the tests

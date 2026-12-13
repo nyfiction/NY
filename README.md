@@ -8,7 +8,7 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 | **Chop** ([Chop/](Chop)) | A sampler that makes its own samples: record or drop in a file, it finds and cuts every note (macOS app and Audio Unit) | [nyfiction/chop-releases](https://github.com/nyfiction/chop-releases/releases) |
 | **Mug Synth** ([Mug Synth/](Mug%20Synth)) | A stereo, dual-chain analog-style synthesizer: every note plays through a left and a right sound chain (Audio Unit for macOS) | [nyfiction/mugsynth-releases](https://github.com/nyfiction/mugsynth-releases/releases) |
 | **Jung** ([Jung/](Jung)) | A drum machine and bass player for jungle and drum & bass: hold a key and a whole groove plays, locked to the host's bar (Audio Unit for macOS) | [nyfiction/jung-releases](https://github.com/nyfiction/jung-releases/releases) |
-| **Ox** and **OxLite** ([Ox/](Ox)) | A channel strip: filters, gate, equaliser, compressor, drive and limiter with live displays and a three-fader QUICK mode; OxLite is the QUICK panel alone, with meters (Audio Units for macOS) | [nyfiction/ox-releases](https://github.com/nyfiction/ox-releases/releases) |
+| **Ox** and **OxLite** ([Ox/](Ox)) | A channel strip: filters, gate, equaliser, compressor, drive and limiter with live displays and a three-fader QUICK mode; OxLite is the QUICK panel alone, with meters (Audio Units for macOS, VST3 for Windows) | [nyfiction/ox-releases](https://github.com/nyfiction/ox-releases/releases) |
 
 ## Libraries
 

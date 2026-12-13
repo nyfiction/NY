@@ -1255,7 +1255,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setFont (uiFont (12.0f));
             drawWrapped (g, "MakeASound, the audio plug-in library by Eyal Amir, and his libraries eacp, Miro, "
                             "EADataStructures, ESIMD and ResEmbed (MIT licence).\n"
+#if defined (_WIN32)
+                            "Steinberg's VST 3 SDK (MIT licence).\n"   // the Windows VST3 (1.4.8)
+#else
                             "Apple's AudioUnitSDK (Apache License 2.0).\n"
+#endif
                             "EffectsCore and PerKeyPressure, NY's own libraries.",
                          rect (x, c.y + 158, w, 96), 15.0f);
             g.setColour (colour::dimCream);

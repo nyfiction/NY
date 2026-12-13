@@ -224,6 +224,7 @@ OLD_ZIPS=("$DIST"/MugSynth-*.zip)
 [[ -n "$OLDER" ]] && OLD_ZIPS+=("$OLDER"/MugSynth-*.zip)
 for old in "${OLD_ZIPS[@]}"; do
     [[ -e "$old" && "$old" != "$DIST/$ZIP_NAME" ]] || continue
+    [[ "$(basename "$old")" == "MugSynth-$VERSION-"* ]] && continue   # this version's Windows zip (1.4.8) stays beside it
     name="$(basename "$old")"
     dest="$TRASH/$name"
     [[ -e "$dest" ]] && dest="$TRASH/${name%.zip} $(date +%H.%M.%S).zip"

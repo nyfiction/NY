@@ -33,10 +33,20 @@ if (MUG_MODE === 'tablet')
   /* the panel at its own size (1438 x 628 points), centred; a narrower window scrolls sideways */
   #frame { width: 1438px; height: 628px; margin: 32px auto 0; box-shadow: 0 10px 40px rgba(0, 0, 0, .55); }
   #canvas { width: 1438px !important; height: 628px !important; display: block; outline: none; }
-  #help { width: 1438px; margin: 14px auto 18px; color: #7d86a3; text-align: center; line-height: 1.7; }
-  #help b { color: #e8bf5a; font-weight: 600; }
-  #help kbd { font: 12px ui-monospace, Menlo, monospace; color: #c9cede; background: #1b2238; border: 1px solid #2f3c63;
+  /* under the panel: framed like the panel's own modules (dark face, warm edge, the title on a rule) */
+  .section { box-sizing: border-box; width: 1438px; margin: 14px auto 0; padding: 10px 24px 14px; background: #1d1c1a;
+             border: 1px solid #3b3834; border-radius: 8px; color: #9d968a; text-align: center; line-height: 1.7; }
+  #links { margin-bottom: 24px; }
+  .section h2 { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; font: 700 12px -apple-system,
+                BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; letter-spacing: 1.5px; color: #ece5d3; }
+  .section h2::before, .section h2::after { content: ""; flex: 1; height: 1px; background: #3b3834; }
+  #help b { color: #f2a33a; font-weight: 600; }
+  #help kbd { font: 12px ui-monospace, Menlo, monospace; color: #ece5d3; background: #0e0e0d; border: 1px solid #3b3834;
               border-radius: 4px; padding: 0 5px; }
+  #links p { margin: 0; display: flex; justify-content: center; gap: 56px; }
+  #links a { color: #f2a33a; text-decoration: none; font-weight: 600; }
+  #links a:hover { text-decoration: underline; }
+  #links span { color: #9d968a; font-weight: 400; }
   #cover { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
            gap: 14px; background: #0e1220; z-index: 2; }
   #cover img { width: 96px; height: 96px; }
@@ -60,7 +70,7 @@ if (MUG_MODE === 'tablet')
   html.mode-tablet #cover.ready #playBtn { display: block; margin-top: 18px; font: 600 34px -apple-system, Helvetica, Arial,
     sans-serif; color: #0e1220; background: #e8bf5a; border: 0; border-radius: 22px; padding: 30px 80px;
     box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
-  html.mode-phone #frame, html.mode-phone #help, html.mode-phone #cover { display: none; }
+  html.mode-phone #frame, html.mode-phone #help, html.mode-phone #links, html.mode-phone #cover { display: none; }
   html.mode-phone #phone { display: flex; position: fixed; inset: 0; flex-direction: column; align-items: center;
     justify-content: center; gap: 18px; padding: 24px; text-align: center;
     background: radial-gradient(circle at 50% 35%, #1b2445, #0e1220 70%); }
@@ -73,7 +83,7 @@ if (MUG_MODE === 'tablet')
   /* ---- tablet: keyboard and meters; Mug's panel as Settings ---- */
   html.mode-tablet, html.mode-tablet body { height: 100%; overflow: hidden; overscroll-behavior: none;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  html.mode-tablet #help { display: none; }
+  html.mode-tablet #help, html.mode-tablet #links { display: none; }
   html.mode-tablet #frame { position: fixed; left: 0; top: 0; margin: 0; visibility: hidden; z-index: 0; }
   html.mode-tablet.settings #frame { visibility: visible; z-index: 5; left: calc(50vw - 719px); top: calc(50% - 284px); }
   html.mode-tablet.settings #settingsBar { display: flex; }
@@ -122,12 +132,22 @@ if (MUG_MODE === 'tablet')
 </head>
 <body>
 <div id="frame"><canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas></div>
-<div id="help">
+<div id="help" class="section">
+  <h2>PLAYING</h2>
   Play with a MIDI keyboard (Chrome or Edge), or with the computer keys:
   <kbd>A</kbd> <kbd>W</kbd> <kbd>S</kbd> <kbd>E</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>T</kbd> <kbd>G</kbd> <kbd>Y</kbd>
   <kbd>H</kbd> <kbd>U</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>O</kbd> <kbd>L</kbd> <kbd>P</kbd> <kbd>;</kbd> <kbd>'</kbd>
   play <b>C3</b> to <b>F4</b> &middot; <kbd>Z</kbd> <kbd>X</kbd> octave down / up &middot; <kbd>C</kbd> <kbd>V</kbd> softer / harder<br>
   Your sound and your User presets are kept in this browser. Nothing leaves your computer.
+</div>
+<div id="links" class="section">
+  <h2>MORE</h2>
+  <p>
+    <a href="https://niryaniv.com/audio-plugins/" target="_blank" rel="noopener">Nir Yaniv's audio plug-ins
+      <span>&middot; niryaniv.com</span></a>
+    <a href="https://github.com/nyfiction/mugsynth-releases/releases" target="_blank" rel="noopener">Mug Synth for the Mac
+      <span>&middot; the Audio Unit plug-in, free download on GitHub</span></a>
+  </p>
 </div>
 <div id="phone">
   <img src="icon-512.png" alt="">

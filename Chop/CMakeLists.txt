@@ -145,7 +145,11 @@ endif()
 add_executable(ChopTests Tests/ChopTests.cpp ${SC_CORE_SOURCES})
 target_compile_features(ChopTests PRIVATE cxx_std_20)
 target_compile_definitions(ChopTests PRIVATE CHOP_VERSION="${PROJECT_VERSION}")
-target_include_directories(ChopTests PRIVATE "${SAMPLECORE_DIR}/tests" "${PERKEY_DIR}/include")   # its generated test recording
+target_include_directories(ChopTests PRIVATE "${SAMPLECORE_DIR}/tests" "${PERKEY_DIR}/include")
+if(WIN32)
+    # (2.20.0) the tests keep whole engines on the stack: Windows' default 1 MB stack is too small (macOS: 8 MB)
+    target_link_options(ChopTests PRIVATE "/STACK:67108864")
+endif()   # its generated test recording
 target_link_libraries(ChopTests
     PRIVATE
         MakeASound::Core   # (its MIDI events: the plug-in shell's MIDI test)

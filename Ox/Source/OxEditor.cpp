@@ -279,6 +279,74 @@ private:
     float shown = -1.0f;
 };
 
+// A choice as side-by-side segments, the chosen one lit (0.10.0: the header's LEVEL, Quick's SPEED); a caption on its
+// left (captionW > 0) or above it
+class Segments final : public Synced
+{
+public:
+    Segments (Link l, std::string captionText, std::vector<std::string> segmentLabels, float captionWidth)
+        : link (l), caption (std::move (captionText)), labels (std::move (segmentLabels)), captionW (captionWidth)
+    { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string caption;
+    std::vector<std::string> labels;   // one per choice, in the parameter's order
+    float captionW = 0;
+    float fontSize = 9.5f;
+
+    void sync() override
+    {
+        const int v = chosen();
+        if (v != shown) { shown = v; repaint(); }
+    }
+    void paint (ui::Graphics& g) override
+    {
+        shown = chosen();
+        const auto b = getLocalBounds();
+        Rect pill { 1, 1, b.w - 2, b.h - 2 };
+        if (! caption.empty())
+        {
+            g.setColour (colour::cream);
+            g.setFont (uiFont (9.0f, true));
+            if (captionW > 0) { g.drawText (caption, { 0, 0, captionW, b.h }, ui::Justification::Left); pill = { captionW, 1, b.w - captionW - 1, b.h - 2 }; }
+            else { g.drawText (caption, { 0, 0, b.w, 12 }, ui::Justification::Centred); pill = { 1, 13, b.w - 2, b.h - 14 }; }
+        }
+        const int n = std::max (1, (int) labels.size());
+        const float w = pill.w / (float) n;
+        g.setColour (colour::ink);
+        g.fillRoundedRect (pill, 4);
+        for (int i = 0; i < n; ++i)
+        {
+            const Rect seg { pill.x + (float) i * w, pill.y, w, pill.h };
+            if (i == shown)
+            {
+                g.setColour (colour::amber);
+                g.fillRoundedRect (seg, 4);
+            }
+            g.setColour (i == shown ? Color::black() : colour::dimCream);
+            g.setFont (uiFont (fontSize, true));
+            if (g.measureText (labels[(size_t) i]) > w - 4) g.setFont (uiFont (fontSize - 1.0f, true));
+            g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
+        }
+        g.setColour (colour::amber.withAlpha (0.55f));
+        for (int i = 1; i < n; ++i) g.fillRect ({ pill.x + (float) i * w, pill.y + 3, 1, pill.h - 6 });
+        g.setColour (colour::amber);
+        g.drawRoundedRect (pill, 4, 1);
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (! getLocalBounds().contains (e.position) || link.locked()) return;
+        const float left = captionW > 0 ? captionW : 1.0f, w = (getLocalBounds().w - left - 1) / (float) std::max<size_t> (1, labels.size());
+        const int i = std::clamp ((int) ((e.position.x - left) / w), 0, (int) labels.size() - 1);
+        if (e.position.x < left) return;
+        link.setOnce ((float) i / (float) std::max (1, link.steps()));
+        sync();
+    }
+
+private:
+    int shown = -1;
+    int chosen() const { return (int) std::lround (link.norm() * (float) std::max (1, link.steps())); }
+};
+
 // A section's ON light in its title bar
 class SectionLight final : public Synced
 {
@@ -974,6 +1042,7 @@ struct OxEditor::Page final : ui::ComponentHost
     mv::LevelMeter inMeter { theme }, outMeter { theme }, inMeterR { theme }, outMeterR { theme };
     mv::SaturationView driveView { theme };
     mv::LoudnessView loudnessView { theme };
+    Segments* levelSwitch = nullptr;   // the header's LEVEL (0.10.0)
     mv::CorrelationView phaseView { theme };
     fx::PeakMeter inPeakR, outPeakR, truePeak;
     std::unique_ptr<fx::Effect> driveCopy = fx::createEffect ("Console Drive");
@@ -1240,12 +1309,19 @@ struct OxEditor::Page final : ui::ComponentHost
             const char* names[] = { "Gate", "Comp", "Gain" };
             const char* labels[] = { "GATE", "COMP", "GAIN" };
             // names under the mode buttons, values on the last row's label line
-            const float fTop = upper (knobsA) + 2 * 36 + 4 + 12, fBottom = r3 + 66;
+            // (0.10.0: 36 shorter, SPEED under them)
+            const float fTop = upper (knobsA) + 2 * 36 + 4 + 12, fBottom = r3 + 66 - 36;
             for (int i = 0; i < 3; ++i)
             {
                 auto& fader = add<Fader> (std::string ("Quick/") + names[i], { vx + pad + (float) i * faderW, fTop, faderW, fBottom - fTop }, labels[i]);
                 fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
                 quickColumn.push_back (&fader);
+            }
+            {
+                auto& speed = add<Segments> ("Quick/Speed", { vx + pad, fBottom + 4, wQuick - 2 * pad, 32 }, "SPEED",
+                                             std::vector<std::string> { "FAST", "NORM", "SLOW" }, 0.0f);
+                speed.fontSize = 8.5f;
+                quickColumn.push_back (&speed);
             }
             editInFull.text = "EDIT IN FULL";
             editInFull.usable = [this] { return plugin.quickActive(); };
@@ -1254,6 +1330,8 @@ struct OxEditor::Page final : ui::ComponentHost
             editInFull.setBounds ({ vx + pad, lower (r3) + 12, wQuick - 2 * pad, 20 });
             quickColumn.push_back (&editInFull);
         }
+        // the header's LEVEL switch (0.10.0), placed with the preset bar (showQuickColumn)
+        levelSwitch = &add<Segments> ("Output/Level mode", { 0, 0, 10, 10 }, "LEVEL", std::vector<std::string> { "MATCH", "LIFT" }, 40.0f);
         // the header's switch that shows or hides it
         quickPanelSwitch = std::make_unique<Toggle> (link ("Panel/Quick panel"), "");
         quickPanelSwitch->onText = "HIDE QUICK";
@@ -1267,10 +1345,11 @@ struct OxEditor::Page final : ui::ComponentHost
 
     // ---------------------------------------------------------------- OxLite's layout (0.9.0, the owner's approved
     // mockup): presets | the four modes | level and reduction meters beside the three faders | the spectrum, full
-    // width | the gate's view, the compressor's curve, loudness and phase. 424 x 750, one size.
+    // width | the gate's view, the compressor's curve, loudness and phase. 424 x 780, one size (0.10.0: SPEED under the
+    // faders, LEVEL in the header).
     void layoutLite()
     {
-        constexpr float W = 424, H = 750;
+        constexpr float W = 424, H = 780;
         narrowWidth = wideWidth = width = W;
         height = H;
         const float L = cheekW + margin, R = W - cheekW - margin, cw = R - L;
@@ -1285,7 +1364,7 @@ struct OxEditor::Page final : ui::ComponentHost
                 add<ModeButton> ("Quick/Mode", { L + 8 + (float) i * (bw + 6), 84, bw, 40 }, modes[i].choice, modes[i].label, modes[i].icon);
         }
         // meters and faders
-        const float mTop = 138, mH = 314, top = mTop + 34, bottom = mTop + mH - 14;
+        const float mTop = 138, mH = 344, fH = 294, top = mTop + 34, bottom = mTop + fH + 6;
         modules.push_back ({ "", { L, mTop, cw, mH }, nullptr, false, true });
         captions.push_back ({ "LEVEL", { L + 10, mTop + 10, 60, 12 } });
         captions.push_back ({ "REDUCTION", { L + 72, mTop + 10, 90, 12 } });
@@ -1301,24 +1380,27 @@ struct OxEditor::Page final : ui::ComponentHost
             reductions[i]->caption = names[i];
             reductions[i]->setBounds ({ L + 70 + (float) i * 30, top, 24, bottom - top });
         }
-        separators.push_back ({ L + 164, mTop + 10, 1, mH - 20 });
+        separators.push_back ({ L + 164, mTop + 10, 1, fH });
+        levelSwitch = &add<Segments> ("Output/Level mode", { R - 152, 13, 152, 22 }, "LEVEL", std::vector<std::string> { "MATCH", "LIFT" }, 40.0f);
         {
             const char* params[] { "Gate", "Comp", "Gain" };
             const char* labels[] { "GATE", "COMP", "GAIN" };
             const float fx0 = L + 170, fw = (R - 6 - fx0) / 3;
             for (int i = 0; i < 3; ++i)
             {
-                auto& fader = add<Fader> (std::string ("Quick/") + params[i], { fx0 + (float) i * fw, mTop + 10, fw, mH - 20 }, labels[i]);
+                auto& fader = add<Fader> (std::string ("Quick/") + params[i], { fx0 + (float) i * fw, mTop + 10, fw, fH }, labels[i]);
                 fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
             }
+            add<Segments> ("Quick/Speed", { fx0 + 2, mTop + mH - 32, R - 8 - fx0, 22 }, "SPEED",
+                           std::vector<std::string> { "FAST", "NORMAL", "SLOW" }, 44.0f);
         }
         // the spectrum, full width
-        modules.push_back ({ "SPECTRUM", { L, 460, cw, 132 } });
+        modules.push_back ({ "SPECTRUM", { L, 490, cw, 132 } });
         root.addAndMakeVisible (eqGraph);
         eqGraph.spectrumLabels = true;
-        eqGraph.setBounds ({ L + 4, 460 + titleH + 4, cw - 8, 132 - titleH - 8 });
+        eqGraph.setBounds ({ L + 4, 490 + titleH + 4, cw - 8, 132 - titleH - 8 });
         // gate, compressor, loudness and phase
-        const float dTop = 600, dH = 140, dw = (cw - 16) / 3;
+        const float dTop = 630, dH = 140, dw = (cw - 16) / 3;
         modules.push_back ({ "GATE", { L, dTop, dw, dH } });
         modules.push_back ({ "COMP", { L + dw + 8, dTop, dw, dH } });
         modules.push_back ({ "OUTPUT", { L + 2 * (dw + 8), dTop, dw, dH } });
@@ -1355,6 +1437,7 @@ struct OxEditor::Page final : ui::ComponentHost
         const float switchRight = narrowWidth - cheekW - margin;
         quickPanelSwitch->setBounds ({ switchRight - 88, 14, 88, 20 });
         presetBar.setBounds ({ presetBarX(), 10, 380, 22 });
+        levelSwitch->setBounds ({ presetBarX() + 380 + 18, 11, 150, 22 });
         browser.maxHeight = std::min (560.0f, height - 46);
         browser.setBounds ({ presetBarX() + 58, 36, 420, browser.maxHeight });
         }
@@ -1828,6 +1911,10 @@ struct OxEditor::Page final : ui::ComponentHost
         truePeak.setHoldSeconds (3.0f);
         truePeak.update (strip.loudness.takeTruePeak(), seconds);
         loudnessView.setValues (strip.loudness.shortTermLufs(), truePeak.heldDb(), true);
+        {   // what Ox does to the loudness now: the output's against the input's (0.10.0)
+            const float in = strip.inputLoudness.shortTermLufs(), out = strip.loudness.shortTermLufs();
+            loudnessView.setDelta (out - in, in > -70.0f && out > -70.0f);
+        }
         phaseView.setValue (strip.correlation.correlation(), strip.correlation.isStereo());
     }
 

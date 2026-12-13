@@ -68,6 +68,8 @@ public:
     // Ox's output: its loudness and true peak, and how alike left and right are
     fx::LoudnessMeter loudness;
     fx::CorrelationMeter correlation;
+    // Ox's input, as it comes in (before the trim): the LEVEL readout's "vs in" (0.10.0)
+    fx::LoudnessMeter inputLoudness;
 
     // for the EQ display: the sound before the filters and after the EQ (mono), newest samples for an analyser
     fx::SampleTap beforeEq, afterEq;

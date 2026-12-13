@@ -58,9 +58,16 @@ struct RoutingGroup : ParameterGroup
 
 struct OutputGroup : ParameterGroup
 {
-    OutputGroup() : ParameterGroup ("Output") { add (width, level); }
+    OutputGroup() : ParameterGroup ("Output") { add (width, level, levelMode, lift); }
     FloatParam width { "Width", FloatRange { 0.0f, 200.0f }, 100.0f, { .label = "%", .versionHint = 1 } };
     DecibelParam level { "Level", -24.0f, 12.0f, 0.0f, { .versionHint = 1 } };
+    // 0.10.0 (the owner): the header's LEVEL switch. Match: the presets keep a track's loudness (Ox's rule since 0.5.0);
+    // Lift: Lift's gain on top, a fixed gain after the compressor as a console strip's own output gain, so how much
+    // louder a track gets depends on how hard it is compressed (the presets fitted to the reference strip carry its
+    // lift). Match by default: saved songs keep their sound.
+    ChoiceParam levelMode { "Level mode", { "Match", "Lift" }, 0, { .versionHint = 3 } };
+    DecibelParam lift { "Lift", 0.0f, 12.0f, 3.0f, { .versionHint = 3 } };
+    float liftDb() const { return levelMode.getIndex() == 1 ? lift.decibels() : 0.0f; }
 };
 
 // A Voice fader in dB ("Off" at the bottom of GATE and COMP)
@@ -77,13 +84,17 @@ private:
 // Quick mode (Quick.h): added in 0.4.0, so versionHint 2 (Logic's parameter numbers of 0.3 stay)
 struct QuickGroup : ParameterGroup
 {
-    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain); }
+    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain, speed); }
     BoolParam on { "On", false, { .versionHint = 2 } };
     ChoiceParam mode { "Mode", { "Voice", "Guitars", "Drums", "Bass" }, 0, { .versionHint = 2 } };   // (quickModeNames)
     QuickDbParam gate { "Gate", quickGateOffDb, quickGateMaxDb, quickGateOffDb, true };
     QuickDbParam comp { "Comp", 0.0f, quickCompMaxDb, 6.0f, true };
     QuickDbParam gain { "Gain", quickGainMinDb, quickGainMaxDb, 0.0f, false };
-    QuickFaders faders() const { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get() }; }
+    // 0.10.0 (the owner's choice of option B): how quickly COMP grabs; Normal is each mode's timing as before
+    ChoiceParam speed { "Speed", { "Fast", "Normal", "Slow" }, 1, { .versionHint = 3 } };
+    // the faders as set (no lift: what EDIT IN FULL copies; the plug-in adds the LEVEL switch's lift: quickFaders())
+    QuickFaders faders() const
+    { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get(), (QuickSpeed) speed.getIndex(), 0.0f }; }
 };
 
 // Panel settings: saved with the song, not automatable (the host never shows them)
@@ -143,6 +154,8 @@ public:
 
     // Quick mode: on, and what a parameter is now (Quick's value for one it sets while on, else its own)
     bool quickActive() const noexcept { return lite || params.quick.on.isOn(); }
+    // Quick's faders as the sound uses them: with the LEVEL switch's lift (into the limiter: Quick never clips)
+    QuickFaders quickFaders() const noexcept { auto f = params.quick.faders(); f.liftDb = params.output.liftDb(); return f; }
     float effectiveValue (const Parameter& param, int quickSlot) const noexcept;
     float quickValue (int quickSlot) const noexcept;
 

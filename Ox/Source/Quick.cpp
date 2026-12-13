@@ -14,6 +14,10 @@ struct Tuning
     float thresholdAt0, thresholdPerDb, ratioAt0, ratioPerDb, knee, attack, release, autoRelease, detector, character, scHpf;
 };
 
+// SPEED's Fast and Slow (0.10.0): the compressor's attack, release and auto release instead of the mode's own (Normal)
+struct Timing { float attack, release, autoRelease; };
+struct Speeds { Timing fast, slow; };
+
 // Tuned 2026-12-12 from published practice (compressor and gate guides, Sound On Sound, a console maker's channel-strip
 // guide, a three-fader vocal plug-in's manual) and the 125 factory presets of a console channel-strip plug-in (their medians per
 // instrument), then calibrated with OxLab on recordings at -18 LUFS so that COMP's number roughly predicts the gain
@@ -40,6 +44,16 @@ constexpr std::array<Tuning, 4> tunings { {
     { 0, 30, 8, 0.1f, 40, 220, 6, 40,     -10.0f, 0.75f, 3.0f, 3.5f / 24.0f, 3, 15, 120, 0, 0, 0, 40 },
     { 1, 15, 2, 2.0f, 50, 300, 4, 20,     -18.0f, 0.7f, 3.0f, 3.0f / 24.0f, 6, 12, 200, 1, 1, 1, 20 },
 } };
+
+// Voice's Slow fitted on vocals against a console strip's forward vocal preset (0.10.0: 30 ms in, 100 ms out, fixed);
+// the others from the same practice as Normal: Fast roughly halves the times, Slow lets the pick, the pluck or the
+// hit through for longer
+constexpr std::array<Speeds, 4> speeds { {
+    { { 1.0f, 120, 1 }, { 30.0f, 100, 0 } },     // Voice
+    { { 5.0f, 150, 1 }, { 35.0f, 300, 1 } },     // Guitars
+    { { 3.0f, 80, 0 }, { 30.0f, 150, 0 } },      // Drums
+    { { 4.0f, 120, 1 }, { 30.0f, 250, 1 } },     // Bass
+} };
 } // namespace
 
 std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
@@ -47,7 +61,10 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
     const auto& t = tunings[(size_t) std::clamp ((int) f.mode, 0, (int) tunings.size() - 1)];
     const float gate = std::clamp (f.gateDb, quickGateOffDb, quickGateMaxDb);
     const float comp = std::clamp (f.compDb, 0.0f, quickCompMaxDb);
-    const float gain = std::clamp (f.gainDb, quickGainMinDb, quickGainMaxDb);
+    const float gain = std::clamp (f.gainDb, quickGainMinDb, quickGainMaxDb) + std::clamp (f.liftDb, 0.0f, 12.0f);
+    const auto& sp = speeds[(size_t) std::clamp ((int) f.mode, 0, (int) speeds.size() - 1)];
+    const Timing timing = f.speed == QuickSpeed::fast ? sp.fast : f.speed == QuickSpeed::slow ? sp.slow
+                                                       : Timing { t.attack, t.release, t.autoRelease };
     const bool gateOn = gate > quickGateOffDb + 0.05f, compOn = comp > 0.05f;
     return { {
         { "Gate/On", gateOn ? 1.0f : 0.0f },
@@ -67,9 +84,9 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
         { "Compressor/Threshold", std::max (-60.0f, t.thresholdAt0 - t.thresholdPerDb * comp) },
         { "Compressor/Ratio", t.ratioAt0 + t.ratioPerDb * comp },
         { "Compressor/Knee", t.knee },
-        { "Compressor/Attack", t.attack },
-        { "Compressor/Release", t.release },
-        { "Compressor/Auto release", t.autoRelease },
+        { "Compressor/Attack", timing.attack },
+        { "Compressor/Release", timing.release },
+        { "Compressor/Auto release", timing.autoRelease },
         { "Compressor/Detector", t.detector },    // 0 Peak, 1 RMS
         { "Compressor/Character", t.character },  // 0 Clean, 1 Smooth
         { "Compressor/Sidechain high-pass", t.scHpf },
@@ -79,7 +96,7 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
         { "Compressor/Auto makeup", 1.0f },       // pushing COMP makes it denser and louder, not quieter
         { "Compressor/Mix", 100.0f },
         { "Limiter/On", 1.0f },
-        { "Limiter/Gain", std::max (0.0f, gain) },
+        { "Limiter/Gain", std::clamp (gain, 0.0f, 24.0f) },    // (the limiter's range)
         { "Limiter/Ceiling", -1.0f },
         { "Limiter/Release", 100.0f },
         { "Limiter/Auto release", 1.0f },

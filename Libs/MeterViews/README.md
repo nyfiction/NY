@@ -11,7 +11,7 @@ No JUCE, nothing from makeasound: just eacp's UI (target `eacp-ui`).
 | `LevelMeter` | a level bar (green, yellow over -12, red over 0), held peak, clip light, a scale | `setLevels` (e.g. from a PeakMeter) |
 | `GainReductionMeter` | gain reduction hanging from the top, held deepest, the number (below the bar, then the caption: 16 px apart, for a panel's label and value lines) | `setReduction` |
 | `SaturationView` (1.1) | a saturation curve with a dot where the sound is, and bars for the 2nd and 3rd harmonics it adds | `curve` + `curveChanged()`, `setLive` |
-| `LoudnessView` (1.1) | short-term LUFS and true peak | `setValues` |
+| `LoudnessView` (1.1) | short-term LUFS and true peak; 1.4: the output against the input ("LUFS  +3.1 vs in") | `setValues`, `setDelta` |
 | `CorrelationView` (1.1) | left / right correlation, -1 .. +1 (green right, red left; dim when mono) | `setValue` |
 | `GateView` (1.3) | a gate's last 4 s: the detector's level (a line), the threshold (dashed), shaded where it turned down, an OPEN / CLOSED light | `push` once a tick, `setThreshold` |
 

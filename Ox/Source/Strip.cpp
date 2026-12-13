@@ -59,6 +59,7 @@ void Strip::prepare (double r, int ch, int maxBlock)
     afterEq.prepare (16384);
     delayLine.assign ((size_t) channels, std::vector<float> ((size_t) (maxLatencySamples() + 1), 0.0f));
     loudness.prepare (rate, channels);
+    inputLoudness.prepare (rate, channels);
     correlation.prepare (rate);
     smooth = 1.0f - (float) std::exp (-1.0 / (0.01 * rate));   // gains glide over ~10 ms
     fadeStep = (float) (1.0 / (0.01 * rate));                   // sections cross-fade in 10 ms
@@ -71,6 +72,7 @@ void Strip::reset()
     for (int s = 0; s < sectionCount; ++s) state[(size_t) s].mix = settings.on[(size_t) s] ? 1.0f : 0.0f;
     for (auto& line : delayLine) std::fill (line.begin(), line.end(), 0.0f);
     loudness.reset();
+    inputLoudness.reset();
     correlation.reset();
     delayAt = 0;
     inGain = gainOf (settings.trimDb) * (settings.invert ? -1.0f : 1.0f);
@@ -96,6 +98,7 @@ void Strip::process (fx::Buffer& audio, const fx::Buffer* key)
     if (frames <= 0 || ch <= 0) return;
     fx::Buffer view (audio.channelPointers(), ch, 0, frames);
 
+    inputLoudness.process (view);
     // input: trim and polarity (the gain glides through 0 when the polarity flips: no click)
     const float inTarget = gainOf (settings.trimDb) * (settings.invert ? -1.0f : 1.0f);
     if (inGain != inTarget || inGain != 1.0f)

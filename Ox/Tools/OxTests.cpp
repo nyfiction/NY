@@ -129,9 +129,11 @@ int main()
         {
             ++count;
             ids.insert (std::string (id));
-            // 0.4.0's additions (Quick mode) 2, the rest 1: Logic's parameter numbers of 0.3 never move
-            const bool added = id.starts_with ("Quick/") || id == "Panel/Quick panel";
-            CHECK (p.versionHint() == (added ? 2 : 1));
+            // 0.4.0's additions (Quick mode) 2, 0.10.0's (LEVEL, SPEED) 3, the rest 1: Logic's parameter numbers of
+            // 0.3 never move
+            const bool added3 = id == "Output/Level mode" || id == "Output/Lift" || id == "Quick/Speed";
+            const bool added = ! added3 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
+            CHECK (p.versionHint() == (added3 ? 3 : added ? 2 : 1));
         });
         CHECK ((int) ids.size() == count);
         for (const char* path : { "Input/Trim", "Input/Polarity invert", "Filters/On", "Filters/HPF type", "Filters/LPF resonance",
@@ -328,7 +330,8 @@ int main()
         OxEditor editor (h.plugin);
         int missing = 0;
         for (const auto& [path, p] : h.byPath)
-            if (path != "Bypass" && ! editor.showsParameter (path)) { ++missing; std::printf ("  no control for %s\n", path.c_str()); }
+            // (Output/Lift: set by the presets, no control: the owner chose a LEVEL switch without a number, 0.10.0)
+            if (path != "Bypass" && path != "Output/Lift" && ! editor.showsParameter (path)) { ++missing; std::printf ("  no control for %s\n", path.c_str()); }
         CHECK (missing == 0);
         // a busy mix: noise tilted towards the lows, a kick every half second; some settings to show
         for (const auto& [p, v] : std::vector<std::pair<std::string, float>> {
@@ -371,6 +374,47 @@ int main()
         CHECK (! png.empty());
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         std::ofstream (dir / "panel-mono.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    }
+    // LEVEL and SPEED (0.10.0): Match by default (the sound as before); Lift adds its gain at the output, or in Quick
+    // to the limiter's GAIN; SPEED Normal is each mode's timing, Fast / Slow change only the attack and release
+    {
+        Host h;
+        auto& p = h.plugin;
+        auto effectValue = [&] (ox::Section sec, const char* name)
+        {
+            auto& e = p.strip().effect (sec);
+            for (int i = 0; i < (int) e.params().size(); ++i) if (e.params()[(size_t) i].name == name) return e.get (i);
+            return -999.0f;
+        };
+        h.set ("Output/Level", -2);
+        p.applyParameters();
+        CHECK (p.strip().settings.outputDb == -2.0f);                      // Match (default): no lift
+        h.set ("Output/Level mode", 1);
+        p.applyParameters();
+        CHECK (std::abs (p.strip().settings.outputDb - 1.0f) < 1e-4f);     // Lift: + its 3 dB (default)
+        h.set ("Output/Lift", 5.5f);
+        p.applyParameters();
+        CHECK (std::abs (p.strip().settings.outputDb - 3.5f) < 1e-4f);
+        h.set ("Quick/On", 1); h.set ("Quick/Gain", 2);
+        p.applyParameters();
+        CHECK (std::abs (effectValue (ox::limiter, "Gain") - 7.5f) < 1e-4f && p.strip().settings.outputDb == 0.0f);   // into Quick's GAIN
+        h.set ("Quick/Gain", 20); h.set ("Output/Lift", 12);
+        p.applyParameters();
+        CHECK (effectValue (ox::limiter, "Gain") == 24.0f);                // (the limiter's range)
+        h.set ("Output/Level mode", 0); h.set ("Quick/Gain", 0);
+        const auto normal = ox::quickValues ({});
+        CHECK (normal[(size_t) ox::quickSlotOf ("Compressor/Attack")].value == 3.0f);   // Voice, Normal: as before 0.10.0
+        ox::QuickFaders slow; slow.speed = ox::QuickSpeed::slow;
+        const auto slowed = ox::quickValues (slow);
+        CHECK (slowed[(size_t) ox::quickSlotOf ("Compressor/Attack")].value == 30.0f && slowed[(size_t) ox::quickSlotOf ("Compressor/Release")].value == 100.0f);
+        ox::QuickFaders fast; fast.speed = ox::QuickSpeed::fast;
+        CHECK (ox::quickValues (fast)[(size_t) ox::quickSlotOf ("Compressor/Attack")].value < 3.0f);
+        int differ = 0;
+        for (int i = 0; i < ox::quickValueCount; ++i) differ += normal[(size_t) i].value != slowed[(size_t) i].value;
+        CHECK (differ == 3);                                               // attack, release, auto release only
+        h.set ("Quick/Speed", 2);
+        p.applyParameters();
+        CHECK (effectValue (ox::compressor, "Attack") == 30.0f);
     }
     // Quick mode: its values in place of the sections' own while on, theirs back when off; the modes differ; latency
     // never moves; "Edit in full" copies them in (the sound the same) and turns Quick off; the panel fits a 14" MacBook
@@ -618,7 +662,7 @@ int main()
         editor.useUserPresetFolder (noUserPresets.string());   // (the guide's picture: none of the owner's presets)
         const auto [w, hgt] = editor.size();
         std::printf ("  OxLite panel %d x %d\n", w, hgt);
-        CHECK (w == 424 && hgt == 750);
+        CHECK (w == 424 && hgt == 780);
         CHECK (editor.showsParameter ("Quick/Mode") && editor.showsParameter ("Quick/Gate") && editor.showsParameter ("Quick/Gain"));
         CHECK (! editor.showsParameter ("Compressor/Threshold") && ! editor.showsParameter ("Panel/Quick panel"));
         int clear = -1;

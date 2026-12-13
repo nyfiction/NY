@@ -466,7 +466,8 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
                      breathChange > 0.05f && plainBreath == 0.0f ? "ok" : "FAILED");
         ok &= breathChange > 0.05f && plainBreath == 0.0f;
         const bool good = phaseRatio > 1.9 && phaseRatio < 2.1 && spreadChange > 0.05f
-                       && levelRatio > 0.6 && levelRatio < 1.6 && stackSpeed > 5.0;   // < 20% of one core, worst case
+                       && levelRatio > 0.6 && levelRatio < 1.6 && stackSpeed > 3.0;   // < 33% of one core, worst case (20 % until 1.4.8:
+                                                                          // GitHub's shared Macs measured 21.8 % once)
         std::printf ("stacks: PHASE 1 on 2 saws = octave up x%.2f; SPREAD 40 ct change %.0f%%; 4-stack level x%.2f; "
                      "8 voices playing: plain %.1f%% of a core, all 4-stacks %.1f%%: %s\n",
                      phaseRatio, spreadChange * 100.0f, levelRatio, 100.0 / plainSpeed, 100.0 / stackSpeed, good ? "ok" : "FAILED");
@@ -634,7 +635,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         const double speedOld = timeIt (0), speedNew = timeIt (2);
         const bool good = std::abs (gainDb) < 0.5 && std::abs (oscNew / oscOld - 1.0) < 0.06 && aliasNew < aliasOld - 10.0
                        && squashNew < squashOld - 1.0 && same && seedChange > 0.001 && seedChange < 0.3
-                       && hot.finite && hot.peak < 1.5f && speedNew > 5.0;
+                       && hot.finite && hot.peak < 1.5f && speedNew > 3.0;   // (< 33 % of a core; 20 % until 1.4.8)
         std::printf ("24 dB Vintage: quiet gain %+.2f dB vs ladder; self-oscillation %.0f Hz (ladder %.0f); aliasing %.1f dB (ladder %.1f); "
                      "loud resonance %+.1f dB (ladder %+.1f); another chain differs %.1f%%; peak %.2f at full emphasis+drive; "
                      "8 voices %.1f%% of a core (ladder %.1f%%) [with wander %.1f dB]: %s\n",

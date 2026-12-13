@@ -54,6 +54,9 @@ jobs:
       - name: Build and test
         run: Ox/Tools/build.sh
 
+      - name: The release pages' picture (Ox and OxLite side by side)
+        run: swift Ox/Tools/side_by_side.swift "$OX_BUILD_DIR/test-output/panel.png" "$OX_BUILD_DIR/test-output/panel-lite.png" "$OX_BUILD_DIR/test-output/screenshot.png"
+
       - name: Validate the Audio Units (auval, bus layouts)
         run: |
           Ox/Tools/install_local.sh
@@ -64,14 +67,13 @@ jobs:
           mkdir -p "$OX_INSTALLERS" "$OX_TRASH_DIR"
           Ox/Tools/make_installer.sh "$OX_INSTALLERS"   # one installer for both (0.10.1)
 
-      - name: Keep the installer and the pictures
+      - name: Keep the installer and the picture
         uses: actions/upload-artifact@v4
         with:
           name: ox-macos
           path: |
             ${{ env.OX_INSTALLERS }}/Ox-*-macOS-AppleSilicon.zip
-            ${{ env.OX_BUILD_DIR }}/test-output/panel.png
-            ${{ env.OX_BUILD_DIR }}/test-output/panel-lite.png
+            ${{ env.OX_BUILD_DIR }}/test-output/screenshot.png
           if-no-files-found: error
 
   release:

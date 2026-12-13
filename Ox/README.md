@@ -12,7 +12,7 @@ the four sources. Both use the same parameters, so presets saved in one open in 
 
 **Downloads** (one installer for both, Getting Started guides): https://github.com/nyfiction/ox-releases/releases
 
-![The Ox window](https://raw.githubusercontent.com/nyfiction/ox-releases/main/screenshot.png)
+![Ox and OxLite](https://raw.githubusercontent.com/nyfiction/ox-releases/main/screenshot.png)
 
 ## Building
 

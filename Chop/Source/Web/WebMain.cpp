@@ -210,6 +210,8 @@ namespace
     std::map<int, std::function<void (const std::string&)>> pendingSaves;
     int nextSave = 1;
     EM_JS (void, pageDownloadFolder, (const char* folder), { Module.chopWeb.downloadFolder (UTF8ToString (folder)); });
+    // 2.19.1: the empty window's links, in a new tab (called from the click itself, so the browser allows it)
+    EM_JS (void, pageOpenLink, (const char* url), { window.open (UTF8ToString (url), '_blank', 'noopener'); });
 }
 
 // the page's answer to a folder saved (deliverWritten): where it went, or why not
@@ -244,6 +246,7 @@ int main()
         pageDownloadFolder (folder.string().c_str());
     };
     p.revealLabel = "Download";
+    p.openLink = [] (const std::string& url) { pageOpenLink (url.c_str()); };   // 2.19.1: PLAYING and the links in the empty window
     // Write (the owner): the files go to the computer as one zip, where chosen each time; no preset
     p.writeMakesPresets = false;
     // (the owner: one zip at a time, straight to the folder chosen - Downloads too)

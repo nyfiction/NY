@@ -148,9 +148,24 @@ public:
     void resized() override;
 
 private:
+    // 2.19.1 (the web page only, platform().openLink): a link in the links frame - the name in amber, "· site" dimmer
+    struct Link final : Widget
+    {
+        Link() { setHandlesMouseEvents (true); }
+        std::string name, site, url;
+        void mouseDown (const MouseEvent&) override {}
+        void draw (Canvas&) override;
+        void mouseUp (const MouseEvent&) override;
+        void mouseEnter (const MouseEvent&) override { repaint(); }
+        void mouseExit (const MouseEvent&) override { repaint(); }
+    };
     bool highlighted = false;
     Button recordButton { "      Record" }, openButton { "Open a file..." };
     Segmented instruments { { "General", "Bass", "Drums", "Chords" } };
+    Link links[2];
+    float centreY = 0;           // the middle of "Drag audio file here" ... INSTRUMENT (moved up for the frames)
+    Box playingBox, moreBox;     // the web page's frames (empty: not shown)
+    static void frame (Canvas&, Box, const std::string& title);
 };
 
 class ProgressOverlay final : public Widget

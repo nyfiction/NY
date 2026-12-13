@@ -359,7 +359,11 @@ static void testFiles (const fs::path& dir)
             int onset = -1;   // the sine starts at sample 0: where it starts in the decoded file (decoder delay handled?)
             for (int i = 0; i < std::min (l.audio.numFrames(), 20000) && onset < 0; ++i)
                 if (std::abs (l.audio.sampleAt (0, i)) > 0.1f) onset = i;
+#if defined (_WIN32)   // (Windows' AAC encoder leaves its priming in the file: about 10 ms)
+            CHECK (onset >= 0 && onset < (kind == FileKind::aac ? 1024 : 64));
+#else
             CHECK (onset >= 0 && onset < 64);
+#endif
             CHECK_NEAR (measure (l.audio, 10000, 60000).peak, 0.5, 0.05);
             std::cout << "  " << nameFor (kind) << " " << channels << " ch: " << l.audio.numFrames() << " samples back (sent "
                       << src.numFrames() << "), starts at " << onset << ", " << fs::file_size (f) << " bytes" << std::endl;

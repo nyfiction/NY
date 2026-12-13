@@ -10,8 +10,8 @@
 #   JUNG_REQUIRE_WINDOWS=1 (the Windows zip must be there).
 #
 # - The version: from the built plug-in's Info.plist, as make_installer.sh reads it (or $JUNG_VERSION). The zips:
-#   DEV/INSTALLERS/Jung-<version>-macOS-AppleSilicon.zip and, when it is there (1.3.0: downloaded from the pipeline, or
-#   in the pipeline itself), Jung-<version>-Windows.zip: both go into the same release.
+#   DEV/INSTALLERS/Jung-<version>-macOS-AppleSilicon.zip and, when it is there (1.3.0: downloaded from the pipeline into
+#   DEV/INSTALLERS/Windows, or in the pipeline itself), Jung-<version>-Windows.zip: both go into the same release.
 # - A release tagged v<version>, titled "Jung <version>", notes from docs/releases/<version>.md (written for users;
 #   without one, a short generic note). An existing tag: its zip is replaced (--clobber) and its notes updated, never a
 #   duplicate release. Older releases are never deleted.
@@ -63,7 +63,10 @@ if [[ -n "${JUNG_TAG:-}" && "$JUNG_TAG" != "jung-v$VERSION" ]]; then
 fi
 [[ -f "$ZIP" ]] || { echo "publish: $(basename "$ZIP") not found in INSTALLERS: run Tools/make_installer.sh" >&2; exit 1; }
 ZIPS=("$ZIP")
-WINZIP="$DIST/Jung-$VERSION-Windows.zip"   # (1.3.0) the Windows VST3, made by the pipeline
+# (1.3.0) the Windows VST3, made by the pipeline: in DEV/INSTALLERS/Windows on this Mac (the owner's rule, 2026-12-13:
+# every non-macOS installer in INSTALLERS/<OS name>), beside the macOS zip in the pipeline's own folder
+WINZIP="$DIST/Windows/Jung-$VERSION-Windows.zip"
+[[ -f "$WINZIP" ]] || WINZIP="$DIST/Jung-$VERSION-Windows.zip"
 if [[ -f "$WINZIP" ]]; then
     ZIPS+=("$WINZIP")
 elif [[ "${JUNG_REQUIRE_WINDOWS:-0}" == 1 ]]; then

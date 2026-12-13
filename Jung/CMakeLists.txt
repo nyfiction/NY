@@ -229,6 +229,12 @@ target_compile_definitions(JungTests PRIVATE JUNG_VERSION="${PROJECT_VERSION}" J
 target_include_directories(JungTests PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(JungTests PRIVATE ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
 set_target_properties(JungTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungTests_artefacts/Release")
+# Windows gives a program's main thread 1 MB of stack (the Mac 8 MB): the suites hold whole test plug-ins (~400 KB each)
+# as locals, up to 1.6 MB in one suite, so the test program asks for 32 MB there. (Jung itself has no frame over 128 KB:
+# checked with -Wframe-larger-than, 1.3.0; only the offline factory-library code, in JungTests and JungTool, has 400 KB.)
+if(WIN32)
+    target_link_options(JungTests PRIVATE "/STACK:33554432")
+endif()
 
 # JungTool: the factory sample library, the Jungle OG pack, analysis, imports, the tone check (Tools/JungTool.cpp).
 add_executable(JungTool Tools/JungTool.cpp Source/Content/FactoryLibrary.cpp Source/Content/OfflineDsp.cpp ${JUNG_CORE_SOURCES})
@@ -236,6 +242,9 @@ target_compile_definitions(JungTool PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JU
 target_include_directories(JungTool PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(JungTool PRIVATE ${JUNG_LIBRARIES})
 set_target_properties(JungTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungTool_artefacts/Release")
+if(WIN32)
+    target_link_options(JungTool PRIVATE "/STACK:33554432")   # (the factory library's 400 KB frames, see JungTests)
+endif()
 
 # JungShot (1.1.0): draws the window with no host into PNGs (Tools/JungShot.cpp).
 add_executable(JungShot Tools/JungShot.cpp ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})

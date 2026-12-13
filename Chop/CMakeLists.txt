@@ -12,7 +12,7 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.19.1 LANGUAGES C CXX)
+project(Chop VERSION 2.20.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
 endif()

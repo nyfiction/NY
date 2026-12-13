@@ -2,7 +2,7 @@
 
 ![Chop's main window](screenshot.png)
 
-Chop is a sampler that makes its own samples, in minutes. Record (or drop in) one take of an instrument or your voice playing note after note (a bass's long, short and vibrato notes, a set of strummed chords, a drum kit) and Chop finds every note, measures its pitch and kind, and lays them out across your keyboard, ready to play. No cutting, tuning or mapping by hand: check and correct its choices if you like, then play straight away from your MIDI keyboard, with aftertouch, loops, an envelope and effects. Save it as a preset, or write the samples out as single-note WAV files and a multi-sample file. It runs as a standalone app and as an Audio Unit instrument in Logic Pro.
+Chop is a sampler that makes its own samples, in minutes. Record (or drop in) one take of an instrument or your voice playing note after note (a bass's long, short and vibrato notes, a set of strummed chords, a drum kit) and Chop finds every note, measures its pitch and kind, and lays them out across your keyboard, ready to play. No cutting, tuning or mapping by hand: check and correct its choices if you like, then play straight away from your MIDI keyboard, with aftertouch, loops, an envelope and effects. Save it as a preset, or write the samples out as single-note WAV files and a multi-sample file. It runs as a standalone app and as an Audio Unit instrument in Logic Pro on the Mac, and as a VST3 instrument on Windows.
 
 ## Requirements
 
@@ -25,6 +25,19 @@ Chop is a sampler that makes its own samples, in minutes. Record (or drop in) on
 4. If Logic was open, quit it completely (Cmd-Q) and reopen it: Chop is under **AU Instruments > NY > Chop** on a Software Instrument track.
 
 The download includes **Chop - Getting Started.pdf**, a short illustrated guide.
+
+## Windows (VST3)
+
+**Requirements**: Windows 10 or 11, 64-bit (Intel / AMD, or Arm), and a music app that loads VST3 instrument
+plug-ins. Download `Chop-<version>-Windows.zip`; one installer covers both kinds of PC.
+
+1. Unzip it and double-click `Chop <version> Setup.exe`.
+2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate:
+   click **More info**, then **Run anyway**.
+3. Follow the installer. It puts `Chop.vst3` in `C:\Program Files\Common Files\VST3` and the factory presets in
+   `C:\ProgramData\NY\Chop`.
+4. Restart your music app (or let it rescan its plug-ins): Chop is listed under **NY**. On Windows Chop runs inside
+   your music app; there is no separate Chop app yet.
 
 ## Source code
 

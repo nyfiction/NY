@@ -8,7 +8,7 @@
 #   Tools/make_screenshot.sh [out.png]      (after Tools/build.sh; default <build>/release-shot/screenshot.png)
 #
 # Prints the PNG's path; fails (exit 1, nothing printed) if no usable picture was made.
-# Used by Tools/publish_release.sh (here) and the GitHub build (.github/workflows/chop.yml, then Tools/ci_publish.sh).
+# Used by the GitHub build (.github/workflows/chop.yml, then Tools/ci_publish.sh); run it here to preview the picture.
 set -euo pipefail
 
 source "$(dirname "$0")/paths.sh"   # ROOT, BUILD (outside Google Drive), DIST, refuse_drive

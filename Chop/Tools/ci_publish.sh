@@ -8,7 +8,7 @@
 # to nyfiction/chop-releases (the repository secret CHOP_RELEASES_TOKEN). CHOP_PUBLISH_DRY_RUN=1 writes nothing to
 # GitHub: the README and notes go to ./publish-dry-run.
 #
-# What it does (as Tools/publish_release.sh did from the Mac):
+# What it does (as the Mac publisher, Tools/publish_release.sh, did until 2026-12-12):
 #   - creates (or updates: the zip replaced) release v<version> on chop-releases with Chop-<version>-macOS-AppleSilicon.zip,
 #     as Latest; older releases are never touched;
 #   - the notes: the screenshot (pinned to its commit), docs/releases/<version>.md and a source-code line; refused if

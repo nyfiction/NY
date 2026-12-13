@@ -33,5 +33,5 @@ echo "Built: $AU"
 echo "== Installer =="
 "$ROOT/Tools/make_installer.sh"
 
-# Publishing to GitHub Releases is NOT done here (the owner, 2026-12-06): after a successful build Claude asks
-# "Publish Chop <version> to GitHub?" and runs Tools/publish_release.sh only on "Publish".
+# Publishing is NOT done here (the owner, 2026-12-06): after a successful build Claude asks "Publish Chop <version> to
+# GitHub?" and only on "Publish" pushes the tag chop-v<version>: GitHub builds and publishes it (.github/workflows/chop.yml).

@@ -100,7 +100,7 @@ cat > "$README_FILE" <<EOF
 
 **Ox** is a channel strip for the Mac: an Audio Unit effect with filters, a gate, a four-band equaliser with a live
 spectrum, a compressor, drive, a limiter and the output, all with live displays. Its three-fader QUICK mode sets the
-gate, compressor and limiter for voice, guitars, bass or drums in one move, and 44 factory presets cover vocals,
+gate, compressor and limiter for voice, guitars, bass or drums in one move, and over 40 factory presets cover vocals,
 instruments, drums, the mix bus and mastering.
 
 **OxLite** has all of Ox's sound behind just the QUICK panel: pick the source, set GATE, COMP and GAIN, and watch the

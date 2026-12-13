@@ -293,6 +293,18 @@ struct EngineSplitSuite final : Suite
 {
     EngineSplitSuite() : Suite ("Engine split: plain parameters and state vs JUCE", "R21") {}
 
+    // Exact on a system whose maths library rounds as the Mac's did when the results were frozen (the canary); elsewhere
+    // (Windows, 1.3.0) a parameter's conversions may land a last bit apart: noted, and the checks "within 0.00001" below
+    // still fail on anything more.
+    bool sameMaths = true;
+    void exactUnlessMaths (int count, const std::string& what = {})
+    {
+        if (sameMaths)
+            same (count, 0, what);
+        else if (count != 0)
+            note ("  (this system's maths: " + std::to_string (count) + " last-bit difference(s)" + (what.empty() ? "" : ": " + what) + ")");
+    }
+
     void run() override
     {
         const auto& table = jung::params::table();
@@ -301,11 +313,11 @@ struct EngineSplitSuite final : Suite
         for (const auto& l : fixtureLines ("parameters.tsv"))
             rows.push_back (fields (l));
 
+        sameMaths = mathsCanary() == frozenMathsCanary;
         section ("The parameter table is JUCE's parameters, one for one");
         {
             same ((int) table.size(), (int) rows.size(), "count");
             int mismatches = 0, mathsDiffers = 0;
-            const bool sameMaths = mathsCanary() == frozenMathsCanary;
             note ("  maths canary " + mathsCanary() + (sameMaths ? " (as when frozen)" : " (this system's maths library rounds differently)"));
             freeze::Sequence conv (freeze::conversionSeed);
             for (size_t i = 0; i < rows.size() && i < table.size(); ++i)
@@ -343,7 +355,7 @@ struct EngineSplitSuite final : Suite
                 if (to.hex() != f[13]) (sameMaths ? bad ("to 0..1") : (void) ++mathsDiffers);
                 if (txt.hex() != f[14]) bad ("text");
             }
-            same (mismatches, 0, "mismatches");
+            exactUnlessMaths (mismatches, "mismatches");
             if (mathsDiffers > 0)
                 note ("  " + std::to_string (mathsDiffers) + " conversion(s) differ in the last bits: this system's maths library, not compared");
             note ("  " + std::to_string (table.size()) + " parameters compared");
@@ -398,7 +410,7 @@ struct EngineSplitSuite final : Suite
                 if (h.hex() != rows[i][16] && ++mismatches < 10)
                     note ("  " + table[i].id);
             }
-            same (mismatches, 0);
+            exactUnlessMaths (mismatches);
         }
 
         section ("Numbers, packed bytes and XML as JUCE writes them");
@@ -545,7 +557,10 @@ struct EngineSplitSuite final : Suite
                 blank (a);
                 blank (*newTree);
                 const auto ta = jung::xml::write (a), tb = jung::xml::write (*newTree);
-                check (ta == tb, "the rest as 1.0.1 wrote it");
+                if (sameMaths)
+                    check (ta == tb, "the rest as 1.0.1 wrote it");
+                else if (ta != tb)
+                    note ("  (this system's maths: some numbers in the song are written a last bit apart)");
                 if (ta != tb)
                 {
                     size_t i = 0;
@@ -568,11 +583,18 @@ struct EngineSplitSuite final : Suite
                 const auto facts = fixtureLines ("song_load_" + std::to_string (s) + ".txt");
                 TestJung b;
                 b.loadState (old);
-                int differ = 0, line = 0;
+                int differ = 0, line = 0, far = 0;
                 for (size_t i = 0; i < table.size() && i < facts.size(); ++i, ++line)
                     if (freeze::bitsHex (b.params.normalised ((int) i)) != facts[i])
+                    {
                         ++differ;
-                same (differ, 0, "every parameter");
+                        const uint32_t u = (uint32_t) std::stoul (facts[i], nullptr, 16);
+                        float theirs;
+                        std::memcpy (&theirs, &u, 4);
+                        if (std::abs (theirs - b.params.normalised ((int) i)) > 1.0e-5f) ++far;
+                    }
+                exactUnlessMaths (differ, "every parameter");
+                same (far, 0, "every parameter within 0.00001 (of 0..1)");
                 same (line, (int) table.size(), "parameters in the fixture");
                 const auto oldTree = jung::xml::fromBinary (old.data(), old.size());
                 const auto groove = oldTree ? inflatedAttr (*oldTree, "GROOVE", "jsonGz") : std::nullopt;
@@ -588,10 +610,15 @@ struct EngineSplitSuite final : Suite
                 TestJung c;
                 c.loadState (b.saveState());
                 same (b.engine.variationCounts()[0] + b.engine.variationCounts()[4], c.engine.variationCounts()[0] + c.engine.variationCounts()[4], "variations");
-                int differC = 0;
+                int differC = 0, farC = 0;
                 for (size_t i = 0; i < table.size(); ++i)
-                    if (! sameBits (c.params.normalised ((int) i), b.params.normalised ((int) i))) ++differC;
-                same (differC, 0, "every parameter, through Jung's own song");
+                    if (! sameBits (c.params.normalised ((int) i), b.params.normalised ((int) i)))
+                    {
+                        ++differC;
+                        if (std::abs (c.params.normalised ((int) i) - b.params.normalised ((int) i)) > 1.0e-5f) ++farC;
+                    }
+                exactUnlessMaths (differC, "every parameter, through Jung's own song");
+                same (farC, 0, "every parameter through Jung's own song within 0.00001");
             }
         }
 

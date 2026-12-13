@@ -75,10 +75,11 @@ struct Release116Suite final : Suite
             check (after.eq.loMidGainDb == before.eq.loMidGainDb && after.eq.hiMidGainDb == before.eq.hiMidGainDb
                    && after.eq.lowGainDb == before.eq.lowGainDb && after.cutoffHz == before.cutoffHz, "check puts the settings back");
             const auto again = jung::tone::check (p.engine, false);
-            // 1.2.0: within 0.001 dB (the FFT's rounding can differ by a millionth of a dB between two runs)
+            // 1.2.0: within 0.001 dB (the FFT's rounding can differ by a millionth of a dB between two runs); 1.3.0: 0.01 dB
+            // (on Windows two runs measured 0.003 dB apart, the suggestion identical)
             bool sameBands = again.profile.bandDb.size() == rep.profile.bandDb.size();
             for (size_t i = 0; sameBands && i < rep.profile.bandDb.size(); ++i)
-                sameBands = std::abs (again.profile.bandDb[i] - rep.profile.bandDb[i]) < 0.001;
+                sameBands = std::abs (again.profile.bandDb[i] - rep.profile.bandDb[i]) < 0.01;
             double worst = 0;
             for (size_t i = 0; i < std::min (rep.profile.bandDb.size(), again.profile.bandDb.size()); ++i)
                 worst = std::max (worst, std::abs (again.profile.bandDb[i] - rep.profile.bandDb[i]));

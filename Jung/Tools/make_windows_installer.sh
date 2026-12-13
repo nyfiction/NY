@@ -14,6 +14,7 @@ done
 VERSION="$(sed -n 's/^project(Jung VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 [[ -n "$VERSION" ]] || { echo "error: no version in CMakeLists.txt" >&2; exit 1; }
 [[ -f "$SAMPLES/library.json" ]] || { echo "error: no factory library at $SAMPLES" >&2; exit 1; }
+SAMPLES="$(cd "$SAMPLES" && pwd)"   # (absolute: Inno Setup reads a relative path from the .iss file's folder)
 [[ -s "$GUIDE" ]] || { echo "error: no guide at $GUIDE" >&2; exit 1; }
 ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 [[ -x "$ISCC" ]] || { choco install innosetup -y --no-progress >/dev/null; }

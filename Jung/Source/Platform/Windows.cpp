@@ -7,7 +7,9 @@
 #include "MidiInputs.h"
 #include "../Text.h"
 #define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
+#ifndef NOMINMAX
+ #define NOMINMAX
+#endif
 #include <windows.h>
 #include <mmsystem.h>
 #include <shellapi.h>

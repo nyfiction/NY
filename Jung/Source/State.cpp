@@ -1,5 +1,6 @@
 #include "State.h"
 #include "SampleNames.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 

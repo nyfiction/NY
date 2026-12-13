@@ -4,7 +4,7 @@
 low-pass filters, a gate, a four-band equaliser with a live before / after spectrum, a compressor, drive (tube, iron,
 tape), a limiter and the output (width, level), with the compressor before or after the equaliser. A three-fader
 QUICK mode (GATE, COMP, GAIN for voice, guitars, bass or drums) sets the gate, compressor and limiter in one move,
-and turning it off brings your own settings back. 44 factory presets, and your own.
+and turning it off brings your own settings back. Over 40 factory presets, and your own.
 
 **OxLite** is a second plug-in built from the same code: all of Ox's sound, behind only the QUICK panel, with level
 and gain-reduction meters, a spectrum, and gate, compressor, loudness and phase displays. Its presets are made for

@@ -3,12 +3,12 @@
 **Ox** is a channel strip: an Audio Unit effect for the Mac (Apple Silicon) and a VST3 effect for Windows (0.11.0). Input trim and polarity, high- and
 low-pass filters, a gate, a four-band equaliser with a live before / after spectrum, a compressor, drive (tube, iron,
 tape), a limiter and the output (width, level), with the compressor before or after the equaliser. A three-fader
-QUICK mode (GATE, COMP, GAIN for voice, guitars, bass or drums) sets the gate, compressor and limiter in one move,
+QUICK mode (GATE, COMP, GAIN for voice, guitars, bass, drums or a whole mix) sets the gate, compressor and limiter in one move,
 and turning it off brings your own settings back. Over 40 factory presets, and your own.
 
 **OxLite** is a second plug-in built from the same code: all of Ox's sound, behind only the QUICK panel, with level
-and gain-reduction meters, a spectrum, and gate, compressor, loudness and phase displays. Its presets are made for
-the four sources. Both use the same parameters, so presets saved in one open in the other.
+and gain-reduction meters, a TONE display (the spectrum with the tone curve's points to drag), DRIVE, and gate,
+compressor, loudness and phase displays. Its presets are made for the five sources. Both use the same parameters, so presets saved in one open in the other.
 
 **Downloads** (one installer for both, Getting Started guides): https://github.com/nyfiction/ox-releases/releases
 

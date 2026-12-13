@@ -129,11 +129,12 @@ int main()
         {
             ++count;
             ids.insert (std::string (id));
-            // 0.4.0's additions (Quick mode) 2, 0.10.0's (LEVEL, SPEED) 3, the rest 1: Logic's parameter numbers of
-            // 0.3 never move
+            // 0.4.0's additions (Quick mode) 2, 0.10.0's (LEVEL, SPEED) 3, 0.12.0's (Quick's LIMITER) 4, the rest 1:
+            // Logic's parameter numbers of 0.3 never move
+            const bool added4 = id == "Quick/Limiter";
             const bool added3 = id == "Output/Level mode" || id == "Output/Lift" || id == "Quick/Speed";
-            const bool added = ! added3 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
-            CHECK (p.versionHint() == (added3 ? 3 : added ? 2 : 1));
+            const bool added = ! added3 && ! added4 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
+            CHECK (p.versionHint() == (added4 ? 4 : added3 ? 3 : added ? 2 : 1));
         });
         CHECK ((int) ids.size() == count);
         for (const char* path : { "Input/Trim", "Input/Polarity invert", "Filters/On", "Filters/HPF type", "Filters/LPF resonance",
@@ -466,6 +467,26 @@ int main()
         p.applyParameters();
         CHECK (effectValue (ox::compressor, "Attack") == 12.0f && effectValue (ox::compressor, "Detector") == 1.0f);
         CHECK (h.byPath["Quick/Mode"]->valueToText (3) == "Bass" && h.byPath["Quick/Mode"]->valueToText (2) == "Drums");
+        h.set ("Quick/Mode", 4);                                           // Mix (0.12.0): glue, a gentle expander
+        p.applyParameters();
+        CHECK (h.byPath["Quick/Mode"]->valueToText (4) == "Mix");
+        CHECK (effectValue (ox::compressor, "Attack") == 30.0f && effectValue (ox::compressor, "Knee") == 12.0f);
+        CHECK (effectValue (ox::gate, "Mode") == 1.0f && effectValue (ox::gate, "Range") == 6.0f);
+        CHECK (p.latencySamples() == latencyBefore);
+        // LIMITER (0.12.0): Quick's limiter mode, and only it, moves the latency (Fast: 0.4 ms; Brickwall: more)
+        h.set ("Quick/Limiter", 1);
+        p.applyParameters();
+        CHECK (effectValue (ox::limiter, "Mode") == 1.0f);
+        const int fastLatency = p.latencySamples();
+        CHECK (fastLatency > latencyBefore && fastLatency <= latencyBefore + 24);
+        h.set ("Quick/Limiter", 2);
+        p.applyParameters();
+        CHECK (effectValue (ox::limiter, "Mode") == 2.0f && p.latencySamples() > fastLatency);
+        h.set ("Quick/On", 0);                                             // off: the limiter section's own mode
+        CHECK (p.latencySamples() == latencyBefore);
+        h.set ("Quick/On", 1);
+        h.set ("Quick/Limiter", 0);
+        CHECK (p.latencySamples() == latencyBefore);
         h.set ("Quick/Mode", 1);
         h.set ("Quick/Gain", -6);                                          // down: the output level, the limiter at 0
         p.applyParameters();
@@ -655,6 +676,27 @@ int main()
             CHECK (preset.usesQuick());
         }
         CHECK ((int) names.size() == p.numPrograms() && bad == 0);
+        // the MIX tab (0.12.0, the owner): seven Mix-mode presets that set only what OxLite shows (TONE, DRIVE, the
+        // faders and switches, LEVEL); none of Ox's own sections' hidden settings
+        int mixPresets = 0, hidden = 0;
+        for (const auto& preset : ox::litePresets())
+        {
+            if (preset.category != ox::PresetCategory::mix || preset.name == "Init") continue;
+            ++mixPresets;
+            bool mixMode = false;
+            for (const auto& v : preset.values)
+            {
+                const std::string_view path = v.path;
+                if (path == "Quick/Mode") mixMode = v.value == 4.0f;
+                const bool shown = path.starts_with ("Quick/") || path.starts_with ("Drive/") || path.starts_with ("Output/Level mode")
+                                || path == "Output/Lift" || path.starts_with ("EQ/") || path.starts_with ("Filters/");
+                const bool tucked = path == "EQ/Q style" || path == "EQ/Low shape" || path == "EQ/High shape" || path.ends_with (" type");
+                if (! shown || (tucked && v.value != h.byPath[std::string (path)]->defaultValue()))
+                { ++hidden; std::printf ("  hidden in %s: %s\n", std::string (preset.name).c_str(), std::string (path).c_str()); }
+            }
+            CHECK (mixMode);
+        }
+        CHECK (mixPresets == 7 && hidden == 0);
         int round = -1;
         for (int i = 0; i < p.numPrograms(); ++i) if (p.programName (i) == "Bass - Round") round = i;
         p.setCurrentProgram (round);
@@ -676,7 +718,7 @@ int main()
         editor.useUserPresetFolder (noUserPresets.string());   // (the guide's picture: none of the owner's presets)
         const auto [w, hgt] = editor.size();
         std::printf ("  OxLite panel %d x %d\n", w, hgt);
-        CHECK (w == 424 && hgt == 780);
+        CHECK (w == 424 && hgt == 850);
         CHECK (editor.showsParameter ("Quick/Mode") && editor.showsParameter ("Quick/Gate") && editor.showsParameter ("Quick/Gain"));
         CHECK (! editor.showsParameter ("Compressor/Threshold") && ! editor.showsParameter ("Panel/Quick panel"));
         int clear = -1;

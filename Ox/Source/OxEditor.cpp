@@ -302,6 +302,8 @@ public:
     std::vector<std::string> labels;   // one per choice, in the parameter's order
     float captionW = 0;
     float fontSize = 9.5f;
+    float noteW = 0;                       // (0.12.0) a live note right of the pill, this wide: OxLite's latency
+    std::function<std::string()> note;
 
     void sync() override
     {
@@ -319,6 +321,13 @@ public:
             g.setFont (uiFont (9.0f, true));
             if (captionW > 0) { g.drawText (caption, { 0, 0, captionW, b.h }, ui::Justification::Left); pill = { captionW, 1, b.w - captionW - 1, b.h - 2 }; }
             else { g.drawText (caption, { 0, 0, b.w, 12 }, ui::Justification::Centred); pill = { 1, 13, b.w - 2, b.h - 14 }; }
+        }
+        if (noteW > 0 && note)
+        {
+            pill.w -= noteW;
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (9.0f, true));
+            g.drawText (note(), { pill.x + pill.w, 0, noteW, b.h }, ui::Justification::Right);
         }
         const int n = std::max (1, (int) labels.size());
         const float w = pill.w / (float) n;
@@ -345,7 +354,7 @@ public:
     void mouseUp (const ui::MouseEvent& e) override
     {
         if (! getLocalBounds().contains (e.position) || link.locked()) return;
-        const float left = captionW > 0 ? captionW : 1.0f, w = (getLocalBounds().w - left - 1) / (float) std::max<size_t> (1, labels.size());
+        const float left = captionW > 0 ? captionW : 1.0f, w = (getLocalBounds().w - left - 1 - noteW) / (float) std::max<size_t> (1, labels.size());
         const int i = std::clamp ((int) ((e.position.x - left) / w), 0, (int) labels.size() - 1);
         if (e.position.x < left) return;
         link.setOnce ((float) i / (float) std::max (1, link.steps()));
@@ -452,13 +461,71 @@ private:
     void touched() { if (onTouch && ! dragging) { onTouch (true); onTouch (false); } }   // (a wheel step: a short glow)
 };
 
+// A horizontal slider (OxLite's DRIVE, 0.12.0): caption on the left, a slot with an amber fill, the value on the right.
+// Drag (shift: finer), wheel, double-click for the default. onSet: after each change (DRIVE switches Drive on or off).
+class HSlider final : public Synced
+{
+public:
+    HSlider (Link l, std::string captionText, float captionWidth, float valueWidth)
+        : link (l), caption (std::move (captionText)), captionW (captionWidth), valueW (valueWidth) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string caption;
+    float captionW, valueW;
+    std::function<void()> onSet;
+    std::function<bool()> active;   // false: shown at the left as "OFF" (DRIVE while Drive is off); moving it starts at 0
+
+    float pos() const { return active && ! active() ? 0.0f : link.norm(); }
+    void sync() override { const float n = pos(); if (n != shown) { shown = n; repaint(); } }
+    Rect slot() const { const auto b = getLocalBounds(); return { captionW + 8, b.h * 0.5f - 4, b.w - captionW - valueW - 16, 8 }; }
+
+    void paint (ui::Graphics& g) override
+    {
+        const float p = shown = pos();
+        const auto b = getLocalBounds();
+        const Rect s = slot();
+        g.setColour (colour::cream);
+        g.setFont (uiFont (9.0f, true));
+        g.drawText (caption, { 0, 0, captionW, b.h }, ui::Justification::Left);
+        g.setColour (Color::black());
+        g.fillRoundedRect (s, 4);
+        const float x = s.x + s.w * p;
+        g.setColour (colour::amber.withAlpha (0.55f));
+        if (x - s.x > 4) g.fillRoundedRect ({ s.x + 2, s.y + 2, x - s.x - 2, s.h - 4 }, 2);
+        const Rect cap { x - 7, b.h * 0.5f - 9, 14, 18 };
+        g.setColour (Color::black (0.6f));
+        g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 3);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xff3a3a3a), { cap.right(), cap.y }, Color::fromARGB (0xff0a0a0a)));
+        g.fillRoundedRect (cap, 3);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xffd8d8d8));
+        g.drawLine ({ cap.center().x, cap.y + 3 }, { cap.center().x, cap.bottom() - 3 }, 2.0f);
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (9.0f));
+        g.drawText (active && ! active() ? std::string ("OFF") : link.text(), { b.w - valueW, 0, valueW, b.h }, ui::Justification::Right);
+    }
+    void mouseDown (const ui::MouseEvent& e) override { dragStart = pos(); downX = e.position.x; dragging = true; link.begin(); repaint(); }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        link.set (dragStart + (e.position.x - downX) / (slot().w * (e.modifiers.shift ? 4.0f : 1.0f)));
+        changed();
+    }
+    void mouseUp (const ui::MouseEvent&) override { dragging = false; link.end(); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (active ? 0.0f : link.defaultNorm()); changed(); }   // (DRIVE: off)
+    bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (pos() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f)); changed(); return true; }
+
+private:
+    float shown = -1.0f, dragStart = 0.0f, downX = 0.0f;
+    bool dragging = false;
+    void changed() { sync(); if (onSet) onSet(); }
+};
+
 // ------------------------------------------------------------------------------------------------ Quick's mode buttons
 // One of Quick's modes: a small icon over its name, lit when it is the mode (a click chooses it). Four side by side
 // in two rows; the icons are drawn here (simple shapes, Ox's own)
 class ModeButton final : public Synced
 {
 public:
-    enum class Icon { voice, guitar, bass, drums };
+    enum class Icon { voice, guitar, bass, drums, mix };
     ModeButton (Link l, int choiceIndex, std::string labelText, Icon iconKind)
         : link (l), choice (choiceIndex), label (std::move (labelText)), icon (iconKind) { setInterceptsMouseClicks (true); }
     Link link;
@@ -505,6 +572,14 @@ public:
                 detailIsStroke = true;
                 lines.moveTo ({ cx - 6.5f, 1.5f }); lines.lineTo ({ cx - 1, 9 });
                 lines.moveTo ({ cx + 6.5f, 1.5f }); lines.lineTo ({ cx + 1, 9 });
+                break;
+            case Icon::mix:     // a mixer: three fader slots, their caps at different heights
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float x = cx - 5.5f + 5.5f * (float) i, capY = i == 0 ? 10.5f : i == 1 ? 4.5f : 8.0f;
+                    lines.moveTo ({ x, 1.5f }); lines.lineTo ({ x, 18 });
+                    fill.addRoundedRect ({ x - 2.4f, capY, 4.8f, 3.2f }, 0.8f);
+                }
                 break;
         }
         const gw::StrokeStyle stroke { .width = 1.4f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round };
@@ -725,7 +800,7 @@ struct OxEditor::Page final : ui::ComponentHost
         const std::vector<std::string>& tabs() const
         {
             static const std::vector<std::string> ox { "ALL", "VOCAL", "GUITAR", "BASS", "DRUMS", "KEYS", "MIX", "QUICK" },
-                                                  lite { "ALL", "VOICE", "GUITARS", "BASS", "DRUMS" };
+                                                  lite { "ALL", "VOICE", "GUITARS", "BASS", "DRUMS", "MIX" };
             return page.lite ? lite : ox;
         }
         explicit Browser (Page& p) : page (p) { setInterceptsMouseClicks (true); }
@@ -738,7 +813,9 @@ struct OxEditor::Page final : ui::ComponentHost
             for (int i = 0; i < (int) list.size(); ++i)
             {
                 const auto& pr = list[(size_t) i];
-                const bool show = tab == 0 || (tab == 7 && ! page.lite ? pr.usesQuick() : (i > 0 && (int) pr.category + 1 == tab));
+                // (OxLite's MIX tab, 0.12.0, is its sixth: the category after drums it has)
+                const int catTab = page.lite && pr.category == PresetCategory::mix ? 5 : (int) pr.category + 1;
+                const bool show = tab == 0 || (tab == 7 && ! page.lite ? pr.usesQuick() : (i > 0 && catTab == tab));
                 if (! show) continue;
                 // under its own tab, "Vocal - Clean Lead" reads "Clean Lead" (as in the bar)
                 std::string title (pr.name);
@@ -1065,6 +1142,7 @@ struct OxEditor::Page final : ui::ComponentHost
                                 compCopy = fx::createEffect ("Channel Compressor");
     double drawnFrom = -1.0;   // the parameters' fingerprint the curves were last built from
     std::string latencyText;
+    std::string latencyNote = "0 ms";   // OxLite's LIMITER row: the latency now
     std::optional<eacp::Threads::Timer> timer;
 
     explicit Page (OxPlugin& p) : plugin (p)
@@ -1308,19 +1386,20 @@ struct OxEditor::Page final : ui::ComponentHost
             {
                 using I = ModeButton::Icon;
                 struct M { int choice; const char* label; I icon; };
-                const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums } };
+                const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums },
+                                  { 4, "MIX", I::mix } };
                 const float bw = (wQuick - 2 * pad - 4) * 0.5f, bh = 36;
-                for (int i = 0; i < 4; ++i)
+                for (int i = 0; i < 5; ++i)   // (0.12.0: MIX alone on a third row, full width)
                 {
-                    const Rect r { vx + pad + (float) (i % 2) * (bw + 4), upper (knobsA) + (float) (i / 2) * (bh + 4), bw, bh };
+                    const Rect r { vx + pad + (float) (i % 2) * (bw + 4), upper (knobsA) + (float) (i / 2) * (bh + 4), i == 4 ? 2 * bw + 4 : bw, bh };
                     quickColumn.push_back (&add<ModeButton> ("Quick/Mode", r, modes[i].choice, modes[i].label, modes[i].icon));
                 }
             }
             const char* names[] = { "Gate", "Comp", "Gain" };
             const char* labels[] = { "GATE", "COMP", "GAIN" };
             // names under the mode buttons, values on the last row's label line
-            // (0.10.0: 36 shorter, SPEED under them)
-            const float fTop = upper (knobsA) + 2 * 36 + 4 + 12, fBottom = r3 + 66 - 36;
+            // (0.10.0: 36 shorter, SPEED under them; 0.12.0: a third row of modes above, LIMITER under SPEED)
+            const float fTop = upper (knobsA) + 3 * 36 + 2 * 4 + 12, fBottom = r3 + 66 - 2 * 36 - 6;
             for (int i = 0; i < 3; ++i)
             {
                 auto& fader = add<Fader> (std::string ("Quick/") + names[i], { vx + pad + (float) i * faderW, fTop, faderW, fBottom - fTop }, labels[i]);
@@ -1332,6 +1411,10 @@ struct OxEditor::Page final : ui::ComponentHost
                                              std::vector<std::string> { "FAST", "NORM", "SLOW" }, 0.0f);
                 speed.fontSize = 8.5f;
                 quickColumn.push_back (&speed);
+                auto& lim = add<Segments> ("Quick/Limiter", { vx + pad, fBottom + 40, wQuick - 2 * pad, 32 }, "LIMITER",
+                                           std::vector<std::string> { "ZERO", "FAST", "BRICK" }, 0.0f);
+                lim.fontSize = 8.5f;
+                quickColumn.push_back (&lim);
             }
             editInFull.text = "EDIT IN FULL";
             editInFull.usable = [this] { return plugin.quickActive(); };
@@ -1359,7 +1442,7 @@ struct OxEditor::Page final : ui::ComponentHost
     // faders, LEVEL in the header).
     void layoutLite()
     {
-        constexpr float W = 424, H = 780;
+        constexpr float W = 424, H = 850;
         narrowWidth = wideWidth = width = W;
         height = H;
         const float L = cheekW + margin, R = W - cheekW - margin, cw = R - L;
@@ -1368,13 +1451,14 @@ struct OxEditor::Page final : ui::ComponentHost
         {
             using I = ModeButton::Icon;
             struct M { int choice; const char* label; I icon; };
-            const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums } };
-            const float bw = (cw - 16 - 3 * 6) / 4;
-            for (int i = 0; i < 4; ++i)
+            const M modes[] { { 0, "VOICE", I::voice }, { 1, "GUITARS", I::guitar }, { 3, "BASS", I::bass }, { 2, "DRUMS", I::drums },
+                              { 4, "MIX", I::mix } };
+            const float bw = (cw - 16 - 4 * 6) / 5;
+            for (int i = 0; i < 5; ++i)
                 add<ModeButton> ("Quick/Mode", { L + 8 + (float) i * (bw + 6), 84, bw, 40 }, modes[i].choice, modes[i].label, modes[i].icon);
         }
         // meters and faders
-        const float mTop = 138, mH = 344, fH = 294, top = mTop + 34, bottom = mTop + fH + 6;
+        const float mTop = 138, mH = 374, fH = 294, top = mTop + 34, bottom = mTop + fH + 6;
         modules.push_back ({ "", { L, mTop, cw, mH }, nullptr, false, true });
         captions.push_back ({ "LEVEL", { L + 10, mTop + 10, 60, 12 } });
         captions.push_back ({ "REDUCTION", { L + 72, mTop + 10, 90, 12 } });
@@ -1401,16 +1485,36 @@ struct OxEditor::Page final : ui::ComponentHost
                 auto& fader = add<Fader> (std::string ("Quick/") + params[i], { fx0 + (float) i * fw, mTop + 10, fw, fH }, labels[i]);
                 fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
             }
-            add<Segments> ("Quick/Speed", { fx0 + 2, mTop + mH - 32, R - 8 - fx0, 22 }, "SPEED",
-                           std::vector<std::string> { "FAST", "NORMAL", "SLOW" }, 44.0f);
+            // SPEED and (0.12.0) LIMITER, full width under the meters and faders; LIMITER says the latency it adds
+            add<Segments> ("Quick/Speed", { L + 10, mTop + mH - 62, R - L - 18 - 64, 22 }, "SPEED",
+                           std::vector<std::string> { "FAST", "NORMAL", "SLOW" }, 64.0f);
+            auto& lim = add<Segments> ("Quick/Limiter", { L + 10, mTop + mH - 32, R - L - 18, 22 }, "LIMITER",
+                                       std::vector<std::string> { "ZERO", "FAST", "BRICKWALL" }, 64.0f);
+            lim.noteW = 64;
+            lim.note = [this] { return latencyNote; };
         }
-        // the spectrum, full width
-        modules.push_back ({ "SPECTRUM", { L, 490, cw, 132 } });
+        // TONE (0.12.0, the owner): the spectrum with the filters' and EQ's curve and their points (H, 1-4, L: drag a
+        // point; the wheel: its width; double-click: back), and DRIVE (amount, character) under it. Every setting the
+        // presets make is in sight and can be changed
+        const float tTop = 520, tH = 172;
+        modules.push_back ({ "TONE", { L, tTop, cw, tH } });
         root.addAndMakeVisible (eqGraph);
-        eqGraph.spectrumLabels = true;
-        eqGraph.setBounds ({ L + 4, 490 + titleH + 4, cw - 8, 132 - titleH - 8 });
+        eqGraph.setBounds ({ L + 4, tTop + titleH + 4, cw - 8, tH - titleH - 8 - 34 });
+        {
+            const float y = tTop + tH - 32;
+            auto& amount = add<HSlider> ("Drive/Drive", { L + 10, y, 164, 22 }, "DRIVE", 46.0f, 30.0f);
+            amount.active = [this] { return on ("Drive/On"); };
+            amount.onSet = [this]
+            {
+                const bool wanted = link ("Drive/Drive").plain() > 0.05f;
+                if (on ("Drive/On") != wanted) link ("Drive/On").setOnce (wanted ? 1.0f : 0.0f);
+            };
+            auto& character = add<Segments> ("Drive/Character", { L + 182, y, R - L - 190, 22 }, "",
+                                             std::vector<std::string> { "CONSOLE", "TUBE", "TAPE", "IRON" }, 0.0f);
+            character.fontSize = 8.5f;
+        }
         // gate, compressor, loudness and phase
-        const float dTop = 630, dH = 140, dw = (cw - 16) / 3;
+        const float dTop = 700, dH = 140, dw = (cw - 16) / 3;
         modules.push_back ({ "GATE", { L, dTop, dw, dH } });
         modules.push_back ({ "COMP", { L + dw + 8, dTop, dw, dH } });
         modules.push_back ({ "OUTPUT", { L + 2 * (dw + 8), dTop, dw, dH } });
@@ -1424,8 +1528,6 @@ struct OxEditor::Page final : ui::ComponentHost
         root.addAndMakeVisible (phaseView);
         phaseView.setBounds ({ L + 2 * (dw + 8) + 8, dTop + titleH + 76, dw - 16, 36 });
         connectGraphs();
-        eqGraph.totalDb = nullptr;   // a spectrum only
-        eqGraph.bandDb.clear();
     }
 
     // the window with or without the VOICE column (the host is asked to resize it)
@@ -1733,6 +1835,12 @@ struct OxEditor::Page final : ui::ComponentHost
             });
         eqGraph.onHandleBegin = [this] (int h)
         {
+            if (lite)   // (OxLite: no ON switches; a point moved is a point used)
+            {
+                const auto& hp = handleParams[(size_t) h];
+                for (const auto& path : { hp.on.empty() ? std::string ("EQ/On") : hp.on, std::string (hp.on.empty() ? "" : "Filters/On") })
+                    if (! path.empty() && ! on (path)) link (path).setOnce (1.0f);
+            }
             link (handleParams[(size_t) h].freq).begin();
             if (! handleParams[(size_t) h].gain.empty()) link (handleParams[(size_t) h].gain).begin();
         };
@@ -1826,7 +1934,6 @@ struct OxEditor::Page final : ui::ComponentHost
             updatePresetLabel();
             copyParameters();
             eqGraph.responseChanged();
-            if (! lite)
             {
             std::vector<mv::EqGraph::Handle> handles;
             const bool filtersOn = on ("Filters/On"), eqOn = on ("EQ/On");
@@ -1852,6 +1959,8 @@ struct OxEditor::Page final : ui::ComponentHost
             char buf[64];
             std::snprintf (buf, sizeof (buf), "LATENCY %d SAMPLES (%.1f ms)", latency, 1000.0 * latency / rate());
             if (latencyText != buf) { latencyText = buf; root.repaint(); }
+            std::snprintf (buf, sizeof (buf), latency == 0 ? "0 ms" : "%.1f ms", 1000.0 * latency / rate());
+            latencyNote = buf;
         }
         if (seconds <= 0.0f) return;
 

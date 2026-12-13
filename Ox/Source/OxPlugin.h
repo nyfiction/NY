@@ -84,17 +84,19 @@ private:
 // Quick mode (Quick.h): added in 0.4.0, so versionHint 2 (Logic's parameter numbers of 0.3 stay)
 struct QuickGroup : ParameterGroup
 {
-    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain, speed); }
+    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain, speed, limiter); }
     BoolParam on { "On", false, { .versionHint = 2 } };
-    ChoiceParam mode { "Mode", { "Voice", "Guitars", "Drums", "Bass" }, 0, { .versionHint = 2 } };   // (quickModeNames)
+    ChoiceParam mode { "Mode", { "Voice", "Guitars", "Drums", "Bass", "Mix" }, 0, { .versionHint = 2 } };   // (quickModeNames; songs save the name)
     QuickDbParam gate { "Gate", quickGateOffDb, quickGateMaxDb, quickGateOffDb, true };
     QuickDbParam comp { "Comp", 0.0f, quickCompMaxDb, 6.0f, true };
     QuickDbParam gain { "Gain", quickGainMinDb, quickGainMaxDb, 0.0f, false };
     // 0.10.0 (the owner's choice of option B): how quickly COMP grabs; Normal is each mode's timing as before
     ChoiceParam speed { "Speed", { "Fast", "Normal", "Slow" }, 1, { .versionHint = 3 } };
+    // 0.12.0 (the owner): the limiter's latency mode in Quick (Zero: as before, no delay)
+    ChoiceParam limiter { "Limiter", { "Zero (no delay)", "Fast (0.4 ms)", "Brickwall (true peak)" }, 0, { .versionHint = 4 } };
     // the faders as set (no lift: what EDIT IN FULL copies; the plug-in adds the LEVEL switch's lift: quickFaders())
     QuickFaders faders() const
-    { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get(), (QuickSpeed) speed.getIndex(), 0.0f }; }
+    { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get(), (QuickSpeed) speed.getIndex(), 0.0f, (QuickLimiter) limiter.getIndex() }; }
 };
 
 // Panel settings: saved with the song, not automatable (the host never shows them)

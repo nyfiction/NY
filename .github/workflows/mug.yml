@@ -1,6 +1,9 @@
-# Mug Synth: builds the Audio Unit, runs its test tool (sound, presets, panel screenshots), checks it with Apple's
-# auval and makes the installer, on every change to Mug Synth or the libraries it uses.
-# A tag "mug-v<version>" (the version in "Mug Synth/CMakeLists.txt") also publishes the installer as release
+# Mug Synth: on every change to Mug Synth or the libraries it uses,
+#   - macOS: builds the Audio Unit, runs its test tool (sound, presets, panel screenshots), checks it with Apple's auval
+#     and makes the installer (and the Getting Started guide, for the Windows zip too);
+#   - Windows (1.4.8): builds the VST3 on an x64 and an Arm64 machine, runs the same test tool on each, then makes one
+#     installer holding both (Inno Setup).
+# A tag "mug-v<version>" (the version in "Mug Synth/CMakeLists.txt") also publishes both installers as release
 # v<version> on https://github.com/nyfiction/mugsynth-releases/releases, with "Mug Synth/docs/release-notes/<version>.md"
 # as the notes ("Mug Synth/Tools/ci_publish.sh").
 #
@@ -72,10 +75,100 @@ jobs:
             ${{ env.MUG_BUILD_DIR }}/test-output/release/screenshot.png
           if-no-files-found: error
 
+      - name: Make the guide (for the Windows zip)
+        run: '"Mug Synth/Tools/make_guide.sh" "$MUG_INSTALLERS/Mug Synth - Getting Started.pdf"'
+
+      - name: Keep the guide
+        uses: actions/upload-artifact@v4
+        with:
+          name: mug-guide
+          path: ${{ env.MUG_INSTALLERS }}/Mug Synth - Getting Started.pdf
+          if-no-files-found: error
+
+  windows-build:
+    name: Windows VST3 (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+            llvm: x64
+          - arch: arm64
+            os: windows-11-arm
+            llvm: ARM64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/_out/cpm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache fetched libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/_out/cpm
+          key: cpm-mug-windows-${{ matrix.arch }}-${{ hashFiles('Mug Synth/CMakeLists.txt') }}
+          restore-keys: cpm-mug-windows-${{ matrix.arch }}-
+
+      - name: Set up the compilers (MSVC environment)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      # clang-cl, the one Visual Studio bundles (it keeps pace with its standard library)
+      - name: Configure
+        run: |
+          CL="$(cygpath -m "${VCINSTALLDIR}Tools/Llvm/${{ matrix.llvm }}/bin/clang-cl.exe")"
+          test -f "$CL"
+          cmake -S "Mug Synth" -B _out/mug-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
+
+      - name: Build
+        run: cmake --build _out/mug-build --target MugSynth-VST3 MugSynthTool -- -k 0   # (every error at once)
+
+      - name: Test
+        run: _out/mug-build/MugSynthTool_artefacts/Release/MugSynthTool.exe "$(cygpath -m "$RUNNER_TEMP")/mug-tests"
+
+      - name: Keep the plug-in
+        uses: actions/upload-artifact@v4
+        with:
+          name: mug-windows-${{ matrix.arch }}
+          path: ${{ github.workspace }}/_out/mug-build/VST3/
+          if-no-files-found: error
+
+  windows-installer:
+    name: Windows installer
+    needs: [macos, windows-build]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make the installer
+        run: |
+          "Mug Synth/Tools/make_windows_installer.sh" "artifacts/mug-windows-x64/Mug Synth.vst3" \
+              "artifacts/mug-windows-arm64/Mug Synth.vst3" "artifacts/mug-guide/Mug Synth - Getting Started.pdf" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mug-windows
+          path: out/MugSynth-*-Windows.zip
+          if-no-files-found: error
+
   release:
     name: Publish on mugsynth-releases
     if: startsWith(github.ref, 'refs/tags/mug-v')
-    needs: [macos]
+    needs: [macos, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

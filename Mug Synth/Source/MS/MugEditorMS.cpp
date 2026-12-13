@@ -2377,7 +2377,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     {
         if (! plugin.saveUserPreset (name))
         {
-            openDialogLayer (Dialog::error, "Save preset", "Could not write the preset file:\n" + UserPresetFiles::fileFor (name).string(),
+            openDialogLayer (Dialog::error, "Save preset", "Could not write the preset file:\n" + UserPresetFiles::utf8 (UserPresetFiles::fileFor (name)),
                              { { "OK", 0 } }, std::nullopt, [] (int, const std::string&) {});
             return;
         }

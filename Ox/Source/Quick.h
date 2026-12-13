@@ -13,11 +13,14 @@
 
 namespace ox
 {
-enum class QuickMode { voice, guitars, drums, bass };   // (Bass added in 0.8.0: shown before Drums)
-constexpr std::array<std::string_view, 4> quickModeNames { "Voice", "Guitars", "Drums", "Bass" };
+enum class QuickMode { voice, guitars, drums, bass, mix };   // (Bass added in 0.8.0: shown before Drums; Mix 0.12.0)
+constexpr std::array<std::string_view, 5> quickModeNames { "Voice", "Guitars", "Drums", "Bass", "Mix" };
 // SPEED (0.10.0): how quickly COMP grabs. Normal is each mode's own timing (as before 0.10.0); Slow lets more of each
 // word's or note's start through; Fast holds peaks tighter. (The parameter's choices in this order.)
 enum class QuickSpeed { fast, normal, slow };
+// LIMITER (0.12.0): the limiter's mode while Quick is on. Zero adds no delay (as before 0.12.0); Fast delays 0.4 ms;
+// Brickwall is the true-peak limiter (holds -1 dBTP exactly, delays by its look-ahead). Choices in this order.
+enum class QuickLimiter { zero, fast, brickwall };
 
 struct QuickFaders
 {
@@ -27,6 +30,7 @@ struct QuickFaders
     float gainDb = 0.0f;     // up: the limiter's gain (it never clips); down: the output level
     QuickSpeed speed = QuickSpeed::normal;
     float liftDb = 0.0f;     // the LEVEL switch's lift (0 at Match), added to GAIN
+    QuickLimiter limiter = QuickLimiter::zero;
 };
 
 struct QuickValue

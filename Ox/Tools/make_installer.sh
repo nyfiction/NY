@@ -103,7 +103,7 @@ cat > "$WORK/resources/welcome.html" <<EOF
 <h2>Ox and OxLite $VERSION</h2>
 <p><b>Ox</b> is a channel strip by NY, as an Audio Unit effect: filters, gate, four-band equaliser, compressor,
 drive, limiter and output, with a three-fader QUICK mode and factory presets.</p>
-<p><b>OxLite</b> is its three-fader version: choose Voice, Guitars, Bass or Drums and set GATE, COMP and GAIN;
+<p><b>OxLite</b> is its three-fader version: choose Voice, Guitars, Bass, Drums or Mix and set GATE, COMP and GAIN;
 meters and live displays show what it does. The full sound of Ox, with presets for each source.</p>
 <p>This installs both into <code>/Library/Audio/Plug-Ins/Components</code> for all users. To install only one,
 click <b>Customize</b> at the Installation Type step and untick the other. You will be asked for your Mac's

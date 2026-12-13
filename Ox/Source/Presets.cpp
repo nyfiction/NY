@@ -54,6 +54,8 @@ struct Recipe
     // the LEVEL switch at Lift, with this lift (0.10.0); Quick's SPEED (0 Fast, 1 Normal, 2 Slow)
     Recipe& lift (float db) { add ({ { "Output/Level mode", 1 }, { "Output/Lift", db } }); return *this; }
     Recipe& speed (float s) { add ({ { "Quick/Speed", s } }); return *this; }
+    // Quick's LIMITER (0.12.0): 0 Zero (no delay), 1 Fast (0.4 ms), 2 Brickwall (true peak)
+    Recipe& quickLimiter (float mode) { add ({ { "Quick/Limiter", mode } }); return *this; }
 
     // any other setting by its parameter path (the fitted presets: input trim, Q style, order, makeup off)
     Recipe& set (std::string_view path, float value) { add ({ { path, value } }); return *this; }
@@ -191,9 +193,9 @@ std::vector<Preset> make()
                                              .comp (-23.5, 2, 40, 400, 12, true).noDrive().width (130).level (-2.5));
 
     // ---- Mix bus and mastering (a mix around -14 to -18 LUFS): 1-3 dB of glue, a limiter at -1 dBTP
-    preset ("Mix Bus - Glue", C::mix, "light glue, lows and air lifted, a little iron",
+    preset ("Mix - Glue", C::mix, "light glue, lows and air lifted, a little iron",
             Recipe {}.hpf (29.7).low (4.7f, 53.5, false, 0.56f).lowMid (-1.0f, 595, 0.94f).highMid (-2.2f, 1360, 0.66f).high (10.4f, 14300, false, 0.44f).set ("EQ/Q style", 1).comp (0.0f, 3.20f, 12, 400).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 9.4f).level (-7.8f).lift (4.1f));
-    preset ("Mix Bus - Tape", C::mix, "fuller lows, 500 Hz-1 kHz scooped, iron colour, light glue",
+    preset ("Mix - Tape", C::mix, "fuller lows, 500 Hz-1 kHz scooped, iron colour, light glue",
             Recipe {}.hpf (30.1).low (2.7f, 87.8, false, 0.63f).lowMid (-9.1f, 642, 1.00f).highMid (-0.6f, 1170, 0.80f).high (0.2f, 14400, false, 0.71f).set ("EQ/Q style", 1).comp (-0.9f, 2.53f, 12, 190).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 16.3f).level (-11.3f).lift (4.0f));
     preset ("Mastering - Transparent", C::mix, "gentle compression, true-peak limiter at -1 dBTP",
             Recipe {}.hpf (20, 3).high (0.5f, 14000).comp (-23, 1.5f, 30, 300, 12, true, false, 100)
@@ -206,9 +208,20 @@ std::vector<Preset> make()
                                     .drive (Tape, 20).limiter (4, -1, 2));
     // 0.10.2 (the owner): fitted to a reference mix processor on two mixes and checked on drum, voice and snare buses
     // (tone 0.2-0.4 dB, dynamics 0.2-0.5 dB from it); its gain goes into the limiter, the output takes it back at Match
-    preset ("Mix Bus - Warm", C::mix, "a gentle smile, tube colour and light levelling, pushed into a brickwall limiter",
+    preset ("Mix - Warm", C::mix, "a gentle smile, tube colour and light levelling, pushed into a brickwall limiter",
             Recipe {}.low (1.5f, 60).lowMid (-1.4f, 700, 0.5f).highMid (0, 3000).high (1.0f, 10000).comp (-8, 1.5f, 30, 300, 12).set ("Compressor/Auto makeup", 0)
                      .drive (Tube, 20).limiter (9.3f, -0.5f, 2).level (-7.9f).lift (7.9f));
+    // 0.12.0 (the owner): the Mix Bus presets renamed Mix - (above); four more mix and group-bus presets, Ox's own, their
+    // gain reduction set on mixes at -21 LUFS, their level so the loudness stays (Mix - Loud: at Lift, its push)
+    preset ("Mix - Clean", C::mix, "transparent glue: slow, gentle compression and no colour",
+            Recipe {}.hpf (25).comp (-24, 1.5f, 30, 0, 12, true, false, 90).noDrive().level (-2.6f));
+    preset ("Mix - Loud", C::mix, "punchy bus compression, iron colour and a fast limiter: louder",
+            Recipe {}.hpf (25).lowMid (-1, 350).high (1, 12000).comp (-17, 3, 10, 0, 6, false, false, 90).drive (Iron, 20)
+                     .limiter (5, -1, 1).level (-5.6f).lift (5.6f));
+    preset ("Bus - Vocals", C::mix, "a group of voices held together: mud out, air, smooth levelling, tube colour",
+            Recipe {}.hpf (100).lowMid (-2, 300).high (1.5f, 12000).comp (-26, 3, 5, 0, 9, true, true, 100).drive (Tube, 15).level (-3.0f));
+    preset ("Bus - Instruments", C::mix, "guitars or keys as one: low-mids eased, presence, gentle glue, tape colour",
+            Recipe {}.hpf (40).lowMid (-1.5f, 400).highMid (1, 3000).comp (-24, 2, 20, 0, 9, true, false, 80).drive (Tape, 15).level (-3.9f));
     return p;
 }
 } // namespace
@@ -220,7 +233,7 @@ bool Preset::usesQuick() const
 }
 
 // OxLite's (Presets.h). Names checked against the reference strip's 125 preset names: only instrument words are
-// shared (common names, as Toms - Floor). Quick: mode 0 Voice, 1 Guitars, 2 Drums, 3 Bass; COMP; GATE (-80 off); GAIN:
+// shared (common names, as Toms - Floor). Quick: mode 0 Voice, 1 Guitars, 2 Drums, 3 Bass, 4 Mix; COMP; GATE (-80 off); GAIN:
 // set so each keeps a matching recording at -18 LUFS within about 0.5 LU of where it came in (OXLAB_LITE=1 OxLab,
 // Ox-tuning/cal/lite_levels.py), as Ox's presets; Init stays at Quick's defaults.
 namespace
@@ -277,6 +290,26 @@ std::vector<Preset> makeLite()
             Recipe {}.hpf (28).low (2.5f, 80).lowMid (1, 220).high (-1, 12000).drive (Tube, 20).quick (2, 8, -80, -1.5f));
     preset ("Drums - Mix Crisp", C::drums, "low-mids cleared, snap and cymbals brought forward",
             Recipe {}.hpf (35).lowMid (-2.5f, 350).highMid (2, 3500).high (3, 12000).quick (2, 6, -80, -1));
+    // Mix (0.12.0, the owner): the MIX tab, Quick in Mix mode (4) with only what OxLite shows (TONE's points, DRIVE,
+    // the faders, SPEED, LIMITER, LEVEL), each fitted to Ox's preset of the same name on the owner's mixes at -21 LUFS
+    // (Tools/Tuning/fit_lite_mix.py: tone 0.0-0.7 dB, dynamics 0.1-0.6 dB from it); the lift for Ox's loudness at Lift
+    preset ("Mix - Warm", C::mix, "a gentle smile, tube colour and light levelling into a brickwall limiter",
+            Recipe {}.low (1.5f, 60).lowMid (-1.4f, 700, 0.5f).high (1.0f, 10000).drive (Tube, 20)
+                     .quick (4, 10, -80, 1.1f).speed (0).quickLimiter (2).lift (9.4f));
+    preset ("Mix - Glue", C::mix, "light glue, lows and air lifted, iron colour",
+            Recipe {}.hpf (29.7f).low (4.7f, 53.5f, false, 0.56f).lowMid (-1.0f, 595, 0.94f).highMid (-2.2f, 1360, 0.66f).high (10.4f, 14300, false, 0.44f)
+                     .drive (Iron, 75).quick (4, 10, -80, 2.2f).speed (2).lift (4.1f));
+    preset ("Mix - Tape", C::mix, "fuller lows, 500 Hz-1 kHz scooped, driven iron, light glue",
+            Recipe {}.hpf (30.1f).low (2.7f, 87.8f, false, 0.63f).lowMid (-9.1f, 642).highMid (-0.6f, 1170, 0.8f).high (0.2f, 14400)
+                     .drive (Iron, 100).quick (4, 16, -80, 5.4f).quickLimiter (1).lift (4.0f));
+    preset ("Mix - Clean", C::mix, "transparent glue: slow, gentle compression and no colour",
+            Recipe {}.hpf (25).noDrive().quick (4, 8, -80, 1.3f).speed (2));
+    preset ("Mix - Loud", C::mix, "punchy bus compression, iron colour and a fast limiter: louder",
+            Recipe {}.hpf (25).lowMid (-1, 350).high (1, 12000).drive (Iron, 20).quick (4, 17, -80, 4.9f).speed (0).quickLimiter (1).lift (6.2f));
+    preset ("Bus - Vocals", C::mix, "a group of voices held together: mud out, air, smooth levelling, tube colour",
+            Recipe {}.hpf (100).lowMid (-2, 300).high (1.5f, 12000).drive (Tube, 55).quick (4, 19, -80, 6.0f).speed (0));
+    preset ("Bus - Instruments", C::mix, "guitars or keys as one: low-mids eased, presence, gentle glue, tape colour",
+            Recipe {}.hpf (40).lowMid (-1.5f, 400).highMid (1, 3000).drive (Tape, 35).quick (4, 10, -80, 1.7f));
     return p;
 }
 } // namespace

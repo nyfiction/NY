@@ -12,6 +12,7 @@ struct Tuning
     float gateMode, gateRange, gateRatio, gateAttack, gateHold, gateRelease, gateHysteresis, gateKeyHpf;
     // compressor: threshold = thresholdAt0 - thresholdPerDb x COMP; ratio = ratioAt0 + ratioPerDb x COMP
     float thresholdAt0, thresholdPerDb, ratioAt0, ratioPerDb, knee, attack, release, autoRelease, detector, character, scHpf;
+    float autoMakeup = 1;   // Mix (0.12.0): 0, so COMP glues without pushing a whole mix's peaks into the limiter
 };
 
 // SPEED's Fast and Slow (0.10.0): the compressor's attack, release and auto release instead of the mode's own (Normal)
@@ -37,22 +38,29 @@ struct Speeds { Timing fast, slow; };
 //          key hearing the lows); an even, levelling compressor, ratio 3 .. 6, knee 6, 12 ms in (the pluck comes
 //          through), auto release around 200 ms, RMS detection, the feedback character, its detector hearing
 //          everything (a bass is mostly lows)
-constexpr std::array<Tuning, 4> tunings { {
+// Mix (0.12.0, the owner): a whole mix or a group bus. The gate fader is a gentle expander only (1.5:1, 6 dB at most:
+//          noise and room between parts, never chopping); a glue compressor, ratio 1.5 .. 4, a wide knee, 30 ms in (the
+//          transients pass), auto release around 300 ms, RMS detection, the feedback character, its detector deaf
+//          below 90 Hz (the kick doesn't pump the mix), and no auto makeup (GAIN sets the level). Calibrated on the
+//          owner's two mixes at -21 LUFS: COMP 6 -> ~1.5 dB on the loud parts, 12 -> ~4, 24 -> ~11
+constexpr std::array<Tuning, 5> tunings { {
     //  gate: mode range ratio attack hold release hyst keyHpf | comp: thr0 thr/dB ratio0 ratio/dB knee attack release autoRel det char scHpf
     { 1, 20, 2, 2.0f, 50, 250, 4, 100,    -14.0f, 0.6f, 2.5f, 2.5f / 24.0f, 9, 3, 180, 1, 0, 0, 100 },
     { 1, 30, 3, 0.5f, 30, 200, 4, 80,     -19.0f, 0.8f, 2.0f, 1.5f / 24.0f, 6, 15, 250, 1, 1, 1, 80 },
     { 0, 30, 8, 0.1f, 40, 220, 6, 40,     -10.0f, 0.75f, 3.0f, 3.5f / 24.0f, 3, 15, 120, 0, 0, 0, 40 },
     { 1, 15, 2, 2.0f, 50, 300, 4, 20,     -18.0f, 0.7f, 3.0f, 3.0f / 24.0f, 6, 12, 200, 1, 1, 1, 20 },
+    { 1, 6, 1.5f, 5.0f, 80, 400, 4, 20,   -14.0f, 0.6f, 1.5f, 2.5f / 24.0f, 12, 30, 300, 1, 1, 1, 90, 0 },
 } };
 
 // Voice's Slow fitted on vocals against a console strip's forward vocal preset (0.10.0: 30 ms in, 100 ms out, fixed);
 // the others from the same practice as Normal: Fast roughly halves the times, Slow lets the pick, the pluck or the
 // hit through for longer
-constexpr std::array<Speeds, 4> speeds { {
+constexpr std::array<Speeds, 5> speeds { {
     { { 1.0f, 120, 1 }, { 30.0f, 100, 0 } },     // Voice
     { { 5.0f, 150, 1 }, { 35.0f, 300, 1 } },     // Guitars
     { { 3.0f, 80, 0 }, { 30.0f, 150, 0 } },      // Drums
     { { 4.0f, 120, 1 }, { 30.0f, 250, 1 } },     // Bass
+    { { 10.0f, 150, 1 }, { 60.0f, 600, 1 } },    // Mix
 } };
 } // namespace
 
@@ -93,14 +101,14 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
         { "Compressor/Sidechain", 0.0f },         // Internal
         { "Compressor/Stereo link", 100.0f },
         { "Compressor/Makeup", 0.0f },
-        { "Compressor/Auto makeup", 1.0f },       // pushing COMP makes it denser and louder, not quieter
+        { "Compressor/Auto makeup", t.autoMakeup },   // pushing COMP makes it denser and louder, not quieter (not Mix)
         { "Compressor/Mix", 100.0f },
         { "Limiter/On", 1.0f },
         { "Limiter/Gain", std::clamp (gain, 0.0f, 24.0f) },    // (the limiter's range)
         { "Limiter/Ceiling", -1.0f },
         { "Limiter/Release", 100.0f },
         { "Limiter/Auto release", 1.0f },
-        { "Limiter/Mode", 0.0f },                 // Zero (no delay): Quick never changes Ox's latency
+        { "Limiter/Mode", (float) std::clamp ((int) f.limiter, 0, 2) },   // LIMITER: 0 Zero (no delay), 1 Fast, 2 Brickwall
         { "Limiter/Look-ahead", 5.0f },
         { "Limiter/Style", 0.0f },                // Transparent
         { "Output/Level", std::min (0.0f, gain) },

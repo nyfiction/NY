@@ -80,7 +80,7 @@ fast, <b>QUICK</b> mode runs the gate, compressor and level from three faders.</
     <b>NY &rarr; Ox</b>.</li>
   <li><b>Pick a preset</b>: click the preset name at the top and choose one for your source (vocal, guitar, bass,
     drums, keys or the mix). Or step through them with <span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> (section 1).</li>
-  <li><b>Or go QUICK</b>: turn <span class="ctl">QUICK</span> on, choose Voice, Guitars, Bass or Drums, and set
+  <li><b>Or go QUICK</b>: turn <span class="ctl">QUICK</span> on, choose Voice, Guitars, Bass, Drums or Mix, and set
     <span class="ctl">GATE</span>, <span class="ctl">COMP</span> and <span class="ctl">GAIN</span> (section 2).</li>
   <li><b>Fine-tune</b>: each section can be switched on and off; the displays show what it does as the music plays
     (section 3).</li>
@@ -147,7 +147,7 @@ your changes. Your music app&rsquo;s own undo also takes a preset choice back.</
   <tr><td><b>BASS</b></td><td>Electric bass (DI), upright bass, synth and 808 bass.</td></tr>
   <tr><td><b>DRUMS</b></td><td>Kick, snare and toms (with gates), overheads, room, and the drum bus.</td></tr>
   <tr><td><b>KEYS</b></td><td>Piano, electric piano and synth pads.</td></tr>
-  <tr><td><b>MIX</b></td><td>The mix bus and mastering (these make the mix louder, held under the limiter).</td></tr>
+  <tr><td><b>MIX</b></td><td>Whole mixes (from clean glue to loud), buses of vocals or instruments, and mastering.</td></tr>
   <tr><td><b>QUICK</b></td><td>QUICK mode set up for voice, guitars, bass or drums (section 2).</td></tr>
 </table>
 <p>The presets assume a track recorded at a sensible level (around &minus;18 LUFS, peaks near &minus;10 dBFS). On a much
@@ -173,9 +173,10 @@ in. In QUICK mode the lift goes in through GAIN, so the limiter still keeps the 
     <b>gate</b>, the <b>compressor</b> and the <b>limiter</b> and output level for you; the filters, equaliser, drive,
     width and order stay yours.</p>
     <ul>
-      <li>The four mode buttons: <b>Voice</b>, <b>Guitars</b>, <b>Bass</b> or <b>Drums</b>. Each sets the gate and
-        compressor the way that source likes: a gentle expander and smooth compression for a voice, a light touch for
-        guitars, even levelling that lets the pluck through for bass, a real gate and punchy compression for drums.</li>
+      <li>The five mode buttons: <b>Voice</b>, <b>Guitars</b>, <b>Bass</b>, <b>Drums</b> or <b>Mix</b>. Each sets the
+        gate and compressor the way that source likes: a gentle expander and smooth compression for a voice, a light
+        touch for guitars, even levelling that lets the pluck through for bass, a real gate and punchy compression for
+        drums, and slow, gentle glue for a whole mix or a bus (in Mix, COMP does not raise the level; GAIN does).</li>
       <li><span class="ctl">GATE</span>: off at the bottom; raise it to quieten what plays between the notes or hits
         (breaths, spill, hum).</li>
       <li><span class="ctl">COMP</span>: how much the compressor works. On a track at a sensible level its number
@@ -186,6 +187,9 @@ in. In QUICK mode the lift goes in through GAIN, so the limiter still keeps the 
       <li><span class="ctl">SPEED</span>: how quickly COMP grabs each word or note. <b>NORM</b> is the mode&rsquo;s own
         timing; <b>SLOW</b> lets more of each start through (consonants, the pick, the hit) for a more open, forward
         sound; <b>FAST</b> holds the peaks tighter.</li>
+      <li><span class="ctl">LIMITER</span>: the limiter&rsquo;s mode in QUICK. <b>ZERO</b> adds no delay; <b>FAST</b>
+        looks 0.4 ms ahead; <b>BRICK</b> (brickwall) holds the true peak exactly under &minus;1 dB and delays the sound
+        a few milliseconds. The delay shows under the preset name (LATENCY); your music app makes up for it.</li>
     </ul>
     <p>While QUICK is on, the sections it runs are greyed and marked <b>QUICK MODE</b>: they show the settings QUICK is
     using, but you can&rsquo;t change them. While you hold a fader, the controls it moves light up with a red ring

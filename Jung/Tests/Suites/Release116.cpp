@@ -79,9 +79,14 @@ struct Release116Suite final : Suite
             bool sameBands = again.profile.bandDb.size() == rep.profile.bandDb.size();
             for (size_t i = 0; sameBands && i < rep.profile.bandDb.size(); ++i)
                 sameBands = std::abs (again.profile.bandDb[i] - rep.profile.bandDb[i]) < 0.001;
+            double worst = 0;
+            for (size_t i = 0; i < std::min (rep.profile.bandDb.size(), again.profile.bandDb.size()); ++i)
+                worst = std::max (worst, std::abs (again.profile.bandDb[i] - rep.profile.bandDb[i]));
             check (sameBands && again.suggestion.after.eq.loMidGainDb == rep.suggestion.after.eq.loMidGainDb
                    && again.suggestion.after.cutoffHz == rep.suggestion.after.cutoffHz,
-                   "deterministic");
+                   "deterministic (bands differ by up to " + jung::text::fixed (worst, 6) + " dB; LoMID "
+                       + jung::text::fixed (rep.suggestion.after.eq.loMidGainDb, 4) + " / " + jung::text::fixed (again.suggestion.after.eq.loMidGainDb, 4)
+                       + " dB, cutoff " + jung::text::fixed (rep.suggestion.after.cutoffHz, 2) + " / " + jung::text::fixed (again.suggestion.after.cutoffHz, 2) + " Hz)");
         }
 
         section ("SUGGEST EQ: the button opens the panel; the panel's report; Apply sets the proposal, Cancel nothing");

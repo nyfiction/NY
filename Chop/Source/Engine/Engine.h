@@ -212,6 +212,9 @@ private:
     std::atomic<float> prepareProgress { 1.0f };
     std::string pendingDocument;
     std::string currentPreset;
+    // 2.20.0: a program a host picked off the message thread, until its posted load runs (-1: none). The host reads
+    // it back and saves it at once (VST3 hosts do: its program parameter); a state restored meanwhile cancels it.
+    std::atomic<int> programAsked { -1 };
     int presetScan = 0;
     std::vector<std::string> presetNames;
     std::vector<presets::Entry> entries;

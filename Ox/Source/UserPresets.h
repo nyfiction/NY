@@ -1,5 +1,5 @@
 // The user's own presets: one small text file each, in ~/Library/Audio/Presets/NY/Ox (the Mac's place for Audio
-// Unit presets), named after the preset: "My Lead Vox.oxpreset".
+// Unit presets; Windows, 0.11.0: %APPDATA%\NY\Ox\Presets), named after the preset: "My Lead Vox.oxpreset".
 //
 //   Ox preset 1
 //   Compressor/Threshold=-21.5
@@ -28,7 +28,8 @@ class UserPresets
 {
 public:
     explicit UserPresets (std::filesystem::path folder = defaultFolder());
-    static std::filesystem::path defaultFolder();   // ~/Library/Audio/Presets/NY/Ox
+    static std::filesystem::path defaultFolder();   // ~/Library/Audio/Presets/NY/Ox (Windows: %APPDATA%\NY\Ox\Presets)
+    static std::string folderText();                // that folder as the panel names it
 
     std::vector<UserPreset> list() const;           // by name, case ignored
     // A name a file can carry ("/" and ":" become "-", trimmed, at most 60 characters); empty if nothing is left
@@ -39,7 +40,7 @@ public:
     bool save (const std::string& name, const std::vector<std::pair<std::string, float>>& values) const;
     // The values in a preset file; empty if it can't be read or isn't an Ox preset
     static std::vector<std::pair<std::string, float>> load (const std::filesystem::path& file);
-    bool remove (const std::string& name) const;     // moves the file to the Trash where it can, else deletes it
+    bool remove (const std::string& name) const;     // to the Trash (Windows: the Recycle Bin) where it can, else deleted
 
     const std::filesystem::path& folder() const { return dir; }
     std::filesystem::path trash;   // where remove() moves a preset: ~/.Trash (tests: a folder of their own)

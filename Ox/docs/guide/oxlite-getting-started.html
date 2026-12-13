@@ -68,7 +68,7 @@
 <h1><span class="ny">NY</span><span class="bar">|</span><span class="ox">OxLite</span></h1>
 <div class="subtitle">Getting Started &mdash; a channel strip in three faders &middot; version @VERSION@</div>
 
-<p>OxLite is an Audio Unit effect for the Mac that does a channel strip&rsquo;s job with three faders. Choose what the
+<p>OxLite is an effect plug-in (Audio Unit on the Mac, VST3 on Windows) that does a channel strip&rsquo;s job with three faders. Choose what the
 track is &mdash; a voice, guitars, bass or drums &mdash; and set <b>GATE</b>, <b>COMP</b> and <b>GAIN</b>: OxLite sets
 the gate, the compressor, the limiter and the output level the way that source likes. Under the hood it is the full
 sound of <b>Ox</b>, NY&rsquo;s channel strip; its presets also bring filters, equalising and analog-style colour. The
@@ -76,7 +76,7 @@ meters and displays show what it is doing as the music plays.</p>
 
 <h2>Quick start</h2>
 <ol>
-  <li><b>Insert OxLite</b> on a track (or a bus) in your music app, as an Audio Unit effect. It is listed under
+  <li><b>Insert OxLite</b> on a track (or a bus) in your music app, as an Audio Unit (Mac) or VST3 (Windows) effect. It is listed under
     <b>NY &rarr; OxLite</b>.</li>
   <li><b>Choose the source</b>: <span class="ctl">VOICE</span>, <span class="ctl">GUITARS</span>,
     <span class="ctl">BASS</span> or <span class="ctl">DRUMS</span> &mdash; or pick a preset for it (section 3).</li>
@@ -203,8 +203,8 @@ louder than it came in.</p>
   </div>
 </div>
 <div class="tip"><b>Your own presets:</b> <span class="ctl">SAVE</span> asks for a name (<kbd>Return</kbd> saves,
-<kbd>Esc</kbd> cancels). They appear at the bottom of the browser; the <b>&times;</b> on one moves it to the Trash
-(after asking), so it can be recovered. They are small files in <kbd>~/Library/Audio/Presets/NY/Ox</kbd>, shared with
+<kbd>Esc</kbd> cancels). They appear at the bottom of the browser; the <b>&times;</b> on one moves it to the Trash (Windows: the Recycle Bin)
+(after asking), so it can be recovered. They are small files in <kbd>~/Library/Audio/Presets/NY/Ox</kbd> (Windows: <kbd>%APPDATA%\NY\Ox\Presets</kbd>), shared with
 Ox: a preset saved in one opens in the other, with every setting.</div>
 
 <h2>4. Quick tips</h2>

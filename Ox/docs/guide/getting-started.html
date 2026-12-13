@@ -69,14 +69,14 @@
 <h1><span class="ny">NY</span><span class="bar">|</span><span class="ox">Ox</span><span class="strip">CHANNEL STRIP</span></h1>
 <div class="subtitle">Getting Started &mdash; a console-style channel strip &middot; version @VERSION@</div>
 
-<p>Ox is a channel strip, an Audio Unit effect for the Mac: everything a mixing console gives each channel, in one
+<p>Ox is a channel strip, an effect plug-in (Audio Unit on the Mac, VST3 on Windows): everything a mixing console gives each channel, in one
 window. A high-pass and low-pass filter, a gate, a four-band equaliser, a compressor, drive, a limiter and an output
 stage, each with its own display, tuned to sound analog and warm without losing clarity. For when you want a result
 fast, <b>QUICK</b> mode runs the gate, compressor and level from three faders.</p>
 
 <h2>Quick start</h2>
 <ol>
-  <li><b>Insert Ox</b> on a track (or a bus) in your music app, as an Audio Unit effect. It is listed under
+  <li><b>Insert Ox</b> on a track (or a bus) in your music app, as an Audio Unit (Mac) or VST3 (Windows) effect. It is listed under
     <b>NY &rarr; Ox</b>.</li>
   <li><b>Pick a preset</b>: click the preset name at the top and choose one for your source (vocal, guitar, bass,
     drums, keys or the mix). Or step through them with <span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> (section 1).</li>
@@ -162,8 +162,8 @@ LIMITER shows what is happening now: <b>&ldquo;+3.1 vs in&rdquo;</b> means the t
 in. In QUICK mode the lift goes in through GAIN, so the limiter still keeps the peaks under &minus;1 dB.</p>
 <div class="tip"><b>Your own presets:</b> <span class="ctl">SAVE</span> asks for a name (<kbd>Return</kbd> saves,
 <kbd>Esc</kbd> cancels) and keeps every setting. They appear at the bottom of the browser and under ALL; the
-<b>&times;</b> on one moves it to the Trash (after asking), so it can be recovered. They are small files in
-<kbd>~/Library/Audio/Presets/NY/Ox</kbd>, shared by every project.</div>
+<b>&times;</b> on one moves it to the Trash (the Recycle Bin on Windows; after asking), so it can be recovered. They are small files in
+<kbd>~/Library/Audio/Presets/NY/Ox</kbd> (Windows: <kbd>%APPDATA%\NY\Ox\Presets</kbd>), shared by every project.</div>
 
 <h2>2. QUICK mode</h2>
 <div class="side">

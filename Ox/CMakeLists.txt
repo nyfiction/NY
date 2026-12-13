@@ -1,10 +1,25 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Apple Silicon only (as the other NY plug-ins). Must be set before project() so CMake picks it up.
+# macOS: Apple Silicon only (as the other NY plug-ins). Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.10.2 LANGUAGES C CXX OBJC OBJCXX)   # OBJC / OBJCXX: makeasound
+project(Ox VERSION 0.11.0 LANGUAGES C CXX)
+if(APPLE)
+    enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
+endif()
+
+# The plug-in formats (0.11.0): Audio Units on macOS, VST3 on Windows (x64 and Arm64, built on GitHub's Windows
+# machines). OX_VST3=ON adds the VST3s to the macOS build too (only to check the VST3 code here; not shipped).
+option(OX_VST3 "macOS: also build the VST3s (a check, not shipped)" OFF)
+if(APPLE)
+    set(OX_FORMATS AU)
+    if(OX_VST3)
+        list(APPEND OX_FORMATS VST3)
+    endif()
+else()
+    set(OX_FORMATS VST3)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +59,8 @@ endif()
 if(NOT CPM_SOURCE_CACHE)
     if(DEFINED ENV{CPM_SOURCE_CACHE})
         set(CPM_SOURCE_CACHE "$ENV{CPM_SOURCE_CACHE}")
+    elseif(WIN32)
+        set(CPM_SOURCE_CACHE "${CMAKE_BINARY_DIR}/cpm")
     else()
         set(CPM_SOURCE_CACHE "$ENV{HOME}/Library/Caches/NY Builds/makeasound/cpm")
     endif()
@@ -71,11 +88,13 @@ add_library(OxStrip STATIC Source/Strip.cpp Source/Quick.cpp Source/Presets.cpp 
 target_include_directories(OxStrip PUBLIC Source)
 target_link_libraries(OxStrip PUBLIC EffectsCore::EffectsCore)
 
-# The Audio Unit: "NY: Ox", aufx Oxst NYsy, bundle id com.NY.Ox. Output: <build>/AU/Ox.component.
+# The Audio Unit: "NY: Ox", aufx Oxst NYsy, bundle id com.NY.Ox. Output: <build>/AU/Ox.component. The VST3 (Windows,
+# 0.11.0): <build>/VST3/Ox.vst3 (target Ox-VST3), its class id from the same codes.
 makeasound_add_plugin(Ox
-    FORMATS AU
+    FORMATS ${OX_FORMATS}
     OUTPUT_NAME "Ox"
     AU_BUNDLE_ID com.NY.Ox
+    VST3_BUNDLE_ID com.NY.Ox.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/OxPlugin.cpp Source/OxEditor.cpp)
@@ -85,9 +104,10 @@ target_compile_definitions(Ox PUBLIC OX_VERSION_STRING="${PROJECT_VERSION}")
 # OxLite (0.9.0): Ox's sound and parameters with only Quick's panel and live displays. "NY: OxLite", aufx OxLt NYsy,
 # bundle id com.NY.OxLite. Output: <build>/AU/OxLite.component. The same sources, OX_LITE picks its identity.
 makeasound_add_plugin(OxLite
-    FORMATS AU
+    FORMATS ${OX_FORMATS}
     OUTPUT_NAME "OxLite"
     AU_BUNDLE_ID com.NY.OxLite
+    VST3_BUNDLE_ID com.NY.OxLite.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/OxPlugin.cpp Source/OxEditor.cpp)

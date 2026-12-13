@@ -1,4 +1,5 @@
 #include "Panels.h"
+#include "Platform.h"
 #include "../Text.h"
 #include <algorithm>
 #include <cmath>
@@ -660,6 +661,57 @@ EmptyState::EmptyState()
                         "Chords. Chop also guesses it from the recording and asks if its guess differs from your choice.");
     instruments.onPick = [this] (int i) { if (onInstrument) onInstrument (i); };
     add (instruments);
+    links[0].name = "Nir Yaniv's audio plug-ins";
+    links[0].site = "niryaniv.com";
+    links[0].url = "https://niryaniv.com/audio-plugins/";
+    links[1].name = "Chop for the Mac (app and Audio Unit)";
+    links[1].site = "free download on GitHub";
+    links[1].url = "https://github.com/nyfiction/chop-releases/releases";
+    for (auto& l : links)
+    {
+        l.setTip (l.url);
+        add (l);
+        l.show (false);
+    }
+}
+
+void EmptyState::Link::draw (Canvas& g)
+{
+    const auto b = area();
+    const auto nameType = Type::plain (13.0f), siteType = Type::plain (12.0f);
+    const std::string dot = "  \u00b7  ";
+    const float wName = Canvas::width (name, nameType), wDot = Canvas::width (dot, siteType), wSite = Canvas::width (site, siteType);
+    float x = b.cx() - (wName + wDot + wSite) * 0.5f;
+    g.colour (look::accent);
+    g.text (name, { x, b.y, wName + 2.0f, b.h }, nameType);
+    if (isHovering())
+        g.fill ({ x, b.cy() + 8.0f, wName, 1.0f });
+    x += wName;
+    g.colour (look::dimText);
+    g.text (dot + site, { x, b.y, wDot + wSite + 2.0f, b.h }, siteType);
+}
+
+void EmptyState::Link::mouseUp (const MouseEvent& e)
+{
+    if (area().contains (e.position.x, e.position.y) && platform().openLink)
+        platform().openLink (url);
+}
+
+void EmptyState::frame (Canvas& g, Box b, const std::string& title)
+{
+    g.colour (look::background);
+    g.fillRound (b, 8.0f);
+    g.colour (look::controlLine);
+    g.outlineRound (b.inset (0.5f), 8.0f, 1.0f);
+    if (title.empty())
+        return;
+    const auto t = look::upper (title);
+    const float tw = Canvas::width (t, look::titleType()), y = b.y + 17.0f;
+    g.colour (look::controlLine);   // the title sits on a rule, as the module titles do
+    g.fill ({ b.x + 20.0f, y, b.cx() - tw * 0.5f - 12.0f - (b.x + 20.0f), 1.0f });
+    g.fill ({ b.cx() + tw * 0.5f + 12.0f, y, b.right() - 20.0f - (b.cx() + tw * 0.5f + 12.0f), 1.0f });
+    g.colour (look::dimText);
+    g.text (t, { b.cx() - tw * 0.5f - 2.0f, y - 8.0f, tw + 4.0f, 16.0f }, look::titleType(), Align::centre);
 }
 
 void EmptyState::setHighlighted (bool h)
@@ -688,19 +740,48 @@ void EmptyState::draw (Canvas& g)
         g.colour (look::accent.withAlpha (0.06f));
         g.fillRound (zone, 14.0f);
     }
-    const float cy = zone.cy();
+    const float cy = centreY;
     g.colour (highlighted ? look::accent : look::text);
     g.text ("Drag audio file here", { zone.x, cy - 92.0f, zone.w, 50.0f }, Type::strong (40.0f), Align::centre);
     g.colour (look::dimText);
     g.text ("or record your own", { zone.x, cy - 36.0f, zone.w, 28.0f }, Type::plain (20.0f), Align::centre);
     g.text ("WAV, AIFF or FLAC: an instrument or a voice, one note after another", { zone.x, cy + 72.0f, zone.w, 20.0f },
             Type::plain (12.0f), Align::centre);
-    g.text ("INSTRUMENT", { box.cx() - 180.0f, box.cy() + 128.0f, 360.0f, 16.0f }, look::titleType(), Align::centre);
+    g.text ("INSTRUMENT", { box.cx() - 180.0f, cy + 128.0f, 360.0f, 16.0f }, look::titleType(), Align::centre);
+    if (playingBox.w > 0)
+    {
+        frame (g, playingBox, "Playing");
+        g.colour (look::dimText);
+        g.wrapped ("Play from a MIDI keyboard (aftertouch, the pitch wheel and the sustain pedal work), click the small "
+                   "keyboard, or type: A W S E D F T G Y H U J K O L P ; ' are the notes, Z / X the octave, C / V the "
+                   "velocity, Shift an octave up. The ? beside the small keyboard shows the map.",
+                   playingBox.inset (22.0f, 0.0f).fromTop (playingBox.y + 32.0f), Type::plain (12.0f), Align::centre, 1.15f);
+        frame (g, moreBox, {});   // (the owner: no title on the links' frame)
+    }
 }
 
 void EmptyState::resized()
 {
-    const float cx = std::floor (area().cx()), cy = std::floor (area().cy());
+    const auto zone = area().inset (28.0f);
+    // 2.19.1, the web page: PLAYING and the links side by side at the drop zone's foot, the rest moved up to make room;
+    // only where they fit (the content spans centreY - 92 .. centreY + 180)
+    constexpr float frameH = 124.0f, gap = 24.0f;
+    const float frameW = std::min (480.0f, (zone.w - 3.0f * gap) * 0.5f);
+    const float framesTop = zone.bottom() - gap - frameH;
+    const float upper = std::floor ((zone.y + framesTop - 16.0f) * 0.5f) - 44.0f;
+    const bool frames = platform().openLink && frameW >= 360.0f && upper - 92.0f >= zone.y + 12.0f;
+    centreY = frames ? upper : std::floor (area().cy());
+    playingBox = moreBox = {};
+    if (frames)
+    {
+        playingBox = { std::floor (zone.cx() - gap * 0.5f - frameW), framesTop, frameW, frameH };
+        moreBox = { std::floor (zone.cx() + gap * 0.5f), framesTop, frameW, frameH };
+        links[0].place ({ moreBox.x + 16.0f, std::floor (moreBox.cy()) - 31.0f, moreBox.w - 32.0f, 26.0f });
+        links[1].place ({ moreBox.x + 16.0f, std::floor (moreBox.cy()) + 5.0f, moreBox.w - 32.0f, 26.0f });
+    }
+    for (auto& l : links)
+        l.show (frames);
+    const float cx = std::floor (area().cx()), cy = centreY;
     recordButton.place ({ cx - 150, cy + 10, 160, 44 });
     openButton.place ({ cx + 20, cy + 10, 130, 44 });
     instruments.place ({ cx - 180, cy + 148, 360, 32 });

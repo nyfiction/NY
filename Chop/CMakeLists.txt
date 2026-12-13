@@ -12,7 +12,7 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.19.0 LANGUAGES C CXX OBJC OBJCXX)   # (OBJC / OBJCXX: makeasound, the window)
+project(Chop VERSION 2.19.1 LANGUAGES C CXX OBJC OBJCXX)   # (OBJC / OBJCXX: makeasound, the window)
 
 set(CMAKE_CXX_STANDARD 20)
 

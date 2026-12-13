@@ -32,6 +32,9 @@ struct Platform
     std::function<void (const std::filesystem::path&, std::function<void (const std::string&)>)> deliverWritten;
     bool writeMakesPresets = true;     // the Write sheet's preset name (the web: none)
     std::string writeLocationText;     // the Write sheet's "where" line in place of "New folders go in: <folder>"
+    // 2.19.1 (the owner, for the web page): open a link in a new browser tab. Set (the web): the empty window shows
+    // PLAYING (how to play) and links frames at its foot. Unset (the Mac): neither.
+    std::function<void (const std::string&)> openLink;
 };
 
 Platform& platform();

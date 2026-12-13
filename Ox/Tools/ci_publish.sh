@@ -9,8 +9,8 @@
 # nyfiction/ox-releases. OX_PUBLISH_DRY_RUN=1 writes nothing to GitHub: README and notes go to ./publish-dry-run.
 #
 # What it does:
-#   - creates (or updates) release v<version> on ox-releases with Ox-<version>-macOS-AppleSilicon.zip and
-#     OxLite-<version>-macOS-AppleSilicon.zip, as Latest (an existing release gets its zips and notes replaced, never a
+#   - creates (or updates) release v<version> on ox-releases with Ox-<version>-macOS-AppleSilicon.zip (one installer
+#     for both plug-ins since 0.10.1), as Latest (an existing release gets its zip and notes replaced, never a
 #     duplicate; older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
 #     refused if they contain a path, an e-mail address or a recording / project file name;
@@ -34,11 +34,9 @@ VERSION="$(sed -n 's/^project(Ox VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.t
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no OX_RELEASES_TOKEN secret (see .github/workflows/ox.yml)" >&2; exit 1; }
 
 ZIP="$(find "$ART" -name "Ox-$VERSION-macOS-AppleSilicon.zip" | head -1)"
-LITE_ZIP="$(find "$ART" -name "OxLite-$VERSION-macOS-AppleSilicon.zip" | head -1)"
 SHOT="$(find "$ART" -name panel.png | head -1)"
 LITE_SHOT="$(find "$ART" -name panel-lite.png | head -1)"
-[[ -n "$ZIP" ]] || { say "error: no Ox installer zip for $VERSION in $ART" >&2; exit 1; }
-[[ -n "$LITE_ZIP" ]] || { say "error: no OxLite installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" && -n "$LITE_SHOT" ]] || { say "error: no screenshots (panel.png, panel-lite.png) in $ART" >&2; exit 1; }
 
 # Release notes, for users. Refuse anything that looks like a path, an address or a recording.
@@ -46,11 +44,11 @@ NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { say "error: no release notes: Ox/docs/release-notes/$VERSION.md" >&2; exit 1; }
 NOTES="$(cat "$NOTES_FILE")"
 NOTES+=$'\n\n'"Requires macOS 12 or later on a Mac with Apple Silicon. Download the zip below, open it and"
-NOTES+=" double-click the installer (Ox, OxLite or both); the first time, approve it in System Settings > Privacy & Security >"
+NOTES+=" double-click the installer (it installs both Ox and OxLite; Customize lets you pick one); the first time, approve it in System Settings > Privacy & Security >"
 NOTES+=" Open Anyway (the zip's READ ME FIRST explains each step)."
 NOTES+=$'\n\n'"Ox and OxLite were created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir,"
 NOTES+=" and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's AudioUnitSDK"
-NOTES+=" (Apache License 2.0); and NY's own EffectsCore and MeterViews. Each zip's Licenses.txt holds their licences."
+NOTES+=" (Apache License 2.0); and NY's own EffectsCore and MeterViews. The zip's Licenses.txt holds their licences."
 NOTES+=$'\n\n'"Source code: https://github.com/$SOURCE_REPO (MIT licence)."
 if grep -Eqi '(/Users/|~/|My Drive|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|\.(wav|aif|aiff|mid|logicx)\b)' <<<"$NOTES"; then
     say "error: the release notes contain a path, an address or a file name; fix $NOTES_FILE" >&2
@@ -116,8 +114,9 @@ meters, the spectrum and the gate, compressor and loudness displays. Presets sav
 
 ## Download
 
-**[Download the latest version](https://github.com/$REPO/releases/latest)**: one zip for Ox, one for OxLite. Each
-contains the installer, a READ ME FIRST, a Getting Started guide and the licences of the libraries it uses.
+**[Download the latest version](https://github.com/$REPO/releases/latest)**: one zip with one installer for both
+plug-ins (its Customize button lets you install just one), a READ ME FIRST, a Getting Started guide for each and the
+licences of the libraries they use.
 
 ## Installing the first time ("Open Anyway")
 
@@ -143,7 +142,7 @@ they share with the other NY audio apps.
 Ox and OxLite were created by **Nir Yaniv**. They are built with **MakeASound**, the audio plug-in library by
 **Eyal Amir**, and his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD and
 ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); and NY's own EffectsCore (every sound) and
-MeterViews (the live displays) libraries. Their licence texts are in each zip's Licenses.txt.
+MeterViews (the live displays) libraries. Their licence texts are in the zip's Licenses.txt.
 EOF
 put_file README.md "$README_FILE" "README: Ox $VERSION" >/dev/null
 rm -f "$README_FILE"
@@ -154,14 +153,14 @@ $NOTES"
 REL="v$VERSION"
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    say "dry run: would publish $REL with ${ZIP##*/} and ${LITE_ZIP##*/}"; exit 0
+    say "dry run: would publish $REL with ${ZIP##*/}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "$ZIP" "$LITE_ZIP" -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "$ZIP" -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --notes "$BODY" --latest >/dev/null
     say "updated $REL"
 else
-    gh release create "$REL" "$ZIP" "$LITE_ZIP" -R "$REPO" --title "Ox and OxLite $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "$ZIP" -R "$REPO" --title "Ox and OxLite $VERSION" --notes "$BODY" --latest >/dev/null
     say "created $REL"
 fi
 say "https://github.com/$REPO/releases/tag/$REL"

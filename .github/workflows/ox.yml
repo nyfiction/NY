@@ -1,6 +1,6 @@
 # Ox and OxLite: builds both Audio Units, runs the offline tests (sound, presets, panel pictures), checks them with
-# Apple's auval and makes both installers, on every change to Ox or the libraries it uses.
-# A tag "ox-v<version>" (the version in "Ox/CMakeLists.txt") also publishes both installers as release v<version> on
+# Apple's auval and makes the installer (one, for both), on every change to Ox or the libraries it uses.
+# A tag "ox-v<version>" (the version in "Ox/CMakeLists.txt") also publishes the installer as release v<version> on
 # https://github.com/nyfiction/ox-releases/releases, with "Ox/docs/release-notes/<version>.md" as the notes
 # ("Ox/Tools/ci_publish.sh").
 #
@@ -59,19 +59,17 @@ jobs:
           Ox/Tools/install_local.sh
           Ox/Tools/validate.sh || { tail -40 "$OX_BUILD_DIR"/auval-report*.txt; exit 1; }
 
-      - name: Make the installers
+      - name: Make the installer
         run: |
           mkdir -p "$OX_INSTALLERS" "$OX_TRASH_DIR"
-          Ox/Tools/make_installer.sh "$OX_INSTALLERS"
-          Ox/Tools/make_installer.sh --lite "$OX_INSTALLERS"
+          Ox/Tools/make_installer.sh "$OX_INSTALLERS"   # one installer for both (0.10.1)
 
-      - name: Keep the installers and the pictures
+      - name: Keep the installer and the pictures
         uses: actions/upload-artifact@v4
         with:
           name: ox-macos
           path: |
             ${{ env.OX_INSTALLERS }}/Ox-*-macOS-AppleSilicon.zip
-            ${{ env.OX_INSTALLERS }}/OxLite-*-macOS-AppleSilicon.zip
             ${{ env.OX_BUILD_DIR }}/test-output/panel.png
             ${{ env.OX_BUILD_DIR }}/test-output/panel-lite.png
           if-no-files-found: error

@@ -328,6 +328,7 @@ int main()
     // the panel: every parameter has a control; with sound going through, a picture (test-output/panel.png)
     {
         Host h;
+        h.set ("Panel/Quick panel", 1);   // (the pictures show the QUICK column: the guide is made from them)
         OxEditor editor (h.plugin);
         int missing = 0;
         for (const auto& [path, p] : h.byPath)
@@ -511,7 +512,13 @@ int main()
         CHECK (effectValue (ox::gate, "Threshold") == -33.0f && effectValue (ox::compressor, "Ratio") == 10.0f);
         CHECK (p.strip().settings.outputDb == -3.0f);
 
-        // the panel: a control for each; its size with and without the column
+        // the panel: a control for each; its size with and without the column. Ox opens with QUICK hidden (0.13.0, the owner)
+        CHECK (h.byPath["Panel/Quick panel"]->defaultValue() == 0.0f);
+        {
+            OxEditor fresh (h.plugin);
+            CHECK (fresh.size().first < 1400);
+        }
+        h.set ("Panel/Quick panel", 1);
         OxEditor editor (h.plugin);
         CHECK (editor.showsParameter ("Quick/Mode") && editor.showsParameter ("Quick/Gate") && editor.showsParameter ("Panel/Quick panel"));
         const auto [wideW, wideH] = editor.size();
@@ -604,6 +611,7 @@ int main()
     // loaded, sent to the trash (folders of the test's own); pictures of the browser and the save question
     {
         Host h;
+        h.set ("Panel/Quick panel", 1);   // (as the guide's pictures were made)
         OxEditor editor (h.plugin);
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         int lead = -1;

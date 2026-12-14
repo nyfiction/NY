@@ -131,10 +131,10 @@ int main()
             ids.insert (std::string (id));
             // 0.4.0's additions (Quick mode) 2, 0.10.0's (LEVEL, SPEED) 3, 0.12.0's (Quick's LIMITER) 4, the rest 1:
             // Logic's parameter numbers of 0.3 never move
-            const bool added4 = id == "Quick/Limiter";
+            const bool added4 = id == "Quick/Limiter", added5 = id == "Quick/Comp key";
             const bool added3 = id == "Output/Level mode" || id == "Output/Lift" || id == "Quick/Speed";
-            const bool added = ! added3 && ! added4 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
-            CHECK (p.versionHint() == (added4 ? 4 : added3 ? 3 : added ? 2 : 1));
+            const bool added = ! added3 && ! added4 && ! added5 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
+            CHECK (p.versionHint() == (added5 ? 5 : added4 ? 4 : added3 ? 3 : added ? 2 : 1));
         });
         CHECK ((int) ids.size() == count);
         for (const char* path : { "Input/Trim", "Input/Polarity invert", "Filters/On", "Filters/HPF type", "Filters/LPF resonance",
@@ -487,6 +487,17 @@ int main()
         h.set ("Quick/On", 1);
         h.set ("Quick/Limiter", 0);
         CHECK (p.latencySamples() == latencyBefore);
+        // COMP KEY (0.12.1): Auto is the mode's own sidechain high-pass (Mix: 90 Hz); the others set it
+        CHECK (effectValue (ox::compressor, "Sidechain high-pass") == 90.0f);
+        h.set ("Quick/Comp key", 2);
+        p.applyParameters();
+        CHECK (effectValue (ox::compressor, "Sidechain high-pass") == 250.0f && p.latencySamples() == latencyBefore);
+        h.set ("Quick/Comp key", 3);
+        p.applyParameters();
+        CHECK (effectValue (ox::compressor, "Sidechain high-pass") == 500.0f);
+        h.set ("Quick/Comp key", 0);
+        p.applyParameters();
+        CHECK (effectValue (ox::compressor, "Sidechain high-pass") == 90.0f);
         h.set ("Quick/Mode", 1);
         h.set ("Quick/Gain", -6);                                          // down: the output level, the limiter at 0
         p.applyParameters();

@@ -332,6 +332,18 @@ int main (int argc, char** argv)
         for (const auto& p : factoryPresets()) std::printf ("%s\n", std::string (p.name).c_str());
         return 0;
     }
+    if (argc == 3 && std::string (argv[1]) == "preset")   // one factory preset's settings, path=value a line (OXLAB_LITE: OxLite's)
+    {
+        const auto& list = std::getenv ("OXLAB_LITE") != nullptr ? litePresets() : factoryPresets();
+        for (const auto& p : list)
+            if (p.name == std::string_view (argv[2]))
+            {
+                for (const auto& v : p.values) std::printf ("%s=%g\n", std::string (v.path).c_str(), v.value);
+                return 0;
+            }
+        std::fprintf (stderr, "no preset '%s'\n", argv[2]);
+        return 1;
+    }
     if (argc == 2 && std::string (argv[1]) == "params")   // every parameter: id, range, default, choices
     {
         OxPlugin plugin (std::getenv ("OXLAB_LITE") != nullptr);   // OXLAB_LITE=1: OxLite (its presets, Quick always on)

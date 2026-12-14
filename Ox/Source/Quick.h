@@ -21,6 +21,12 @@ enum class QuickSpeed { fast, normal, slow };
 // LIMITER (0.12.0): the limiter's mode while Quick is on. Zero adds no delay (as before 0.12.0); Fast delays 0.4 ms;
 // Brickwall is the true-peak limiter (holds -1 dBTP exactly, delays by its look-ahead). Choices in this order.
 enum class QuickLimiter { zero, fast, brickwall };
+// COMP KEY (0.12.1, the owner): what COMP listens to. Auto is each mode's own sidechain high-pass (as before 0.12.1:
+// Voice 100 Hz, Guitars 80, Drums 40, Bass 20, Mix 90); the others make it deaf below 125, 250 or 500 Hz (the compressor's
+// key filter goes up to 500) (on drums:
+// the kick no longer drives it, the snare and cymbals do). Choices in this order.
+enum class QuickKey { automatic, hz125, hz250, hz500 };
+constexpr std::array<float, 4> quickKeyHz { 0.0f, 125.0f, 250.0f, 500.0f };
 
 struct QuickFaders
 {
@@ -31,6 +37,7 @@ struct QuickFaders
     QuickSpeed speed = QuickSpeed::normal;
     float liftDb = 0.0f;     // the LEVEL switch's lift (0 at Match), added to GAIN
     QuickLimiter limiter = QuickLimiter::zero;
+    QuickKey key = QuickKey::automatic;
 };
 
 struct QuickValue

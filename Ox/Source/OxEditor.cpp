@@ -1398,8 +1398,9 @@ struct OxEditor::Page final : ui::ComponentHost
             const char* names[] = { "Gate", "Comp", "Gain" };
             const char* labels[] = { "GATE", "COMP", "GAIN" };
             // names under the mode buttons, values on the last row's label line
-            // (0.10.0: 36 shorter, SPEED under them; 0.12.0: a third row of modes above, LIMITER under SPEED)
-            const float fTop = upper (knobsA) + 3 * 36 + 2 * 4 + 12, fBottom = r3 + 66 - 2 * 36 - 6;
+            // (0.10.0: 36 shorter, SPEED under them; 0.12.0: a third row of modes above, LIMITER under SPEED; 0.12.1:
+            // COMP KEY under LIMITER)
+            const float fTop = upper (knobsA) + 3 * 36 + 2 * 4 + 12, fBottom = r3 + 66 - 3 * 36 - 6;
             for (int i = 0; i < 3; ++i)
             {
                 auto& fader = add<Fader> (std::string ("Quick/") + names[i], { vx + pad + (float) i * faderW, fTop, faderW, fBottom - fTop }, labels[i]);
@@ -1415,6 +1416,10 @@ struct OxEditor::Page final : ui::ComponentHost
                                            std::vector<std::string> { "ZERO", "FAST", "BRICK" }, 0.0f);
                 lim.fontSize = 8.5f;
                 quickColumn.push_back (&lim);
+                auto& key = add<Segments> ("Quick/Comp key", { vx + pad, fBottom + 76, wQuick - 2 * pad, 32 }, "COMP KEY (Hz)",
+                                           std::vector<std::string> { "AUTO", "125", "250", "500" }, 0.0f);
+                key.fontSize = 8.5f;
+                quickColumn.push_back (&key);
             }
             editInFull.text = "EDIT IN FULL";
             editInFull.usable = [this] { return plugin.quickActive(); };
@@ -1458,7 +1463,7 @@ struct OxEditor::Page final : ui::ComponentHost
                 add<ModeButton> ("Quick/Mode", { L + 8 + (float) i * (bw + 6), 84, bw, 40 }, modes[i].choice, modes[i].label, modes[i].icon);
         }
         // meters and faders
-        const float mTop = 138, mH = 374, fH = 294, top = mTop + 34, bottom = mTop + fH + 6;
+        const float mTop = 138, mH = 374, fH = 264, top = mTop + 34, bottom = mTop + fH + 6;
         modules.push_back ({ "", { L, mTop, cw, mH }, nullptr, false, true });
         captions.push_back ({ "LEVEL", { L + 10, mTop + 10, 60, 12 } });
         captions.push_back ({ "REDUCTION", { L + 72, mTop + 10, 90, 12 } });
@@ -1486,12 +1491,15 @@ struct OxEditor::Page final : ui::ComponentHost
                 fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
             }
             // SPEED and (0.12.0) LIMITER, full width under the meters and faders; LIMITER says the latency it adds
-            add<Segments> ("Quick/Speed", { L + 10, mTop + mH - 62, R - L - 18 - 64, 22 }, "SPEED",
+            add<Segments> ("Quick/Speed", { L + 10, mTop + mH - 92, R - L - 18 - 64, 22 }, "SPEED",
                            std::vector<std::string> { "FAST", "NORMAL", "SLOW" }, 64.0f);
-            auto& lim = add<Segments> ("Quick/Limiter", { L + 10, mTop + mH - 32, R - L - 18, 22 }, "LIMITER",
+            auto& lim = add<Segments> ("Quick/Limiter", { L + 10, mTop + mH - 62, R - L - 18, 22 }, "LIMITER",
                                        std::vector<std::string> { "ZERO", "FAST", "BRICKWALL" }, 64.0f);
             lim.noteW = 64;
             lim.note = [this] { return latencyNote; };
+            // COMP KEY (0.12.1, the owner): what COMP listens to (AUTO: the mode's own)
+            add<Segments> ("Quick/Comp key", { L + 10, mTop + mH - 32, R - L - 18 - 64, 22 }, "COMP KEY",
+                           std::vector<std::string> { "AUTO", "125 Hz", "250 Hz", "500 Hz" }, 64.0f);
         }
         // TONE (0.12.0, the owner): the spectrum with the filters' and EQ's curve and their points (H, 1-4, L: drag a
         // point; the wheel: its width; double-click: back), and DRIVE (amount, character) under it. Every setting the

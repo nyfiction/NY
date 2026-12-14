@@ -1,7 +1,7 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--look-picker]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--look-picker] [--samples <folder>]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
@@ -74,8 +74,10 @@ void writeState (const LastState& s)
     fs::rename (temp, path, ec);
 }
 
-// The snapshot's demo: three active shots and one inactive, made of test patterns and tones
-Project demoProject()
+// The snapshot's demo: three active shots and one inactive, made of test patterns and tones. With `samples` (a folder,
+// Wuvi/docs/samples), the pictures are its sample pictures instead of the bars: "Robot Piano.jpg" stands in for the
+// screen, "Synth Screen Sample.jpg" for a window and "Robot Piano Closeup.jpg" for the camera (all 16:9).
+Project demoProject (const fs::path& samples = {})
 {
     Project p;
     auto pattern = [&p] (const std::string& name, int w, int h)
@@ -89,6 +91,19 @@ Project demoProject()
         v.nativeH = h;
         return v;
     };
+    // a sample picture (as a screen or a camera) if there's one, else the bars at w x h
+    auto picture = [&] (const std::string& name, const char* file, bool camera, int w, int h)
+    {
+        auto v = pattern (name, w, h);
+        if (! samples.empty() && fs::exists (samples / file))
+        {
+            v.device = std::string ("picture:") + (camera ? "camera|" : "screen|") + (samples / file).string();
+            v.nativeW = 1920;
+            v.nativeH = 1080;
+        }
+        return v;
+    };
+    const bool withSamples = ! samples.empty();
     auto tone = [&p] (const std::string& name, int channels, const std::string& hz)
     {
         AudioSource a;
@@ -101,11 +116,30 @@ Project demoProject()
     };
     {
         auto& s = p.addShot ("Screen + cam", 1920, 1080);
-        auto d = pattern ("Display 1", 2560, 1440);
+        auto d = picture ("Display 1", "Robot Piano.jpg", false, 2560, 1440);
         geometry::fit (d, s.width, s.height);
-        auto c = pattern ("Camera 1", 1280, 720);
+        auto c = picture ("Camera 1", "Robot Piano Closeup.jpg", true, 1280, 720);
         geometry::place (c, s, false);
         s.video = { d, c };
+        if (withSamples)
+        {
+            // the synth as a second, small picture (a window), both small ones lined up in the corners
+            s.video.push_back (picture ("Window: Synth", "Synth Screen Sample.jpg", false, 1920, 1080));
+            arrange::apply (s, 0);
+            // the owner's choice (2026-12-14): the close-up on the left, the synth on the right
+            VideoSource* cam = nullptr; VideoSource* win = nullptr;
+            for (auto& v : s.video)
+            {
+                if (v.name == "Camera 1") cam = &v;
+                if (v.name == "Window: Synth") win = &v;
+            }
+            if (cam != nullptr && win != nullptr && cam->layer.x > win->layer.x)
+            {
+                const double camX = win->layer.x, winX = cam->layer.x + cam->layer.w - win->layer.w;
+                cam->layer.x = camX;
+                win->layer.x = winX;
+            }
+        }
         auto mic = tone ("Mic", 1, "440");
         auto sys = tone ("System", 2, "660");
         sys.gainDb = -6;
@@ -115,15 +149,21 @@ Project demoProject()
     }
     {
         auto& s = p.addShot ("Camera close-up", 1080, 1920);
-        auto c = pattern ("Camera 2", 1920, 1080);
-        geometry::setRotation (c, 90);
-        geometry::fit (c, s.width, s.height);
+        auto c = picture ("Camera 2", "Robot Piano Closeup.jpg", true, 1920, 1080);
+        if (withSamples) geometry::fill (c, s.width, s.height);   // a phone-style close-up: the picture cropped to fill
+        else
+        {
+            geometry::setRotation (c, 90);
+            geometry::fit (c, s.width, s.height);
+        }
         s.video = { c };
         s.audio = { tone ("Mic", 1, "440") };
     }
     {
         auto& s = p.addShot ("Slides only", 1920, 1080);
-        auto w = pattern ("Window: Slides", 1920, 1080);
+        auto w = withSamples ? picture ("Window: Synth", "Synth Screen Sample.jpg", false, 1920, 1080)
+                             : pattern ("Window: Slides", 1920, 1080);
+        if (withSamples) s.name = "Synth only";
         geometry::fit (w, s.width, s.height);
         s.video = { w };
         s.audio = { tone ("Mic", 1, "440") };
@@ -131,7 +171,7 @@ Project demoProject()
     {
         auto& s = p.addShot ("Overhead desk", 3840, 2160);
         s.active = false;
-        auto c = pattern ("Camera 3", 3840, 2160);
+        auto c = picture ("Camera 3", "Robot Piano.jpg", true, 3840, 2160);
         geometry::fit (c, s.width, s.height);
         s.video = { c };
     }
@@ -288,7 +328,7 @@ struct WuviApp
         main->setSize (w, h);
         {
             // --portrait: the first shot vertical; --arrange N: its Auto Arrange layout N (from 1)
-            auto demo = demoProject();
+            auto demo = demoProject (value ("--samples"));
             auto& first = demo.shots.front();
             if (has ("--portrait")) std::swap (first.width, first.height);
             if (has ("--mix")) demo.settings.mixdown = true;

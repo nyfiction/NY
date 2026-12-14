@@ -1188,6 +1188,7 @@ private:
         {
             const auto& v = shot.video[i];
             if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
+            if (v.device.rfind ("picture:screen|", 0) == 0) continue;   // a sample picture standing in for a screen
             if (measureNow && frames[i])
                 if (const auto s = sample (frames[i]); s.valid) stats[v.id] = look::blend (stats[v.id], s, 0.35);
             const auto it = stats.find (v.id);

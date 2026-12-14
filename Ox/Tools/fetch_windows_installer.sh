@@ -25,7 +25,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/ox-win.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 gh release download "v$VERSION" -R nyfiction/ox-releases -p "$NAME" -D "$TMP"
 unzip -tq "$TMP/$NAME" > /dev/null || { echo "error: $NAME is not a valid zip" >&2; exit 1; }
-unzip -l "$TMP/$NAME" | grep -q "Setup.exe" || { echo "error: $NAME has no Setup.exe" >&2; exit 1; }
+LISTING="$(unzip -l "$TMP/$NAME")"   # (not piped into grep -q: with pipefail its early exit fails the pipe)
+grep -q "Setup.exe" <<<"$LISTING" || { echo "error: $NAME has no Setup.exe" >&2; exit 1; }
 mv -f "$TMP/$NAME" "$DIST/$NAME"
 echo "Copied $NAME to $DIST"
 

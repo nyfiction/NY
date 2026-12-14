@@ -37,7 +37,7 @@ std::string QuickDbParam::valueToText (float plain) const
 
 SectionGroup::SectionGroup (Section s)
     : ParameterGroup (sections()[(size_t) s].name), section (s),
-      on ("On", sections()[(size_t) s].onByDefault, { .versionHint = 1 })
+      on ("On", sections()[(size_t) s].onByDefault, { .versionHint = s == duck ? 6 : 1 })
 {
     add (on);
     onQuickSlot = quickSlotOf (sections()[(size_t) s].name + "/On");
@@ -54,21 +54,22 @@ SectionGroup::SectionGroup (Section s)
     {
         return info.shown.empty() || std::find (info.shown.begin(), info.shown.end(), n) != info.shown.end();
     };
+    const int hint = s == duck ? 6 : 1;   // (Duck: 0.14.0)
     for (int i = 0; i < (int) specs.size(); ++i)
     {
         const auto& spec = specs[(size_t) i];
         if (! shows (spec.name)) continue;
         std::unique_ptr<Parameter> p;
         if (spec.choices == std::vector<std::string> { "Off", "On" })
-            p = std::make_unique<BoolParam> (spec.name, spec.def >= 0.5f, ParameterOptions { .versionHint = 1 });
+            p = std::make_unique<BoolParam> (spec.name, spec.def >= 0.5f, ParameterOptions { .versionHint = hint });
         else if (! spec.choices.empty())
         {
             Vector<std::string> names;
             for (const auto& c : spec.choices) names.add (c);
-            p = std::make_unique<ChoiceParam> (spec.name, names, (int) spec.def, ParameterOptions { .versionHint = 1 });
+            p = std::make_unique<ChoiceParam> (spec.name, names, (int) spec.def, ParameterOptions { .versionHint = hint });
         }
         else
-            p = std::make_unique<SpecParam> (spec, ParameterOptions { .versionHint = 1 });
+            p = std::make_unique<SpecParam> (spec, ParameterOptions { .versionHint = hint });
         settings.push_back ({ p.get(), i });
         quickSlots.push_back (quickSlotOf (info.name + "/" + spec.name));
         add (*p);
@@ -161,6 +162,29 @@ void OxPlugin::prepare (const ProcessSpec& spec)
 
 void OxPlugin::reset() noexcept { sound.reset(); }
 
+namespace
+{
+// Whether a sidechain block is the track's own sound (0.14.0, the owner): some hosts hand a plug-in its own input on
+// the sidechain when none is chosen (Logic), or a track can be chosen as its own key. Ducking (or a gate / compressor
+// on External) would then follow the track itself. The same sound, at any level, correlates fully with the input
+// before Ox touches it; another track (a kick under a bass) does not. Silence on either side: not a copy.
+bool isOwnSound (const fx::Buffer& in, const fx::Buffer& key)
+{
+    double xx = 0.0, kk = 0.0, xk = 0.0;
+    for (int c = 0; c < in.numChannels(); ++c)
+    {
+        const int kc = std::min (c, key.numChannels() - 1);
+        for (int i = 0; i < in.numFrames(); ++i)
+        {
+            const double x = in.sampleAt (c, i), k = key.sampleAt (kc, i);
+            xx += x * x; kk += k * k; xk += x * k;
+        }
+    }
+    const double floor = 1.0e-10 * in.numFrames();   // (about -100 dBFS)
+    return xx > floor && kk > floor && xk / std::sqrt (xx * kk) > 0.999;
+}
+} // namespace
+
 void OxPlugin::process (ProcessContext& context) noexcept
 {
     applyParameters();
@@ -175,7 +199,7 @@ void OxPlugin::process (ProcessContext& context) noexcept
         if (keyed)
         {
             fx::Buffer keyView (key->getChannelPointers(), key->getNumChannels(), pos, len);
-            sound.process (audio, &keyView);
+            sound.process (audio, isOwnSound (audio, keyView) ? nullptr : &keyView);   // (the track's own sound: no key)
         }
         else
             sound.process (audio, nullptr);

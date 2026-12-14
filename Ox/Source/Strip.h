@@ -1,8 +1,12 @@
 // Ox's sound: a channel strip made of EffectsCore's Channel Strip effects, in plain C++ (no framework), so the
 // plug-in, the tests and any later build (web) share it.
 //
-//   Input (trim, polarity) -> Filters -> Gate -> EQ <-> Compressor (either order) -> Drive -> Limiter
+//   Input (trim, polarity) -> Filters -> Gate -> EQ <-> Compressor (either order) -> Drive -> Duck -> Limiter
 //   -> Output (width, level)
+//
+// Duck (0.14.0, the owner): turned down while the sidechain plays (a bass under the kick), after the compressor so
+// the compressor hears the bass as it is, before the limiter so the limiter stays last. (Last in Section: the
+// sections' numbers and their parameters' order stay as they were.)
 //
 // Filters and EQ are two Channel EQs: one with only its high- and low-pass, one with only its four bands. Every
 // section has an On switch that cross-fades (10 ms). The limiter's delay stays when it is switched off (its input is
@@ -20,7 +24,7 @@
 
 namespace ox
 {
-enum Section { filters, gate, eq, compressor, drive, limiter, sectionCount };
+enum Section { filters, gate, eq, compressor, drive, limiter, duck, sectionCount };
 
 // Each section: its name (the parameter group: part of every parameter's id, never renamed), the EffectsCore effect,
 // the effect's settings it shows (empty: all of them), and whether it is on in a new Ox

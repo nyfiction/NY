@@ -113,6 +113,9 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
         { "Limiter/Look-ahead", 5.0f },
         { "Limiter/Style", 0.0f },                // Transparent
         { "Output/Level", std::min (0.0f, gain) },
+        { "Duck/On", f.duckDb > 0.0f ? 1.0f : 0.0f },   // DUCK (0.14.0)
+        { "Duck/Depth", std::clamp (f.duckDb, 0.0f, 12.0f) },
+        { "Duck/Release", 120.0f },
     } };
 }
 

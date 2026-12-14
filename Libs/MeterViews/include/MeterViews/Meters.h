@@ -31,10 +31,17 @@ public:
     float rangeDb = 24.0f;
     std::string caption;     // ("GR")
     void setReduction (float reductionDb, float heldDb, bool active);   // positive dB of reduction
+    // (1.5.0) A second reading in its own colour, for a stage just before the one metered (Ox: Duck before the
+    // limiter), shown while `shown` even when the first is inactive. sideBySide: the bar splits in two, the first left,
+    // the second right, the second's held number replacing the caption in its colour; else stacked: the second from
+    // 0 dB, the first continuing under it (they add up), the number their total.
+    void setSecond (float reductionDb, float heldDb, bool shown);
+    Colour secondColour = Colour::fromARGB (0xff7fb8c4);
+    bool sideBySide = true;
     void paint (eacp::UI::Graphics& g) override;
 private:
     Theme theme;
-    float reduction = 0.0f, held = 0.0f;
-    bool active = true;
+    float reduction = 0.0f, held = 0.0f, second = 0.0f, secondHeld = 0.0f;
+    bool active = true, secondShown = false;
 };
 } // namespace meterviews

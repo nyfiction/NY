@@ -1,6 +1,7 @@
 #include "OxEditor.h"
 #include "OxPlugin.h"
 #include "UserPresets.h"
+#include "HostKeys.h"
 
 #include <EffectsCore/EffectsCore.h>
 #include <MeterViews/DynamicsGraph.h>
@@ -278,6 +279,7 @@ public:
     std::string offText;  // ... and this when off, if given
     bool big = false;     // a larger label (Quick's ON)
     bool neverLit = false; // an outline either way (the header's SHOW / HIDE)
+    std::function<std::string()> note;   // a small line under the pill (0.14.0: the limiter's MODE, the latency)
 
     void sync() override
     {
@@ -315,6 +317,13 @@ public:
             if (const auto at = text.find ("Compressor"); at != std::string::npos) text.replace (at, 10, "Comp");
         if (g.measureText (text) > pill.w - 6) g.setFont (uiFont (8.5f, true));
         g.drawText (text, pill, ui::Justification::Centred);
+        if (note)
+        {
+            // (the owner: centred between the pill and what is under it; measured on the drawn letters)
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (8.0f, true));
+            g.drawText (note(), { -6, pill.bottom(), b.w + 12, 11 }, ui::Justification::Centred);
+        }
     }
     void mouseUp (const ui::MouseEvent& e) override
     {
@@ -1179,15 +1188,50 @@ struct OxEditor::Page final : ui::ComponentHost
     std::unique_ptr<fx::Effect> driveCopy = fx::createEffect ("Console Drive");
     float drivePeak = 0.0f;
     mv::GainReductionMeter gateMeter { theme }, limitMeter { theme };
+    // OxLite's DUCK column: in DUCK's blue, as in Ox's limiter meter
+    mv::GainReductionMeter duckMeter { [] (mv::Theme t) { t.reduction = mv::GainReductionMeter {}.secondColour; return t; } (theme) };
     fx::SpectrumAnalyzer before { 12 }, after { 12 };
-    fx::PeakMeter inPeak, outPeak, gatePeak, limitPeak;
+    fx::PeakMeter inPeak, outPeak, gatePeak, limitPeak, duckPeak;
     // copies of the effects the displays draw from (their settings copied from the parameters; never processed)
     std::unique_ptr<fx::Effect> filtersCopy = fx::createEffect ("Channel EQ"), eqCopy = fx::createEffect ("Channel EQ"),
                                 compCopy = fx::createEffect ("Channel Compressor");
     double drawnFrom = -1.0;   // the parameters' fingerprint the curves were last built from
     std::string latencyText;
+    // OxLite's REDUCTION meters: GATE, COMP, LIM, and (0.14.0, the owner) DUCK beside them while it is on
+    float reductionTop = 0, reductionBottom = 0;
+    bool duckColumn = true;
+    void placeReductions (bool withDuck)
+    {
+        if (withDuck == duckColumn) return;
+        duckColumn = withDuck;
+        const float L = cheekW + margin;
+        mv::GainReductionMeter* reductions[] { &gateMeter, &compMeter, &limitMeter, &duckMeter };
+        const int count = withDuck ? 4 : 3;
+        // (four: from closer to the level meters, to the separator)
+        const float x0 = withDuck ? 60.0f : 70.0f, step = withDuck ? 26.0f : 30.0f, w = withDuck ? 22.0f : 24.0f;
+        for (int i = 0; i < count; ++i)
+            reductions[i]->setBounds ({ L + x0 + (float) i * step, reductionTop, w, reductionBottom - reductionTop });
+        duckMeter.setVisible (withDuck);
+    }
     std::string latencyNote = "0 ms";   // OxLite's LIMITER row: the latency now
     std::optional<eacp::Threads::Timer> timer;
+    // keys the panel does not use (the space bar) go on to the music app (2026-12-14, the owner)
+    MakeASound::Editor* editor = nullptr;
+    HostKeys hostKeys { *this };
+
+    // Only SAVE's name field types; every other key is the host's (its transport, its shortcuts)
+    void keyDown (const eacp::Graphics::KeyEvent& key) override { handKey (key, true); }
+    void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
+    void handKey (const eacp::Graphics::KeyEvent& key, bool down)
+    {
+        if (savePrompt.isVisible())
+        {
+            if (down) ui::ComponentHost::keyDown (key); else ui::ComponentHost::keyUp (key);
+            return;
+        }
+        if (! ((editor != nullptr && editor->forwardUnhandledKey (key)) || hostKeys.pass (key)))
+            passKeyOn();
+    }
 
     explicit Page (OxPlugin& p) : plugin (p)
     {
@@ -1196,7 +1240,7 @@ struct OxEditor::Page final : ui::ComponentHost
                                { params[std::string (id)] = &param; });
         before.setTilt (3.0f); after.setTilt (3.0f);   // pink noise reads flat
         before.setFallRate (36.0f); after.setFallRate (36.0f);
-        gatePeak.setFallRate (40.0f); limitPeak.setFallRate (40.0f);
+        gatePeak.setFallRate (40.0f); limitPeak.setFallRate (40.0f); duckPeak.setFallRate (40.0f);
         if (lite) layoutLite(); else layout();
         setRootComponent (root);
         root.addAndMakeVisible (lockLayer);
@@ -1393,7 +1437,12 @@ struct OxEditor::Page final : ui::ComponentHost
         knob ("Limiter/Ceiling", "CEILING", x + pad + kW, r1);
         knob ("Limiter/Release", "RELEASE", x + pad + 2 * kW, r1);
         knob ("Limiter/Look-ahead", "LOOK-AHEAD", x + pad, r2);
-        toggle ("Limiter/Mode", "MODE", { x + pad + kW + 4, lower (r2), 2 * kW - 8, sw });
+        // DUCK (0.14.0, the owner's choice of option A): in the limiter's middle row, just before it in the chain (Duck:
+        // after the drive, before the limiter); MODE one cell wide with the latency it adds under it
+        toggle ("Duck/On", "DUCK", { x + pad + kW + 3, upper (r2), kW - 6, sw }, "ON");
+        auto& limiterMode = toggle ("Limiter/Mode", "MODE", { x + pad + kW + 3, lower (r2), kW - 6, sw + 12 });
+        limiterMode.note = [this] { return latencyNote == "0 ms" ? std::string ("no delay") : latencyNote + " delay"; };
+        knob ("Duck/Depth", "DUCK DEPTH", x + pad + 2 * kW, r2);
         toggle ("Limiter/Auto release", "AUTO REL", { x + pad + 3, upper (r3), kW - 6, sw }, "ON");
         toggle ("Limiter/Style", "STYLE", { x + pad + 3, lower (r3), kW - 6, sw });
         root.addAndMakeVisible (loudnessView);
@@ -1443,8 +1492,8 @@ struct OxEditor::Page final : ui::ComponentHost
             const char* labels[] = { "GATE", "COMP", "GAIN" };
             // names under the mode buttons, values on the last row's label line
             // (0.10.0: 36 shorter, SPEED under them; 0.12.0: a third row of modes above, LIMITER under SPEED; 0.12.1:
-            // COMP KEY under LIMITER)
-            const float fTop = upper (knobsA) + 3 * 36 + 2 * 4 + 12, fBottom = r3 + 66 - 3 * 36 - 6;
+            // COMP KEY under LIMITER; 0.14.0: DUCK under COMP KEY)
+            const float fTop = upper (knobsA) + 3 * 36 + 2 * 4 + 12, fBottom = r3 + 66 - 4 * 36 - 6;
             for (int i = 0; i < 3; ++i)
             {
                 auto& fader = add<Fader> (std::string ("Quick/") + names[i], { vx + pad + (float) i * faderW, fTop, faderW, fBottom - fTop }, labels[i]);
@@ -1464,6 +1513,11 @@ struct OxEditor::Page final : ui::ComponentHost
                                            std::vector<std::string> { "AUTO", "125", "250", "500" }, 0.0f);
                 key.fontSize = 8.5f;
                 quickColumn.push_back (&key);
+                // DUCK (0.14.0, the owner): the Duck section while Quick is on
+                auto& duck = add<Segments> ("Quick/Duck", { vx + pad, fBottom + 112, wQuick - 2 * pad, 32 }, "DUCK (dB)",
+                                            std::vector<std::string> { "OFF", "3", "6", "9" }, 0.0f);
+                duck.fontSize = 8.5f;
+                quickColumn.push_back (&duck);
             }
             editInFull.text = "EDIT IN FULL";
             editInFull.usable = [this] { return plugin.quickActive(); };
@@ -1507,7 +1561,7 @@ struct OxEditor::Page final : ui::ComponentHost
                 add<ModeButton> ("Quick/Mode", { L + 8 + (float) i * (bw + 6), 84, bw, 40 }, modes[i].choice, modes[i].label, modes[i].icon);
         }
         // meters and faders
-        const float mTop = 138, mH = 374, fH = 264, top = mTop + 34, bottom = mTop + fH + 6;
+        const float mTop = 138, mH = 374, fH = 234, top = mTop + 34, bottom = mTop + fH + 6;
         modules.push_back ({ "", { L, mTop, cw, mH }, nullptr, false, true });
         captions.push_back ({ "LEVEL", { L + 10, mTop + 10, 60, 12 } });
         captions.push_back ({ "REDUCTION", { L + 72, mTop + 10, 90, 12 } });
@@ -1515,14 +1569,17 @@ struct OxEditor::Page final : ui::ComponentHost
         outMeter.caption = "L"; outMeterR.caption = "R"; outMeterR.showScale = false;
         outMeter.setBounds ({ L + 6, top, 30, bottom - top + 3 });
         outMeterR.setBounds ({ L + 6 + 32, top, 12, bottom - top + 3 });   // (+3: room for the R's leg)
-        mv::GainReductionMeter* reductions[] { &gateMeter, &compMeter, &limitMeter };
-        const char* names[] { "GATE", "COMP", "LIM" };
-        for (int i = 0; i < 3; ++i)
+        mv::GainReductionMeter* reductions[] { &gateMeter, &compMeter, &limitMeter, &duckMeter };
+        const char* names[] { "GATE", "COMP", "LIM", "DUCK" };
+        for (int i = 0; i < 4; ++i)
         {
             root.addAndMakeVisible (*reductions[i]);
             reductions[i]->caption = names[i];
-            reductions[i]->setBounds ({ L + 70 + (float) i * 30, top, 24, bottom - top });
         }
+        duckMeter.rangeDb = 12.0f;
+        reductionTop = top;
+        reductionBottom = bottom;
+        placeReductions (false);
         separators.push_back ({ L + 164, mTop + 10, 1, fH });
         levelSwitch = &add<Segments> ("Output/Level mode", { R - 152, 13, 152, 22 }, "LEVEL", std::vector<std::string> { "MATCH", "LIFT" }, 40.0f);
         {
@@ -1535,15 +1592,18 @@ struct OxEditor::Page final : ui::ComponentHost
                 fader.onTouch = [this, i] (bool held) { touchQuickFader (i, held); };
             }
             // SPEED and (0.12.0) LIMITER, full width under the meters and faders; LIMITER says the latency it adds
-            add<Segments> ("Quick/Speed", { L + 10, mTop + mH - 92, R - L - 18 - 64, 22 }, "SPEED",
+            add<Segments> ("Quick/Speed", { L + 10, mTop + mH - 122, R - L - 18 - 64, 22 }, "SPEED",
                            std::vector<std::string> { "FAST", "NORMAL", "SLOW" }, 64.0f);
-            auto& lim = add<Segments> ("Quick/Limiter", { L + 10, mTop + mH - 62, R - L - 18, 22 }, "LIMITER",
+            auto& lim = add<Segments> ("Quick/Limiter", { L + 10, mTop + mH - 92, R - L - 18, 22 }, "LIMITER",
                                        std::vector<std::string> { "ZERO", "FAST", "BRICKWALL" }, 64.0f);
             lim.noteW = 64;
             lim.note = [this] { return latencyNote; };
             // COMP KEY (0.12.1, the owner): what COMP listens to (AUTO: the mode's own)
-            add<Segments> ("Quick/Comp key", { L + 10, mTop + mH - 32, R - L - 18 - 64, 22 }, "COMP KEY",
+            add<Segments> ("Quick/Comp key", { L + 10, mTop + mH - 62, R - L - 18 - 64, 22 }, "COMP KEY",
                            std::vector<std::string> { "AUTO", "125 Hz", "250 Hz", "500 Hz" }, 64.0f);
+            // DUCK (0.14.0, the owner): turned down while the sidechain plays (a bass under the kick)
+            add<Segments> ("Quick/Duck", { L + 10, mTop + mH - 32, R - L - 18 - 64, 22 }, "DUCK",
+                           std::vector<std::string> { "OFF", "3 dB", "6 dB", "9 dB" }, 64.0f);
         }
         // TONE (0.12.0, the owner): the spectrum with the filters' and EQ's curve and their points (H, 1-4, L: drag a
         // point; the wheel: its width; double-click: back), and DRIVE (amount, character) under it. Every setting the
@@ -1599,11 +1659,13 @@ struct OxEditor::Page final : ui::ComponentHost
         {
         // its right edge on the EQUALISER's, the QUICK column shown or not
         const float switchRight = narrowWidth - cheekW - margin;
-        quickPanelSwitch->setBounds ({ switchRight - 88, 14, 88, 20 });
-        presetBar.setBounds ({ presetBarX(), 10, 380, 22 });
-        levelSwitch->setBounds ({ presetBarX() + 380 + 18, 11, 150, 22 });
+        // (0.14.0, the owner: everything in the header centred on the title's height, headerMid; the latency moved
+        // from under the preset bar into the row, between LEVEL and SHOW QUICK)
+        quickPanelSwitch->setBounds ({ switchRight - 88, headerMid - 10, 88, 20 });
+        presetBar.setBounds ({ presetBarX(), headerMid - 11, 380, 22 });
+        levelSwitch->setBounds ({ presetBarX() + 380 + 18, headerMid - 11, 150, 22 });
         browser.maxHeight = std::min (560.0f, height - 46);
-        browser.setBounds ({ presetBarX() + 58, 36, 420, browser.maxHeight });
+        browser.setBounds ({ presetBarX() + 58, headerMid + 15, 420, browser.maxHeight });
         }
         if (browser.isVisible()) browser.rebuild();
         // the host first: its view's new size carries this one along (resizing this one first, the host's change
@@ -1638,6 +1700,15 @@ struct OxEditor::Page final : ui::ComponentHost
 
     // ---------------------------------------------------------------- presets
     float presetBarX() const { return std::round (width * 0.5f - 190); }
+    // the header's centre line: the title's (OX's ink 13 .. 34.5)
+    static constexpr float headerMid = 23.75f;
+    // the latency, in the header row: between LEVEL and SHOW QUICK, against SHOW QUICK (the guide's callout for LEVEL
+    // sits just right of LEVEL)
+    Rect latencyBox() const
+    {
+        const float from = presetBarX() + 380 + 18 + 150, to = narrowWidth - cheekW - margin - 88 - 12;
+        return { from, headerMid - 6, to - from, 12 };
+    }
     bool browserOpen() const { return browser.isVisible(); }
     bool isCurrent (int factory, int user) const
     {
@@ -2009,7 +2080,7 @@ struct OxEditor::Page final : ui::ComponentHost
             compGraph.setThreshold (link ("Compressor/Threshold").plain());
             const int latency = plugin.latencySamples();
             char buf[64];
-            std::snprintf (buf, sizeof (buf), "LATENCY %d SAMPLES (%.1f ms)", latency, 1000.0 * latency / rate());
+            std::snprintf (buf, sizeof (buf), "LATENCY %.1f ms", 1000.0 * latency / rate());
             if (latencyText != buf) { latencyText = buf; root.repaint(); }
             std::snprintf (buf, sizeof (buf), latency == 0 ? "0 ms" : "%.1f ms", 1000.0 * latency / rate());
             latencyNote = buf;
@@ -2055,6 +2126,20 @@ struct OxEditor::Page final : ui::ComponentHost
         gateMeter.setReduction (std::max (0.0f, gatePeak.levelDb()), std::max (0.0f, gatePeak.heldDb()), on ("Gate/On"));
         limitPeak.update (1.0f / std::max (1.0e-6f, strip.effect (limiter).takeLowestGain()), seconds);
         limitMeter.setReduction (std::max (0.0f, limitPeak.levelDb()), std::max (0.0f, limitPeak.heldDb()), on ("Limiter/On"));
+        // DUCK in the limiter's meter (0.14.0, the owner's option A): while it is on (even with the limiter off), the
+        // bar splits, the limiter left, DUCK right in its own colour with its number under it; off, the limiter has
+        // the whole bar
+        // (OxLite: a DUCK column of its own beside LIM, while DUCK is on, 0.14.0)
+        const bool duckOn = on ("Duck/On");
+        if (! duckOn) duckPeak.reset();
+        duckPeak.update (1.0f / std::max (1.0e-6f, strip.effect (duck).takeLowestGain()), seconds);
+        if (lite)
+        {
+            placeReductions (duckOn);
+            duckMeter.setReduction (std::max (0.0f, duckPeak.levelDb()), std::max (0.0f, duckPeak.heldDb()), duckOn);
+        }
+        else
+            limitMeter.setSecond (std::max (0.0f, duckPeak.levelDb()), std::max (0.0f, duckPeak.heldDb()), duckOn);
         const bool stereo = strip.channelCount() > 1;
         inPeak.update (strip.takeInputPeak (0), seconds);
         inPeakR.update (strip.takeInputPeak (1), seconds);
@@ -2130,7 +2215,7 @@ struct OxEditor::Page final : ui::ComponentHost
         g.setLetterSpacing (0.0f);
         g.setFont (uiFont (8.5f));
         g.setFont (uiFont (8.0f));
-        if (! lite) g.drawText (latencyText, { presetBarX() + 58, 33, 270, 12 }, ui::Justification::Centred);
+        if (! lite) g.drawText (latencyText, latencyBox(), ui::Justification::Right);
         // the modules
         // (0.13.0) each module a raised plate: a soft shadow, a lit top edge, and (titled ones) a light title strip
         // with dark letters; a screw where no ON switch sits in the strip
@@ -2193,6 +2278,7 @@ OxEditor::Page& OxEditor::ensurePage() const
     if (self.page == nullptr)
     {
         self.page = std::make_unique<Page> (plugin);
+        self.page->editor = &self;
         self.page->setBounds ({ 0, 0, self.page->width, self.page->height });
         self.page->resized();
         self.page->onResize = [&self] { self.requestOwnResize ({ (int) self.page->width, (int) self.page->height }); };

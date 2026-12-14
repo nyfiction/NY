@@ -1,5 +1,11 @@
 # EffectsCore changelog
 
+## 1.10.0 (2026-12-14)
+`Channel Ducker` (Channel Strip group, made for Ox: a bass ducked by the kick), additive: turns the sound down by
+Depth (0-12 dB) while its key (SidechainInput: another track) plays, and back in Release; Attack, Hold and Trigger
+(how close to the key's own recent peak it fires, so loud and quiet keys duck alike, no threshold to set). No key, no
+change; no delay; nothing allocated in process(). Nothing else changed: no app menu lists it. Tests: 494.
+
 ## 1.9.0 (2026-12-11)
 More for live displays (made for Ox's panel), additive: `LoudnessMeter` (ITU-R BS.1770 / EBU R 128: K-weighting designed
 for any rate, momentary 400 ms and short-term 3 s LUFS, true peak by 4x interpolation; audio thread, no allocation),

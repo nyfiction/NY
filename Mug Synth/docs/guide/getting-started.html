@@ -17,11 +17,14 @@
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
          font-size: 10.5pt; line-height: 1.45; margin: 0; }
-  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
-  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
-  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
-  h1 .mug { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
-  h1 .synth { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 4px; }
+  h1 { font-size: 30pt; font-weight: normal; margin: 0 0 1mm; }
+  /* The NY title as on Mug's panel and web page (Web/page/index.html .ttl, measured there in Chrome): Mug raised so its
+     "u" is centred on NY's letters; SYNTH and the line (the M's height) centred on that; the line midway in the gap. */
+  .ttl { display: inline-flex; align-items: center; line-height: 1; white-space: nowrap; }
+  .ttl .ny { font: 700 .733em Georgia, serif; position: relative; top: -.005em; }
+  .ttl .sep { width: max(1px, .034em); height: .7em; margin: 0 .3em; background: #b9bdc6; position: relative; left: -.01em; }
+  .ttl .nm { font: italic 700 1em Georgia, serif; color: var(--accent); position: relative; top: -.11em; }
+  .ttl .sub { font: 700 .43em Helvetica, Arial, sans-serif; letter-spacing: .45em; margin-left: .45em; color: var(--accent); position: relative; top: .01em; }
   .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
   h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
        break-after: avoid; }
@@ -63,7 +66,7 @@
 </head>
 <body>
 
-<h1><span class="ny">NY</span><span class="bar">|</span><span class="mug">Mug</span><span class="synth">SYNTH</span></h1>
+<h1><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1>
 <div class="subtitle">Getting Started &mdash; a stereo, dual-chain analog-style synthesizer &middot; version @VERSION@</div>
 
 <p>Mug Synth is a 32-voice polyphonic synthesizer, an Audio Unit plug-in for the Mac and a VST3 plug-in for Windows, in the spirit of classic analog instruments: three
@@ -91,9 +94,9 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
   <div class="shot">
     <img src="images/main.png" alt="The Mug Synth window">
     <!-- positions in % of the 1438x628 window: top-row callouts sit on each module's bottom edge -->
-    <div class="callout" style="left: 69.4%; top: 4.1%">1</div>
+    <div class="callout" style="left: 72.6%; top: 4.1%">1</div>
     <div class="callout" style="left: 97.4%; top: 85.4%">11</div>
-    <div class="callout" style="left: 56.6%; top: 4.1%">12</div>
+    <div class="callout" style="left: 59.8%; top: 4.1%">12</div>
     <div class="callout" style="left: 12.7%; top: 60.5%">2</div>
     <div class="callout" style="left: 31.6%; top: 60.5%">3</div>
     <div class="callout" style="left: 65.5%; top: 60.5%">4</div>

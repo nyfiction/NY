@@ -64,10 +64,38 @@ ui::Font serifFont (float size, bool italic)
     return f;
 }
 
+
 Rect rect (float x, float y, float w, float h) { return { x, y, w, h }; }
 Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
 Rect reduced (const Rect& r, float dx, float dy) { return { r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy }; }
 Rect reduced (const Rect& r, float d) { return reduced (r, d, d); }
+
+// The NY title (the owner's rule for every NY app, applied to Mug 1.4.9): NY (upright bold Georgia), a thin line,
+// "Mug" (bold italic Georgia), "S Y N T H". (x, y) = the top left of a 50-px header band; s scales it (the About card).
+namespace title
+{
+    // Measured on the drawn letters (2x screenshot, 2026-12-13). The owner's choice: Mug sits so that its "u" is centred
+    // on NY's letters (the u's ink y 19.5 .. 35, centre 27.25 = NY's centre); S Y N T H's capitals centred on it too; the line
+    // 21 high (the M's height) centred on it, midway between NY's last ink (x 73.5) and the M's first (85.5).
+    // Re-measure after any change.
+    constexpr float nyY = 12.5f, lineX = 79.0f, lineTop = 16.75f, lineH = 21.0f, nameX = 49.0f, nameY = 1.25f,
+                    subGap = 6.0f, subY = 7.5f;
+}
+
+void paintTitle (ui::Graphics& g, float x, float y, float s, float nyDy = 0.0f)
+{
+    g.setColour (colour::cream);
+    g.setFont (serifFont (22.0f * s, false));
+    g.drawText ("NY", rect (x, y + title::nyY * s + nyDy, 40 * s, 30 * s));
+    g.setColour (colour::dimCream.withAlpha (0.6f));
+    g.fillRect (rect (x + (title::lineX - 38.0f) * s, y + title::lineTop * s, std::max (1.0f, s), title::lineH * s));
+    g.setColour (colour::cream);
+    g.setFont (serifFont (30.0f * s, true));
+    g.drawText ("Mug", rect (x + title::nameX * s, y + title::nameY * s, 120 * s, 46 * s));
+    const float nameW = g.measureText ("Mug");
+    g.setFont (uiFont (13.0f * s, true));
+    g.drawText ("S Y N T H", rect (x + title::nameX * s + nameW + title::subGap * s, y + title::subY * s, 160 * s, 40 * s));
+}
 
 void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
 void strokeCircle (ui::Graphics& g, const Rect& r, float t) { g.drawRoundedRect (r, std::min (r.w, r.h) * 0.5f, t); }
@@ -1227,12 +1255,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawRoundedRect (c, 8, 1.2f);
 
             const float x = c.x + 36, w = c.w - 72;
-            g.setColour (colour::cream);
-            g.setFont (serifFont (34.0f, true));
-            g.drawText ("Mug", rect (x, c.y + 16, w, 42));
-            const float logoW = g.measureText ("Mug");
-            g.setFont (uiFont (14.0f, true));
-            g.drawText ("S Y N T H", rect (x + logoW + 7, c.y + 24, w - logoW - 7, 34));
+            paintTitle (g, x, c.y + 6.4f, 34.0f / 30.0f, -0.25f);   // the panel's title, a little larger (NY measured 0.25 low at this size)
             g.setColour (colour::dimCream);
             g.setFont (uiFont (17.0f));
             g.drawText ("\xc3\x97", closeBox(), ui::Justification::Centred);
@@ -1762,14 +1785,15 @@ struct MugEditorMS::Page final : ui::ComponentHost
         wheels.setBounds (performanceArea);
         helpButton.setBounds (helpButtonArea);
         helpButton.onClick = [this] { modPanel->setVisible (false); aboutOverlay.setVisible (false); helpOverlay.setVisible (true); helpOverlay.toFront(); helpOverlay.grabKeyboardFocus(); };
-        // The About button: a small amber "i" between SAVE and the NY mark.
+        // The About button: a small amber "i" right of SAVE, at the header's right end (1.4.9: the NY mark moved into
+        // the title at the left, so PRESET, SAVE and "i" moved 46 px right).
         aboutButton.glyph = "i";
         aboutButton.fill = colour::ink;
         aboutButton.ring = colour::amber;
-        aboutButton.setBounds (rect ((float) (width - cheekW - margin - 64), 17, 18, 18));
+        aboutButton.setBounds (rect ((float) (width - cheekW - margin - 18), 17, 18, 18));
         aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
 
-        presetBox.setBounds (rect ((float) (width - cheekW - margin - 70 - 260), 13, 190, 26));
+        presetBox.setBounds (rect ((float) (width - cheekW - margin - 24 - 260), 13, 190, 26));
         presetLabelArea = rect (presetBox.getBounds().x - 56, 13, 50, 26);
         presetBox.onOpen = [this] { if (menu.isShowing()) menu.dismiss(); else openMenu(); };
         saveButton.setBounds (rect (presetBox.getBounds().right() + 6, 13, 64, 26));
@@ -2071,18 +2095,10 @@ struct MugEditorMS::Page final : ui::ComponentHost
         root.rightCheek.paint (g);
 
         const auto header = rect ((float) (cheekW + margin), 0, bounds.w - 2.0f * (cheekW + margin), (float) headerH);
-        g.setColour (colour::cream);
-        g.setFont (serifFont (30.0f, true));
-        g.drawText ("Mug", rect (header.x, header.y + 4, header.w, header.h - 4));
-        const float logoW = g.measureText ("Mug");
-        g.setFont (uiFont (13.0f, true));
-        g.drawText ("S Y N T H", rect (header.x + logoW + 6, header.y + 10, header.w - logoW - 6, header.h - 10));
+        paintTitle (g, header.x, header.y, 1.0f);
         g.setColour (colour::amber);
         g.setFont (uiFont (9.5f, true));
         g.drawText ("PRESET", presetLabelArea, ui::Justification::Right);
-        g.setColour (colour::cream);
-        g.setFont (serifFont (24.0f, false));
-        g.drawText ("NY", rect (header.x, header.y + 4, header.w, header.h - 4), ui::Justification::Right);
 
         for (auto& m : modules)
             paintModule (g, m);

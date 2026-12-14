@@ -47,11 +47,20 @@ if (MUG_MODE === 'tablet')
   #links a { color: #f2a33a; text-decoration: none; font-weight: 600; }
   #links a:hover { text-decoration: underline; }
   #links span { color: #9d968a; font-weight: 400; }
+  /* ttl: the NY title (the owner's rule for every NY app, 1.4.9): NY (upright bold Georgia), a thin line, Mug (bold
+     italic Georgia), SYNTH. Sized by font-size (= Mug's size). Measured in Chrome at 100px (2026-12-13), the owner's choice: Mug raised so that its "u"
+     is centred on NY's letters (both y 50..103, centre 76.5); SYNTH's capitals and the line (the M's height) centred on
+     that too, the line midway between NY's last ink and the M's first (x 166). Re-measure after any change. */
+  .ttl { display: inline-flex; align-items: center; line-height: 1; white-space: nowrap; color: #c9cede; }
+  .ttl .ny { font: 700 .733em Georgia, serif; position: relative; top: -.005em; }
+  .ttl .sep { width: max(1px, .034em); height: .7em; margin: 0 .3em; background: rgba(201, 206, 222, .45); position: relative; left: -.01em; }
+  .ttl .nm { font: italic 700 1em Georgia, serif; color: #e8bf5a; position: relative; top: -.11em; }
+  .ttl .sub { font: 700 .43em Helvetica, Arial, sans-serif; letter-spacing: .45em; margin-left: .45em; color: #9aa3c0; position: relative; top: .01em; }
+  /* /ttl */
   #cover { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column;
            gap: 14px; background: #0e1220; z-index: 2; }
   #cover img { width: 96px; height: 96px; }
-  #cover h1 { margin: 0; font: 600 28px Georgia, serif; letter-spacing: .5px; color: #c9cede; }
-  #cover h1 b { color: #e8bf5a; font-family: inherit; }
+  #cover h1 { margin: 0; font-size: 34px; font-weight: normal; }
   #bar { width: 320px; height: 6px; background: #1b2238; border-radius: 3px; overflow: hidden; }
   #bar div { height: 100%; width: 0; background: #e8bf5a; transition: width .2s; }
   #status { color: #7d86a3; font-size: 13px; min-height: 18px; text-align: center; max-width: 520px; }
@@ -61,7 +70,7 @@ if (MUG_MODE === 'tablet')
   /* tablet: the loading screen stays up until Mug can play, with a bigger bar (the page is 1460 wide, fitted to the screen) */
   html.mode-tablet #cover { z-index: 5; transition: opacity .35s; }
   html.mode-tablet #cover img { width: 180px; height: 180px; }
-  html.mode-tablet #cover h1 { font-size: 46px; }
+  html.mode-tablet #cover h1 { font-size: 56px; }
   html.mode-tablet #bar { width: 640px; height: 14px; border-radius: 7px; margin-top: 18px; }
   html.mode-tablet #bar div { transition: width .25s; }
   html.mode-tablet #status { font-size: 24px; max-width: 900px; }
@@ -75,8 +84,7 @@ if (MUG_MODE === 'tablet')
     justify-content: center; gap: 18px; padding: 24px; text-align: center;
     background: radial-gradient(circle at 50% 35%, #1b2445, #0e1220 70%); }
   #phone img { width: 132px; height: 132px; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .5)); }
-  #phone h1 { margin: 0; font: 600 30px Georgia, serif; letter-spacing: .5px; color: #c9cede; }
-  #phone h1 b { color: #e8bf5a; font-family: inherit; }
+  #phone h1 { margin: 0; font-size: 38px; font-weight: normal; }
   #phone p { margin: 0; max-width: 320px; font-size: 17px; line-height: 1.5; color: #9aa3c0; }
   #phone small { color: #5d6684; font-size: 13px; }
 
@@ -99,8 +107,7 @@ if (MUG_MODE === 'tablet')
   .tbtn:active { background: #2a2414; }
   #thead { display: flex; align-items: center; gap: 18px; height: 80px; flex: none; }
   #thead img { width: 72px; height: 72px; }
-  #thead .logo { font: italic 700 40px Georgia, serif; color: #c9cede; margin-right: 8px; }
-  #thead .logo small { font: 600 18px Helvetica, Arial, sans-serif; letter-spacing: 6px; font-style: normal; color: #9aa3c0; }
+  #thead .logo { font-size: 40px; margin-right: 8px; }
   #preset { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
   #presetName { flex: 1; min-width: 0; height: 72px; padding: 0 22px; border-radius: 14px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; font: 500 26px/68px -apple-system, Helvetica, Arial, sans-serif; color: #f2e6c4;
@@ -150,7 +157,7 @@ if (MUG_MODE === 'tablet')
 </div>
 <div id="phone">
   <img src="icon-512.png" alt="">
-  <h1>NY | <b>MUG SYNTH</b></h1>
+  <h1><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1>
   <p>This app requires a computer or an iPad.</p>
   <small>Open nyfiction.com/mug on a Mac, a PC or a tablet.</small>
 </div>
@@ -158,7 +165,7 @@ if (MUG_MODE === 'tablet')
 <div id="tablet">
   <div id="thead">
     <img src="icon-180.png" alt="">
-    <div class="logo">Mug <small>SYNTH</small></div>
+    <div class="logo"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></div>
     <div id="preset"><button class="tbtn" id="presetPrev">&#9664;</button><div id="presetName">&nbsp;</div>
       <button class="tbtn" id="presetNext">&#9654;</button></div>
     <button class="tbtn" id="openSettings">SETTINGS</button>
@@ -174,7 +181,7 @@ if (MUG_MODE === 'tablet')
     <div id="keys"></div>
   </div>
 </div>
-<div id="cover"><img src="icon-180.png" alt=""><h1>NY | <b>MUG SYNTH</b></h1><div id="bar"><div></div></div><button id="playBtn">Tap to play</button>
+<div id="cover"><img src="icon-180.png" alt=""><h1><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1><div id="bar"><div></div></div><button id="playBtn">Tap to play</button>
   <div id="status">Loading...</div></div>
 <script>
 'use strict';

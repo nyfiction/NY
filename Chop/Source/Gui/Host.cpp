@@ -107,5 +107,22 @@ void WindowHost::tick()
 void WindowHost::mouseDown (const eacp::Graphics::MouseEvent& e) { hideTip(); ComponentHost::mouseDown (e); }
 void WindowHost::mouseExited (const eacp::Graphics::MouseEvent& e) { hideTip(); ComponentHost::mouseExited (e); }
 void WindowHost::mouseWheel (const eacp::Graphics::MouseEvent& e) { hideTip(); ComponentHost::mouseWheel (e); }
-void WindowHost::keyDown (const eacp::Graphics::KeyEvent& e) { hideTip(); ComponentHost::keyDown (e); }
+// Inside a host, a key the window doesn't keep goes on to the host. While a sheet, the Record panel or a card is open
+// every key stays here (as before: the Write sheet's name field types).
+void WindowHost::keyDown (const eacp::Graphics::KeyEvent& e)
+{
+    hideTip();
+    if (! passToHost || view.modalOpen())
+        return ComponentHost::keyDown (e);
+    if (! view.keyDown (e) && ! passToHost (e))
+        passKeyOn();
+}
+
+void WindowHost::keyUp (const eacp::Graphics::KeyEvent& e)
+{
+    if (! passToHost || view.modalOpen())
+        return ComponentHost::keyUp (e);
+    if (! view.keyUp (e) && ! passToHost (e))
+        passKeyOn();
+}
 } // namespace sc::gui

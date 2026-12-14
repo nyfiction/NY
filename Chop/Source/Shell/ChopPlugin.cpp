@@ -1,4 +1,5 @@
 #include "ChopPlugin.h"
+#include "HostKeys.h"
 #include "../Gui/Host.h"
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
@@ -118,7 +119,18 @@ void ChopPlugin::endEdit (params::Id p)
 class ChopEditor final : public MS::Editor
 {
 public:
-    explicit ChopEditor (ChopPlugin& p) : plugin (p), host (p) { ++plugin.openEditors; }
+    explicit ChopEditor (ChopPlugin& p) : plugin (p), host (p)
+    {
+        ++plugin.openEditors;
+        // 2.20.1 (the owner): inside a music app the space bar is the host's (play / stop) and every key the window
+        // doesn't use goes on to it; the note preview stays on the Play buttons and double-clicks
+        if (plugin.insideHost())
+        {
+            host.main().setSpaceToHost (true);
+            host.passToHost = [this] (const eacp::Graphics::KeyEvent& key)
+            { return forwardUnhandledKey (key) || hostKeys.pass (key); };
+        }
+    }
     ~ChopEditor() override { --plugin.openEditors; }
     eacp::Graphics::View& view() override { return host; }
     MS::EditorSize initialSize() const override { return { 1280, 800 }; }
@@ -134,6 +146,7 @@ public:
 private:
     ChopPlugin& plugin;
     gui::WindowHost host;   // 2.1.0: eacp's component host, MainView its root
+    HostKeys hostKeys { host };
 };
 
 MS::OwningPointer<MS::Editor> ChopPlugin::createEditor() { return EA::makeOwned<ChopEditor> (*this); }

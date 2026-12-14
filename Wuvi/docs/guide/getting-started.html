@@ -1,0 +1,227 @@
+<!doctype html>
+<!--
+  Wuvi - Getting Started. Usage only (no installation: the READ ME FIRST and the GitHub page cover that).
+  Tools/make_guide.sh prints this page to PDF with headless Chrome. It takes the pictures from the built app's
+  snapshot mode (a demo project of test patterns and tones, 1440x900 at 2x, no device names) into images/*.png and
+  replaces @VERSION@ with the version from CMakeLists.txt. Callouts: % of the main window.
+  KEEP THIS GUIDE CURRENT: update it with every change to Wuvi's operation or window. At most 10 pages.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wuvi - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #1f9a85; --amber: #c98a00; --rule: #e3e5ea; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .name { font-weight: 700; color: var(--accent); }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4mm 0 1mm; break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  kbd { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: #f1f2f5; border: 1px solid #d5d8de;
+        border-radius: 3px; padding: 0 3px; white-space: nowrap; }
+  .tip { background: #e6f6f3; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  .tip.amber { background: #fff7e0; border-left-color: var(--amber); }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; text-align: center; }
+  .shot { position: relative; width: 100%; border-radius: 6px; overflow: hidden; }
+  .shot img { display: block; width: 100%; }
+  .crop { width: 82%; margin: 0 auto; border-radius: 6px; overflow: hidden; }
+  .crop img { display: block; width: 100%; }
+  .callout { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: #ff3d6e;
+             color: white; font-weight: 700; font-size: 9.5pt; text-align: center; line-height: 20px;
+             box-shadow: 0 0 0 2px white; transform: translate(-50%, -50%); }
+  .legend { columns: 2; column-gap: 8mm; font-size: 9.8pt; }
+  .legend li { break-inside: avoid; }
+  .page-break { break-before: page; }
+  .footer { color: var(--dim); font-size: 8.5pt; margin-top: 4mm; border-top: 1px solid var(--rule); padding-top: 2mm; }
+</style>
+</head>
+<body>
+
+<h1><span class="ny">NY</span><span class="bar">|</span><span class="name">wuvi</span></h1>
+<div class="subtitle">Getting Started &mdash; a video and sound recorder made of shots &middot; version @VERSION@</div>
+
+<p>Wuvi records your screen, your cameras and your sound into <b>shots</b>. A shot is one picture with its own size
+(landscape, vertical, square or anything else), the pictures you put on it, and the sounds that go with it. Every
+active shot records its own file at the same time, with one <span class="ctl">Record</span> button: a landscape
+video for one place and a vertical one for another, from the same take.</p>
+
+<h2>Quick start</h2>
+<ol>
+  <li><b>Make a shot</b>: <span class="ctl">+ New shot</span>, then pick <i>Desktop and Cam</i> under
+    <span class="ctl">Start from</span> (or <i>Vertical Desktop and Cam</i>) and press <span class="ctl">Create</span>.
+    It comes with your main display, your first camera, your microphone and the Mac's sound, already arranged.</li>
+  <li><b>Allow it</b>: the first time, macOS asks whether Wuvi may record the screen and the Mac's sound, the camera
+    and the microphone. Allow each one (more in section 8).</li>
+  <li><b>Arrange it</b>: drag the pictures, or open a picture's small icon and press
+    <span class="ctl">Auto Arrange</span> (section 3).</li>
+  <li><b>Record</b>: press <span class="ctl">Record</span>, then <span class="ctl">Stop</span>. Each active shot is
+    now a movie file in the recordings folder (<span class="ctl">Movies/Wuvi</span> on the top bar; click it to
+    choose another).</li>
+</ol>
+
+<h2>1. The window</h2>
+<figure>
+  <div class="shot">
+    <img src="images/main.png" alt="The Wuvi window">
+    <div class="callout" style="left: 2.6%; top: 13%">1</div>
+    <div class="callout" style="left: 18.3%; top: 10.6%">2</div>
+    <div class="callout" style="left: 86%; top: 10.6%">3</div>
+    <div class="callout" style="left: 35.3%; top: 3%">4</div>
+    <div class="callout" style="left: 59%; top: 44%">5</div>
+    <div class="callout" style="left: 32.3%; top: 18.5%">6</div>
+    <div class="callout" style="left: 22.7%; top: 77%">7</div>
+    <div class="callout" style="left: 52.7%; top: 77%">8</div>
+    <div class="callout" style="left: 83%; top: 77%">9</div>
+    <div class="callout" style="left: 97.6%; top: 3%">10</div>
+  </div>
+  <figcaption>The demo project: test pictures stand in for a screen and a camera, with a title on top.</figcaption>
+</figure>
+<ol class="legend">
+  <li><b>Shots</b>: the active ones record, the inactive ones don't; the round button switches. Click a shot to
+    show it.</li>
+  <li><b>Shot / Gallery</b>: one shot large, or all of them side by side.</li>
+  <li><b>Record</b>, the time and how many shots will record.</li>
+  <li><b>The format</b> of the files: container and video codec, the frame rate, the sound format, and
+    <span class="ctl">Tracks</span> (section 5).</li>
+  <li><b>The shot</b>: what will be recorded, live. Drag a picture to move it; drag a corner to resize it.</li>
+  <li><b>A picture's icon</b>: opens its layer dialog (section 3).</li>
+  <li><b>Sources</b>: the shot's pictures and sounds; <span class="ctl">Edit</span> changes what each one captures.</li>
+  <li><b>The mixer</b>: each sound's level, mute (M) and solo (S), and <span class="ctl">Monitor</span> to listen.</li>
+  <li><b>Look</b>: the cameras' colour (section 6).</li>
+  <li><b>&bull;&bull;&bull;</b>: more settings (the video bitrate, the sample rate, lining up the inputs, where to
+    listen, the recordings folder).</li>
+</ol>
+
+<h2>2. Shots and sources</h2>
+<figure>
+  <div class="crop"><img src="images/newshot.png" alt="The New shot dialog"></div>
+  <figcaption>+ New shot: start from a preset or empty, name it and choose its size.</figcaption>
+</figure>
+<p><b>Shots.</b> Each shot has its own size, its own pictures and its own sounds, and records its own file. Make
+one shot per version you need: a landscape video and a vertical one, a close-up of your hands, slides alone.
+<span class="ctl">Start from</span> offers <i>Empty</i>, <i>Desktop</i>, <i>Desktop and Cam</i> and their vertical
+versions (1080 &times; 1920).</p>
+<p><b>Pictures</b> (<span class="ctl">+ Video</span>):</p>
+<ul>
+  <li><b>Display</b>: <i>Desktop</i> (a whole display), <i>App</i> (only that app's windows) or <i>Window</i> (one
+    window, for example a plug-in's window in a music app). Wuvi never records its own window.</li>
+  <li><b>Camera</b>: any camera the Mac sees.</li>
+  <li><b>Text</b> (<span class="ctl">+ Text</span>): a title (section 4).</li>
+</ul>
+<p><b>Sounds</b> (<span class="ctl">+ Audio</span>): an <i>input</i> (a microphone, or one channel or a stereo pair
+of an audio interface), the <i>Mac's sound</i> (everything you hear) or <i>one app's sound</i>. A source's
+<span class="ctl">Edit</span> dialog switches it to another device, app or window at any time.</p>
+<div class="tip amber">A window or app picture that shows no new picture for a few seconds gets an amber note: macOS
+sends a new picture only when the window changes, and some apps stop drawing a window that another window covers.</div>
+
+<h2>3. Arranging the pictures</h2>
+<figure>
+  <div class="crop"><img src="images/layer.png" alt="A layer's dialog"></div>
+  <figcaption>A picture's dialog (its small icon): position and size, crop, quarter turns, order, Auto Arrange.</figcaption>
+</figure>
+<ul>
+  <li><b>Move</b>: drag a picture. It snaps to the shot's edges and middle and to the other pictures' edges and
+    middles; the line it snaps to shows. Hold <kbd>Cmd</kbd> to place it freely.</li>
+  <li><b>Resize</b>: drag a corner. A picture always keeps its shape; to change the shape, crop it.</li>
+  <li><b>The dialog</b>: exact position and size, <b>crop</b> in the source's pixels, <b>rotation</b> in quarter
+    turns (a phone held upright), <b>Fit</b> (the whole picture in the shot), <b>Fill</b> (the shot covered),
+    <b>Centre</b>, <b>Reset</b>, <b>Forward / Back</b> (which picture is in front) and <b>Hide</b>.</li>
+  <li><b>Auto Arrange</b> lays out all the shot's pictures; each click tries the next layout: the screen full with
+    the camera in a corner, the camera full with the screen small, then side by side or a grid. Vertical shots get
+    stacked layouts (the screen on top, the camera below). Screens are never cropped, so their text stays whole;
+    cameras are cropped to fill their space. Small pictures in one row share their top and bottom, in one column
+    their left and right. Titles go to the bottom middle (or the top, if a picture is in the way).</li>
+</ul>
+
+<h2>4. Titles</h2>
+<figure>
+  <div class="crop"><img src="images/text.png" alt="Writing a title"></div>
+  <figcaption>Writing in a title: the text panel floats above it.</figcaption>
+</figure>
+<p><span class="ctl">+ Text</span> adds a title ("Title"). <b>Double-click</b> it to write. Select letters to make
+them <b>B</b>old or <i>I</i>talic or to change their size; the whole title has one font (the font list shows each
+font in its own letters). The second row sets the <b>alignment</b> (left, centre, right), the <b>direction</b>
+(<span class="ctl">RTL</span> for Hebrew or Arabic: it is not the same as alignment), the <b>colour</b> of the letters
+(white, black, or any colour; <span class="ctl">Pick</span> takes one from anywhere on the screen) and a
+<b>background</b>: none, or a rounded box behind the whole title. <span class="ctl">Done</span>, <kbd>Esc</kbd> or a
+click elsewhere ends it. <kbd>Cmd-A</kbd>, <kbd>Cmd-C</kbd>, <kbd>Cmd-V</kbd> and <kbd>Cmd-Z</kbd> work while you
+write.</p>
+
+<h2>5. Sound and sync</h2>
+<ul>
+  <li><b>Tracks: Separate</b> (the default) writes each sound as its own track in the file, so you can mix them
+    later in your editor. <b>Tracks: Mix</b> writes one stereo track, mixed by the faders and mutes.</li>
+  <li><b>Monitor</b> plays the shot's mix to the output chosen in <b>&bull;&bull;&bull;</b>. It is off at first:
+    with speakers near a microphone it would feed back.</li>
+  <li><b>Lining up the inputs</b>: two inputs on different devices (a webcam's microphone and an audio interface)
+    reach the Mac at slightly different times. When they hear something in common, Wuvi measures the difference and
+    lines them up in the file. It keeps measuring in the background, so clap or speak before you record.</li>
+  <li><b>A camera's picture delay</b>: a USB camera's picture can arrive later than its sound. In the camera's
+    <span class="ctl">Edit</span> dialog, <span class="ctl">Measure</span> and clap your hands in front of it five or
+    six times: Wuvi measures how much later the picture is than the camera's own microphone and moves the picture
+    by that much. Add the camera's microphone to the shot first.</li>
+</ul>
+
+<h2>6. Look (the cameras' colour)</h2>
+<figure>
+  <div class="crop"><img src="images/look.png" alt="The look presets"></div>
+  <figcaption>The look presets, each shown on the same sample picture.</figcaption>
+</figure>
+<p><span class="ctl">LOOK</span> at the right of the bottom bar is set per shot. When it is <b>ON</b>, Wuvi:</p>
+<ol>
+  <li>measures each camera's picture every two seconds;</li>
+  <li>fixes it gently: brightness (the shadows and middle tones; the bright parts keep their detail) and a colour
+    cast;</li>
+  <li>brings the cameras close to each other, so a cut from one to another doesn't jump;</li>
+  <li>applies the look you chose: <i>Natural</i> (the fixes alone), <i>Orange &amp; Teal</i>, <i>Blue Moon</i>,
+    <i>Warm Film</i>, <i>Clean &amp; Bright</i>, <i>Moody</i>, <i>Vintage</i> or <i>Black &amp; White</i>.</li>
+</ol>
+<p>Click the look's picture to see them all. Screens, apps, windows and titles always keep their own colours.</p>
+
+<h2>7. Recording and the files</h2>
+<figure>
+  <div class="crop"><img src="images/gallery.png" alt="The Gallery"></div>
+  <figcaption>Gallery: every shot at once.</figcaption>
+</figure>
+<table>
+  <tr><th>Setting</th><th>Choices</th></tr>
+  <tr><td>Format</td><td>MOV or MP4; H.264 (plays everywhere), HEVC (smaller files) or ProRes 422 (for editing; MOV only)</td></tr>
+  <tr><td>Frame rate</td><td>The rates every camera in the active shots can give; screens follow it</td></tr>
+  <tr><td>Audio</td><td>PCM 24-bit (MOV) or AAC; 48 or 44.1 kHz (&bull;&bull;&bull;)</td></tr>
+  <tr><td>Tracks</td><td>Separate (a track per sound) or Mix (one stereo track)</td></tr>
+</table>
+<p>Each take makes a folder named by its date and time in the recordings folder, with one file per active shot,
+named after the shot. When a take ends, its files are closed at once: you can move or delete them right away.
+Wuvi saves your project as you work and opens it again where you left it.</p>
+
+<h2>8. Permissions</h2>
+<p>macOS asks once for each kind of recording. If you said no, or a picture stays black:</p>
+<table>
+  <tr><th>What</th><th>System Settings &gt; Privacy &amp; Security</th></tr>
+  <tr><td>Displays, apps, windows, the Mac's sound, an app's sound</td><td>Screen &amp; System Audio Recording: turn on Wuvi</td></tr>
+  <tr><td>Cameras</td><td>Camera: turn on Wuvi</td></tr>
+  <tr><td>Microphones and audio interfaces</td><td>Microphone: turn on Wuvi</td></tr>
+</table>
+<p>A source's <span class="ctl">Edit</span> dialog says when a permission is missing, and its
+<span class="ctl">Open Privacy Settings</span> button opens the right page. After turning on Screen Recording, quit
+and reopen Wuvi.</p>
+
+<div class="footer">Wuvi @VERSION@ by NY &middot; free and open source (MIT) &middot;
+github.com/nyfiction/wuvi-releases</div>
+</body>
+</html>

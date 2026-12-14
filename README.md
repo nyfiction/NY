@@ -9,6 +9,7 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 | **Mug Synth** ([Mug Synth/](Mug%20Synth)) | A stereo, dual-chain analog-style synthesizer: every note plays through a left and a right sound chain (Audio Unit for macOS) | [nyfiction/mugsynth-releases](https://github.com/nyfiction/mugsynth-releases/releases) |
 | **Jung** ([Jung/](Jung)) | A drum machine and bass player for jungle and drum & bass: hold a key and a whole groove plays, locked to the host's bar (Audio Unit for macOS) | [nyfiction/jung-releases](https://github.com/nyfiction/jung-releases/releases) |
 | **Ox** and **OxLite** ([Ox/](Ox)) | A channel strip: filters, gate, equaliser, compressor, drive and limiter with live displays and a three-fader QUICK mode; OxLite is the QUICK panel alone, with meters (Audio Units for macOS, VST3 for Windows) | [nyfiction/ox-releases](https://github.com/nyfiction/ox-releases/releases) |
+| **Wuvi** ([Wuvi/](Wuvi)) | A video and sound recorder made of shots: screens, windows, cameras and titles on each shot, every shot recorded to its own file at the same time (macOS) | [nyfiction/wuvi-releases](https://github.com/nyfiction/wuvi-releases/releases) |
 
 ## Libraries
 

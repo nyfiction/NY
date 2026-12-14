@@ -1,0 +1,92 @@
+#pragma once
+// The window's dialogs, drawn over it (the rest dimmed): a source's details (its Edit button) and a shot's name and
+// size (+ New shot, or a shot's menu). Escape cancels, Return confirms.
+#include "App.h"
+
+namespace wuvi
+{
+class Overlay : public ui::Component
+{
+public:
+    Overlay() { setVisible (false); }
+    void paint (ui::Painter&) override;
+    void resized() override;
+    bool keyPressed (const ui::Key&) override;
+    void mouseDown (const ui::Mouse&) override {}   // (clicks outside the card do nothing)
+protected:
+    virtual float cardHeight() const = 0;
+    virtual void layoutCard (ui::Box card) = 0;
+    virtual void confirm() = 0;
+    void cancel() { setVisible (false); }
+    ui::Box card() const;
+    static constexpr float cardW = 440;
+    ui::TextButton cancelButton { "Cancel" }, okButton { "Done" };
+    void setUpButtons();
+};
+
+class SourceDialog : public Overlay
+{
+public:
+    explicit SourceDialog (App&);
+    void open (const std::string& sourceId);
+    void paint (ui::Painter&) override;
+private:
+    float cardHeight() const override;
+    void layoutCard (ui::Box) override;
+    void confirm() override;
+    void fillChannels();
+    void fillChannelList (int firstChannel);   // the channels (mono) or pairs (stereo), `firstChannel` kept if it can be
+    App& app;
+    std::string id;
+    bool video = true;
+    VideoKind vkind = VideoKind::display;
+    AudioKind akind = AudioKind::input;
+    ui::Label nameLabel { "Name" }, captureLabel { "Capture" }, channelsLabel { "Channels" }, info;
+    ui::Label widthLabel { "Mono / stereo" };
+    ui::ComboBox stereo;        // an input with several channels: 1 mono, 2 stereo
+    ui::Label modeLabel { "Shows" };
+    ui::ComboBox mode;          // a display source: Desktop / App / Window
+    void fillVideoChoices (VideoKind, const VideoSource&);
+    ui::Label delayLabel { "Picture delay (ms)" }, delayNote;
+    ui::TextField name, delay;
+    ui::ComboBox capture, channels;
+    ui::ToggleButton cursor { "Show the mouse pointer" };
+    ui::TextButton measureButton { "Measure\xE2\x80\xA6" };   // a camera's picture delay, from claps
+    void measureDelay();
+    bool measuring = false;
+    ui::TextButton settingsButton { "Open Privacy Settings\xE2\x80\xA6" };
+    std::vector<Choice> choices;
+    // An audio source's capture menu: every input device, the Mac's sound, each app's sound (and a test tone)
+    struct AudioChoice
+    {
+        AudioKind kind = AudioKind::input;
+        std::string device, name;
+        std::vector<std::string> channels;   // an input's channels' names
+        bool available = true;
+    };
+    std::vector<AudioChoice> audioChoices;
+    const AudioChoice* selectedAudio() const;
+};
+
+class ShotDialog : public Overlay
+{
+public:
+    explicit ShotDialog (App&);
+    void open (const std::string& shotId);   // empty: a new shot
+    void paint (ui::Painter&) override;
+private:
+    float cardHeight() const override { return id.empty() ? 318 : 252; }
+    void layoutCard (ui::Box) override;
+    void confirm() override;
+    void presetChosen();
+    std::string freeShotName (const std::string& stem) const;
+    void addPresetSources (Shot&, int presetIndex);
+    App& app;
+    std::string id;
+    std::string autoName;       // the name the dialog suggested (replaced when the preset changes, unless typed over)
+    float noteY = 180;
+    ui::Label presetLabel { "Start from" }, nameLabel { "Name" }, sizeLabel { "Size (pixels)" }, timesLabel { "\xC3\x97" };
+    ui::TextField name, width, height;
+    ui::ComboBox presets, shotPreset;
+};
+} // namespace wuvi

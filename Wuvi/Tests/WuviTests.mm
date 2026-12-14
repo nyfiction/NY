@@ -1,0 +1,1272 @@
+// WuviTests: the core (geometry, frame rates, the project file, names) and the engine on generated sources (a test
+// pattern, test tones): it records two shots, then reads the files back (tracks, sizes, codecs, length). No camera,
+// screen or microphone is used, so it needs no permission.
+//   WuviTests <output folder>   (never in Google Drive: Tools/build.sh passes the build folder's test-output)
+#include "Core/Align.h"
+#include "Core/Arrange.h"
+#include "Core/FrameRates.h"
+#include "Core/Geometry.h"
+#include "Core/Look.h"
+#include "Core/Naming.h"
+#include "Core/ProjectFile.h"
+#include "Engine/Engine.h"
+#include "Engine/AudioSources.h"
+#import <AVFoundation/AVFoundation.h>
+#include <array>
+#include <cmath>
+#include <unistd.h>
+#include <cstdio>
+#include <iostream>
+
+using namespace wuvi;
+namespace fs = std::filesystem;
+
+static int checks = 0, failures = 0;
+#define CHECK(cond) do { ++checks; if (! (cond)) { ++failures; std::cerr << "FAILED " << __FILE__ << ":" << __LINE__ << ": " #cond << std::endl; } } while (0)
+static bool near (double a, double b, double tol = 0.51) { return std::abs (a - b) <= tol; }
+
+static void runFor (double seconds)
+{
+    [[NSRunLoop mainRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: seconds]];
+}
+
+static VideoSource pattern (Project& p, const std::string& size)
+{
+    VideoSource v;
+    v.id = p.newId ('v');
+    v.name = "Pattern";
+    v.kind = VideoKind::testPattern;
+    v.device = size;
+    const auto x = size.find ('x');
+    v.nativeW = std::atoi (size.substr (0, x).c_str());
+    v.nativeH = std::atoi (size.substr (x + 1).c_str());
+    return v;
+}
+
+static AudioSource tone (Project& p, const std::string& hz, const std::string& name)
+{
+    AudioSource a;
+    a.id = p.newId ('a');
+    a.name = name;
+    a.kind = AudioKind::testTone;
+    a.device = hz;
+    a.channels = 1;
+    return a;
+}
+
+static void testGeometry()
+{
+    VideoSource v;
+    v.nativeW = 1920; v.nativeH = 1080;
+    geometry::fit (v, 1920, 1080);
+    CHECK (near (v.layer.w, 1920) && near (v.layer.h, 1080) && near (v.layer.x, 0) && near (v.layer.y, 0));
+    // a 16:9 picture in a 9:16 shot: fits the width
+    geometry::fit (v, 1080, 1920);
+    CHECK (near (v.layer.w, 1080) && near (v.layer.h, 607.5) && near (v.layer.y, (1920 - 607.5) / 2));
+    // fill covers
+    geometry::fill (v, 1080, 1920);
+    CHECK (near (v.layer.h, 1920) && v.layer.w > 1080);
+    // a quarter turn: the shape turns, the scale and centre stay
+    geometry::fit (v, 1920, 1080);
+    geometry::setWidth (v, 960);
+    geometry::moveTo (v, 100, 100);
+    const auto c0 = geometry::boxOf (v.layer).centre();
+    geometry::setRotation (v, 90);
+    CHECK (v.layer.rotation == 90 && near (v.layer.w, 540) && near (v.layer.h, 960));
+    const auto c1 = geometry::boxOf (v.layer).centre();
+    CHECK (near (c0.x, c1.x) && near (c0.y, c1.y));
+    geometry::setRotation (v, -90);
+    CHECK (v.layer.rotation == 270);
+    geometry::setRotation (v, 360);
+    CHECK (v.layer.rotation == 0 && near (v.layer.w, 960) && near (v.layer.h, 540));
+    // a crop changes the aspect, keeps the scale (0.5)
+    geometry::setCrop (v, { 0, 0, 480, 480 });   // 960 x 1080 left
+    CHECK (near (v.layer.w, 480) && near (v.layer.h, 540));
+    CHECK (near (geometry::aspect (v), 960.0 / 1080.0, 0.001));
+    // a crop can't take everything
+    geometry::setCrop (v, { 600, 600, 0, 0 });
+    CHECK (v.layer.crop.top + v.layer.crop.bottom <= 1078 && geometry::croppedSize (v).h >= 2);
+    // dragging a corner keeps the aspect and the opposite corner
+    geometry::setCrop (v, {});
+    geometry::moveTo (v, 100, 100);
+    geometry::setWidth (v, 480);
+    geometry::dragCorner (v, geometry::Corner::bottomRight, { 1000, 300 });
+    CHECK (near (v.layer.x, 100) && near (v.layer.y, 100) && near (v.layer.w / v.layer.h, 16.0 / 9.0, 0.001));
+    CHECK (near (v.layer.w, 900));
+    geometry::dragCorner (v, geometry::Corner::topLeft, { 0, 0 });
+    CHECK (near (v.layer.x + v.layer.w, 1000) && near (v.layer.y + v.layer.h, 100 + 900 * 9.0 / 16.0));
+    // crop in the frame's own pixels when the frame arrives at another size
+    geometry::setCrop (v, { 108, 0, 192, 0 });
+    const auto fc = geometry::cropInFrame (v, 960, 540);
+    CHECK (near (fc.x, 96) && near (fc.y, 54) && near (fc.w, 864) && near (fc.h, 486));
+    // the real size arriving later: the aspect follows
+    VideoSource u;
+    u.layer = { 0, 0, 400, 300, 0, {}, true };
+    geometry::setNativeSize (u, 1920, 1080);
+    CHECK (near (u.layer.w / u.layer.h, 16.0 / 9.0, 0.001));
+    // hit testing: topmost first
+    Shot s;
+    VideoSource a, b;
+    a.layer = { 0, 0, 100, 100, 0, {}, true };
+    b.layer = { 50, 50, 100, 100, 0, {}, true };
+    s.video = { a, b };
+    CHECK (geometry::layerAt (s, { 75, 75 }) == 1);
+    CHECK (geometry::layerAt (s, { 10, 10 }) == 0);
+    CHECK (geometry::layerAt (s, { 500, 500 }) == -1);
+    CHECK (geometry::cornerAt ({ 0, 0, 100, 100 }, { 98, 103 }, 6) == geometry::Corner::bottomRight);
+}
+
+// Auto Arrange and the shot presets: every layout keeps each picture's aspect, inside the shot, the main one at the
+// bottom; the first layouts are the owner's examples (the screen full + the camera in a corner, then the opposite)
+static void testArrange()
+{
+    auto layoutOk = [] (const Shot& s)
+    {
+        bool ok = true;
+        for (const auto& v : s.video)
+        {
+            const double a = geometry::aspect (v);
+            ok = ok && std::abs (v.layer.w / v.layer.h - a) / a < 0.01;
+            ok = ok && v.layer.x >= -1 && v.layer.y >= -1 && v.layer.x + v.layer.w <= s.width + 1 && v.layer.y + v.layer.h <= s.height + 1;
+            ok = ok && v.layer.visible;
+        }
+        if (! ok) std::cerr << "  layout off in " << s.name << " (" << s.arrangement << ")" << std::endl;
+        return ok;
+    };
+    auto camera = [] (Project& p, int w, int h)
+    {
+        VideoSource v;
+        v.id = p.newId ('v');
+        v.name = "Camera";
+        v.kind = VideoKind::camera;
+        v.nativeW = w; v.nativeH = h;
+        return v;
+    };
+    Project p;
+    {
+        // landscape: a 1440p display and a 1080p camera
+        auto& s = p.addShot ("Wide", 1920, 1080);
+        auto d = pattern (p, "2560x1440");
+        d.kind = VideoKind::display;
+        auto c = camera (p, 1920, 1080);
+        s.video = { c, d };
+        CHECK (arrange::count (s) == 3 && arrange::next (s) == 0);
+        arrange::apply (s, 0);
+        CHECK (s.video[0].kind == VideoKind::display && near (s.video[0].layer.w, 1920) && near (s.video[0].layer.h, 1080));
+        CHECK (s.video[1].layer.w < 1920 * 0.3 && s.video[1].layer.x > 1920 / 2 && s.video[1].layer.y > 1080 / 2);   // bottom right
+        CHECK (layoutOk (s) && arrange::next (s) == 1);
+        arrange::apply (s, arrange::next (s));
+        CHECK (s.video[0].kind == VideoKind::camera && near (s.video[0].layer.w, 1920) && near (s.video[0].layer.h, 1080));
+        CHECK (s.video[1].kind == VideoKind::display && s.video[1].layer.w < 1920 * 0.4 && ! s.video[1].layer.crop.any());
+        CHECK (layoutOk (s));
+        arrange::apply (s, arrange::next (s));
+        // side by side: the screen whole on the left, the camera beside it, same height, no overlap
+        const auto& a = s.video[0].layer;
+        const auto& b = s.video[1].layer;
+        CHECK (s.video[0].kind == VideoKind::display && ! a.crop.any() && near (a.h, b.h, 2) && a.x + a.w <= b.x + 1);
+        CHECK (layoutOk (s) && arrange::next (s) == 0);
+        // a camera turned a quarter (a phone held upright) is still filled, cropped across its own width (its long side)
+        s.video[1].layer.rotation = 90;
+        arrange::apply (s, 1);
+        CHECK (s.video[0].layer.rotation == 90 && s.video[0].layer.crop.left > 0 && s.video[0].layer.crop.top == 0);
+        CHECK (layoutOk (s) && near (s.video[0].layer.w, 1920, 2) && near (s.video[0].layer.h, 1080, 2));
+        // three sources: the third layout is a grid
+        s.video.push_back (camera (p, 1280, 720));
+        arrange::apply (s, 2);
+        CHECK (layoutOk (s) && arrange::name (s, 2) == "Grid");
+    }
+    {
+        // lined up (the owner, 2026-12-13): small pictures in one row share their top and bottom, in one column their
+        // left and right, whatever their shapes (resized; a camera held both ways is cropped, a screen never)
+        auto& s = p.addShot ("Lined up", 1920, 1080);
+        auto d = pattern (p, "1920x1080");
+        d.kind = VideoKind::display;
+        auto w = pattern (p, "1442x772");
+        w.kind = VideoKind::window;
+        s.video = { d, camera (p, 1280, 960), w };   // a 4:3 webcam and a plug-in window in the bottom corners
+        arrange::apply (s, 0);
+        auto sameRow = [] (const Layer& a, const Layer& b) { return near (a.y, b.y, 1) && near (a.y + a.h, b.y + b.h, 1); };
+        auto sameCol = [] (const Layer& a, const Layer& b) { return near (a.x, b.x, 1) && near (a.x + a.w, b.x + b.w, 1); };
+        CHECK (sameRow (s.video[1].layer, s.video[2].layer) && layoutOk (s));
+        CHECK (! s.video[2].layer.crop.any());   // (the window: never cropped)
+        // three small ones: bottom right + bottom left in a row, bottom right + top right in a column
+        auto c2 = camera (p, 1080, 1920);   // a phone, upright
+        s.video.push_back (c2);
+        arrange::apply (s, 0);
+        const auto& br = s.video[1].layer;
+        const auto& bl = s.video[2].layer;
+        const auto& tr = s.video[3].layer;
+        CHECK (sameRow (br, bl) && sameCol (br, tr) && layoutOk (s));
+        for (size_t i = 1; i < s.video.size(); ++i)
+            if (! arrange::isCamera (s.video[i])) CHECK (! s.video[i].layer.crop.any());
+        // a grid of screens of different shapes: each row at one top and bottom
+        auto& g = p.addShot ("Grid", 1920, 1080);
+        auto s1 = pattern (p, "1920x1080"); s1.kind = VideoKind::display;
+        auto s2 = pattern (p, "1442x772"); s2.kind = VideoKind::window;
+        auto s3 = pattern (p, "1024x768"); s3.kind = VideoKind::window;
+        g.video = { s1, s2, s3, camera (p, 1920, 1080) };
+        arrange::apply (g, 2);
+        CHECK (sameRow (g.video[0].layer, g.video[1].layer) && sameRow (g.video[2].layer, g.video[3].layer) && layoutOk (g));
+        // two screens side by side: one height
+        auto& t = p.addShot ("Two screens", 1920, 1080);
+        t.video = { s1, s3 };
+        arrange::apply (t, 2);
+        CHECK (sameRow (t.video[0].layer, t.video[1].layer) && layoutOk (t));
+    }
+    {
+        // vertical: stacked, the screen cropped square on top, the camera filling the rest
+        auto& s = p.addShot ("Tall", 1080, 1920);
+        auto d = pattern (p, "2560x1440");
+        d.kind = VideoKind::display;
+        s.video = { camera (p, 1920, 1080), d };
+        arrange::apply (s, 0);
+        const auto& top = s.video[0].layer;
+        CHECK (s.video[0].kind == VideoKind::display && top.crop.left == 560 && top.crop.right == 560);
+        CHECK (near (top.x, 0) && near (top.y, 0) && near (top.w, 1080) && near (top.h, 1080));
+        CHECK (near (s.video[1].layer.y, 1080) && near (s.video[1].layer.h, 840, 2) && near (s.video[1].layer.w, 1080, 2));
+        CHECK (layoutOk (s));
+        arrange::apply (s, 1);   // the camera full, the screen a card at the top
+        CHECK (s.video[0].kind == VideoKind::camera && near (s.video[0].layer.h, 1920, 2) && s.video[1].layer.y < 200);
+        CHECK (layoutOk (s));
+        arrange::apply (s, 2);   // the screen across, the camera in a corner
+        CHECK (s.video[0].kind == VideoKind::display && near (s.video[0].layer.w, 1080) && layoutOk (s));
+    }
+    {
+        // presets
+        arrange::PresetDevices dev;
+        dev.displayId = "1"; dev.displayName = "Display"; dev.displayW = 3024; dev.displayH = 1964;
+        dev.cameraId = "cam"; dev.cameraName = "Camera"; dev.cameraW = 1920; dev.cameraH = 1080;
+        dev.micDevice = "Mic device";
+        auto& s = p.addShot ("Desktop and Cam", 1920, 1080);
+        arrange::applyPreset (p, s, arrange::Preset::desktopCam, dev);
+        CHECK (s.video.size() == 2 && s.audio.size() == 2 && s.arrangement == 0 && layoutOk (s));
+        CHECK (s.video[0].kind == VideoKind::display && s.video[1].kind == VideoKind::camera && s.video[1].device == "cam");
+        CHECK (s.audio[0].kind == AudioKind::input && s.audio[0].device == "Mic device" && s.audio[1].kind == AudioKind::system);
+        auto& v = p.addShot ("Vertical Desktop", 1080, 1920);
+        dev.micDevice.clear();
+        arrange::applyPreset (p, v, arrange::Preset::verticalDesktop, dev);
+        CHECK (v.video.size() == 1 && v.audio.size() == 1 && arrange::count (v) == 1 && layoutOk (v));
+        CHECK (near (v.video[0].layer.w, 1080) && near (v.video[0].layer.h, 1080));   // its middle, square
+        auto& vc = p.addShot ("Vertical Desktop and Cam", 1080, 1920);
+        arrange::applyPreset (p, vc, arrange::Preset::verticalDesktopCam, dev);
+        CHECK (vc.video.size() == 2 && layoutOk (vc));
+        auto& e = p.addShot ("Empty", 1920, 1080);
+        arrange::applyPreset (p, e, arrange::Preset::empty, dev);
+        CHECK (e.video.empty() && e.audio.empty());
+    }
+}
+
+static void testRates()
+{
+    CHECK (rates::common ({}) == rates::standard());
+    CHECK ((rates::common ({ { 30.0, 30.0 }, { 60.0, 24.0 } }) == std::vector<int> { 24, 25, 30 }));
+    CHECK ((rates::common ({ { 29.97 } }) == std::vector<int> { 24, 25, 30 }));
+    CHECK ((rates::common ({ { 15.0 } }) == std::vector<int> { 24 }));
+    CHECK (rates::choose (60, { 24, 25, 30 }) == 30);
+    CHECK (rates::choose (25, { 24, 25, 30 }) == 25);
+    CHECK (rates::choose (20, { 24, 25, 30 }) == 24);
+}
+
+static void testProjectFile (const fs::path& out)
+{
+    Project p = projectfile::starter();
+    CHECK (p.shots.size() == 1 && p.shots[0].name == "Shot 1");
+    auto& s2 = p.addShot ("Camera close-up \xE2\x80\x94 \"vertical\"", 1080, 1920);
+    s2.active = false;
+    auto v = pattern (p, "1280x720");
+    v.layer = { 10.5, 20, 300, 168.75, 90, { 1, 2, 3, 4 }, true };
+    s2.video.push_back (v);
+    auto a = tone (p, "440", "Mic");
+    a.gainDb = -6.5;
+    a.channels = 2;
+    a.firstChannel = 2;
+    s2.audio.push_back (a);
+    p.settings.container = Container::mp4;
+    p.settings.codec = VideoCodec::hevc;
+    p.settings.fps = 25;
+    std::string error;
+    const auto file = out / "roundtrip.wuvi";
+    CHECK (projectfile::save (p, file, error));
+    Project q;
+    CHECK (projectfile::load (file, q, error));
+    CHECK (q.shots.size() == 2);
+    CHECK (q.shots[1].name == s2.name && ! q.shots[1].active && q.shots[1].width == 1080);
+    CHECK (q.shots[1].video.size() == 1 && q.shots[1].video[0].layer == v.layer && q.shots[1].video[0].nativeW == 1280);
+    CHECK (q.shots[1].audio.size() == 1 && near (q.shots[1].audio[0].gainDb, -6.5, 1e-9) && q.shots[1].audio[0].firstChannel == 2);
+    CHECK (q.settings.container == Container::mp4 && q.settings.codec == VideoCodec::hevc && q.settings.fps == 25);
+    CHECK (q.nextId == p.nextId);
+    CHECK (q.newId ('v') != v.id);
+    // not a project
+    json::Value j;
+    CHECK (! json::read ("{\"a\":", j, error));
+    CHECK (json::read ("{\"a\": [1, 2.5, \"x\\u00e9\", true, null]}", j, error) && j["a"].items().size() == 5
+           && j["a"].items()[2].str() == "x\xC3\xA9");
+    // formats
+    CHECK (! fits (Container::mp4, wuvi::AudioCodec::pcm24) && effectiveAudio ({ Container::mp4, VideoCodec::h264, wuvi::AudioCodec::pcm24 }) == wuvi::AudioCodec::aac);
+    CHECK (! fits (Container::mp4, VideoCodec::prores422) && fits (Container::mov, VideoCodec::prores422));
+}
+
+static void testAlign()
+{
+    // a noisy "voice" heard by two microphones: b 37.5 ms later, quieter, with its own hiss
+    const int rate = 48000, n = rate * 3, delay = 1800;
+    std::vector<float> src ((size_t) (n + delay));
+    std::uint32_t seed = 12345;
+    auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / (float) (1u << 24) * 2.0f - 1.0f; };
+    for (size_t i = 0; i < src.size(); ++i)
+    {
+        const float env = ((i / 2400) % 3 == 0) ? 0.0f : 0.3f;   // bursts, like syllables
+        src[i] = env * rnd();
+    }
+    std::vector<float> a ((size_t) n), b ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        a[(size_t) i] = src[(size_t) (i + delay)] + 0.01f * rnd();
+        b[(size_t) i] = 0.5f * src[(size_t) i + 0] * 1.0f + 0.01f * rnd();   // b[i] = src[i]: a's sound, delay later
+    }
+    auto r = align::measure (a, b, rate / 2);
+    CHECK (r.found && r.lag == delay);
+    r = align::measure (b, a, rate / 2);
+    CHECK (r.found && r.lag == -delay);
+    // nothing in common (two different noises): not found
+    std::vector<float> c ((size_t) n);
+    for (auto& v : c) v = 0.3f * rnd();
+    CHECK (! align::measure (a, c, rate / 2).found);
+    // silence: not found
+    CHECK (! align::measure (a, std::vector<float> ((size_t) n, 0.0f), rate / 2).found);
+    // a different rate: resampled first
+    const auto b44 = align::resample (b, 48000, 44100);
+    CHECK (std::abs ((double) b44.size() - n * 44100.0 / 48000.0) < 2);
+    r = align::measure (a, align::resample (b44, 44100, 48000), rate / 2);
+    CHECK (r.found && std::abs (r.lag - delay) <= 2);
+}
+
+static void testNaming()
+{
+    CHECK (naming::safeName ("a/b:c") == "a-b-c");
+    CHECK (naming::safeName ("  .hidden ") == "hidden");
+    CHECK (naming::safeName ("") == "Shot");
+    Shot a, b;
+    a.name = "Same"; b.name = "Same";
+    const auto files = naming::shotFiles ("/x", { &a, &b }, Container::mp4);
+    CHECK (files.size() == 2 && files[0].filename() == "Same.mp4" && files[1].filename() == "Same 2.mp4");
+}
+
+// Camera colour (Core/Look): a dark, blue-cast picture is brightened and neutralised; a second camera with a warm
+// cast is matched to the first; the presets differ from Natural and keep grey grey (except the tinted ones)
+static void testLook()
+{
+    using namespace look;
+    auto picture = [] (Rgb cast, double level, double spread)
+    {
+        std::vector<Rgb> px;
+        for (int i = 0; i < 400; ++i)
+        {
+            const double v = level + spread * (((i * 37) % 100) / 50.0 - 1);
+            px.push_back ({ v * cast[0], v * cast[1], v * cast[2] });
+        }
+        return measure (px);
+    };
+    auto lum = [] (const Rgb& c) { return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
+    const auto dark = picture ({ 0.85, 0.95, 1.15 }, 0.2, 0.08);
+    const auto f = autoFix (dark);
+    const auto fixed = f.apply (dark);
+    CHECK (lum (fixed.mean) > 0.3 && lum (fixed.mean) < 0.56);   // (brightened at most 1.7 times, as the first version)
+    CHECK (std::abs (fixed.mean[2] - fixed.mean[0]) < 0.8 * std::abs (dark.mean[2] - dark.mean[0]) * lum (fixed.mean) / lum (dark.mean));
+    // a well-exposed neutral picture is nearly left alone
+    const auto fine = picture ({ 1, 1, 1 }, 0.46, 0.35);
+    const auto ff = autoFix (fine);
+    for (int c = 0; c < 3; ++c) CHECK (std::abs (ff.balance[c] - 1) < 0.03);
+    CHECK (std::abs (ff.lift) < 0.1 && ff.contrast < 1.05);
+    // never burnt out (the owner's take: a lift had clipped a hand and white keys): nothing passes white, and a dark
+    // picture with a few bright parts is lifted less and keeps their differences
+    auto withLights = [&] (double level)
+    {
+        std::vector<Rgb> px;
+        for (int i = 0; i < 400; ++i) { const double v = i % 20 == 0 ? 0.93 : level + 0.06 * (((i * 37) % 100) / 50.0 - 1); px.push_back ({ v, v, v * 1.1 }); }
+        return measure (px);
+    };
+    const auto lit = autoFix (withLights (0.25));
+    {
+        const auto hi = lit.apply (Rgb { 0.93, 0.93, 0.93 }), mid = lit.apply (Rgb { 0.85, 0.85, 0.85 });
+        CHECK (hi[1] < 0.995 && hi[1] - mid[1] > 0.03);
+    }
+    // the lift is for the midtones (the owner: "not for colours that are too bright"): a quarter-grey lifted, 0.93 kept
+    {
+        const auto q = lit.apply (Rgb { 0.25, 0.25, 0.25 }), b = lit.apply (Rgb { 0.93, 0.93, 0.93 });
+        CHECK (lum (q) > 0.3 && std::abs (lum (b) - 0.93) < 0.03);
+    }
+    for (const auto& fx : { f, lit })
+    {
+        const auto w = fx.apply (Rgb { 1, 1, 1 });
+        CHECK (std::max ({ w[0], w[1], w[2] }) <= 1.0 && lum (w) > 0.93);
+    }
+    // a strong colour keeps its colour (the owner's red hat went dull with curves per channel): its channels' order
+    // and most of its saturation
+    {
+        const Rgb red { 0.75, 0.12, 0.1 };
+        const auto o = f.apply (red);
+        CHECK (o[0] > o[1] && o[1] >= o[2] - 0.02 && (o[0] - o[2]) / std::max (0.01, o[0]) > 0.75 * (red[0] - red[2]) / red[0]);
+    }
+    // two cameras: the second (warm, bright) matched to the first (main): brightness most of the way, colour part of it
+    const auto warm = picture ({ 1.2, 1.0, 0.8 }, 0.6, 0.12);
+    const auto fixes = fixCameras ({ dark, warm }, 0);
+    const auto a = fixes[0].apply (dark), b = fixes[1].apply (warm);
+    const auto alone = autoFix (warm).apply (warm);   // (the second camera fixed on its own: still apart)
+    CHECK (std::abs (lum (a.mean) - lum (b.mean)) < 0.3 * std::abs (lum (a.mean) - lum (alone.mean)) + 0.01);
+    for (int c = 0; c < 3; ++c) CHECK (std::abs (a.mean[c] - b.mean[c]) < 0.7 * std::abs (a.mean[c] - alone.mean[c]) + 0.015);
+    std::cout << "  look: dark " << lum (dark.mean) << " -> " << lum (fixed.mean) << ", cameras apart by "
+              << std::abs (a.mean[0] - b.mean[0]) << " / " << std::abs (a.mean[2] - b.mean[2]) << " (red / blue)" << std::endl;
+    // the presets
+    CHECK (presets().size() >= 6 && std::string (presets().front().id) == "natural");
+    const Rgb skin { 0.85, 0.62, 0.5 };
+    for (const auto& p : presets())
+    {
+        const auto o = applyLook (p.id, skin);
+        const double moved = std::abs (o[0] - skin[0]) + std::abs (o[1] - skin[1]) + std::abs (o[2] - skin[2]);
+        CHECK ((std::string (p.id) == "natural") == (moved < 1e-9));
+    }
+    // no preset burns the whites (the owner's screenshots: their contrast had cut them off): bright greys keep apart
+    for (const auto& p : presets())
+    {
+        const auto a = applyLook (p.id, { 0.92, 0.92, 0.92 }), b = applyLook (p.id, { 0.84, 0.84, 0.84 });
+        CHECK (lum (a) - lum (b) > 0.04 && lum (a) < 0.995);
+    }
+    const auto mono = applyLook ("mono", skin);
+    CHECK (std::abs (mono[0] - mono[1]) < 1e-9 && std::abs (mono[1] - mono[2]) < 1e-9);
+    CHECK (sampleScene (64, 36, "orangeTeal").size() == 64 * 36 * 4);
+}
+
+struct MovieInfo
+{
+    int videoTracks = 0, audioTracks = 0, width = 0, height = 0;
+    double seconds = 0;
+    FourCharCode videoCodec = 0, audioFormat = 0;
+};
+
+static MovieInfo inspect (const fs::path& f)
+{
+    MovieInfo info;
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    NSArray<AVAssetTrack*>* video = [asset tracksWithMediaType: AVMediaTypeVideo];
+    NSArray<AVAssetTrack*>* audio = [asset tracksWithMediaType: AVMediaTypeAudio];
+    info.videoTracks = (int) video.count;
+    info.audioTracks = (int) audio.count;
+    if (video.count > 0)
+    {
+        info.width = (int) video[0].naturalSize.width;
+        info.height = (int) video[0].naturalSize.height;
+        if (video[0].formatDescriptions.count > 0)
+            info.videoCodec = CMFormatDescriptionGetMediaSubType ((__bridge CMFormatDescriptionRef) video[0].formatDescriptions[0]);
+    }
+    if (audio.count > 0 && audio[0].formatDescriptions.count > 0)
+        info.audioFormat = CMFormatDescriptionGetMediaSubType ((__bridge CMFormatDescriptionRef) audio[0].formatDescriptions[0]);
+    info.seconds = CMTimeGetSeconds (asset.duration);
+    return info;
+}
+
+// The first frame's pixel at (x, y), as RGB
+static std::array<int, 3> pixelOfFirstFrame (const fs::path& f, double x, double y)
+{
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    AVAssetImageGenerator* gen = [AVAssetImageGenerator assetImageGeneratorWithAsset: asset];
+    gen.requestedTimeToleranceBefore = kCMTimeZero;
+    gen.requestedTimeToleranceAfter = kCMTimeZero;
+    CGImageRef img = [gen copyCGImageAtTime: CMTimeMakeWithSeconds (0.5, 600) actualTime: nil error: nil];
+    if (img == nullptr) return { -1, -1, -1 };
+    const size_t w = CGImageGetWidth (img), h = CGImageGetHeight (img);
+    std::vector<std::uint8_t> px (w * h * 4);
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate (px.data(), w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast);
+    CGContextDrawImage (ctx, CGRectMake (0, 0, w, h), img);
+    CGContextRelease (ctx);
+    CGColorSpaceRelease (cs);
+    CGImageRelease (img);
+    const size_t ix = (size_t) (x * (w - 1)), iy = (size_t) (y * (h - 1));   // (bitmap rows: top first)
+    const auto* p = px.data() + (iy * w + ix) * 4;
+    return { p[0], p[1], p[2] };
+}
+
+// One audio track of a file, as float samples (mono: the first channel)
+static std::vector<float> readTrack (const fs::path& f, int index)
+{
+    std::vector<float> out;
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    NSArray<AVAssetTrack*>* tracks = [asset tracksWithMediaType: AVMediaTypeAudio];
+    if (index >= (int) tracks.count) return out;
+    AVAssetReader* reader = [AVAssetReader assetReaderWithAsset: asset error: nil];
+    NSDictionary* settings = @{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVLinearPCMBitDepthKey: @32,
+                                AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO };
+    AVAssetReaderTrackOutput* o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack: tracks[(NSUInteger) index] outputSettings: settings];
+    [reader addOutput: o];
+    [reader startReading];
+    while (CMSampleBufferRef sb = [o copyNextSampleBuffer])
+    {
+        CMBlockBufferRef bb = CMSampleBufferGetDataBuffer (sb);
+        size_t len = 0;
+        char* data = nullptr;
+        CMBlockBufferGetDataPointer (bb, 0, nullptr, &len, &data);
+        const auto* fmt = CMAudioFormatDescriptionGetStreamBasicDescription (CMSampleBufferGetFormatDescription (sb));
+        const int ch = (int) std::max<UInt32> (1, fmt->mChannelsPerFrame);
+        const auto* p = (const float*) data;
+        for (size_t i = 0; i < len / sizeof (float); i += (size_t) ch) out.push_back (p[i]);
+        CFRelease (sb);
+    }
+    return out;
+}
+
+// Two "microphones" hearing the same sound, the second 40 ms later: with alignment the file's tracks line up
+static void testAlignment (const fs::path& out, bool alignOn)
+{
+    std::cout << "== engine: alignment " << (alignOn ? "on" : "off") << " ==" << std::endl;
+    Project p;
+    p.settings.alignAudio = alignOn;
+    auto& s = p.addShot ("Two mics", 320, 180);
+    auto v = pattern (p, "320x180");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "noise:0", "Interface"));
+    s.audio.push_back (tone (p, "noise:40", "Webcam mic"));
+    s.audio.push_back (tone (p, "440", "Not an input"));
+    const auto aId = s.audio[0].id, bId = s.audio[1].id, cId = s.audio[2].id;
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    runFor (3.4);   // (the measure takes the last 3 s)
+    if (alignOn)
+    {
+        // learned before any Record (every 2 s, once 3 s are there)
+        for (int i = 0; i < 40 && engine->learnedAlignment().count (bId) == 0; ++i) runFor (0.1);
+        const auto learned = engine->learnedAlignment();
+        std::cout << "  learned before Record: webcam mic " << (learned.count (bId) ? std::to_string (learned.at (bId)) + " ms" : "nothing") << std::endl;
+        CHECK (learned.count (bId) == 1 && near (learned.at (bId), 40.0, 6.0) && learned.count (cId) == 0);
+    }
+    else CHECK (engine->learnedAlignment().empty());
+    std::string error;
+    const auto take = out / (alignOn ? "take-align-on" : "take-align-off");
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    const auto measured = engine->alignment();
+    if (alignOn)
+    {
+        CHECK (measured.count (aId) == 1 && measured.count (bId) == 1 && measured.count (cId) == 0);
+        if (measured.count (bId) == 1)
+        {
+            std::cout << "  measured: interface " << measured.at (aId) << " ms, webcam mic " << measured.at (bId) << " ms" << std::endl;
+            // (40 ms, give or take the test sources' 5 ms block timing, which is measured along with it)
+            CHECK (near (measured.at (aId), 0.0, 0.05) && near (measured.at (bId), 40.0, 6.0));
+        }
+    }
+    else CHECK (measured.empty());
+    runFor (1.5);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.error.empty() && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    const auto a = readTrack (result.files[0], 0), b = readTrack (result.files[0], 1);
+    CHECK (a.size() > 48000 && b.size() > 48000);
+    const size_t n = std::min ({ a.size(), b.size(), (size_t) 48000 });
+    const auto r = align::measure ({ a.begin(), a.begin() + (long) n }, { b.begin(), b.begin() + (long) n }, 24000);
+    std::cout << "  in the file: the webcam mic's track is " << r.lag / 48.0 << " ms after the interface's" << std::endl;
+    CHECK (r.found);
+    if (alignOn) CHECK (std::abs (r.lag) <= 2);
+    else CHECK (std::abs (r.lag - 1920) <= 288);
+}
+
+// The video track's frames as (time, brightness 0..1 of the middle pixel)
+static std::vector<std::pair<double, double>> readBrightness (const fs::path& f)
+{
+    std::vector<std::pair<double, double>> out;
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    AVAssetTrack* track = [asset tracksWithMediaType: AVMediaTypeVideo].firstObject;
+    if (track == nil) return out;
+    AVAssetReader* reader = [AVAssetReader assetReaderWithAsset: asset error: nil];
+    AVAssetReaderTrackOutput* o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack: track
+        outputSettings: @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+    [reader addOutput: o];
+    [reader startReading];
+    while (CMSampleBufferRef sb = [o copyNextSampleBuffer])
+    {
+        if (CVPixelBufferRef pb = CMSampleBufferGetImageBuffer (sb))
+        {
+            CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+            const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
+            const size_t row = CVPixelBufferGetBytesPerRow (pb);
+            const auto* p = base + row * (CVPixelBufferGetHeight (pb) / 2) + 4 * (CVPixelBufferGetWidth (pb) / 2);
+            out.push_back ({ CMTimeGetSeconds (CMSampleBufferGetPresentationTimeStamp (sb)), p[1] / 255.0 });
+            CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+        }
+        CFRelease (sb);
+    }
+    return out;
+}
+
+// A camera that delivers its frames `lateMs` late (stamped with when they were taken) and a sound at the same
+// instants: in the file the flash and the click must line up (within a frame)
+static void testSync (const fs::path& out, int lateMs)
+{
+    std::cout << "== engine: picture / sound sync, frames " << lateMs << " ms late ==" << std::endl;
+    Project p;
+    p.settings.fps = 30;
+    auto& s = p.addShot ("Sync", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    v.device = "flash:" + std::to_string (lateMs);
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "click", "Clap"));
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    runFor (0.5);
+    std::string error;
+    const auto take = out / ("take-sync-" + std::to_string (lateMs));
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    runFor (2.6);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.error.empty() && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    const auto frames = readBrightness (result.files[0]);
+    const auto audio = readTrack (result.files[0], 0);
+    // the flashes' starts (a dark frame, then a bright one)
+    std::vector<double> flashes, clicks;
+    for (size_t i = 1; i < frames.size(); ++i)
+        if (frames[i - 1].second < 0.5 && frames[i].second >= 0.5) flashes.push_back (frames[i].first);
+    // the clicks' starts (sound after at least 0.5 s of silence)
+    int quiet = 0;
+    for (size_t i = 0; i < audio.size(); ++i)
+    {
+        if (std::abs (audio[i]) > 0.02f)
+        {
+            if (quiet > 24000) clicks.push_back (i / 48000.0);
+            quiet = 0;
+        }
+        else ++quiet;
+    }
+    CHECK (! flashes.empty() && ! clicks.empty());
+    double worst = 0;
+    int pairs = 0;
+    for (double f : flashes)
+        for (double c : clicks)
+            if (std::abs (f - c) < 0.5)
+            {
+                // a frame shows what was captured at its time; the flash began somewhere in the frame before
+                std::cout << "  flash at " << f << " s, click at " << c << " s: " << (f - c) * 1000 << " ms" << std::endl;
+                worst = std::max (worst, std::abs (f - c));
+                ++pairs;
+            }
+    CHECK (pairs >= 1);
+    CHECK (worst <= 0.040);   // within a frame (33 ms) and a little
+}
+
+// A camera whose frames are stamped on arrival, its picture 80 ms late: measured from the claps (a flash and a click
+// at the same moments)
+static void testPictureDelay (int lateMs)
+{
+    std::cout << "== engine: picture delay measured, camera " << lateMs << " ms late ==" << std::endl;
+    Project p;
+    p.settings.fps = 30;
+    auto& s = p.addShot ("Delay", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    v.device = "lag:" + std::to_string (lateMs);
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "click", "Clap"));
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    runFor (0.5);
+    bool done = false;
+    PictureDelayResult result;
+    engine->measurePictureDelay (s.id, v.id, 5.0, [&] (PictureDelayResult r) { result = r; done = true; });
+    for (int i = 0; i < 120 && ! done; ++i) runFor (0.05);
+    std::cout << "  " << (result.found ? "measured " + std::to_string (result.ms) + " ms from " + std::to_string (result.claps) + " claps" : "not found: " + result.why) << std::endl;
+    CHECK (done && result.found && result.claps >= 3);
+    CHECK (std::abs (result.ms - lateMs) <= 12);
+}
+
+// A camera like a USB one: 30 frames a second arriving with up to 12 ms of jitter, stamped on arrival, its picture
+// 70 ms late (the delay measured, then set as its Picture delay). In the file: frames evenly spaced, none shown twice
+// (or only rarely), and the flash on the click (within a frame).
+static void testJitterCamera (const fs::path& out)
+{
+    std::cout << "== engine: a camera with jitter, 70 ms late ==" << std::endl;
+    Project p;
+    p.settings.fps = 30;
+    auto& s = p.addShot ("Jitter", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    v.device = "jitter:70";
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "click", "Clap"));
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    runFor (0.5);
+    // measured first, as the owner would (Measure in the camera's dialog)
+    bool measured = false;
+    PictureDelayResult m;
+    engine->measurePictureDelay (s.id, v.id, 5.0, [&] (PictureDelayResult r) { m = r; measured = true; });
+    for (int i = 0; i < 120 && ! measured; ++i) runFor (0.05);
+    std::cout << "  measured " << m.ms << " ms (" << m.claps << " claps)" << std::endl;
+    CHECK (m.found && std::abs (m.ms - 70) <= 20);
+    s.video[0].delayMs = m.found ? m.ms : 70;
+    engine->sync (p, { s.id });
+    runFor (0.3);
+    std::string error;
+    const auto take = out / "take-jitter";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    runFor (3.6);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    // the frames: time, centre (the flash), corner (the counter)
+    std::vector<std::array<double, 3>> frames;
+    {
+        AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: result.files[0].c_str()]] options: nil];
+        AVAssetTrack* track = [asset tracksWithMediaType: AVMediaTypeVideo].firstObject;
+        AVAssetReader* reader = [AVAssetReader assetReaderWithAsset: asset error: nil];
+        AVAssetReaderTrackOutput* o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack: track
+            outputSettings: @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+        [reader addOutput: o];
+        [reader startReading];
+        while (CMSampleBufferRef sb = [o copyNextSampleBuffer])
+        {
+            if (CVPixelBufferRef pb = CMSampleBufferGetImageBuffer (sb))
+            {
+                CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+                const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
+                const size_t row = CVPixelBufferGetBytesPerRow (pb);
+                const auto* c = base + row * (CVPixelBufferGetHeight (pb) / 2) + 4 * (CVPixelBufferGetWidth (pb) / 2);
+                const auto* k = base + row * 8 + 4 * 8;
+                frames.push_back ({ CMTimeGetSeconds (CMSampleBufferGetPresentationTimeStamp (sb)), c[1] / 255.0, (double) k[1] });
+                CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+            }
+            CFRelease (sb);
+        }
+    }
+    int uneven = 0, repeated = 0;
+    for (size_t i = 2; i < frames.size(); ++i)
+    {
+        if (std::abs (frames[i][0] - frames[i - 1][0] - 1.0 / 30) > 0.006) ++uneven;
+        if (std::abs (frames[i][2] - frames[i - 1][2]) < 3) ++repeated;
+    }
+    std::cout << "  " << frames.size() << " frames: " << uneven << " unevenly spaced, " << repeated << " repeated" << std::endl;
+    CHECK (frames.size() > 90 && uneven <= 2 && repeated <= 3);
+    const auto audio = readTrack (result.files[0], 0);
+    std::vector<double> flashes, clicks;
+    for (size_t i = 1; i < frames.size(); ++i)
+        if (frames[i - 1][1] < 0.5 && frames[i][1] >= 0.5) flashes.push_back (frames[i][0]);
+    int quiet = 0;
+    for (size_t i = 0; i < audio.size(); ++i)
+    {
+        if (std::abs (audio[i]) > 0.02f) { if (quiet > 24000) clicks.push_back (i / 48000.0); quiet = 0; }
+        else ++quiet;
+    }
+    double worst = 0;
+    int pairs = 0;
+    for (double f : flashes)
+        for (double c : clicks)
+            if (std::abs (f - c) < 0.5) { std::cout << "  flash - click: " << (f - c) * 1000 << " ms" << std::endl; worst = std::max (worst, std::abs (f - c)); ++pairs; }
+    CHECK (pairs >= 2 && worst <= 0.040);
+}
+
+// The owner's chain (2026-12-13): a camera whose picture is 110 ms late and whose own microphone hears the claps 40 ms
+// late, beside an interface microphone on time. Measure: the picture against the camera's OWN mic: 70 ms. At Record the
+// alignment lines the camera's mic up with the interface (40 ms) and the picture follows it: the flash on the
+// interface's click.
+static void testCameraChain (const fs::path& out)
+{
+    std::cout << "== engine: camera picture 110 ms late, its mic 40 ms late ==" << std::endl;
+    Project p;
+    p.settings.fps = 30;
+    auto& s = p.addShot ("Chain", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    v.device = "jitter:110";
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "noiseclick:40", "Camera mic"));   // (the camera's own: the first test tone)
+    s.audio.push_back (tone (p, "noiseclick:0", "Interface"));
+    const auto camMic = s.audio[0].id;
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    runFor (0.5);
+    bool measured = false;
+    PictureDelayResult m;
+    engine->measurePictureDelay (s.id, v.id, 5.0, [&] (PictureDelayResult r) { m = r; measured = true; });
+    for (int i = 0; i < 120 && ! measured; ++i) runFor (0.05);
+    std::cout << "  measured against " << m.reference << ": " << m.ms << " ms (" << m.claps << " claps)" << (m.found ? "" : " " + m.why) << std::endl;
+    CHECK (m.found && m.reference == "Camera mic" && std::abs (m.ms - 70) <= 20);
+    s.video[0].delayMs = m.found ? m.ms : 70;
+    engine->sync (p, { s.id });
+    runFor (3.2);   // (the alignment hears the last 3 s)
+    std::string error;
+    const auto take = out / "take-chain";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    const auto al = engine->alignment();
+    std::cout << "  the camera's mic lined up: " << (al.count (camMic) ? std::to_string (al.at (camMic)) + " ms" : "not measured") << std::endl;
+    CHECK (al.count (camMic) == 1 && std::abs (al.at (camMic) - 40) <= 8);
+    runFor (3.6);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    const auto frames = readBrightness (result.files[0]);
+    const auto audio = readTrack (result.files[0], 1);   // the interface's track
+    std::vector<double> flashes, clicks;
+    for (size_t i = 1; i < frames.size(); ++i)
+        if (frames[i - 1].second < 0.5 && frames[i].second >= 0.5) flashes.push_back (frames[i].first);
+    int quiet = 0;
+    for (size_t i = 0; i < audio.size(); ++i)
+    {
+        if (std::abs (audio[i]) > 0.08f) { if (quiet > 24000) clicks.push_back (i / 48000.0); quiet = 0; }   // (the noise under it: below 0.05)
+        else ++quiet;
+    }
+    double worst = 0;
+    int pairs = 0;
+    for (double f : flashes)
+        for (double c : clicks)
+            if (std::abs (f - c) < 0.5) { std::cout << "  flash - interface click: " << (f - c) * 1000 << " ms" << std::endl; worst = std::max (worst, std::abs (f - c)); ++pairs; }
+    CHECK (pairs >= 2 && worst <= 0.040);
+}
+
+// The owner's choice C (2026-12-13): a take started with nothing measured (Record pressed at once: no 3 s to measure
+// on, nothing kept) is recorded as it is; its delays are found during it / at Stop, reported, and kept for the next
+static void testLearnDuringTake (const fs::path& out)
+{
+    std::cout << "== engine: delays found during a take ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Learn", 320, 180);
+    auto v = pattern (p, "320x180");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "noise:0", "Interface"));
+    s.audio.push_back (tone (p, "noise:40", "Webcam mic"));
+    const auto bId = s.audio[1].id;
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    runFor (0.5);
+    std::string error;
+    const auto take = out / "take-learn";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    CHECK (engine->alignment().empty());   // (nothing to measure on yet)
+    runFor (4.5);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    std::cout << "  at Stop: " << (result.syncNote.empty() ? "(no note)" : result.syncNote) << std::endl;
+    const auto learned = engine->learnedAlignment();
+    CHECK (done && result.error.empty());
+    CHECK (result.syncNote.find ("Webcam mic +") != std::string::npos);
+    CHECK (learned.count (bId) == 1 && near (learned.at (bId), 40.0, 6.0));
+}
+
+// The owner's synth (2026-12-13): an interface hearing a synth directly, a webcam hearing it 40 ms later. A tonal sound's
+// waves match at many shifts: the alignment goes by loudness and still finds 40 ms (in the background, before Record)
+static void testSynthAlignment()
+{
+    std::cout << "== engine: a synth heard by two inputs ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Synth", 320, 180);
+    auto v = pattern (p, "320x180");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "synth:0", "Interface"));
+    s.audio.push_back (tone (p, "synth:40", "Webcam mic"));
+    const auto bId = s.audio[1].id;
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    for (int i = 0; i < 80 && engine->learnedAlignment().count (bId) == 0; ++i) runFor (0.1);
+    const auto learned = engine->learnedAlignment();
+    std::cout << "  learned: webcam mic " << (learned.count (bId) ? std::to_string (learned.at (bId)) + " ms" : "nothing") << std::endl;
+    CHECK (learned.count (bId) == 1 && near (learned.at (bId), 40.0, 8.0));   // (by loudness: to within a few ms)
+}
+
+// "Tracks: Mix" (the owner, 2026-12-13): one stereo track, the sources mixed by their faders and mutes. Three tones:
+// 440 Hz at 0 dB, 660 Hz at -6 dB, 880 Hz muted: in the file, 440 at full level, 660 at half, no 880.
+static void testMixdown (const fs::path& out)
+{
+    std::cout << "== engine: Tracks: Mix ==" << std::endl;
+    Project p;
+    p.settings.mixdown = true;
+    auto& s = p.addShot ("Mixed", 320, 180);
+    auto v = pattern (p, "320x180");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "440", "A"));
+    s.audio.push_back (tone (p, "660", "B"));
+    s.audio.push_back (tone (p, "880", "C"));
+    s.audio[1].gainDb = -6.0206;
+    s.audio[2].mute = true;
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    runFor (0.4);
+    std::string error;
+    const auto take = out / "take-mix";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    runFor (2.0);
+    bool done = false;
+    RecordResult result;
+    // (no autorelease pool of the caller's here: the engine must let go of the file by itself)
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.error.empty() && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    // (the owner, 2026-12-13: a finished file must be free to delete) nothing in this process holds it open
+    {
+        std::string cmd = "/usr/sbin/lsof -p " + std::to_string (getpid()) + " 2>/dev/null";
+        std::string listing;
+        if (FILE* f = popen (cmd.c_str(), "r"))
+        {
+            char line[1024];
+            while (fgets (line, sizeof line, f) != nullptr) listing += line;
+            pclose (f);
+        }
+        const bool held = listing.find (result.files[0].filename().string()) != std::string::npos;
+        std::cout << "  the finished file " << (held ? "is STILL OPEN in this process" : "is closed") << std::endl;
+        if (held)
+        {
+            runFor (2.0);
+            std::string again;
+            if (FILE* f = popen (cmd.c_str(), "r"))
+            {
+                char line[1024];
+                while (fgets (line, sizeof line, f) != nullptr) again += line;
+                pclose (f);
+            }
+            std::cout << "  2 s later: " << (again.find (result.files[0].filename().string()) != std::string::npos ? "still open" : "closed") << std::endl;
+            for (size_t p = again.find ("Mixed"); p != std::string::npos; p = again.find ("Mixed", p + 1))
+            {
+                const auto ls = again.rfind ('\n', p), le = again.find ('\n', p);
+                std::cout << "    " << again.substr (ls + 1, le - ls - 1) << std::endl;
+            }
+        }
+        CHECK (! listing.empty() && ! held);
+    }
+    const auto info = inspect (result.files[0]);
+    CHECK (info.audioTracks == 1);
+    const auto a = readTrack (result.files[0], 0);   // (its left side)
+    auto level = [&] (double hz)   // the tone's amplitude in the middle second
+    {
+        double re = 0, im = 0;
+        const size_t from = a.size() / 4, n = std::min<size_t> (48000, a.size() / 2);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double ph = 2 * M_PI * hz * (double) i / 48000.0;
+            re += a[from + i] * std::cos (ph);
+            im += a[from + i] * std::sin (ph);
+        }
+        return 2 * std::sqrt (re * re + im * im) / (double) n;
+    };
+    const double l440 = level (440), l660 = level (660), l880 = level (880);
+    std::cout << "  440 Hz " << l440 << ", 660 Hz " << l660 << ", 880 Hz " << l880 << " (a tone alone: 0.251)" << std::endl;
+    CHECK (near (l440, 0.251, 0.03) && near (l660, 0.126, 0.02) && l880 < 0.005);
+}
+
+// Text elements (the owner, 2026-12-13): drawn into the file where their layer is (white letters, the picture around
+// them untouched), kept in the project file, placed by Auto Arrange
+static void testText (const fs::path& out)
+{
+    std::cout << "== text elements ==" << std::endl;
+    // Auto Arrange: a title goes to the bottom middle, in front; one that would cover the camera in the corner goes
+    // to the top; one wider than 80% of the shot is made smaller
+    {
+        Project p;
+        auto& s = p.addShot ("Titled", 1920, 1080);
+        VideoSource d = pattern (p, "2560x1440");
+        d.kind = VideoKind::display;
+        VideoSource c = pattern (p, "1920x1080");
+        c.kind = VideoKind::camera;
+        VideoSource t;
+        t.id = p.newId ('v');
+        t.kind = VideoKind::text;
+        t.name = "Text 1";
+        t.nativeW = 300; t.nativeH = 160;
+        t.layer = { 0, 0, 300, 160 };
+        s.video = { t, d, c };
+        arrange::apply (s, 0);
+        const auto& tl = s.video.back().layer;
+        CHECK (s.video.back().kind == VideoKind::text && near (tl.x + tl.w / 2, 960, 1) && tl.y > 1080 / 2 && near (tl.w, 300, 1));
+        s.video.back().layer = { 0, 0, 1400, 160 * 1400.0 / 300 };   // wide: it would cover the corner camera
+        s.video.back().nativeW = 1400;
+        s.video.back().nativeH = (int) (160 * 1400.0 / 300);
+        arrange::apply (s, 0);
+        const auto& wide = s.video.back().layer;
+        CHECK (wide.y < 1080 / 2 && near (wide.w, 1400, 1));
+        s.video.back().layer.w = 1900;
+        s.video.back().layer.h = 1900 * 160 / 300.0;
+        arrange::apply (s, 0);
+        CHECK (near (s.video.back().layer.w, 1920 * 0.8, 1) && near (s.video.back().layer.w / s.video.back().layer.h, 300 / 160.0, 0.01));
+    }
+    // drawn into the file
+    Project p;
+    auto& s = p.addShot ("Text", 640, 360);
+    VideoSource t;
+    t.id = p.newId ('v');
+    t.kind = VideoKind::text;
+    t.name = "Text 1";
+    t.richText = defaultTitleRtf();
+    t.font = defaultTitleFont();
+    t.textBackground = "#FF0000";   // (a red box behind it)
+    // colours as hex codes
+    CHECK (parseColour ("#FF0000").has_value() && toHex (*parseColour ("#ff0000")) == "#FF0000");
+    CHECK (toHex (*parseColour ("#11223380")) == "#11223380" && ! parseColour ("red").has_value() && ! parseColour ("").has_value());
+    auto engine = Engine::create();
+    const auto [w, h] = engine->textSize (t.richText, t.font);
+    std::cout << "  \"Title\" at 120 px: " << w << " x " << h << " px" << std::endl;
+    CHECK (w > 200 && w < 500 && h > 100 && h < 250);
+    t.nativeW = w; t.nativeH = h;
+    t.layer = { 20, 20, w / 2.0, h / 2.0 };   // (half size: drawn at that size)
+    s.video.push_back (t);
+    // kept in the project file
+    {
+        const auto f = out / "text.wuvi";
+        std::string error;
+        CHECK (projectfile::save (p, f, error));
+        Project q;
+        CHECK (projectfile::load (f, q, error) && q.shots.size() == 1 && q.shots[0].video.size() == 1);
+        if (q.shots.size() == 1 && q.shots[0].video.size() == 1)
+            CHECK (q.shots[0].video[0].kind == VideoKind::text && q.shots[0].video[0].richText == t.richText && q.shots[0].video[0].font == t.font
+                   && q.shots[0].video[0].textBackground == "#FF0000");
+    }
+    engine->sync (p, { s.id });
+    runFor (0.4);
+    std::string error;
+    const auto take = out / "take-text";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    runFor (1.0);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    // a frame: white letters on a red box where the text is, black outside it
+    int inside = 0, outside = 0, red = 0, redOutside = 0;
+    {
+        AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: result.files[0].c_str()]] options: nil];
+        AVAssetTrack* track = [asset tracksWithMediaType: AVMediaTypeVideo].firstObject;
+        AVAssetReader* reader = [AVAssetReader assetReaderWithAsset: asset error: nil];
+        AVAssetReaderTrackOutput* o = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack: track
+            outputSettings: @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA) }];
+        [reader addOutput: o];
+        [reader startReading];
+        int n = 0;
+        while (CMSampleBufferRef sb = [o copyNextSampleBuffer])
+        {
+            if (++n == 10)
+                if (CVPixelBufferRef pb = CMSampleBufferGetImageBuffer (sb))
+                {
+                    CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+                    const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
+                    const size_t row = CVPixelBufferGetBytesPerRow (pb);
+                    for (int y = 0; y < 360; ++y)
+                        for (int x = 0; x < 640; ++x)
+                        {
+                            const auto* px = base + (size_t) y * row + (size_t) x * 4;
+                            const bool white = px[0] > 200 && px[1] > 200 && px[2] > 200;
+                            const bool isRed = px[2] > 200 && px[1] < 60 && px[0] < 60;   // (BGRA)
+                            const bool in = x >= 20 && x < 20 + w / 2 && y >= 20 && y < 20 + h / 2;
+                            if (white) (in ? inside : outside)++;
+                            if (isRed) (in ? red : redOutside)++;
+                        }
+                    CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+                }
+            CFRelease (sb);
+        }
+    }
+    std::cout << "  white pixels: " << inside << " in the text's box, " << outside << " outside it; red (its background): "
+              << red << " in it, " << redOutside << " outside" << std::endl;
+    CHECK (inside > 500 && outside == 0);
+    CHECK (red > (w / 2) * (h / 2) / 2 && redOutside == 0);
+}
+
+static void testEngine (const fs::path& out, GeneralSettings settings, const std::string& label)
+{
+    std::cout << "== engine: " << label << " ==" << std::endl;
+    Project p;
+    p.settings = settings;
+    auto& wide = p.addShot ("Wide", 640, 360);
+    auto v = pattern (p, "1280x720");
+    geometry::fit (v, wide.width, wide.height);
+    wide.video.push_back (v);
+    wide.audio.push_back (tone (p, "440", "Tone A"));
+    auto stereo = tone (p, "660", "Tone B");
+    stereo.channels = 2;
+    wide.audio.push_back (stereo);
+    auto& tall = p.addShot ("Tall", 360, 640);
+    auto r = pattern (p, "1280x720");
+    geometry::fit (r, tall.width, tall.height);
+    geometry::setRotation (r, 90);
+    geometry::fit (r, tall.width, tall.height);
+    tall.video.push_back (r);
+    tall.audio.push_back (tone (p, "440", "Tone A"));
+    p.addShot ("Off", 320, 240).active = false;
+    // (addShot may move the shots: look them up again)
+    const Shot& wideShot = p.shots[0];
+
+    auto engine = Engine::create();
+    engine->sync (p, { wideShot.id });
+    engine->setPreviewSize (wideShot.id, 320);
+    runFor (0.4);
+    eacp::Graphics::Image preview;
+    std::uint64_t seq = 0;
+    CHECK (engine->takePreview (wideShot.id, preview, seq));
+    CHECK (preview.width() == 320 && preview.height() == 180);
+    if (preview.width() == 320)
+    {
+        // top-left: the first colour bar (light grey); bottom: the counter strip (black or white)
+        const auto tl = preview.at (2, 2), bottom = preview.at (2, 178);
+        CHECK (tl.r > 0.6f && tl.g > 0.6f && tl.b > 0.6f);
+        CHECK (std::abs (bottom.r - bottom.g) < 0.05f && (bottom.r < 0.2f || bottom.r > 0.8f));
+        // the last bar (blue) at the right edge
+        const auto tr = preview.at (317, 60);
+        CHECK (tr.b > 0.6f && tr.r < 0.2f && tr.g < 0.2f);
+    }
+    CHECK (! engine->takePreview (wideShot.id, preview, seq) || seq > 0);
+    CHECK (engine->frameSize (v).has_value() && engine->frameSize (v)->first == 1280);
+    CHECK (engine->takePeak (wideShot.audio[0]) > 0.2f);   // -12 dBFS = 0.25
+
+    std::string error;
+    const auto take = out / ("take-" + label);
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    CHECK (engine->isRecording());
+    runFor (1.6);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done);
+    CHECK (result.error.empty());
+    if (! result.error.empty()) std::cerr << "  " << result.error << std::endl;
+    CHECK (result.files.size() == 2);
+    if (result.files.size() != 2) return;
+    const auto a = inspect (result.files[0]), b = inspect (result.files[1]);
+    std::cout << "  " << result.files[0].filename().string() << ": " << a.width << "x" << a.height << ", " << a.audioTracks
+              << " audio tracks, " << a.seconds << " s; " << result.files[1].filename().string() << ": " << b.width << "x"
+              << b.height << ", " << b.audioTracks << " audio tracks, " << b.seconds << " s; dropped " << result.droppedFrames << std::endl;
+    CHECK (a.videoTracks == 1 && a.width == 640 && a.height == 360);
+    CHECK (a.audioTracks == 2);   // one per source, no mix track (the owner's rule)
+    CHECK (b.videoTracks == 1 && b.width == 360 && b.height == 640 && b.audioTracks == 1);
+    CHECK (a.seconds > 1.2 && a.seconds < 2.5);
+    CHECK (result.files[0].extension() == "." + extensionOf (settings.container));
+    const auto vcodec = effectiveVideo (settings);
+    CHECK (a.videoCodec == (vcodec == VideoCodec::hevc ? kCMVideoCodecType_HEVC
+                          : vcodec == VideoCodec::prores422 ? kCMVideoCodecType_AppleProRes422 : kCMVideoCodecType_H264));
+    CHECK (a.audioFormat == (effectiveAudio (settings) == wuvi::AudioCodec::pcm24 ? kAudioFormatLinearPCM : kAudioFormatMPEG4AAC));
+    // the picture in the file: right way up (bars on top, the counter at the bottom), the turned one too
+    const auto top = pixelOfFirstFrame (result.files[0], 0.02, 0.1), blue = pixelOfFirstFrame (result.files[0], 0.98, 0.3);
+    CHECK (top[0] > 150 && top[1] > 150 && top[2] > 150);
+    CHECK (blue[2] > 150 && blue[0] < 60 && blue[1] < 60);
+    // turned a quarter clockwise: the pattern's left (the grey bar) is at the top, its right (blue) at the bottom,
+    // its bottom (the counter strip: grey levels) on the left
+    const auto tTop = pixelOfFirstFrame (result.files[1], 0.6, 0.03), tBottom = pixelOfFirstFrame (result.files[1], 0.6, 0.97),
+               tLeft = pixelOfFirstFrame (result.files[1], 0.02, 0.5);
+    CHECK (tTop[0] > 150 && tTop[1] > 150 && tTop[2] > 150);
+    CHECK (tBottom[2] > 150 && tBottom[0] < 60 && tBottom[1] < 60);
+    CHECK (std::abs (tLeft[0] - tLeft[1]) < 30 && std::abs (tLeft[1] - tLeft[2]) < 30);
+    // (nothing for the inactive shot)
+    CHECK (! fs::exists (take / "Off.mov") && ! fs::exists (take / "Off.mp4"));
+}
+
+int main (int argc, char** argv)
+{
+    @autoreleasepool
+    {
+        // WuviTests --probe-clock <device> ...: a real input's ring clock against what it has written (diagnosis)
+        if (argc > 2 && std::string (argv[1]) == "--probe-clock")
+        {
+            InputStreams streams;
+            std::vector<std::pair<std::string, std::shared_ptr<AudioRing>>> rings;
+            for (int i = 2; i < argc; ++i)
+            {
+                std::string error;
+                auto r = streams.open (argv[i], 2, 48000, error);
+                std::cout << argv[i] << ": " << (r ? "open, rate " + std::to_string (r->rate()) : "can't open: " + error) << std::endl;
+                if (r) rings.push_back ({ argv[i], r });
+            }
+            for (int k = 0; k < 10; ++k)
+            {
+                runFor (0.5);
+                const double now = hostNow();
+                for (const auto& [name, r] : rings)
+                {
+                    const auto w = r->written();
+                    const auto at = r->hasClock() ? r->indexAt (now) : -1;
+                    std::printf ("  %.1f s  %-24s written %9lld  clock says now = %9lld  (%+.1f ms ahead of written)\n",
+                                 (k + 1) * 0.5, name.c_str(), (long long) w, (long long) at, (at - w) * 1000.0 / r->rate());
+                }
+            }
+            return 0;
+        }
+        fs::path out = argc > 1 ? fs::path (argv[1]) : fs::temp_directory_path() / "WuviTests";
+        const auto s = out.string();
+        if (s.find ("/Library/CloudStorage/") != std::string::npos || s.find ("/My Drive/") != std::string::npos)
+        {
+            std::cerr << "refusing to write test output into Google Drive: " << s << std::endl;
+            return 2;
+        }
+        fs::create_directories (out);
+        setenv ("WUVI_LOG_DIR", (out / "logs").c_str(), 1);   // (measurement logs: not the user's)
+        testGeometry();
+        testArrange();
+        testRates();
+        testProjectFile (out);
+        testNaming();
+        testLook();
+        testAlign();
+        {
+            // the monitor opens the default output and runs (with nothing to play: silent)
+            Monitor m;
+            std::string error;
+            const bool started = m.start ({}, error);
+            if (! started) std::cout << "  (no audio output here: " << error << ")" << std::endl;
+            else
+            {
+                m.setInputs ({}, 1.0f);
+                runFor (0.3);
+                CHECK (m.running() && m.takePeak() == 0.0f);
+                m.stop();
+                CHECK (! m.running());
+            }
+        }
+        testSync (out, 80);
+        testSync (out, 0);
+        testPictureDelay (80);
+        testPictureDelay (0);
+        testJitterCamera (out);
+        testCameraChain (out);
+        testLearnDuringTake (out);
+        testSynthAlignment();
+        testMixdown (out);
+        testText (out);
+        testAlignment (out, true);
+        testAlignment (out, false);
+        testEngine (out, { Container::mov, VideoCodec::h264, wuvi::AudioCodec::pcm24 }, "mov-h264-pcm");
+        testEngine (out, { Container::mp4, VideoCodec::hevc, wuvi::AudioCodec::pcm24 }, "mp4-hevc-aac");
+        testEngine (out, { Container::mov, VideoCodec::prores422, wuvi::AudioCodec::aac }, "mov-prores-aac");
+        std::cout << (failures == 0 ? "All " : "") << checks - failures << " of " << checks << " checks passed" << std::endl;
+        return failures == 0 ? 0 : 1;
+    }
+}

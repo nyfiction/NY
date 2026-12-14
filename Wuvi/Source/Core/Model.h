@@ -1,0 +1,170 @@
+#pragma once
+// Wuvi's project: shots, and in each shot its video sources (each a layer in the shot's picture) and audio sources.
+// Plain data, no platform: the engine and the window read and change it.
+//
+// A project is one or more shots. Each shot has its own size (pixels) and is active or not; when recording, every
+// active shot writes its own file. A video source is a display, one app, one window, a camera (or a test pattern,
+// for the tests); its layer says where it sits in the shot (x, y, width, height in the shot's pixels, rotated in
+// quarter turns, cropped). An audio source is an input of an audio interface, the Mac's own sound (system audio),
+// one app's sound, or a test tone. List order is drawing order: the first video source is at the bottom.
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace wuvi
+{
+enum class VideoKind { display, app, window, camera, testPattern, text };
+enum class AudioKind { input, system, app, testTone };
+enum class Container { mov, mp4 };
+enum class VideoCodec { h264, hevc, prores422 };
+enum class AudioCodec { pcm24, aac };
+
+// Pixels taken off each edge of the source's own picture (before rotation)
+struct Crop
+{
+    int top = 0, bottom = 0, left = 0, right = 0;
+    bool any() const { return top > 0 || bottom > 0 || left > 0 || right > 0; }
+    bool operator== (const Crop&) const = default;
+};
+
+// Where a video source sits in its shot: the box (shot pixels, top-left origin) that the cropped, rotated picture
+// fills. Its width / height always have the picture's aspect ratio (Geometry keeps it so).
+struct Layer
+{
+    double x = 0, y = 0, w = 0, h = 0;
+    int rotation = 0;           // clockwise: 0, 90, 180 or 270
+    Crop crop;
+    bool visible = true;
+    bool operator== (const Layer&) const = default;
+};
+
+struct VideoSource
+{
+    std::string id;             // unique in the project ("v12")
+    std::string name;           // as the user sees it ("Camera 1")
+    VideoKind kind = VideoKind::display;
+    std::string device;         // what to capture: a display's id, a camera's unique id, a window's id, an app's bundle id
+    std::string deviceName;     // its name, as shown ("Studio Display", "FaceTime HD Camera")
+    int nativeW = 0, nativeH = 0;   // the source's own picture (pixels); 0 = not known yet
+    bool showCursor = true;     // displays, apps, windows
+    // Sync: the picture's extra delay beyond what its capture times say (ms). A camera: how much later its picture
+    // is than its OWN microphone (Measure: claps); at Record the picture also follows that microphone's alignment
+    // with the other inputs (the owner's logic, 2026-12-13). Positive: the picture is moved earlier.
+    double delayMs = 0.0;
+    // A text element (the owner, 2026-12-13: + Text): its rich text (RTF: bold, italic and size per character; the
+    // sizes are in shot pixels at the layer's natural size) and the one font family the whole element uses.
+    // nativeW / nativeH: the text's own size at that scale (the layer scales it, keeping its shape).
+    std::string richText;
+    std::string font;
+    // its background (the owner, 2026-12-13): "" = none (transparent), else "#RRGGBB" / "#RRGGBBAA": a rounded
+    // rectangle filling the text's whole box, behind the letters
+    std::string textBackground;
+    Layer layer;
+};
+
+// Colours as "#RRGGBB" or "#RRGGBBAA" (0..1 each): nothing if it isn't one
+struct Rgba { double r = 1, g = 1, b = 1, a = 1; };
+std::optional<Rgba> parseColour (const std::string&);
+std::string toHex (const Rgba&);   // "#RRGGBB" (opaque) or "#RRGGBBAA"
+
+// The text a new text element starts with: "Title", white, bold, centred, 120 px (RTF), in this font family
+std::string defaultTitleRtf();
+inline const char* defaultTitleFont() { return "Helvetica Neue"; }
+
+struct AudioSource
+{
+    std::string id;             // unique in the project ("a7")
+    std::string name;           // "Mic"
+    AudioKind kind = AudioKind::input;
+    std::string device;         // an input: the audio device's name; app: the app's bundle id
+    std::string deviceName;     // as shown
+    int firstChannel = 0;       // an input: the first channel (0-based)
+    int channels = 1;           // 1 (mono) or 2 (a stereo pair: firstChannel and the next)
+    double gainDb = 0.0;        // the fader: the level written to its track
+    bool mute = false;          // silent in its track
+    bool solo = false;          // monitoring: only the soloed sources are heard
+    double alignMs = 0.0;       // the delay last measured and taken out (0: none), for the source dialog
+};
+
+struct Shot
+{
+    std::string id;             // "s3"
+    std::string name;
+    int width = 1920, height = 1080;
+    bool active = true;
+    std::vector<VideoSource> video;   // bottom first
+    std::vector<AudioSource> audio;   // track order
+    int arrangement = -1;             // the Auto Arrange layout last applied (not saved; -1: none)
+    // Camera colour (the owner, 2026-12-13; Core/Look): automatic fixes, cameras matched, a look preset; cameras only
+    bool lookOn = false;
+    std::string look = "natural";
+
+    VideoSource* findVideo (const std::string& id);
+    AudioSource* findAudio (const std::string& id);
+    bool portrait() const { return height > width; }
+};
+
+// The app's general settings, for every shot
+struct GeneralSettings
+{
+    Container container = Container::mov;
+    VideoCodec codec = VideoCodec::h264;
+    AudioCodec audio = AudioCodec::pcm24;
+    int fps = 30;
+    std::string folder;         // where recordings go (empty: ~/Movies/Wuvi)
+    int videoMbps = 0;          // 0: chosen from the size and rate
+    int sampleRate = 48000;
+    // Monitoring: the shown shot's sources, mixed (faders, mutes, solos) to an output device
+    bool monitorOn = false;
+    double monitorDb = 0.0;
+    std::string monitorDevice;  // empty: the Mac's default output
+    // Before recording: measure the delay between a shot's audio inputs hearing the same sound, and take it out
+    bool alignAudio = true;
+    // The files' sound (the owner, 2026-12-13; the top bar's "Tracks: Separate | Mix"): one track per audio source
+    // (false), or one stereo track, the sources mixed by the mixer's faders and mutes (true; solo is for listening)
+    bool mixdown = false;
+};
+
+struct Project
+{
+    std::vector<Shot> shots;
+    GeneralSettings settings;
+    int nextId = 1;
+
+    std::string newId (char prefix);   // "s14", "v15" ...
+    Shot* findShot (const std::string& id);
+    const Shot* findShot (const std::string& id) const;
+    std::vector<Shot*> activeShots();
+    int activeCount() const;
+    // a shot named "Shot 3" (the first free number), 1920 x 1080, active
+    Shot& addShot (std::string name = {}, int width = 1920, int height = 1080);
+    void removeShot (const std::string& id);
+    // the next free name with this stem in the shot: "Camera 1", "Camera 2" ...
+    static std::string freeName (const Shot&, const std::string& stem);
+};
+
+// ---- names (for menus, the project file) ----
+std::string toString (VideoKind);
+std::string toString (AudioKind);
+std::string toString (Container);
+std::string toString (VideoCodec);
+std::string toString (AudioCodec);
+std::optional<VideoKind> videoKindFrom (const std::string&);
+std::optional<AudioKind> audioKindFrom (const std::string&);
+std::optional<Container> containerFrom (const std::string&);
+std::optional<VideoCodec> videoCodecFrom (const std::string&);
+std::optional<AudioCodec> audioCodecFrom (const std::string&);
+
+std::string extensionOf (Container);                 // "mov" / "mp4"
+std::string describe (VideoCodec);                   // "H.264", "HEVC", "ProRes 422"
+std::string describe (AudioCodec);                   // "PCM 48k · 24-bit", "AAC 256 kbps"
+// What a format can hold. MP4 takes no ProRes and no PCM (AAC instead).
+bool fits (Container, VideoCodec);
+bool fits (Container, AudioCodec);
+// The audio codec actually written (PCM in an MP4 becomes AAC)
+AudioCodec effectiveAudio (const GeneralSettings&);
+VideoCodec effectiveVideo (const GeneralSettings&);
+// The owner's rule (2026-12-13): a format that holds several audio tracks gets one track per audio source and no mix;
+// a format with one audio track gets the mix only. MOV and MP4 both hold several.
+bool holdsSeveralAudioTracks (Container);
+} // namespace wuvi

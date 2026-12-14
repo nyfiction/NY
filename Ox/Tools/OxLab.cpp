@@ -2,7 +2,9 @@
 //
 //   OxLab render  <in.wav> <out.wav> [Path=value ...]   the file through Ox, settings as plain values
 //                                                       ("Compressor/Threshold=-20", "Quick/Mode=1", "EQ/On=0",
-//                                                       "Preset=Kick - Thump")
+//                                                       "Preset=Kick - Thump"; "Key=kick.wav": that file on
+//                                                       the sidechain, from the same start, for Duck and the
+//                                                       External keys (0.14.0))
 //   OxLab metrics <in.wav> <out.wav>                     what a processor did to a file (any processor's output,
 //                                                       aligned with its input): a line of key=value
 //
@@ -127,11 +129,20 @@ int render (const std::string& in, const std::string& out, const std::vector<std
     spec.sampleRate = a.rate;
     spec.maxBlockSize = 512;
     spec.layout = layout;
+    Audio keyFile;   // Key=<file>: the sidechain (silence after its end)
     std::map<std::string, MakeASound::Parameter*> byPath;
     plugin.params.forEach ([&] (MakeASound::Parameter& p, std::string_view id, std::string_view, bool, bool, auto)
                            { byPath[std::string (id)] = &p; });
     for (const auto& s : sets)
     {
+        if (s.starts_with ("Key="))
+        {
+            if (! readWav (s.substr (4), keyFile)) { std::fprintf (stderr, "can't read %s\n", s.substr (4).c_str()); return 1; }
+            if (keyFile.ch.size() == 1) keyFile.ch.push_back (keyFile.ch[0]);
+            keyFile.ch.resize (2);
+            for (auto& c : keyFile.ch) c.resize ((size_t) (frames + tail + 512), 0.0f);
+            continue;
+        }
         if (s.starts_with ("Preset="))   // a factory preset by name (first, then settings after it)
         {
             const auto name = s.substr (7);
@@ -174,6 +185,7 @@ int render (const std::string& in, const std::string& out, const std::vector<std
         const double inDb = 10 * std::log10 (e / (2 * n) + 1e-20);
         float* io[2] { a.ch[0].data() + pos, a.ch[1].data() + pos };
         float* side[2] { silence[0], silence[1] };
+        if (! keyFile.ch.empty()) { side[0] = keyFile.ch[0].data() + pos; side[1] = keyFile.ch[1].data() + pos; }
         context.inputs[0] = MakeASound::Buffer (io, 2, n);
         context.inputs[1] = MakeASound::Buffer (side, 2, n);
         context.outputs[0] = MakeASound::Buffer (io, 2, n);

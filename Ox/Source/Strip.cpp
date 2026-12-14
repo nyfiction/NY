@@ -15,7 +15,9 @@ const std::array<SectionInfo, sectionCount>& sections()
                         "High-mid", "High-mid frequency", "High-mid Q", "High", "High frequency", "High shape", "High Q", "Q style", "Output" }, true },
         SectionInfo { "Compressor", "Channel Compressor", {}, false },
         SectionInfo { "Drive", "Console Drive", {}, true },
-        SectionInfo { "Limiter", "Channel Limiter", {}, false } };
+        SectionInfo { "Limiter", "Channel Limiter", {}, false },
+        // 0.14.0 (the owner): DEPTH on the panel; Release for presets (EffectsCore's Attack, Hold, Trigger as they are)
+        SectionInfo { "Duck", "Channel Ducker", { "Depth", "Release" }, false } };
     return list;
 }
 
@@ -116,6 +118,7 @@ void Strip::process (fx::Buffer& audio, const fx::Buffer* key)
     if (settings.order == 0) { run (eq, view, key, frames); tap (afterEq); run (compressor, view, key, frames); }
     else { run (compressor, view, key, frames); run (eq, view, key, frames); tap (afterEq); }
     run (drive, view, key, frames);
+    run (duck, view, key, frames);
     run (limiter, view, key, frames);
 
     // output: width (the side scaled; stereo only), then the level

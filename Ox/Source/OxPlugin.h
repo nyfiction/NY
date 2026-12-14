@@ -84,7 +84,7 @@ private:
 // Quick mode (Quick.h): added in 0.4.0, so versionHint 2 (Logic's parameter numbers of 0.3 stay)
 struct QuickGroup : ParameterGroup
 {
-    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain, speed, limiter, key); }
+    QuickGroup() : ParameterGroup ("Quick") { add (on, mode, gate, comp, gain, speed, limiter, key, duck); }
     BoolParam on { "On", false, { .versionHint = 2 } };
     ChoiceParam mode { "Mode", { "Voice", "Guitars", "Drums", "Bass", "Mix" }, 0, { .versionHint = 2 } };   // (quickModeNames; songs save the name)
     QuickDbParam gate { "Gate", quickGateOffDb, quickGateMaxDb, quickGateOffDb, true };
@@ -96,9 +96,12 @@ struct QuickGroup : ParameterGroup
     ChoiceParam limiter { "Limiter", { "Zero (no delay)", "Fast (0.4 ms)", "Brickwall (true peak)" }, 0, { .versionHint = 4 } };
     // 0.12.1 (the owner): COMP KEY, what COMP listens to (Auto: the mode's own sidechain high-pass, as before)
     ChoiceParam key { "Comp key", { "Auto", "Above 125 Hz", "Above 250 Hz", "Above 500 Hz" }, 0, { .versionHint = 5 } };
+    // 0.14.0 (the owner): DUCK, the Duck section while Quick is on (quickDuckDb)
+    ChoiceParam duck { "Duck", { "Off", "3 dB", "6 dB", "9 dB" }, 0, { .versionHint = 6 } };
     // the faders as set (no lift: what EDIT IN FULL copies; the plug-in adds the LEVEL switch's lift: quickFaders())
     QuickFaders faders() const
-    { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get(), (QuickSpeed) speed.getIndex(), 0.0f, (QuickLimiter) limiter.getIndex(), (QuickKey) key.getIndex() }; }
+    { return { (QuickMode) mode.getIndex(), gate.get(), comp.get(), gain.get(), (QuickSpeed) speed.getIndex(), 0.0f, (QuickLimiter) limiter.getIndex(), (QuickKey) key.getIndex(),
+               quickDuckDb[(size_t) std::clamp (duck.getIndex(), 0, 3)] }; }
 };
 
 // Panel settings: saved with the song, not automatable (the host never shows them)

@@ -3,6 +3,8 @@
 #include "OxPlugin.h"
 #include "OxEditor.h"
 #include "UserPresets.h"
+#include <eacp/Core/Core.h>
+#include <eacp/UI/UI.h>
 #include <fstream>
 #include <filesystem>
 #include <complex>
@@ -131,10 +133,12 @@ int main()
             ids.insert (std::string (id));
             // 0.4.0's additions (Quick mode) 2, 0.10.0's (LEVEL, SPEED) 3, 0.12.0's (Quick's LIMITER) 4, the rest 1:
             // Logic's parameter numbers of 0.3 never move
+            // (0.12.1's COMP KEY 5, 0.14.0's Duck and Quick's DUCK 6)
             const bool added4 = id == "Quick/Limiter", added5 = id == "Quick/Comp key";
+            const bool added6 = id.starts_with ("Duck/") || id == "Quick/Duck";
             const bool added3 = id == "Output/Level mode" || id == "Output/Lift" || id == "Quick/Speed";
-            const bool added = ! added3 && ! added4 && ! added5 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
-            CHECK (p.versionHint() == (added5 ? 5 : added4 ? 4 : added3 ? 3 : added ? 2 : 1));
+            const bool added = ! added3 && ! added4 && ! added5 && ! added6 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
+            CHECK (p.versionHint() == (added6 ? 6 : added5 ? 5 : added4 ? 4 : added3 ? 3 : added ? 2 : 1));
         });
         CHECK ((int) ids.size() == count);
         for (const char* path : { "Input/Trim", "Input/Polarity invert", "Filters/On", "Filters/HPF type", "Filters/LPF resonance",
@@ -325,6 +329,39 @@ int main()
         CHECK (finite);
         if (allocations) std::printf ("  %d allocations while playing\n", allocations);
     }
+    // Duck (0.14.0, the owner): a bass ducked by a kick on the sidechain, by DUCK DEPTH, back between the hits; with
+    // nothing on the sidechain (or Duck off) the bass is untouched; no latency
+    {
+        Host h;
+        h.set ("Filters/On", 0); h.set ("EQ/On", 0); h.set ("Drive/On", 0);
+        const int latency = h.plugin.latencySamples();
+        auto bassThrough = [&h] (bool withKick)
+        {
+            fx::Buffer bass = tone (2, 96000, 110, h.rate, 0.25f), kick = tone (2, 96000, 60, h.rate, 0.5f);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 96000; ++i) if (i % 24000 >= 4800) kick.setSampleAt (c, i, 0.0f);
+            h.run (bass, withKick ? &kick : nullptr);
+            return std::pair { peakDb (bass, 48000 + 1500, 48000 + 4000) - 20 * std::log10 (0.25),
+                               peakDb (bass, 48000 + 19000, 48000 + 23500) - 20 * std::log10 (0.25) };
+        };
+        const auto [offHit, offGap] = bassThrough (true);
+        CHECK (std::abs (offHit) < 0.05 && std::abs (offGap) < 0.05);   // Duck off (a new Ox)
+        h.set ("Duck/On", 1);
+        h.set ("Duck/Depth", 6);
+        const auto [hit, gap] = bassThrough (true);
+        std::printf ("  Duck 6 dB: %.2f dB under a kick, %.2f dB between\n", hit, gap);
+        CHECK (std::abs (hit + 6.0) < 0.3 && std::abs (gap) < 0.3 && h.plugin.latencySamples() == latency);
+        const auto [quietHit, quietGap] = bassThrough (false);
+        CHECK (std::abs (quietHit) < 0.05 && std::abs (quietGap) < 0.05);   // nothing on the sidechain
+        // the track's own sound on the sidechain (a host's "none", or the track chosen as its own key), even quieter:
+        // no ducking (0.14.0, the owner)
+        {
+            fx::Buffer bass = tone (2, 96000, 110, h.rate, 0.25f), self = tone (2, 96000, 110, h.rate, 0.25f * 0.3f);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 96000; ++i)   // a bass line that comes and goes
+                if (i % 24000 >= 9600) { bass.setSampleAt (c, i, bass.sampleAt (c, i) * 0.1f); self.setSampleAt (c, i, self.sampleAt (c, i) * 0.1f); }
+            h.run (bass, &self);
+            CHECK (std::abs (peakDb (bass, 48000 + 1500, 48000 + 4000) - 20 * std::log10 (0.25)) < 0.05);
+        }
+    }
     // the panel: every parameter has a control; with sound going through, a picture (test-output/panel.png)
     {
         Host h;
@@ -332,19 +369,21 @@ int main()
         OxEditor editor (h.plugin);
         int missing = 0;
         for (const auto& [path, p] : h.byPath)
-            // (Output/Lift: set by the presets, no control: the owner chose a LEVEL switch without a number, 0.10.0)
-            if (path != "Bypass" && path != "Output/Lift" && ! editor.showsParameter (path)) { ++missing; std::printf ("  no control for %s\n", path.c_str()); }
+            // (Output/Lift: set by the presets, no control: the owner chose a LEVEL switch without a number, 0.10.0;
+            // Duck/Release likewise: the owner chose option A, DUCK and its depth only, 0.14.0)
+            if (path != "Bypass" && path != "Output/Lift" && path != "Duck/Release" && ! editor.showsParameter (path)) { ++missing; std::printf ("  no control for %s\n", path.c_str()); }
         CHECK (missing == 0);
         // a busy mix: noise tilted towards the lows, a kick every half second; some settings to show
         for (const auto& [p, v] : std::vector<std::pair<std::string, float>> {
                  { "Filters/HPF", 1 }, { "Filters/HPF frequency", 60 }, { "EQ/Low", 3 }, { "EQ/Low frequency", 90 },
                  { "EQ/Low-mid", -4 }, { "EQ/Low-mid frequency", 350 }, { "EQ/Low-mid Q", 1.4f }, { "EQ/High-mid", 2.5f },
                  { "EQ/High-mid frequency", 3200 }, { "EQ/High", 4 }, { "EQ/High frequency", 9000 }, { "Compressor/On", 1 },
-                 { "Compressor/Threshold", -24 }, { "Compressor/Ratio", 4 }, { "Limiter/On", 1 }, { "Gate/On", 1 }, { "Gate/Threshold", -60 } })
+                 { "Compressor/Threshold", -24 }, { "Compressor/Ratio", 4 }, { "Limiter/On", 1 }, { "Gate/On", 1 }, { "Gate/Threshold", -60 },
+                 { "Duck/On", 1 }, { "Duck/Depth", 4 } })   // (0.14.0: DUCK keyed by the kick, its blue bar in the limiter's meter)
             h.set (p, v);
         std::mt19937 rng (11);
         std::normal_distribution<float> noise (0, 1);
-        fx::Buffer b (2, 48000 * 2);
+        fx::Buffer b (2, 48000 * 2), kickKey (2, 48000 * 2);
         float lp = 0, lp2 = 0;
         for (int i = 0; i < b.numFrames(); ++i)
         {
@@ -355,8 +394,10 @@ int main()
             const float v = 0.35f * lp + 0.08f * lp2 + 0.02f * noise (rng) + kick;
             b.setSampleAt (0, i, v);
             b.setSampleAt (1, i, v * 0.9f + 0.02f * noise (rng));
+            kickKey.setSampleAt (0, i, kick);
+            kickKey.setSampleAt (1, i, kick);
         }
-        h.run (b, nullptr, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+        h.run (b, &kickKey, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
         editor.tick();
         const auto png = editor.snapshotPNG (2.0f);
         CHECK (! png.empty());
@@ -499,6 +540,15 @@ int main()
         h.set ("Quick/Comp key", 0);
         p.applyParameters();
         CHECK (effectValue (ox::compressor, "Sidechain high-pass") == 90.0f);
+        // DUCK (0.14.0): Off leaves the Duck section off; 6 dB turns it on at that depth, release 120 ms; no latency
+        CHECK (! p.strip().settings.on[ox::duck]);
+        h.set ("Quick/Duck", 2);
+        p.applyParameters();
+        CHECK (p.strip().settings.on[ox::duck] && effectValue (ox::duck, "Depth") == 6.0f
+               && effectValue (ox::duck, "Release") == 120.0f && p.latencySamples() == latencyBefore);
+        h.set ("Quick/Duck", 0);
+        p.applyParameters();
+        CHECK (! p.strip().settings.on[ox::duck]);
         h.set ("Quick/Mode", 1);
         h.set ("Quick/Gain", -6);                                          // down: the output level, the limiter at 0
         p.applyParameters();
@@ -517,6 +567,13 @@ int main()
         {
             OxEditor fresh (h.plugin);
             CHECK (fresh.size().first < 1400);
+            // keys the panel does not use (the space bar: the music app's transport) are not kept (2026-12-14, the
+            // owner): on macOS they go on to the host (HostKeys); here, without one, they come back unclaimed
+            eacp::Graphics::KeyEvent space { .characters = " ", .charactersIgnoringModifiers = " ",
+                                             .keyCode = eacp::Graphics::KeyCode::Space };
+            CHECK (! fresh.view().dispatchKeyEvent (space));
+            space.type = eacp::Graphics::KeyEventType::Up;
+            CHECK (! fresh.view().dispatchKeyEvent (space));
         }
         h.set ("Panel/Quick panel", 1);
         OxEditor editor (h.plugin);
@@ -754,6 +811,19 @@ int main()
         auto png = editor.snapshotPNG (2.0f);
         CHECK (! png.empty());
         std::ofstream (dir / "panel-lite.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        // DUCK on (0.14.0): its column beside LIM, keyed by a kick (test-output/panel-lite-duck.png)
+        {
+            h.set ("Quick/Duck", 2);
+            fx::Buffer bass = tone (2, 48000, 110, rate, 0.3f), kick = tone (2, 48000, 60, rate, 0.6f);
+            for (int c = 0; c < 2; ++c) for (int k = 0; k < 48000; ++k) if (k % 24000 >= 4800) kick.setSampleAt (c, k, 0.0f);
+            h.run (bass, &kick, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+            editor.tick();
+            const auto duckPng = editor.snapshotPNG (2.0f);
+            CHECK (! duckPng.empty());
+            std::ofstream (dir / "panel-lite-duck.png", std::ios::binary).write ((const char*) duckPng.data(), (std::streamsize) duckPng.size());
+            h.set ("Quick/Duck", 0);
+            editor.tick();
+        }
         editor.openPresetBrowser (0);
         editor.tick();
         png = editor.snapshotPNG (2.0f);

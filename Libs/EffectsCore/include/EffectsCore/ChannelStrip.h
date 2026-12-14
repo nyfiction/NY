@@ -1,5 +1,5 @@
 // Channel-strip effects (1.7.0, 2026-12-11; made for Ox, the owner's channel-strip plug-in): Channel EQ, Channel
-// Compressor, Channel Gate, Console Drive and Channel Limiter, in the group "Channel Strip". Found by name through
+// Compressor, Channel Gate, Console Drive, Channel Limiter and (1.10.0) Channel Ducker, in the group "Channel Strip". Found by name through
 // createEffect like every other effect, but kept out of builtInEffects() so the apps' effect menus stay as they were;
 // an app that wants them in a menu lists channelStripEffects().
 //

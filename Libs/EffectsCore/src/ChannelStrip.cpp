@@ -7,6 +7,7 @@
 //   Channel Gate        gate (with hysteresis and hold) or downward expander; key filters and key input
 //   Console Drive       gentle saturation at twice the rate (Console, Tube, Tape, Iron)
 //   Channel Limiter     three modes: Zero (no delay), Fast (~0.4 ms), Brickwall (the library's true-peak limiter)
+//   Channel Ducker      (1.10.0) turns the sound down by a set depth while a key (another track: a kick) plays
 //
 // Where the sound comes from (all written for this library):
 //  - the EQ's filters are "matched" second-order sections: the poles are the analog prototype's poles mapped exactly
@@ -895,6 +896,80 @@ private:
     }
 };
 
+// ------------------------------------------------------------------------------------------------ Channel Ducker
+// (1.10.0, 2026-12-14, made for Ox: a bass ducked by the kick.) Listens only to the key (the sidechain): with none it
+// leaves the sound alone. The key's level is followed (instant rise, 10 ms fall) against its own recent peak, which
+// falls 6 dB a second: the ducker fires while the key is within Trigger dB of that peak (and above -60 dBFS), so a
+// quiet and a loud kick track duck alike without a threshold to set. While it fires (and for Hold after) the gain
+// goes to -Depth dB in Attack; then it comes back in Release (time constants of a one-pole smoother in decibels).
+// No delay; nothing allocates in process().
+class ChannelDucker : public Effect, public SidechainInput
+{
+public:
+    enum Index { depth, attack, hold, release, trigger, count };
+    ChannelDucker() : Effect ("Channel Ducker", {
+        level ("Depth", 0, 12, 4), time ("Attack", 0.1f, 20, 1), time ("Hold", 0, 200, 10), time ("Release", 20, 1000, 120),
+        level ("Trigger", 3, 30, 12) }) {}
+
+    void prepare (double r, int ch, int) override
+    {
+        rate = r;
+        channels = std::max (1, ch);
+        reset();
+    }
+    void reset() override
+    {
+        envelope = 0.0f;
+        peakDb = -200.0f;
+        gain = 0.0f;
+        firing = false;
+        holdLeft = 0;
+        deepest = 1.0f;
+    }
+    void setSidechain (const Buffer* k) override { key = k; }
+    float takeLowestGain() override { return deepest.exchange (1.0f); }
+    std::string summary() const override { return "depth " + valueText (depth) + ", release " + valueText (release); }
+
+    void process (Buffer& b) override
+    {
+        const int n = b.numFrames(), ch = std::min (b.numChannels(), channels);
+        const bool keyed = key != nullptr && key->numFrames() >= n && key->numChannels() > 0;
+        const float att = poleFor (rate, get (attack)), rel = poleFor (rate, get (release)), fall = poleFor (rate, 10.0);
+        const float peakFall = (float) (6.0 / rate), down = -get (depth), within = get (trigger);
+        const int holdSamples = (int) std::lround (get (hold) * 0.001 * rate);
+        float blockDeepest = 1.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            float level = 0.0f;
+            if (keyed)
+                for (int c = 0; c < key->numChannels(); ++c) level = std::max (level, std::abs (key->sampleAt (c, i)));
+            envelope = level > envelope ? level : level + fall * (envelope - level);
+            const float levelDb = decibels (envelope);
+            peakDb = std::max (levelDb, peakDb - peakFall);
+            const float fireAt = std::max (peakDb - within, -60.0f);
+            if (levelDb > fireAt) { firing = true; holdLeft = holdSamples; }
+            else if (holdLeft > 0) --holdLeft;
+            else if (levelDb < fireAt - 3.0f) firing = false;   // (3 dB of hysteresis)
+            const float wanted = firing || holdLeft > 0 ? down : 0.0f;
+            gain = wanted + (wanted < gain ? att : rel) * (gain - wanted);
+            if (gain > -0.0001f) continue;
+            const float g = fromDecibels (gain);
+            for (int c = 0; c < ch; ++c) b.setSampleAt (c, i, b.sampleAt (c, i) * g);
+            blockDeepest = std::min (blockDeepest, g);
+        }
+        key = nullptr;
+        lowerTo (deepest, blockDeepest);
+    }
+
+private:
+    double rate = 48000.0;
+    int channels = 2, holdLeft = 0;
+    const Buffer* key = nullptr;
+    float envelope = 0.0f, peakDb = -200.0f, gain = 0.0f;
+    bool firing = false;
+    std::atomic<float> deepest { 1.0f };
+};
+
 // ------------------------------------------------------------------------------------------------ Console Drive
 // The polyphase IIR half-band filter: two chains of first-order all-passes in z^-2; `count` sections in all,
 // alternately in each chain. Coefficients from the elliptic design (the nome q from the transition width, then each
@@ -1288,7 +1363,7 @@ const std::vector<EffectInfo>& channelStripEffects()
 {
     static const std::vector<EffectInfo> list { { "Channel Strip", "Channel EQ" }, { "Channel Strip", "Channel Compressor" },
                                                 { "Channel Strip", "Channel Gate" }, { "Channel Strip", "Console Drive" },
-                                                { "Channel Strip", "Channel Limiter" } };
+                                                { "Channel Strip", "Channel Limiter" }, { "Channel Strip", "Channel Ducker" } };
     return list;
 }
 
@@ -1299,6 +1374,7 @@ std::unique_ptr<Effect> createChannelStripEffect (const std::string& name)
     if (name == "Channel Gate") return std::make_unique<ChannelGate>();
     if (name == "Console Drive") return std::make_unique<ConsoleDrive>();
     if (name == "Channel Limiter") return std::make_unique<ChannelLimiter>();
+    if (name == "Channel Ducker") return std::make_unique<ChannelDucker>();
     return nullptr;
 }
 } // namespace fx

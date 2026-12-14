@@ -27,6 +27,9 @@ enum class QuickLimiter { zero, fast, brickwall };
 // the kick no longer drives it, the snare and cymbals do). Choices in this order.
 enum class QuickKey { automatic, hz125, hz250, hz500 };
 constexpr std::array<float, 4> quickKeyHz { 0.0f, 125.0f, 250.0f, 500.0f };
+// DUCK (0.14.0, the owner): the Duck section while Quick is on: off, or this deep (dB) while the sidechain plays
+// (a bass under the kick); its release as the Duck section's default. Choices in this order.
+constexpr std::array<float, 4> quickDuckDb { 0.0f, 3.0f, 6.0f, 9.0f };
 
 struct QuickFaders
 {
@@ -38,6 +41,7 @@ struct QuickFaders
     float liftDb = 0.0f;     // the LEVEL switch's lift (0 at Match), added to GAIN
     QuickLimiter limiter = QuickLimiter::zero;
     QuickKey key = QuickKey::automatic;
+    float duckDb = 0.0f;     // DUCK: 0 off, else the depth (0.14.0)
 };
 
 struct QuickValue
@@ -49,7 +53,7 @@ struct QuickValue
 constexpr float quickGateOffDb = -80.0f, quickGateMaxDb = -20.0f;
 constexpr float quickCompMaxDb = 24.0f;
 constexpr float quickGainMinDb = -12.0f, quickGainMaxDb = 18.0f;
-constexpr int quickValueCount = 37;
+constexpr int quickValueCount = 40;
 
 std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& faders);
 

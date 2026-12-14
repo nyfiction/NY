@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.13.0 LANGUAGES C CXX)
+project(Ox VERSION 0.14.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
 endif()
@@ -88,6 +88,16 @@ add_library(OxStrip STATIC Source/Strip.cpp Source/Quick.cpp Source/Presets.cpp 
 target_include_directories(OxStrip PUBLIC Source)
 target_link_libraries(OxStrip PUBLIC EffectsCore::EffectsCore)
 
+# The panel's sources (2026-12-14: HostKeys hands keys the panel does not use, the space bar, on to the music app;
+# its macOS half is Objective-C++)
+set(OX_EDITOR_SOURCES Source/OxEditor.cpp)
+if(APPLE)
+    enable_language(OBJCXX)
+    list(APPEND OX_EDITOR_SOURCES Source/HostKeys-macOS.mm)
+else()
+    list(APPEND OX_EDITOR_SOURCES Source/HostKeys-Other.cpp)
+endif()
+
 # The Audio Unit: "NY: Ox", aufx Oxst NYsy, bundle id com.NY.Ox. Output: <build>/AU/Ox.component. The VST3 (Windows,
 # 0.11.0): <build>/VST3/Ox.vst3 (target Ox-VST3), its class id from the same codes.
 makeasound_add_plugin(Ox
@@ -97,7 +107,7 @@ makeasound_add_plugin(Ox
     VST3_BUNDLE_ID com.NY.Ox.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
-    SOURCES Source/OxPlugin.cpp Source/OxEditor.cpp)
+    SOURCES Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(Ox PUBLIC OxStrip MakeASoundPluginUI MeterViews)
 target_compile_definitions(Ox PUBLIC OX_VERSION_STRING="${PROJECT_VERSION}")
 
@@ -110,17 +120,17 @@ makeasound_add_plugin(OxLite
     VST3_BUNDLE_ID com.NY.OxLite.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
-    SOURCES Source/OxPlugin.cpp Source/OxEditor.cpp)
+    SOURCES Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(OxLite PUBLIC OxStrip MakeASoundPluginUI MeterViews)
 target_compile_definitions(OxLite PUBLIC OX_VERSION_STRING="${PROJECT_VERSION}" OX_LITE=1)
 
 # Offline tests (no host): the strip, and the plug-in as a host drives it. Not shipped.
-add_executable(OxTests Tools/OxTests.cpp Source/OxPlugin.cpp Source/OxEditor.cpp)
+add_executable(OxTests Tools/OxTests.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(OxTests PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews)
 target_compile_definitions(OxTests PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}"
                                          OX_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 
 # OxLab: a workbench for tuning Quick's modes and the presets on recordings (render through Ox; metrics). Not shipped.
-add_executable(OxLab Tools/OxLab.cpp Source/OxPlugin.cpp Source/OxEditor.cpp)
+add_executable(OxLab Tools/OxLab.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(OxLab PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews)
 target_compile_definitions(OxLab PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}")

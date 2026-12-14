@@ -524,7 +524,7 @@ int main()
     }
     // the channel strip: five effects, found by name, not in the apps' menus
     {
-        CHECK (channelStripEffects().size() == 5);
+        CHECK (channelStripEffects().size() == 6);
         for (const auto& info : channelStripEffects()) CHECK (createEffect (info.name) != nullptr);
         CHECK (builtInEffects().size() == 37);
     }
@@ -672,6 +672,43 @@ int main()
         Buffer under = sine (2, 48000, 300, rate, dbToGain (-55));
         runBlocks (*g, under, 256);
         CHECK_NEAR (peakDb (under, 30000), -65.0, 0.3);
+    }
+    // Channel Ducker (1.10.0): with no key the sound is untouched; a kick-like key (60 Hz bursts, 100 ms every 500 ms)
+    // takes it down by the depth while it plays, whether the key is loud or quiet, and it comes back between hits
+    {
+        for (float keyLevel : { 0.5f, 0.02f })
+        {
+            auto d = createEffect ("Channel Ducker");
+            auto* sc = dynamic_cast<SidechainInput*> (d.get());
+            CHECK (sc != nullptr);
+            d->set (d->paramIndex ("Depth"), 6);
+            d->prepare (rate, 2, 256);
+            Buffer bass = sine (2, 96000, 110, rate, 0.25f), key = sine (1, 96000, 60, rate, keyLevel);
+            for (int i = 0; i < 96000; ++i) if (i % 24000 >= 4800) key.setSampleAt (0, i, 0.0f);
+            for (int p = 0; p < 96000; p += 256)
+            {
+                const int len = std::min (256, 96000 - p);
+                Buffer v (bass.channelPointers(), 2, p, len), k (key.channelPointers(), 1, p, len);
+                sc->setSidechain (&k);
+                d->process (v);
+            }
+            auto peakIn = [&] (int from, int to)
+            {
+                float m = 0.0f;
+                for (int i = from; i < to; ++i) m = std::max (m, std::abs (bass.sampleAt (1, i)));
+                return 20 * std::log10 (m / 0.25f);
+            };
+            CHECK_NEAR (peakIn (48000 + 1500, 48000 + 4000), -6.0, 0.3);   // during a hit
+            CHECK_NEAR (peakIn (48000 + 19000, 48000 + 23500), 0.0, 0.3);   // back before the next one
+            CHECK (d->takeLowestGain() < 0.55f);
+        }
+        auto d = createEffect ("Channel Ducker");
+        d->prepare (rate, 2, 256);
+        Buffer a = sine (2, 9600, 200, rate, 0.5f), b = a;
+        runBlocks (*d, b, 256);
+        bool same = true;
+        for (int i = 0; i < 9600; ++i) same = same && a.sampleAt (0, i) == b.sampleAt (0, i);
+        CHECK (same);
     }
     // Console Drive: quiet sounds pass flat (the oversampling to 20 kHz within 0.01 dB); driven hard, what folds
     // back under half the sample rate stays ~100 dB down

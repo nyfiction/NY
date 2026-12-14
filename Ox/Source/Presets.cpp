@@ -247,6 +247,16 @@ std::vector<Preset> make()
                      .comp (-22.5f, 2, 0.1f, 30, 12, false, false, 440).set ("Compressor/Auto makeup", 0).drive (Tube, 65)
                      .limiter (13.7f, -1, 0).set ("Limiter/Auto release", 0).set ("Limiter/Release", 17.5f)
                      .level (-8.1f).lift (5.9f));
+    // 0.13.1 (the owner): basses put in their place in a mix, the low end held down so it doesn't swamp the mix
+    // (tuned on the owner's three basses at -18 LUFS, Tools/Tuning/bass_place.py): lows ~3 dB down against the
+    // notes' mids, mud out, 4-8 dB of steady levelling, loudness kept within 0.5 LU. Velvet also rolls off the
+    // string scratch and clicks above ~2 kHz (2.5-5 kHz ~4-7 dB down)
+    preset ("Bass - Seated", C::bass, "the lows held in place, mud out, the notes defined: sits under a mix",
+            Recipe {}.hpf (35).lpf (8000).low (-3, 100).lowMid (-2, 250, 1.2f).highMid (1.5f, 800)
+                     .comp (-27, 4, 20, 140, 6, true).level (-0.4f));
+    preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
+            Recipe {}.hpf (35).lpf (2600, 3).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-5, 1600)
+                     .comp (-27, 3, 30, 250, 12, true, true).level (0.7f));
     return p;
 }
 } // namespace
@@ -343,6 +353,13 @@ std::vector<Preset> makeLite()
     preset ("Drums - Bus Sixties", C::drums, "a classic soul kit: snare and cymbal tips rounded, tube colour, top lifted, louder",
             Recipe {}.hpf (16).low (0.25f, 113, false, 0.91f).lowMid (-1.5f, 547, 0.7f).highMid (-1, 2650).high (2, 14000)
                      .drive (Tube, 58).quick (2, 3, -80, -2.9f).speed (0).compKey (2).lift (11.4f));
+    // 0.13.1 (the owner): Ox's Bass - Seated / Velvet with OxLite's controls (Quick Bass, COMP 10: about the same
+    // levelling; Velvet at Slow and the standard low-pass slope, so nothing hidden), loudness within 0.2 LU
+    preset ("Bass - Seated", C::bass, "the lows held in place, mud out, the notes defined: sits under a mix",
+            Recipe {}.hpf (35).lpf (8000).low (-3, 100).lowMid (-2, 250, 1.2f).highMid (1.5f, 800).quick (3, 10, -80, -0.3f));
+    preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
+            Recipe {}.hpf (35).lpf (2400).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-6, 1600)
+                     .quick (3, 10, -80, -0.3f).speed (2));
     return p;
 }
 } // namespace

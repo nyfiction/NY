@@ -106,7 +106,7 @@ struct PanelGroup : ParameterGroup
 {
     PanelGroup() : ParameterGroup ("Panel") { add (analyser, quickPanel); }
     ChoiceParam analyser { "Analyser", { "Before + after", "After", "Before", "Off" }, 0, { .automatable = false, .versionHint = 1 } };
-    BoolParam quickPanel { "Quick panel", true, { .automatable = false, .versionHint = 2 } };   // the VOICE column shown
+    BoolParam quickPanel { "Quick panel", false, { .automatable = false, .versionHint = 2 } };   // the QUICK column shown (0.13.0, the owner: hidden when Ox opens; songs keep theirs)
 };
 
 struct OxParams : ParameterGroup

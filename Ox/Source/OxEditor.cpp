@@ -49,9 +49,17 @@ std::string utf8Name (const std::filesystem::path& p) { const auto u = p.stem().
 
 namespace colour
 {
-    const Color panel = Color::fromARGB (0xff151413);
-    const Color module = Color::fromARGB (0xff1d1c1a);
-    const Color moduleEdge = Color::fromARGB (0xff3b3834);
+    // 0.13.0 (the owner's picture of a hardware-styled Ox): a warm dark-grey chassis, raised plates with light
+    // title strips, amber lit buttons, cream-grey unlit ones, olive displays (Ox's own drawing; same controls)
+    const Color panel = Color::fromARGB (0xff24221f);
+    const Color module = Color::fromARGB (0xff2d2b27);
+    const Color moduleEdge = Color::fromARGB (0xff55514a);
+    const Color plateTop = Color::fromARGB (0xff3a3834), plateBottom = Color::fromARGB (0xff2a2825);
+    const Color stripTop = Color::fromARGB (0xffdcd7ca), stripBottom = Color::fromARGB (0xffa9a395);
+    const Color stripInk = Color::fromARGB (0xff27231d);
+    const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
+    const Color beigeTop = Color::fromARGB (0xffe3dfd4), beigeBottom = Color::fromARGB (0xffa8a294);
+    const Color inkTop = Color::fromARGB (0xff2c2a27), inkBottom = Color::fromARGB (0xff121110);
     const Color cream = Color::fromARGB (0xffece5d3);
     const Color dimCream = Color::fromARGB (0xff9d968a);
     const Color amber = Color::fromARGB (0xfff2a33a);
@@ -86,6 +94,39 @@ ui::Font serifFont (float size)
     f.pointSize = size;
     f.style = ui::FontStyle::BoldItalic;
     return f;
+}
+
+// the fills of the hardware look (0.13.0): a lit (amber) key, an unlit (cream-grey) key, a dark well
+void vGradient (ui::Graphics& g, const Rect& r, Color top, Color bottom)
+{
+    g.setGradient (ui::Gradient::linear ({ r.x, r.y }, top, { r.x, r.bottom() }, bottom));
+}
+void fillAmber (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::amberLight, colour::amberDark); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff6a3d0c)); g.drawRoundedRect (r, radius, 1);
+}
+void fillBeige (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::beigeTop, colour::beigeBottom); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff15130f)); g.drawRoundedRect (r, radius, 1);
+}
+void fillInk (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::inkBottom, colour::inkTop); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff070706)); g.drawRoundedRect (r, radius, 1);
+}
+// a slotted screw head
+void drawScrew (ui::Graphics& g, Point c)
+{
+    const Rect head { c.x - 4.5f, c.y - 4.5f, 9, 9 };
+    g.setColour (Color::black (0.5f));
+    g.fillRoundedRect ({ head.x - 0.5f, head.y + 0.5f, head.w + 1, head.h + 1 }, 5);
+    g.setGradient (ui::Gradient::linear ({ head.x, head.y }, Color::fromARGB (0xffcfcfcc), { head.right(), head.bottom() }, Color::fromARGB (0xff55534f)));
+    g.fillRoundedRect (head, 4.5f);
+    g.clearGradient();
+    g.setColour (Color::fromARGB (0xff2a2826));
+    g.drawLine ({ c.x - 3.0f, c.y + 1.6f }, { c.x + 3.0f, c.y - 1.6f }, 1.4f);
 }
 
 Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
@@ -261,11 +302,10 @@ public:
         }
         const Rect pill { 1, top, b.w - 2, std::min (20.0f, b.h - top) };
         const bool lit = isSwitch() && shown >= 0.5f && ! neverLit;
-        g.setColour (lit ? colour::amber : colour::ink);
-        g.fillRoundedRect (pill, 4);
-        g.setColour (colour::amber.withAlpha (lit ? 1.0f : 0.55f));
-        g.drawRoundedRect (pill, 4, 1);
-        g.setColour (lit ? Color::black() : (isSwitch() ? colour::dimCream : colour::amber));
+        // lit: an amber key; a switch that is off: a dark key; a choice (its value shown) or a plain button: cream-grey
+        const bool dark = isSwitch() && ! lit && ! neverLit;
+        if (lit) fillAmber (g, pill, 4); else if (dark) fillInk (g, pill, 4); else fillBeige (g, pill, 4);
+        g.setColour (lit ? Color::black() : dark ? colour::dimCream : colour::stripInk);
         // the value as it fits: whole, else without its note in brackets ("Clean (feed-forward)" -> "Clean"), else smaller
         std::string text = isSwitch() ? (shown < 0.5f && ! offText.empty() ? offText : onText) : link.text();
         g.setFont (uiFont (big ? 11.5f : 9.5f, true));
@@ -331,25 +371,18 @@ public:
         }
         const int n = std::max (1, (int) labels.size());
         const float w = pill.w / (float) n;
-        g.setColour (colour::ink);
-        g.fillRoundedRect (pill, 4);
+        fillInk (g, pill, 4);
         for (int i = 0; i < n; ++i)
         {
             const Rect seg { pill.x + (float) i * w, pill.y, w, pill.h };
-            if (i == shown)
-            {
-                g.setColour (colour::amber);
-                g.fillRoundedRect (seg, 4);
-            }
+            if (i == shown) fillAmber (g, seg, 4);
             g.setColour (i == shown ? Color::black() : colour::dimCream);
             g.setFont (uiFont (fontSize, true));
             if (g.measureText (labels[(size_t) i]) > w - 4) g.setFont (uiFont (fontSize - 1.0f, true));
             g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
         }
-        g.setColour (colour::amber.withAlpha (0.55f));
-        for (int i = 1; i < n; ++i) g.fillRect ({ pill.x + (float) i * w, pill.y + 3, 1, pill.h - 6 });
-        g.setColour (colour::amber);
-        g.drawRoundedRect (pill, 4, 1);
+        g.setColour (colour::moduleEdge);
+        for (int i = 1; i < n; ++i) if (i != shown && i != shown + 1) g.fillRect ({ pill.x + (float) i * w, pill.y + 3, 1, pill.h - 6 });
     }
     void mouseUp (const ui::MouseEvent& e) override
     {
@@ -377,16 +410,14 @@ public:
     {
         shown = link.plain() >= 0.5f;
         const auto b = getLocalBounds();
-        g.setColour (colour::ink);
-        g.fillRoundedRect (b, b.h * 0.5f);
+        fillInk (g, b, b.h * 0.5f);
         const Rect dot { 4, (b.h - 8) * 0.5f, 8, 8 };
-        g.setColour (shown ? colour::led : Color::fromARGB (0xff2c3a28));
+        if (shown) { g.setColour (colour::amber.withAlpha (0.35f)); fillCircle (g, { dot.x - 2, dot.y - 2, dot.w + 4, dot.h + 4 }); }
+        g.setColour (shown ? colour::amberLight : Color::fromARGB (0xff4a3b22));
         fillCircle (g, dot);
         g.setColour (shown ? colour::cream : colour::dimCream);
         g.setFont (uiFont (9.0f, true));
         g.drawText (shown ? "ON" : "OFF", { 14, 0, b.w - 16, b.h }, ui::Justification::Centred);
-        g.setColour (colour::moduleEdge);
-        g.drawRoundedRect (b, b.h * 0.5f, 1);
     }
     void mouseUp (const ui::MouseEvent& e) override
     {
@@ -428,14 +459,18 @@ public:
         const float y = s.bottom() - s.h * pos;
         g.setColour (colour::amber.withAlpha (0.55f));
         if (s.bottom() - y > 4) g.fillRoundedRect ({ s.x + 2, y, s.w - 4, s.bottom() - y - 2 }, 2);
-        const Rect cap { b.w * 0.5f - 14, y - 9, 28, 18 };
+        const Rect cap { b.w * 0.5f - 14, y - 11, 28, 22 };
         g.setColour (Color::black (0.6f));
-        g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 3);
-        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xff3a3a3a), { cap.x, cap.bottom() }, Color::fromARGB (0xff0a0a0a)));
+        g.fillRoundedRect ({ cap.x - 1, cap.y + 2, cap.w + 2, cap.h + 1 }, 3);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xffe8e8e6), { cap.x, cap.bottom() }, Color::fromARGB (0xff7c7b78)));
         g.fillRoundedRect (cap, 3);
         g.clearGradient();
-        g.setColour (Color::fromARGB (0xffd8d8d8));
-        g.drawLine ({ cap.x + 3, cap.center().y }, { cap.right() - 3, cap.center().y }, 2.0f);
+        g.setColour (Color::fromARGB (0xff3a3936).withAlpha (0.55f));   // ribs
+        for (int i = -4; i <= 4; ++i) if (i != 0) g.fillRect ({ cap.x + 3, cap.center().y + (float) i * 2.2f - 0.4f, cap.w - 6, 0.8f });
+        g.setColour (Color::fromARGB (0xff1a1917));
+        g.fillRect ({ cap.x + 2, cap.center().y - 1, cap.w - 4, 2 });   // the line it reads at
+        g.setColour (Color::fromARGB (0xff2a2826));
+        g.drawRoundedRect (cap, 3, 1);
         g.setColour (dragging ? colour::cream : colour::amber);
         g.setFont (uiFont (8.5f));
         g.drawText (link.text(), { -8, b.h - 14, b.w + 16, 14 }, ui::Justification::Centred);
@@ -494,11 +529,15 @@ public:
         const Rect cap { x - 7, b.h * 0.5f - 9, 14, 18 };
         g.setColour (Color::black (0.6f));
         g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 3);
-        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xff3a3a3a), { cap.right(), cap.y }, Color::fromARGB (0xff0a0a0a)));
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xffe8e8e6), { cap.x, cap.bottom() }, Color::fromARGB (0xff7c7b78)));
         g.fillRoundedRect (cap, 3);
         g.clearGradient();
-        g.setColour (Color::fromARGB (0xffd8d8d8));
-        g.drawLine ({ cap.center().x, cap.y + 3 }, { cap.center().x, cap.bottom() - 3 }, 2.0f);
+        g.setColour (Color::fromARGB (0xff3a3936).withAlpha (0.55f));
+        for (int i = -2; i <= 2; ++i) if (i != 0) g.fillRect ({ cap.center().x + (float) i * 2.2f - 0.4f, cap.y + 3, 0.8f, cap.h - 6 });
+        g.setColour (Color::fromARGB (0xff1a1917));
+        g.fillRect ({ cap.center().x - 1, cap.y + 2, 2, cap.h - 4 });
+        g.setColour (Color::fromARGB (0xff2a2826));
+        g.drawRoundedRect (cap, 3, 1);
         g.setColour (dragging ? colour::cream : colour::amber);
         g.setFont (uiFont (9.0f));
         g.drawText (active && ! active() ? std::string ("OFF") : link.text(), { b.w - valueW, 0, valueW, b.h }, ui::Justification::Right);
@@ -593,11 +632,9 @@ public:
     {
         shown = chosen();
         const auto b = getLocalBounds();
-        const Color back = shown ? colour::amber : colour::ink, front = shown ? Color::black() : colour::dimCream;
-        g.setColour (back);
-        g.fillRoundedRect (b, 4);
-        g.setColour (colour::amber.withAlpha (shown ? 1.0f : 0.55f));
-        g.drawRoundedRect (b, 4, 1);
+        // chosen: an amber key; the others cream-grey keys with dark icons
+        const Color back = shown ? Color::fromARGB (0xffe9a23f) : Color::fromARGB (0xffc9c3b5), front = shown ? Color::black() : colour::stripInk;
+        if (shown) fillAmber (g, b, 4); else fillBeige (g, b, 4);
         g.saveState();
         g.translate (0, 3);
         g.setColour (front);
@@ -632,11 +669,8 @@ public:
     {
         const auto b = getLocalBounds();
         const bool ok = usable();
-        g.setColour (colour::ink);
-        g.fillRoundedRect (b, 4);
-        g.setColour (colour::amber.withAlpha (ok ? 0.9f : 0.3f));
-        g.drawRoundedRect (b, 4, 1);
-        g.setColour (ok ? colour::amber : colour::dimCream.withAlpha (0.5f));
+        fillInk (g, b, 4);
+        g.setColour (ok ? colour::cream : colour::dimCream.withAlpha (0.5f));
         g.setFont (uiFont (9.0f, true));
         g.drawText (text, b, ui::Justification::Centred);
     }
@@ -692,8 +726,18 @@ struct WoodGrain
 mv::Theme oxTheme()
 {
     mv::Theme t;
-    t.bands = { Color::fromARGB (0xffb9b2a4), Color::fromARGB (0xffe4573d), Color::fromARGB (0xfff2a33a),
-                Color::fromARGB (0xff7fd36b), Color::fromARGB (0xff45c6cf), Color::fromARGB (0xffb9b2a4) };
+    // 0.13.0: olive glass with amber grid and amber handles; amber level meters
+    t.background = Color::fromARGB (0xff1f1c13);
+    t.frame = Color::fromARGB (0xff57503f);
+    t.grid = Color::fromARGB (0xff38321f);
+    t.gridStrong = Color::fromARGB (0xff56492b);
+    t.label = Color::fromARGB (0xffa79d84);
+    t.spectrumBefore = Color::fromARGB (0x38e8a33a);
+    t.spectrumAfter = Color::fromARGB (0xb0f5d08e);
+    t.level = Color::fromARGB (0xffe39a35);
+    t.levelHot = Color::fromARGB (0xfff7d58a);
+    const Color handle = Color::fromARGB (0xffeaa443), end = Color::fromARGB (0xffd8d0bd);
+    t.bands = { end, handle, handle, handle, handle, end };
     return t;
 }
 
@@ -701,7 +745,7 @@ mv::Theme oxTheme()
 mv::Theme liteTheme()
 {
     auto t = oxTheme();
-    t.spectrumBefore = Color::fromARGB (0x4845c6cf);
+    t.spectrumBefore = Color::fromARGB (0x50c9b48a);
     t.spectrumAfter = Color::fromARGB (0xfff2a33a);
     return t;
 }
@@ -2048,6 +2092,22 @@ struct OxEditor::Page final : ui::ComponentHost
     // ---------------------------------------------------------------- the panel's own drawing
     void paintPanel (ui::Graphics& g, Root& r)
     {
+        // 0.13.0: the chassis, a warm dark grey with a faint brushed grain, under everything
+        {
+            const auto b = r.getLocalBounds();
+            vGradient (g, b, Color::fromARGB (0xff2e2c28), Color::fromARGB (0xff1e1c1a));
+            g.fillRect (b);
+            g.clearGradient();
+            uint32_t seed = 7;
+            auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
+            for (float y = 0; y < b.h; y += 1.5f + 2.0f * next())
+            {
+                const float a = 0.02f + 0.05f * next();
+                g.setColour (next() < 0.5f ? Color::white (a) : Color::black (a * 1.5f));
+                const float x0 = b.w * next() * 0.3f;
+                g.fillRect ({ x0, y, b.w - x0 - b.w * next() * 0.3f, 0.7f });
+            }
+        }
         r.left.paint (g);
         r.right.paint (g);
         // header: NY | Ox CHANNEL STRIP (as Chop's and Mug Synth's: the maker, a thin line, the name), the latency
@@ -2072,20 +2132,36 @@ struct OxEditor::Page final : ui::ComponentHost
         g.setFont (uiFont (8.0f));
         if (! lite) g.drawText (latencyText, { presetBarX() + 58, 33, 270, 12 }, ui::Justification::Centred);
         // the modules
+        // (0.13.0) each module a raised plate: a soft shadow, a lit top edge, and (titled ones) a light title strip
+        // with dark letters; a screw where no ON switch sits in the strip
         for (const auto& m : modules)
         {
             if (m.quickColumn && ! quickShown) continue;
-            g.setColour (colour::module);
-            g.fillRoundedRect (m.bounds, 6);
-            g.setColour (colour::moduleEdge);
-            g.drawRoundedRect (m.bounds, 6, 1);
+            const auto& mb = m.bounds;
+            g.setColour (Color::black (0.55f));
+            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
+            vGradient (g, mb, colour::plateTop, colour::plateBottom);
+            g.fillRoundedRect (mb, 6);
+            g.clearGradient();
+            g.setColour (Color::fromARGB (0xff0f0e0d));
+            g.drawRoundedRect (mb, 6, 1);
+            g.setColour (Color::white (0.09f));
+            g.fillRect ({ mb.x + 6, mb.y + 1, mb.w - 12, 1 });
             if (m.bare) continue;
-            g.drawLine ({ m.bounds.x + 8, m.bounds.y + titleH }, { m.bounds.right() - 8, m.bounds.y + titleH }, 1);
-            g.setColour (colour::amber);
+            const Rect strip { mb.x + 1, mb.y + 1, mb.w - 2, titleH - 1 };
+            vGradient (g, strip, colour::stripTop, colour::stripBottom);
+            g.fillRoundedRect (strip, ui::CornerRadii { 5, 5, 0, 0 });
+            g.clearGradient();
+            g.setColour (Color::white (0.5f));
+            g.fillRect ({ strip.x + 5, strip.y, strip.w - 10, 1 });
+            g.setColour (Color::black (0.7f));
+            g.fillRect ({ strip.x, strip.bottom(), strip.w, 1 });
+            g.setColour (colour::stripInk);
             g.setFont (uiFont (10.5f, true));
             g.setLetterSpacing (1.5f);
-            g.drawText (m.title, { m.bounds.x + 10, m.bounds.y + 4, m.bounds.w - 70, 16 }, ui::Justification::Left);
+            g.drawText (m.title, { mb.x + 10, mb.y + 4, mb.w - 70, 16 }, ui::Justification::Left);
             g.setLetterSpacing (0.0f);
+            if (m.light == nullptr && ! (lite && m.title == "TONE")) drawScrew (g, { mb.right() - 13, mb.y + titleH * 0.5f });   // (TONE: its IN / OUT key there)
         }
         g.setFont (uiFont (8.5f, true));
         for (const auto& [text, area] : captions)
@@ -2099,9 +2175,9 @@ struct OxEditor::Page final : ui::ComponentHost
         {
             const auto& sp = modules[2].bounds;
             g.setFont (uiFont (8.5f, true));
-            g.setColour (theme.spectrumAfter);
+            g.setColour (Color::fromARGB (0xffa4560c));   // (0.13.0: dark enough for the light title strip)
             g.drawText ("OUT", { sp.right() - 40, sp.y + 6, 30, 12 }, ui::Justification::Right);
-            g.setColour (Color::fromARGB (0xff45c6cf));
+            g.setColour (Color::fromARGB (0xff6b604c));
             g.drawText ("IN", { sp.right() - 72, sp.y + 6, 28, 12 }, ui::Justification::Right);
         }
     }

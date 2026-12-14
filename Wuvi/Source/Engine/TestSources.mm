@@ -1,12 +1,15 @@
 // Generated sources for the tests and the window's snapshots: a test pattern (colour bars, a moving white bar and a
-// frame counter in binary along the bottom) and a test tone (a sine at -12 dBFS, written in real time).
+// frame counter in binary along the bottom), a still picture from a file (the guide's sample pictures) and a test tone
+// (a sine at -12 dBFS, written in real time).
 #include "Capture.h"
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #include <atomic>
 #include <cstring>
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <vector>
 
 namespace wuvi::testsources
 {
@@ -43,7 +46,13 @@ class Pattern : public VideoCapture
 public:
     explicit Pattern (const std::string& device)
     {
-        if (device.rfind ("flash", 0) == 0 || device.rfind ("lag", 0) == 0)
+        if (device.rfind ("picture:", 0) == 0)
+        {
+            // picture:<screen|camera>|<file>: the file's picture, still, at its own size
+            const auto bar = device.find ('|');
+            loadPicture (bar == std::string::npos ? std::string() : device.substr (bar + 1));
+        }
+        else if (device.rfind ("flash", 0) == 0 || device.rfind ("lag", 0) == 0)
         {
             // flash:<ms> a camera `ms` late that stamps its frames right; lag:<ms> one that stamps them on arrival
             flash = true;
@@ -74,6 +83,14 @@ public:
         CVPixelBufferLockBaseAddress (pb, 0);
         auto* base = (std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
         const size_t row = CVPixelBufferGetBytesPerRow (pb);
+        if (! picture.empty())
+        {
+            for (int y = 0; y < h; ++y) std::memcpy (base + (size_t) y * row, picture.data() + (size_t) y * w * 4, (size_t) w * 4);
+            CVPixelBufferUnlockBaseAddress (pb, 0);
+            auto f = Frame::adopt (pb);
+            f.time = hostNow();
+            return f;
+        }
         if (flash)
         {
             // what the "camera" saw `late` ago, stamped with that moment
@@ -123,6 +140,30 @@ public:
     std::string problem() const override { return {}; }
 
 private:
+    // Reads the file into `picture` (BGRA, premultiplied, opaque) at its own size, at most 3840 wide; none: the bars
+    void loadPicture (const std::string& file)
+    {
+        @autoreleasepool
+        {
+            NSImage* image = [[NSImage alloc] initWithContentsOfFile: [NSString stringWithUTF8String: file.c_str()]];
+            CGImageRef cg = image != nil ? [image CGImageForProposedRect: nullptr context: nil hints: nil] : nullptr;
+            if (cg == nullptr) return;
+            const double scale = std::min (1.0, 3840.0 / (double) CGImageGetWidth (cg));
+            w = std::max (16, (int) std::lround (CGImageGetWidth (cg) * scale));
+            h = std::max (16, (int) std::lround (CGImageGetHeight (cg) * scale));
+            picture.assign ((size_t) w * h * 4, 0);
+            CGColorSpaceRef space = CGColorSpaceCreateWithName (kCGColorSpaceSRGB);
+            CGContextRef ctx = CGBitmapContextCreate (picture.data(), (size_t) w, (size_t) h, 8, (size_t) w * 4, space,
+                                                      kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+            CGColorSpaceRelease (space);
+            if (ctx == nullptr) { picture.clear(); return; }
+            CGContextSetInterpolationQuality (ctx, kCGInterpolationHigh);
+            CGContextDrawImage (ctx, CGRectMake (0, 0, w, h), cg);
+            CGContextRelease (ctx);
+        }
+    }
+
+    std::vector<std::uint8_t> picture;
     bool flash = false, stampedLate = false;
     double late = 0;
     int w = 1280, h = 720;

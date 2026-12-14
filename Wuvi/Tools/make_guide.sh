@@ -25,7 +25,9 @@ mkdir -p "$WORK/page/images" "$(dirname "$OUT")"
 snap()   # name, flags...
 {
     local name="$1"; shift
-    "$WUVI_APP/Contents/MacOS/Wuvi" --snapshot "$WORK/page/images/$name.png" --size 1440x900 "$@" >/dev/null 2>&1 || true
+    # the demo shows the sample pictures in docs/samples (not the test bars)
+    "$WUVI_APP/Contents/MacOS/Wuvi" --snapshot "$WORK/page/images/$name.png" --size 1440x900 \
+        --samples "$WUVI_ROOT/docs/samples" "$@" >/dev/null 2>&1 || true
     [[ -s "$WORK/page/images/$name.png" ]] || { echo "error: the $name snapshot was not written" >&2; exit 1; }
 }
 snap main --text --look natural
@@ -36,7 +38,12 @@ snap gallery --gallery
 snap newshot --shot-dialog
 cp "$WORK/page/images/main.png" "$WORK/screenshot.png"
 
-sed "s/@VERSION@/$WUVI_VERSION/g" "$WUVI_ROOT/docs/guide/getting-started.html" > "$WORK/page/index.html"
+# the snapshots are photographs now (the sample pictures): JPEG copies keep the PDF small (PNG made it 21 MB)
+for png in "$WORK/page/images/"*.png; do
+    /usr/bin/sips -s format jpeg -s formatOptions 82 "$png" --out "${png%.png}.jpg" >/dev/null || exit 1
+done
+sed -e "s/@VERSION@/$WUVI_VERSION/g" -e 's|\(src="images/[a-z]*\)\.png"|\1.jpg"|g' \
+    "$WUVI_ROOT/docs/guide/getting-started.html" > "$WORK/page/index.html"
 rm -f "$OUT"
 "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \
     --user-data-dir="$WORK/chrome-profile" --allow-file-access-from-files \

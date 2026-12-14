@@ -36,7 +36,8 @@ endforeach()
 set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Mug for the web: makeasound plug-in part only" FORCE)
 add_subdirectory("${LIBS}/makeasound" makeasound EXCLUDE_FROM_ALL)
 
-add_executable(MugWeb ${MUG}/Source/Web/WebMain.cpp ${MUG}/Source/MS/MugSynthMS.cpp ${MUG}/Source/MS/MugEditorMS.cpp)
+add_executable(MugWeb ${MUG}/Source/Web/WebMain.cpp ${MUG}/Source/MS/MugSynthMS.cpp ${MUG}/Source/MS/MugEditorMS.cpp
+    ${MUG}/Source/MS/HostKeys-Other.cpp)
 target_compile_definitions(MugWeb PRIVATE MUG_VERSION_STRING="${MUG_VERSION}")
 target_include_directories(MugWeb PRIVATE "${MUG}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/EffectsCore/include")
 target_link_libraries(MugWeb PRIVATE MakeASoundPlugin MakeASoundPluginUI)

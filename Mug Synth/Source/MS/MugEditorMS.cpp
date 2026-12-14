@@ -1,4 +1,5 @@
 #include "MugEditorMS.h"
+#include "HostKeys.h"
 #include "MugSynthMS.h"
 #include "UserPresetsMS.h"
 #include "../Presets.h"
@@ -1761,6 +1762,32 @@ struct MugEditorMS::Page final : ui::ComponentHost
     Button modButton { "MOD MATRIX" };
     DialogLayer dialog;
     Dialog dialogKind = Dialog::none;
+
+    // ---------------------------------------------------------------- keys (1.4.10)
+    // The owner (2026-12-14, every NY plug-in): while the panel is open, keys it does not use, above all the space bar
+    // (the music app's play / stop), go on to the host. Mug uses keys only while something that takes them is open:
+    // Esc closes the help, About, the matrix and the PRESET menu, the SAVE dialogs type a name and take Return / Esc.
+    // Then the panel's components get the keys as before; otherwise every key goes straight to the host.
+    MakeASound::Editor* editor = nullptr;
+    HostKeys hostKeys { *this };
+
+    bool wantsKeys() const
+    {
+        return helpOverlay.isVisible() || aboutOverlay.isVisible() || (modPanel != nullptr && modPanel->isVisible())
+            || dialog.isVisible() || menu.isShowing();
+    }
+    void keyDown (const eacp::Graphics::KeyEvent& key) override { handKey (key, true); }
+    void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
+    void handKey (const eacp::Graphics::KeyEvent& key, bool down)
+    {
+        if (wantsKeys())
+        {
+            if (down) ui::ComponentHost::keyDown (key); else ui::ComponentHost::keyUp (key);
+            return;
+        }
+        if (! ((editor != nullptr && editor->forwardUnhandledKey (key)) || hostKeys.pass (key)))
+            passKeyOn();
+    }
     ui::PopupMenu menu;
     std::vector<std::string> userPresetNames;
     std::string bubbleText;
@@ -2423,6 +2450,7 @@ MugEditorMS::Page& MugEditorMS::ensurePage() const
     if (self.page == nullptr)
     {
         self.page = std::make_unique<Page> (plugin);
+        self.page->editor = &self;
         self.page->setBounds (rect (0, 0, (float) self.page->width, (float) self.page->height));
         self.page->resized();
     }

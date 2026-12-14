@@ -13,6 +13,8 @@
 #include "../Source/MS/UserPresetsMS.h"
 #include "../Source/Presets.h"
 
+#include <eacp/Graphics/View/View.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>

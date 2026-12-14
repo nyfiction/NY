@@ -1491,6 +1491,30 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         good &= ! editor.isAboutShown();
         editor.showModMatrix (true);
         good &= editor.isModMatrixShown() && savePng (editor, outDir / "mug_gui_mod.png");
+        {   // keys (1.4.10): the panel keeps no key it does not use (the space bar is the music app's play / stop);
+            // Esc still closes what is open. With no host here, a key passed on is simply not kept.
+            namespace gk = eacp::Graphics;
+            auto key = [&] (uint16_t code, const char* ch, bool down)
+            {
+                gk::KeyEvent e;
+                e.keyCode = code; e.characters = ch; e.charactersIgnoringModifiers = ch;
+                e.type = down ? gk::KeyEventType::Down : gk::KeyEventType::Up;
+                return editor.view().dispatchKeyEvent (e);
+            };
+            editor.showModMatrix (false);
+            const bool spaceKept = key (gk::KeyCode::Space, " ", true) | key (gk::KeyCode::Space, " ", false);
+            const bool escKeptIdle = key (gk::KeyCode::Escape, "\x1b", true) | key (gk::KeyCode::Escape, "\x1b", false);
+            editor.showHelp (true);
+            const bool spaceKeptHelp = key (gk::KeyCode::Space, " ", true) | key (gk::KeyCode::Space, " ", false);
+            const bool escClosed = key (gk::KeyCode::Escape, "\x1b", true) && ! editor.isHelpShown();
+            key (gk::KeyCode::Escape, "\x1b", false);
+            const bool keysOk = ! spaceKept && ! escKeptIdle && ! spaceKeptHelp && escClosed;
+            std::printf ("keys: space passed on %s, Esc passed on with nothing open %s, space passed on with help open %s, "
+                         "Esc closes help %s: %s\n", spaceKept ? "no" : "yes", escKeptIdle ? "no" : "yes",
+                         spaceKeptHelp ? "no" : "yes", escClosed ? "yes" : "no", keysOk ? "ok" : "FAILED");
+            good &= keysOk;
+            editor.showModMatrix (true);
+        }
         std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
         ok &= good;
     }

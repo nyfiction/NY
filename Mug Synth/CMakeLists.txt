@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.4.9 LANGUAGES C CXX)
+project(MugSynth VERSION 1.4.10 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
 endif()
@@ -76,6 +76,14 @@ add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FR
 # The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
 # find it). Output: <build>/AU/Mug Synth.component. The VST3 (Windows, 1.4.8): <build>/VST3/Mug Synth.vst3, its class
 # id from the same codes (IdScheme::JUCE).
+# Keys the panel does not use (the space bar) go on to the music app (2026-12-14, the owner): on macOS through eacp's
+# EmbedderKeyForwarder (Objective-C++), elsewhere a stub (makeasound's forwardUnhandledKey covers Windows).
+if(APPLE)
+    set(MUG_HOST_KEYS Source/MS/HostKeys-macOS.mm)
+else()
+    set(MUG_HOST_KEYS Source/MS/HostKeys-Other.cpp)
+endif()
+
 makeasound_add_plugin(MugSynth
     FORMATS ${MUG_FORMATS}
     NO_AUDIO_INPUT
@@ -84,14 +92,14 @@ makeasound_add_plugin(MugSynth
     VST3_BUNDLE_ID com.NY.MugSynth.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
-    SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp)
+    SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
 target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI)   # Mug's own panel on eacp
 target_include_directories(MugSynth PUBLIC "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
 target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline test tool: checks, renders and screenshots without a host. Not shipped.
 # Output: <build>/MugSynthTool_artefacts/Release/MugSynthTool.
-add_executable(MugSynthTool Tools/MugSynthTool.cpp Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp)
+add_executable(MugSynthTool Tools/MugSynthTool.cpp Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
 target_include_directories(MugSynthTool PRIVATE "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
 target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI)
 target_compile_definitions(MugSynthTool PRIVATE MUG_VERSION_STRING="${PROJECT_VERSION}")

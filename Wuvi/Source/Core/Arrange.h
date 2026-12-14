@@ -1,0 +1,49 @@
+#pragma once
+// Auto Arrange (the layer dialog) and shot presets (the New shot dialog).
+//
+// Auto Arrange lays out all of a shot's video sources in one of a few layouts; each click takes the next one. Screens
+// (displays, apps, windows, test patterns) are never cropped when they're the main picture (text must stay whole);
+// cameras are cropped to fill their space (a face survives a crop). The layouts:
+//   landscape shot: the first screen full with the others small in the corners; the first camera full (filled) with
+//                   the others in the corners; then two side by side (the screen larger) or, with three or more, a grid.
+//   vertical shot:  stacked (screens on top, cropped to at most square, cameras filling the rest); the camera full with
+//                   the screens as wide cards at the top; the screen across the middle with the cameras in the corners.
+// A shot with two screens or two cameras takes its first and second source as the "main" choices instead.
+//
+// Presets: Desktop, Desktop and Cam, Vertical Desktop, Vertical Desktop and Cam: the main display (+ the first
+// camera), the default audio input and the Mac's sound, arranged in the first layout.
+#include "Model.h"
+#include <string>
+#include <vector>
+
+namespace wuvi::arrange
+{
+bool isCamera (const VideoSource&);
+
+// The layouts this shot has (0 with no video source; 1 with one)
+int count (const Shot&);
+// What layout k does ("Camera 1 full, the rest in the corners")
+std::string name (const Shot&, int k);
+// Lays the shot out as layout k (sets the shot's `arrangement`); it may reorder the video sources (the main one goes
+// to the bottom)
+void apply (Shot&, int k);
+// The next layout after the last applied one
+int next (const Shot&);
+
+enum class Preset { empty, desktop, desktopCam, verticalDesktop, verticalDesktopCam };
+struct PresetInfo { Preset preset; const char* name; bool vertical; bool camera; };
+const std::vector<PresetInfo>& presets();
+const PresetInfo& info (Preset);
+
+// What the preset's sources capture (from the engine's lists); an empty id: none found (yet)
+struct PresetDevices
+{
+    std::string displayId, displayName;
+    int displayW = 1920, displayH = 1080;
+    std::string cameraId, cameraName;
+    int cameraW = 1920, cameraH = 1080;
+    std::string micDevice;              // the default audio input (empty: no mic)
+};
+// Adds the preset's sources to a shot (already at the preset's size) and arranges them
+void applyPreset (Project&, Shot&, Preset, const PresetDevices&);
+} // namespace wuvi::arrange

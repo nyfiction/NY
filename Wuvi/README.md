@@ -1,0 +1,48 @@
+# Wuvi
+
+Wuvi (by NY) records video and sound in **shots**. A shot is one picture: its size (landscape, vertical or any
+other), the pictures on it (your screen, an app, a single window, cameras, titles) and the sounds that go with it
+(microphones and audio interfaces, the Mac's sound, one app's sound). Every active shot records its own file at the
+same time, with one Record button: a landscape version and a vertical version of the same performance, say.
+
+macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
+
+## Using it
+
+- **Shots**: the list on the left. + New shot starts from a preset (Desktop, Desktop and Cam, and their vertical
+  versions) or empty. The round button on a shot makes it active (it records) or inactive (it doesn't).
+- **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
+  music app, say), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
+  the other layers; hold Command to place it freely), drag its corners to resize it. The small icon on a layer opens
+  its dialog: crop, quarter turns, Auto Arrange.
+- **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
+  in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
+  or column line up.
+- **Titles**: double-click a title to write in it: bold, italic and size per letter, one font, alignment, right to
+  left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
+- **Sound**: + Audio adds an input (a microphone, an interface's channel or pair), the Mac's sound or one app's
+  sound. Each sound is its own track in the file (Tracks: Separate), or all are mixed into one stereo track
+  (Tracks: Mix). The mixer sets each one's level, mute and solo.
+- **In step**: Wuvi lines the audio inputs up with each other before recording (they hear the same sound), and a
+  camera's Edit dialog can measure how late its picture is (Measure: clap a few times).
+- **Look**: at the right of the bottom bar. ON fixes each camera's brightness and colour, matches the cameras to
+  each other and applies a look (Natural, Orange & Teal, Blue Moon, Warm Film, Clean & Bright, Moody, Vintage,
+  Black & White). Screens, apps and titles keep their colours.
+- **Recording**: the format (MOV or MP4; H.264, HEVC or ProRes 422), the frame rate and the sound format are on the
+  top bar. Press Record; each active shot becomes a file in the recordings folder (~/Movies/Wuvi unless you choose
+  another). The Gallery tab shows all the shots side by side.
+- **Permissions**: macOS asks the first time Wuvi records the screen or the Mac's sound (Screen & System Audio
+  Recording), a camera, or a microphone. Allow them; System Settings > Privacy & Security changes them later. A
+  source's Edit dialog opens the right page if one is missing.
+
+## Building
+
+macOS (Apple Silicon), CMake 3.22 or later, Xcode's command-line tools:
+
+    Tools/build.sh                 # builds into ~/Library/Caches/NY Builds/Wuvi and runs the tests
+    Tools/install_local.sh         # copies the built app into /Applications
+    Tools/make_installer.sh <dir>  # the installer zip (.pkg, READ ME FIRST, Getting Started guide)
+
+Wuvi uses [makeasound](https://github.com/eyalamirmusic/makeasound) (Eyal Amir; fetched by the build) for sound
+devices and its window, and `../Libs/AudioInputsMS` from this repository. The platform parts (capture, encoding,
+drawing) are in `Source/Engine`; `Source/Core` is plain C++ (the project, layouts, colour, alignment).

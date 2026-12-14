@@ -1,0 +1,399 @@
+// Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
+//
+// Besides the app, a snapshot mode for checking the window without a screen or any permission:
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--look-picker]
+// builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
+// as a PNG and quits. Never into Google Drive.
+#include "Core/Geometry.h"
+#include "Core/ProjectFile.h"
+#include "Kit/FileDialogs.h"
+#include "Kit/Window.h"
+#include "UI/MainComponent.h"
+#include "Core/Arrange.h"
+#include "UI/MacWindow.h"
+#include "Engine/Capture.h"
+#include <chrono>
+#include <thread>
+#include <eacp/Core/App/App.h>
+#include <eacp/Core/App/AppEnvironment.h>
+#include "Core/Json.h"
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+
+namespace wuvi
+{
+namespace fs = std::filesystem;
+
+namespace
+{
+fs::path supportFolder()
+{
+    const char* home = std::getenv ("HOME");
+    return fs::path (home != nullptr ? home : "/tmp") / "Library" / "Application Support" / "Wuvi";
+}
+
+// What Wuvi reopens with (State.json next to the default project): the project file last open, the shot shown, shot
+// or gallery view, the window's place. Written on every change of these and when quitting.
+struct LastState
+{
+    fs::path project;
+    std::string shot, window;
+    bool gallery = false;
+};
+
+LastState readState()
+{
+    LastState s;
+    std::ifstream in (supportFolder() / "State.json");
+    if (! in) return s;
+    std::stringstream text;
+    text << in.rdbuf();
+    json::Value v;
+    std::string error;
+    if (! json::read (text.str(), v, error)) return s;
+    s.project = v["project"].str();
+    s.shot = v["shot"].str();
+    s.window = v["window"].str();
+    s.gallery = v["gallery"].flag();
+    return s;
+}
+
+void writeState (const LastState& s)
+{
+    std::error_code ec;
+    fs::create_directories (supportFolder(), ec);
+    const auto path = supportFolder() / "State.json", temp = supportFolder() / "State.json.saving";
+    {
+        std::ofstream out (temp);
+        if (! out) return;
+        out << json::write (json::Object { { "project", s.project.string() }, { "shot", s.shot },
+                                           { "gallery", s.gallery }, { "window", s.window } });
+    }
+    fs::rename (temp, path, ec);
+}
+
+// The snapshot's demo: three active shots and one inactive, made of test patterns and tones
+Project demoProject()
+{
+    Project p;
+    auto pattern = [&p] (const std::string& name, int w, int h)
+    {
+        VideoSource v;
+        v.id = p.newId ('v');
+        v.name = name;
+        v.kind = VideoKind::testPattern;
+        v.device = std::to_string (w) + "x" + std::to_string (h);
+        v.nativeW = w;
+        v.nativeH = h;
+        return v;
+    };
+    auto tone = [&p] (const std::string& name, int channels, const std::string& hz)
+    {
+        AudioSource a;
+        a.id = p.newId ('a');
+        a.name = name;
+        a.kind = AudioKind::testTone;
+        a.device = hz;
+        a.channels = channels;
+        return a;
+    };
+    {
+        auto& s = p.addShot ("Screen + cam", 1920, 1080);
+        auto d = pattern ("Display 1", 2560, 1440);
+        geometry::fit (d, s.width, s.height);
+        auto c = pattern ("Camera 1", 1280, 720);
+        geometry::place (c, s, false);
+        s.video = { d, c };
+        auto mic = tone ("Mic", 1, "440");
+        auto sys = tone ("System", 2, "660");
+        sys.gainDb = -6;
+        auto app = tone ("App", 2, "880");
+        app.gainDb = -9;
+        s.audio = { mic, sys, app };
+    }
+    {
+        auto& s = p.addShot ("Camera close-up", 1080, 1920);
+        auto c = pattern ("Camera 2", 1920, 1080);
+        geometry::setRotation (c, 90);
+        geometry::fit (c, s.width, s.height);
+        s.video = { c };
+        s.audio = { tone ("Mic", 1, "440") };
+    }
+    {
+        auto& s = p.addShot ("Slides only", 1920, 1080);
+        auto w = pattern ("Window: Slides", 1920, 1080);
+        geometry::fit (w, s.width, s.height);
+        s.video = { w };
+        s.audio = { tone ("Mic", 1, "440") };
+    }
+    {
+        auto& s = p.addShot ("Overhead desk", 3840, 2160);
+        s.active = false;
+        auto c = pattern ("Camera 3", 3840, 2160);
+        geometry::fit (c, s.width, s.height);
+        s.video = { c };
+    }
+    return p;
+}
+} // namespace
+
+struct WuviApp
+{
+    ui::Commands commands;
+    std::unique_ptr<MainComponent> main;
+    std::unique_ptr<ui::Window> window;
+    std::unique_ptr<VideoCapture> probe;   // (--probe-window)
+    std::vector<std::string> args;
+
+    WuviApp()
+    {
+        for (const auto& a : eacp::Apps::commandLineArgs()) args.push_back (a);
+        // Wuvi --probe-window <window id> <seconds> <out file>: a diagnosis (2026-12-13, a covered window's capture
+        // froze): captures that window and writes, every second, how many new pictures came
+        if (args.size() >= 5 && args[1] == "--probe-window")
+        {
+            probe = screen::makeVideo (VideoKind::window, args[2], 30, false);
+            const double seconds = std::atof (args[3].c_str());
+            const std::string out = args[4];
+            std::thread ([this, seconds, out]
+            {
+                std::ofstream f (out);
+                f << "problem: " << probe->problem() << std::endl;
+                double last = -1;
+                int n = 0;
+                const auto start = std::chrono::steady_clock::now();
+                int second = 0;
+                while (std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() < seconds)
+                {
+                    const auto fr = probe->latest();
+                    if (fr && fr.time != last) { last = fr.time; ++n; }
+                    const int now = (int) std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count();
+                    if (now != second) { f << second << " s: " << n << " new pictures" << std::endl; n = 0; second = now; }
+                    std::this_thread::sleep_for (std::chrono::milliseconds (5));
+                }
+                f.close();
+                ui::callAfter (0, [] { eacp::Apps::quit (0); });
+            }).detach();
+            return;
+        }
+        if (args.size() >= 3 && args[1] == "--snapshot")
+        {
+            runSnapshot();
+            return;
+        }
+        // the project last open (if it's still there), else the default one
+        const auto last = readState();
+        std::error_code ec;
+        const bool lastThere = ! last.project.empty() && fs::exists (last.project, ec);
+        main = std::make_unique<MainComponent> (commands, lastThere ? last.project : supportFolder() / "Project.wuvi", true);
+        if (! last.project.empty() && ! lastThere)
+            main->message ("The last project (" + last.project.filename().string() + ") isn't there any more: "
+                           "the default project was opened");
+        main->restoreView (last.shot, last.gallery);
+        commands.setTarget (main.get());
+        ui::WindowSpec spec;
+        spec.title = "Wuvi";
+        spec.width = 1440;
+        spec.height = 940;
+        spec.minWidth = 1100;
+        spec.minHeight = 700;
+        spec.resizable = true;
+        spec.primary = true;
+        spec.background = colours::window;
+        window = std::make_unique<ui::Window> (*main, spec);
+        window->centre();
+        if (! last.window.empty()) window->restoreState (last.window);
+        main->attachNativeView (window->native().getContentViewHandle());   // (the text editor goes in it)
+        letWindowsBelowKeepDrawing (window->native().getHandle());          // (what's under Wuvi keeps drawing)
+        window->setTitle (main->windowTitle());
+        main->onTitleChanged = [this] { window->setTitle (main->windowTitle()); installMenus(); };
+        main->onStateChanged = [this] { keepState(); };
+        window->onClose = [this] { keepState(); main->saveNow(); eacp::Apps::quit(); };
+        window->onUnhandledKey = [this] (const ui::Key& k) { return commands.keyPressed (k); };
+        installMenus();
+        window->setVisible (true);
+        ui::onOpenDocuments ([this] (std::vector<fs::path> files)
+        {
+            for (const auto& f : files)
+                if (f.extension() == ".wuvi") { main->openProject (f); break; }
+        });
+    }
+
+    ~WuviApp()
+    {
+        if (main != nullptr && window != nullptr) { keepState(); main->saveNow(); }
+        window.reset();
+        main.reset();
+    }
+
+    void keepState()
+    {
+        if (main == nullptr || window == nullptr) return;
+        writeState ({ main->projectFile(), main->shownShot(), window->stateString(), main->galleryShown() });
+    }
+
+    void installMenus()
+    {
+        std::vector<ui::Menu> bar;
+        ui::Menu file (commands, "File");
+        file.add (cmd::newProject); file.add (cmd::open); file.add (cmd::saveAs);
+        file.addSeparator();
+        file.add (cmd::newShot);
+        bar.push_back (std::move (file));
+        ui::Menu record (commands, "Record");
+        record.add (cmd::record); record.add (cmd::revealTakes);
+        bar.push_back (std::move (record));
+        ui::Menu view (commands, "View");
+        view.add (cmd::shotView); view.add (cmd::gallery);
+        bar.push_back (std::move (view));
+        ui::setMenuBar ("Wuvi", bar, *window);
+    }
+
+    std::string value (const std::string& key) const
+    {
+        for (size_t i = 0; i + 1 < args.size(); ++i) if (args[i] == key) return args[i + 1];
+        return {};
+    }
+    bool has (const std::string& key) const { return std::find (args.begin(), args.end(), key) != args.end(); }
+
+    void finish (int code)
+    {
+        eacp::Apps::setReturnValue (code);
+        eacp::Apps::quit (code);
+    }
+
+    void runSnapshot()
+    {
+        const fs::path png = args[2];
+        const auto s = png.string();
+        if (! png.is_absolute() || s.find ("/Library/CloudStorage/") != std::string::npos || s.find ("/My Drive/") != std::string::npos)
+        {
+            std::cerr << "snapshots need an absolute path outside Google Drive" << std::endl;
+            finish (2);
+            return;
+        }
+        std::error_code ec;
+        fs::create_directories (png.parent_path(), ec);
+        main = std::make_unique<MainComponent> (commands, fs::path(), false);
+        commands.setTarget (main.get());
+        float w = 1440, h = 940;
+        if (const auto size = value ("--size"); ! size.empty())
+        {
+            const auto x = size.find ('x');
+            w = std::stof (size.substr (0, x));
+            h = std::stof (size.substr (x + 1));
+        }
+        main->setSize (w, h);
+        {
+            // --portrait: the first shot vertical; --arrange N: its Auto Arrange layout N (from 1)
+            auto demo = demoProject();
+            auto& first = demo.shots.front();
+            if (has ("--portrait")) std::swap (first.width, first.height);
+            if (has ("--mix")) demo.settings.mixdown = true;
+            // --look <preset>: the first shot's camera look on; --look-picker: its presets open
+            if (const auto l = value ("--look"); ! l.empty()) { first.lookOn = true; first.look = l; }
+            if (has ("--text") || has ("--edit-text"))
+            {
+                // a title on the first shot, at its natural size, in the lower middle (Auto Arrange's place)
+                VideoSource t;
+                t.id = demo.newId ('v');
+                t.kind = VideoKind::text;
+                t.name = "Text 1";
+                t.richText = defaultTitleRtf();
+                t.font = defaultTitleFont();
+                if (has ("--text-bg")) t.textBackground = "#111111";
+                first.video.push_back (t);
+            }
+            if (has ("--screen-dialog"))
+            {
+                // the first layer as an app capture (not running here: its dialog shows the Desktop / App / Window menu)
+                first.video.front().kind = VideoKind::app;
+                first.video.front().device = "com.example.none";
+                first.video.front().deviceName = first.video.front().name = "Some App";
+            }
+            if (const auto n = value ("--arrange"); ! n.empty()) arrange::apply (first, std::atoi (n.c_str()) - 1);
+            else if (has ("--portrait")) arrange::apply (first, 0);
+            main->setProject (demo, {});
+            if (has ("--text") || has ("--edit-text"))
+                if (auto* shot = main->currentShot(); shot != nullptr && ! shot->video.empty() && shot->video.back().kind == VideoKind::text)
+                {
+                    auto& t = shot->video.back();
+                    const auto [w, h] = main->textSize (t);
+                    t.nativeW = w; t.nativeH = h;
+                    t.layer = { (shot->width - w) / 2.0, shot->height - 70.0 - h, (double) w, (double) h };
+                    main->changed (true);
+                }
+        }
+        if (has ("--gallery")) main->showGallery (true);
+        if (has ("--recording"))
+        {
+            // a real recording of the demo into a temporary folder (the REC look; the files are removed after)
+            main->project().settings.folder = (png.parent_path() / "snapshot-takes").string();
+            main->toggleRecord();
+        }
+        ui::callAfter (900, [this, png]
+        {
+            main->pumpPreviews();
+            auto* shot = main->currentShot();
+            if (has ("--layer") && shot != nullptr && shot->video.size() > 1) main->openLayerDialog (shot->video[1].id);
+            if (has ("--source-dialog") && shot != nullptr && ! shot->audio.empty()) main->editSource (shot->audio.front().id);
+            if (has ("--video-dialog") && shot != nullptr && shot->video.size() > 1) main->editSource (shot->video[1].id);
+            if (has ("--shot-dialog")) main->shotDialog ({});
+            if (has ("--edit-text") && shot != nullptr && ! shot->video.empty())
+            {
+                main->keepWritingOnResize = true;
+                main->editText (shot->video.back().id);
+                if (has ("--colour-picker")) main->showColourPicker (true);
+            }
+            if (has ("--screen-dialog") && shot != nullptr) main->editSource (shot->video.front().id);
+            if (has ("--look-picker")) main->openLookPicker();
+            // --system-dialog: the second audio source as the Mac's sound; --input-dialog: the first as the input with the most channels
+            if (has ("--system-dialog") && shot != nullptr && shot->audio.size() > 1)
+            {
+                shot->audio[1].kind = AudioKind::system;
+                shot->audio[1].name = "System audio";
+                main->editSource (shot->audio[1].id);
+            }
+            if (has ("--input-dialog") && shot != nullptr && ! shot->audio.empty())
+            {
+                auto& a = shot->audio[0];
+                a.kind = AudioKind::input;
+                // the input with the most channels (to show the channel menu)
+                size_t most = 0;
+                for (const auto& d : main->engine().audioInputs())
+                    if (d.channels.size() > most) { most = d.channels.size(); a.device = d.name; }
+                a.deviceName = a.device;
+                a.channels = 2;
+                a.firstChannel = 0;
+                main->editSource (a.id);
+            }
+            ui::callAfter (300, [this, png]
+            {
+                main->pumpPreviews();
+                main->resized();
+                const bool ok = ui::snapshot (*main, png, 2.0f);
+                std::cout << (ok ? "wrote " : "failed: ") << png.string() << std::endl;
+                if (main->recording())
+                {
+                    main->toggleRecord();
+                    ui::callAfter (1500, [this, ok, png]
+                    {
+                        std::error_code e;
+                        fs::remove_all (png.parent_path() / "snapshot-takes", e);
+                        finish (ok ? 0 : 1);
+                    });
+                    return;
+                }
+                finish (ok ? 0 : 1);
+            });
+        });
+    }
+};
+} // namespace wuvi
+
+int main (int argc, char* argv[])
+{
+    return eacp::Apps::run<wuvi::WuviApp> (argc, argv);
+}

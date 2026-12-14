@@ -1,0 +1,702 @@
+#include "MainComponent.h"
+#include "Core/FrameRates.h"
+#include "Core/Geometry.h"
+#include "Core/Naming.h"
+#include "Core/ProjectFile.h"
+#include "Kit/FileDialogs.h"
+#include <chrono>
+#include <cmath>
+
+namespace wuvi
+{
+namespace
+{
+constexpr float bottomH = 210, headerH = 48, gapY = 12;
+constexpr float recordW = 150, recordH = 42, timeW = 118, countW = 70;
+
+std::string clock (double s)
+{
+    const int t = (int) std::floor (s);
+    char b[32];
+    std::snprintf (b, sizeof b, "%02d:%02d:%02d", t / 3600, (t / 60) % 60, t % 60);
+    return b;
+}
+double now() { return ui::milliseconds() / 1000.0; }
+} // namespace
+
+MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile, bool save)
+    : commands (c), eng (Engine::create()), file (std::move (projectFile)), autosave (save),
+      top (*this), list (*this), shotView (*this), sources (*this), mixer (*this), galleryView (*this),
+      sourceDialog (*this), shotDialogView (*this)
+{
+    proj = projectfile::starter();
+    if (! file.empty() && std::filesystem::exists (file))
+    {
+        std::string error;
+        Project loaded;
+        if (projectfile::load (file, loaded, error)) proj = std::move (loaded);
+        else note = "The project couldn't be read (" + error + "): a new one was started";
+    }
+    if (! proj.shots.empty()) current = proj.shots.front().id;
+
+    record.onClick = [this] { toggleRecord(); };
+    record.setTooltip ("Records every active shot, each into its own file (Cmd-R)");
+    addAndMakeVisible (record);
+    time.setFont (ui::monoFont (20));
+    time.setText ("00:00:00");
+    time.setColour (colours::textSoft);
+    time.setJustification (ui::Align::right);
+    addAndMakeVisible (time);
+    count.setColour (colours::muted);
+    count.setFont (uiFont (13));
+    count.setJustification (ui::Align::right);
+    addAndMakeVisible (count);
+    addAndMakeVisible (top);
+    addAndMakeVisible (list);
+    for (auto* b : { &tabShot, &tabGallery })
+    {
+        b->setFont (uiFont (12, true));
+        addAndMakeVisible (*b);
+    }
+    tabShot.setConnectedEdges (ui::TextButton::right);
+    tabGallery.setConnectedEdges (ui::TextButton::left);
+    tabShot.onClick = [this] { showGallery (false); };
+    tabGallery.onClick = [this] { showGallery (true); };
+    tabShot.setTooltip ("One shot: its picture, sources and mixer (Cmd-1)");
+    tabGallery.setTooltip ("Every active shot at once (Cmd-2)");
+    addAndMakeVisible (shotView);
+    addAndMakeVisible (sources);
+    addAndMakeVisible (mixer);
+    addChildComponent (galleryView);
+    addAndMakeVisible (lookPanel);
+    addChildComponent (lookPicker);
+    lookPicker.setVisible (false);
+    lookPanel.onOpenPicker = [this]
+    {
+        if (lookPicker.isVisible()) { lookPicker.setVisible (false); return; }
+        const auto p = lookPanel.getBox();
+        lookPicker.setBounds (std::max (8.f, p.getRight() - LookPicker::width), p.y - LookPicker::height - 8,
+                              LookPicker::width, LookPicker::height);
+        lookPicker.show();
+    };
+    lookPicker.onChosen = [this] { lookPanel.refresh(); };
+    addChildComponent (sourceDialog);
+    addChildComponent (shotDialogView);
+    shotView.addChildComponent (textPanel);   // (over the picture, as the layer dialog is)
+    shotView.addChildComponent (colourPicker);
+    colourPicker.setVisible (false);
+    textPanel.onTextColourPicker = [this] { showColourPicker (false); };
+    textPanel.onBackgroundPicker = [this] { showColourPicker (true); };
+    textPanel.onDone = [this] { endTextEditing(); };
+    textEditor.onSelectionChange = [this] { textPanel.showSelection(); };
+    textEditor.onEscape = [this] { endTextEditing(); };
+    textEditor.onTextChange = [this] { textTyped(); };
+    // (the kit's addChildComponent doesn't hide: say so)
+    galleryView.setVisible (false);
+    sourceDialog.setVisible (false);
+    shotDialogView.setVisible (false);
+    textPanel.setVisible (false);
+    updateRates();
+    syncEngine();
+    refreshAll();
+    startTimerHz (30);
+}
+
+MainComponent::~MainComponent()
+{
+    stopTimer();
+    if (saveAt > 0) save();
+}
+
+// ------------------------------------------------------------------------------------------ the App
+Shot* MainComponent::currentShot()
+{
+    if (auto* s = proj.findShot (current)) return s;
+    if (proj.shots.empty()) return nullptr;
+    current = proj.shots.front().id;
+    return &proj.shots.front();
+}
+
+// ------------------------------------------------------------------------------------------ text elements
+std::pair<int, int> MainComponent::textSize (const VideoSource& v)
+{
+    return eng->textSize (v.richText.empty() ? defaultTitleRtf() : v.richText, v.font);
+}
+
+double MainComponent::shotScale()
+{
+    auto* s = currentShot();
+    return s != nullptr && s->width > 0 ? shotView.pictureBox().w / s->width : 1.0;
+}
+
+ui::Box MainComponent::shotToWindow (const Layer& l)
+{
+    const auto pic = shotView.pictureBox();
+    const double k = shotScale();
+    return { (float) (shotView.getX() + pic.x + l.x * k), (float) (shotView.getY() + pic.y + l.y * k),
+             (float) (l.w * k), (float) (l.h * k) };
+}
+
+void MainComponent::editText (const std::string& id)
+{
+    endTextEditing();
+    // the shot holding it, shown
+    for (auto& s : proj.shots)
+        if (s.findVideo (id) != nullptr && s.id != current) selectShot (s.id);
+    if (gallery) showGallery (false);
+    auto* shot = currentShot();
+    auto* v = shot != nullptr ? shot->findVideo (id) : nullptr;
+    if (v == nullptr || v->kind != VideoKind::text) return;
+    editingText = id;
+    lastSize = { getWidth(), getHeight() };   // (only a real change of size ends writing)
+    const auto box = shotToWindow (v->layer);
+    const double k = shotScale() * (v->nativeW > 0 ? v->layer.w / v->nativeW : 1.0);   // window points per text pixel
+    textEditor.begin (v->richText.empty() ? defaultTitleRtf() : v->richText, v->font.empty() ? defaultTitleFont() : v->font,
+                      box.x, box.y, box.w, box.h, k);
+    // the panel above the text (below it when there's no room), in the shot view
+    const float bx = box.x - shotView.getX(), by = box.y - shotView.getY();
+    float y = by - TextPanel::height - 10;
+    if (y < 6) y = by + box.h + 10;
+    const float x = std::clamp (bx, 6.f, std::max (6.f, shotView.getWidth() - TextPanel::width - 6));
+    textPanel.setBounds (x, std::clamp (y, 6.f, std::max (6.f, shotView.getHeight() - TextPanel::height - 6)), TextPanel::width, TextPanel::height);
+    textPanel.setFamily (v->font.empty() ? defaultTitleFont() : v->font);
+    textPanel.setBackground (parseColour (v->textBackground));
+    if (const auto bg = parseColour (v->textBackground)) textEditor.setBackdrop (true, bg->r, bg->g, bg->b, bg->a);
+    textPanel.showSelection();
+    textPanel.setVisible (true);
+    textPanel.toFront();
+    message ("Writing " + v->name + ": select letters to make them bold, italic or another size. Done: Escape.");
+}
+
+// The colour picker under the text panel: for the selected letters, or the text's background (None allowed)
+void MainComponent::showColourPicker (bool background)
+{
+    auto* shot = currentShot();
+    auto* v = shot != nullptr ? shot->findVideo (editingText) : nullptr;
+    if (v == nullptr) return;
+    const auto p = textPanel.getBox();
+    float y = p.getBottom() + 6;
+    if (y + ColourPicker::height > shotView.getHeight() - 6) y = p.y - ColourPicker::height - 6;
+    const auto anchor = background ? textPanel.backgroundBox() : textPanel.textColourBox();
+    const float x = std::clamp (p.x + anchor.x - 20, 6.f, std::max (6.f, shotView.getWidth() - ColourPicker::width - 6));
+    colourPicker.setBounds (x, std::max (6.f, y), ColourPicker::width, ColourPicker::height);
+    const std::string id = editingText;
+    if (background)
+    {
+        colourPicker.onChange = [this, id] (std::optional<Rgba> c)
+        {
+            for (auto& s : proj.shots)
+                if (auto* t = s.findVideo (id)) t->textBackground = c ? toHex (*c) : std::string();
+            textPanel.setBackground (c);
+            textEditor.setBackdrop (c.has_value(), c ? c->r : 0, c ? c->g : 0, c ? c->b : 0, c ? c->a : 1);
+            changed (false);
+        };
+        colourPicker.show (parseColour (v->textBackground), true);
+    }
+    else
+    {
+        colourPicker.onChange = [this] (std::optional<Rgba> c)
+        {
+            if (c) textEditor.setColour (c->r, c->g, c->b);
+            textPanel.showSelection();
+        };
+        const auto s = textEditor.selection();
+        colourPicker.show (Rgba { s.r, s.g, s.b, 1 }, false);
+    }
+    colourPicker.onClose = [this] { textEditor.focus(); };
+}
+
+void MainComponent::endTextEditing()
+{
+    if (editingText.empty()) return;
+    colourPicker.setVisible (false);
+    const auto id = editingText;
+    editingText.clear();
+    const auto rtf = textEditor.rtf();
+    const auto family = textEditor.family();
+    textEditor.end();
+    textPanel.setVisible (false);
+    for (auto& s : proj.shots)
+        if (auto* v = s.findVideo (id)) applyText (*v, rtf, family);
+    changed (true);
+}
+
+// The text as written into its source: its new natural size, the layer keeping its scale and its top-left corner
+// (so the editor over it stays put while it's typed)
+void MainComponent::applyText (VideoSource& v, const std::string& rtf, const std::string& family)
+{
+    if (! rtf.empty()) v.richText = rtf;
+    v.font = family.empty() ? defaultTitleFont() : family;
+    const auto [w, h] = textSize (v);
+    const bool turned = v.layer.rotation == 90 || v.layer.rotation == 270;
+    const double k = v.nativeW > 0 ? (turned ? v.layer.h : v.layer.w) / v.nativeW : 1.0;
+    v.nativeW = w;
+    v.nativeH = h;
+    v.layer.crop = {};
+    v.layer.w = (turned ? h : w) * k;
+    v.layer.h = (turned ? w : h) * k;
+}
+
+// While it's typed: the text's box (its frame, its background) follows it
+void MainComponent::textTyped()
+{
+    auto* shot = currentShot();
+    auto* v = shot != nullptr ? shot->findVideo (editingText) : nullptr;
+    if (v == nullptr) return;
+    applyText (*v, textEditor.rtf(), textEditor.family());
+    changed (false);
+}
+
+void MainComponent::selectShot (const std::string& id)
+{
+    if (id != current) { endTextEditing(); lookPicker.setVisible (false); }
+    if (proj.findShot (id) == nullptr) return;
+    current = id;
+    if (gallery) showGallery (false);
+    syncEngine();
+    refreshAll();
+    if (onStateChanged) onStateChanged();
+}
+
+void MainComponent::restoreView (const std::string& shotId, bool g)
+{
+    if (proj.findShot (shotId) != nullptr) current = shotId;
+    showGallery (g);
+}
+
+void MainComponent::showGallery (bool g)
+{
+    gallery = g;
+    shotView.setVisible (! g);
+    sources.setVisible (! g);
+    mixer.setVisible (! g);
+    galleryView.setVisible (g);
+    syncEngine();
+    refreshAll();
+    if (onStateChanged) onStateChanged();
+    resized();
+}
+
+void MainComponent::changed (bool structural)
+{
+    syncEngine();
+    if (structural)
+    {
+        updateRates();
+        refreshAll();
+    }
+    else
+    {
+        shotView.repaint();
+        mixer.repaint();
+    }
+    saveAt = now() + (structural ? 0.0 : 0.5);
+    if (onTitleChanged) onTitleChanged();
+}
+
+void MainComponent::editSource (const std::string& id)
+{
+    sourceDialog.setBounds (getLocalBox());
+    sourceDialog.open (id);
+}
+
+void MainComponent::shotDialog (const std::string& id)
+{
+    shotDialogView.setBounds (getLocalBox());
+    shotDialogView.open (id);
+}
+
+void MainComponent::message (const std::string& m)
+{
+    note = m;
+    noteUntil = now() + 8;
+    repaint();
+}
+
+const eacp::Graphics::Image& MainComponent::preview (const std::string& id)
+{
+    static const eacp::Graphics::Image none;
+    const auto it = previews.find (id);
+    return it != previews.end() ? it->second : none;
+}
+
+// ------------------------------------------------------------------------------------------ keeping in step
+std::set<std::string> MainComponent::shownShots() const
+{
+    std::set<std::string> s;
+    for (const auto& shot : proj.shots) if (shot.active) s.insert (shot.id);   // (the list's thumbnails)
+    if (! gallery && ! current.empty()) s.insert (current);
+    return s;
+}
+
+void MainComponent::syncEngine()
+{
+    eng->sync (proj, shownShots());
+    eng->setMonitorShot (current);
+    updatePreviewSizes();
+}
+
+void MainComponent::updatePreviewSizes()
+{
+    for (const auto& s : proj.shots)
+    {
+        int side = 160;   // the list's thumbnails
+        if (! gallery && s.id == current)
+        {
+            const auto b = shotView.pictureBox();
+            side = (int) std::max (b.w, b.h) * 2;
+        }
+        else if (gallery && s.active) side = galleryView.pictureSide();
+        eng->setPreviewSize (s.id, std::clamp (side, 160, 2400));
+    }
+}
+
+void MainComponent::updateRates()
+{
+    // the rates every camera in the active shots supports
+    std::vector<std::vector<double>> cams;
+    for (const auto& s : proj.shots)
+    {
+        if (! s.active) continue;
+        for (const auto& v : s.video)
+        {
+            if (v.kind != VideoKind::camera) continue;
+            auto it = cameraRates.find (v.device);
+            if (it == cameraRates.end()) it = cameraRates.emplace (v.device, eng->cameraRates (v.device)).first;
+            cams.push_back (it->second);
+        }
+    }
+    const auto offered = rates::common (cams);
+    const int fps = rates::choose (proj.settings.fps, offered);
+    if (fps != proj.settings.fps && ! recording())
+    {
+        proj.settings.fps = fps;
+        message ("The frame rate is now " + std::to_string (fps) + " fps: every camera in the active shots supports it");
+    }
+    top.setRates (offered);
+}
+
+void MainComponent::refreshAll()
+{
+    top.refresh();
+    const int n = proj.activeCount();
+    count.setText (std::to_string (n) + (n == 1 ? " shot" : " shots"));
+    record.recording = recording();
+    record.repaint();
+    time.setColour (recording() ? colours::danger : colours::textSoft);
+    if (! recording()) time.setText ("00:00:00");
+    list.refresh();
+    shotView.refresh();
+    sources.refresh();
+    mixer.refresh();
+    lookPanel.refresh();
+    galleryView.repaint();
+    tabShot.setToggleState (! gallery);
+    tabGallery.setToggleState (gallery);
+    repaint();
+}
+
+void MainComponent::checkFrameSizes()
+{
+    // a source's real picture size (once it runs) sets its layer's aspect
+    bool any = false;
+    for (auto& s : proj.shots)
+        for (auto& v : s.video)
+            if (const auto size = eng->frameSize (v); v.kind != VideoKind::text && size && (size->first != v.nativeW || size->second != v.nativeH))
+            {
+                geometry::setNativeSize (v, size->first, size->second);
+                any = true;
+            }
+    if (any) changed (false);
+}
+
+void MainComponent::pumpPreviews()
+{
+    for (const auto& id : shownShots())
+    {
+        auto& seq = sequences[id];
+        eacp::Graphics::Image img;
+        if (eng->takePreview (id, img, seq)) previews[id] = img;
+    }
+}
+
+void MainComponent::timerCallback()
+{
+    ++ticks;
+    bool currentNew = false, anyNew = false;
+    for (const auto& id : shownShots())
+    {
+        auto& seq = sequences[id];
+        eacp::Graphics::Image img;
+        if (eng->takePreview (id, img, seq))
+        {
+            previews[id] = img;
+            anyNew = true;
+            if (id == current) currentNew = true;
+        }
+    }
+    if (currentNew && ! gallery) shotView.newPreview();
+    if (anyNew && gallery) galleryView.repaint();
+    if (anyNew && ticks % 6 == 0) list.repaint();
+    if (! gallery) mixer.meters();
+    if (recording()) time.setText (clock (eng->recordedSeconds()));
+    if (ticks % 15 == 0)
+    {
+        checkFrameSizes();
+        if (! gallery) sources.repaint();   // (problems come and go)
+    }
+    // the inputs' delays the engine learned while not recording: kept in the project (alignMs), so a Record with
+    // nothing to hear just before it still lines them up, and a camera's picture follows its microphone
+    if (ticks % 30 == 0 && ! recording())
+    {
+        const auto learned = eng->learnedAlignment();
+        bool any = false;
+        std::string told;
+        for (auto& s : proj.shots)
+            for (auto& a : s.audio)
+                if (auto it = learned.find (a.id); it != learned.end() && std::abs (it->second - a.alignMs) > 1.0)
+                {
+                    if (std::abs (it->second - a.alignMs) > 5.0 && it->second >= 0.5)
+                        told += (told.empty() ? "" : ", ") + a.name + " " + std::to_string ((int) std::lround (it->second)) + " ms";
+                    a.alignMs = it->second;
+                    any = true;
+                }
+        if (any) changed (false);
+        if (! told.empty()) message ("Lined up the inputs (from what they heard in common): " + told + " later than the earliest");
+    }
+    if (noteUntil > 0 && now() > noteUntil) { noteUntil = 0; note.clear(); repaint(); }
+    if (saveAt > 0 && now() > saveAt) save();
+}
+
+void MainComponent::save()
+{
+    saveAt = 0;
+    if (! autosave || file.empty()) return;
+    std::string error;
+    if (! projectfile::save (proj, file, error)) message ("The project couldn't be saved: " + error);
+}
+
+// ------------------------------------------------------------------------------------------ recording
+void MainComponent::toggleRecord()
+{
+    if (recording())
+    {
+        eng->stopRecording ([this] (RecordResult r)
+        {
+            refreshAll();
+            if (! r.error.empty()) message ("Recording stopped with a problem: " + r.error);
+            else
+            {
+                std::string text = "Saved " + std::to_string (r.files.size()) + (r.files.size() == 1 ? " file" : " files")
+                                 + " in " + lastTake.filename().string();
+                if (r.droppedFrames > 0) text += " (" + std::to_string (r.droppedFrames) + " frames dropped: the encoder was busy)";
+                message (text + ". Cmd-Shift-R shows it in Finder." + (r.syncNote.empty() ? std::string() : " " + r.syncNote));
+            }
+        });
+        refreshAll();
+        return;
+    }
+    if (proj.activeCount() == 0) { message ("No shot is active: turn one on in the list"); return; }
+    const auto base = proj.settings.folder.empty() ? naming::defaultFolder() : std::filesystem::path (proj.settings.folder);
+    lastTake = naming::takeFolder (base, std::chrono::system_clock::now());
+    std::string error;
+    if (! eng->startRecording (lastTake, error)) { message ("Can't record: " + error); return; }
+    note.clear();
+    // the delays measured between each shot's audio inputs (and taken out)
+    const auto measured = eng->alignment();
+    std::string lined;
+    for (auto& s : proj.shots)
+    {
+        if (! s.active) continue;
+        for (auto& a : s.audio)
+        {
+            const auto it = measured.find (a.id);
+            if (it != measured.end()) a.alignMs = it->second;   // (not measured this time: the last measure stays)
+            if (it != measured.end() && it->second >= 0.5)
+            {
+                char b[96];
+                std::snprintf (b, sizeof b, "%s %.1f ms", a.name.c_str(), it->second);
+                lined += (lined.empty() ? "" : ", ") + std::string (b);
+            }
+        }
+    }
+    if (! lined.empty()) message ("Lined up the audio inputs: " + lined + " earlier");
+    refreshAll();
+}
+
+// ------------------------------------------------------------------------------------------ the project
+void MainComponent::setProject (Project p, std::filesystem::path f)
+{
+    if (recording()) return;
+    if (saveAt > 0) save();
+    proj = std::move (p);
+    file = std::move (f);
+    current = proj.shots.empty() ? std::string() : proj.shots.front().id;
+    previews.clear();
+    sequences.clear();
+    updateRates();
+    syncEngine();
+    refreshAll();
+    if (onTitleChanged) onTitleChanged();
+    if (onStateChanged) onStateChanged();
+}
+
+bool MainComponent::openProject (const std::filesystem::path& f)
+{
+    Project p;
+    std::string error;
+    if (! projectfile::load (f, p, error)) { message ("Can't open " + f.filename().string() + ": " + error); return false; }
+    setProject (std::move (p), f);
+    return true;
+}
+
+std::string MainComponent::windowTitle() const
+{
+    return "Wuvi \xE2\x80\x94 " + (file.empty() ? std::string ("Untitled") : file.stem().string());
+}
+
+// ------------------------------------------------------------------------------------------ commands
+std::vector<int> MainComponent::allCommands()
+{
+    return { cmd::record, cmd::newShot, cmd::newProject, cmd::open, cmd::saveAs, cmd::shotView, cmd::gallery, cmd::revealTakes };
+}
+
+void MainComponent::commandInfo (int id, ui::CommandInfo& i)
+{
+    const bool rec = recording();
+    switch (id)
+    {
+        case cmd::record: i.set (rec ? "Stop Recording" : "Record", "Record"); i.addKey ('r', true); break;
+        case cmd::newShot: i.set ("New Shot\xE2\x80\xA6", "File", ! rec); i.addKey ('n', true, true); break;
+        case cmd::newProject: i.set ("New Project", "File", ! rec); i.addKey ('n', true); break;
+        case cmd::open: i.set ("Open Project\xE2\x80\xA6", "File", ! rec); i.addKey ('o', true); break;
+        case cmd::saveAs: i.set ("Save Project As\xE2\x80\xA6", "File"); i.addKey ('s', true, true); break;
+        case cmd::shotView: i.set ("Shot", "View"); i.addKey ('1', true); i.ticked = ! gallery; break;
+        case cmd::gallery: i.set ("Gallery", "View"); i.addKey ('2', true); i.ticked = gallery; break;
+        case cmd::revealTakes: i.set ("Show the Last Recording in Finder", "Record", ! lastTake.empty()); i.addKey ('r', true, true); break;
+        default: break;
+    }
+}
+
+bool MainComponent::perform (int id)
+{
+    switch (id)
+    {
+        case cmd::record: toggleRecord(); return true;
+        case cmd::newShot: shotDialog ({}); return true;
+        case cmd::newProject:
+        {
+            const auto dir = file.empty() ? naming::defaultFolder() : file.parent_path();
+            ui::SaveSpec spec { "New project", dir, "Untitled.wuvi", { "wuvi" } };
+            ui::chooseToSave (spec, [this] (std::vector<std::filesystem::path> p)
+            {
+                if (p.empty()) return;
+                setProject (projectfile::starter(), p.front());
+                save();
+            });
+            return true;
+        }
+        case cmd::open:
+        {
+            ui::OpenSpec spec;
+            spec.title = "Open a Wuvi project";
+            spec.extensions = { "wuvi" };
+            ui::chooseToOpen (spec, [this] (std::vector<std::filesystem::path> p) { if (! p.empty()) openProject (p.front()); });
+            return true;
+        }
+        case cmd::saveAs:
+        {
+            ui::SaveSpec spec { "Save the project as", file.empty() ? naming::defaultFolder() : file.parent_path(),
+                                file.empty() ? "Untitled.wuvi" : file.filename().string(), { "wuvi" } };
+            ui::chooseToSave (spec, [this] (std::vector<std::filesystem::path> p)
+            {
+                if (p.empty()) return;
+                file = p.front();
+                save();
+                if (onTitleChanged) onTitleChanged();
+                if (onStateChanged) onStateChanged();
+            });
+            return true;
+        }
+        case cmd::shotView: showGallery (false); return true;
+        case cmd::gallery: showGallery (true); return true;
+        case cmd::revealTakes:
+            if (! lastTake.empty()) std::system (("open \"" + lastTake.string() + "\"").c_str());
+            return true;
+        default: return false;
+    }
+}
+
+bool MainComponent::keyPressed (const ui::Key& k) { return commands.keyPressed (k); }
+
+// ------------------------------------------------------------------------------------------ drawing and layout
+ui::Box MainComponent::mainArea() const
+{
+    return { ShotList::width + 24, TopBar::height + 16, getWidth() - ShotList::width - 48, getHeight() - TopBar::height - 32 };
+}
+
+void MainComponent::paint (ui::Painter& g)
+{
+    g.fillAll (colours::window);
+    const auto a = mainArea();
+    auto* shot = const_cast<MainComponent*> (this)->currentShot();
+    const float x = tabGallery.getRight() + 16;
+    if (! gallery && shot != nullptr)
+    {
+        g.setColour (colours::text);
+        g.setFont (uiFont (17, true));
+        g.drawText (shot->name, { x, a.y, 360, headerH });
+        const float nw = std::min (360.f, g.textWidth (shot->name));
+        g.setColour (colours::muted);
+        g.setFont (uiFont (13));
+        std::string info = sizeText (shot->width, shot->height);
+        if (! shot->active) info += "  \xC2\xB7  inactive (won't record)";
+        g.drawText (info, { x + nw + 12, a.y + 1, 320, headerH });
+    }
+    else if (gallery)
+    {
+        g.setColour (colours::muted);
+        g.setFont (uiFont (13));
+        g.drawText ("Every active shot. Each records into its own file.", { x, a.y, 420, headerH });
+    }
+    if (! note.empty())
+    {
+        g.setColour (colours::amber);
+        g.setFont (uiFont (12.5f));
+        // (ends before the shot count and the Record button)
+        const float right = count.getX() - 16;
+        g.drawText (note, { std::max (x + 300, right - 560), a.y, std::max (0.f, std::min (560.f, right - x - 300)), headerH }, ui::Align::right);
+    }
+}
+
+void MainComponent::resized()
+{
+    // (the picture moves with the window's size: the in-place editor would be left behind)
+    if ((getWidth() != lastSize.first || getHeight() != lastSize.second) && ! keepWritingOnResize) endTextEditing();
+    lastSize = { getWidth(), getHeight() };
+    top.setBounds (0, 0, getWidth(), TopBar::height);
+    list.setBounds (0, TopBar::height, ShotList::width, getHeight() - TopBar::height);
+    const auto a = mainArea();
+    tabShot.setBounds (a.x, a.y + 10, 70, 28);
+    tabGallery.setBounds (a.x + 70, a.y + 10, 76, 28);
+    // the right end of the shot row: "3 shots", the time, Record
+    float rx = a.getRight();
+    record.setBounds (rx - recordW, a.y + (headerH - recordH) / 2, recordW, recordH);
+    rx -= recordW + 14;
+    time.setBounds (rx - timeW, a.y + (headerH - 28) / 2, timeW, 28);
+    rx -= timeW + 10;
+    count.setBounds (rx - countW, a.y + (headerH - 20) / 2, countW, 20);
+    const float bodyY = a.y + headerH + gapY;
+    const float viewH = a.getBottom() - bodyY - gapY - bottomH;
+    shotView.setBounds (a.x, bodyY, a.w, viewH);
+    sources.setBounds (a.x, a.getBottom() - bottomH, SourcesPanel::width, bottomH);
+    // the bottom bar: sources, the mixer, and the shot's camera look at the right
+    mixer.setBounds (a.x + SourcesPanel::width + gapY, a.getBottom() - bottomH,
+                     a.w - SourcesPanel::width - gapY - LookPanel::width - gapY, bottomH);
+    lookPanel.setBounds (a.getRight() - LookPanel::width, a.getBottom() - bottomH, LookPanel::width, bottomH);
+    galleryView.setBounds (a.x, bodyY, a.w, a.getBottom() - bodyY);
+    sourceDialog.setBounds (getLocalBox());
+    shotDialogView.setBounds (getLocalBox());
+    updatePreviewSizes();
+}
+} // namespace wuvi

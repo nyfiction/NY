@@ -12,6 +12,7 @@
 !/Mug Synth/
 !/Jung/
 !/Ox/
+!/Wuvi/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
 !/Libs/

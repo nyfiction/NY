@@ -97,7 +97,8 @@ std::array<QuickValue, quickValueCount> quickValues (const QuickFaders& f)
         { "Compressor/Auto release", timing.autoRelease },
         { "Compressor/Detector", t.detector },    // 0 Peak, 1 RMS
         { "Compressor/Character", t.character },  // 0 Clean, 1 Smooth
-        { "Compressor/Sidechain high-pass", t.scHpf },
+        { "Compressor/Sidechain high-pass", f.key == QuickKey::automatic ? t.scHpf
+                                                : quickKeyHz[(size_t) std::clamp ((int) f.key, 1, 3)] },   // COMP KEY
         { "Compressor/Sidechain", 0.0f },         // Internal
         { "Compressor/Stereo link", 100.0f },
         { "Compressor/Makeup", 0.0f },

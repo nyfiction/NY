@@ -5,9 +5,9 @@
   (<build>/test-output/panel-lite.png, panel-lite-presets.png) next to it as images/main.png, presets.png, and replaces
   @VERSION@ with the version from CMakeLists.txt.
   The window's frame is 424 x 850 (0.12.0). Callouts are % of that frame, on each part's bottom edge: preset bar
-  (in the left cheek: x 19, y 59), the LEVEL switch (on its right end, in the cheek: x 405, y 24), modes (in the right cheek: x 405, y 105), meters (y 340, in the gaps:
+  (in the left cheek: x 19, y 59), the LEVEL switch (on its right end, in the cheek: x 405, y 24), modes (in the right cheek: x 405, y 105), meters (y 310, in the gaps:
   x 93 between the level and reduction meters, REDUCTION x 197 on the separator), the faders (on the module's right edge: x
-  392, y 296), SPEED and LIMITER (right of their pills: x 341, y 461 / 491), TONE (its graph's right corner: x 392,
+  392, y 266), SPEED, LIMITER and COMP KEY (right of their pills: x 341, y 431 / 461 / 491; 0.12.1), TONE (its graph's right corner: x 392,
   y 652), DRIVE (x 153, y 684), GATE / COMP / OUTPUT (y 840: x 88, 163 (clear of COMP's value), 334). The browser in
   panel-lite-presets.png: x 32, y 74, w 364, h 766.
   Rules (as Ox's and Mug Synth's guides): a Quick start first; presets only as categories (no preset names) so a new
@@ -96,16 +96,17 @@ meters and displays show what it is doing as the music plays.</p>
       <div class="callout" style="left: 4.5%; top: 6.9%">1</div>
       <div class="callout" style="left: 95.5%; top: 2.8%">2</div>
       <div class="callout" style="left: 95.5%; top: 12.4%">3</div>
-      <div class="callout" style="left: 22%; top: 40%">4</div>
-      <div class="callout" style="left: 46.5%; top: 40%">5</div>
-      <div class="callout" style="left: 92.5%; top: 34.8%">6</div>
-      <div class="callout" style="left: 80.5%; top: 54.2%">7</div>
-      <div class="callout" style="left: 80.5%; top: 57.8%">8</div>
-      <div class="callout" style="left: 92.5%; top: 76.7%">9</div>
-      <div class="callout" style="left: 36%; top: 80.5%">10</div>
-      <div class="callout" style="left: 20.8%; top: 98.8%">11</div>
-      <div class="callout" style="left: 38.5%; top: 98.8%">12</div>
-      <div class="callout" style="left: 78.8%; top: 98.8%">13</div>
+      <div class="callout" style="left: 22%; top: 36.5%">4</div>
+      <div class="callout" style="left: 46.5%; top: 36.5%">5</div>
+      <div class="callout" style="left: 92.5%; top: 31.3%">6</div>
+      <div class="callout" style="left: 80.5%; top: 50.7%">7</div>
+      <div class="callout" style="left: 80.5%; top: 54.2%">8</div>
+      <div class="callout" style="left: 80.5%; top: 57.8%">9</div>
+      <div class="callout" style="left: 92.5%; top: 76.7%">10</div>
+      <div class="callout" style="left: 36%; top: 80.5%">11</div>
+      <div class="callout" style="left: 20.8%; top: 98.8%">12</div>
+      <div class="callout" style="left: 38.5%; top: 98.8%">13</div>
+      <div class="callout" style="left: 78.8%; top: 98.8%">14</div>
     </div>
     <figcaption>OxLite with sound going through it.</figcaption>
   </div>
@@ -120,6 +121,7 @@ meters and displays show what it is doing as the music plays.</p>
       <li><span class="ctl">GATE</span>, <span class="ctl">COMP</span>, <span class="ctl">GAIN</span>: the three faders.</li>
       <li><span class="ctl">SPEED</span>: how quickly COMP grabs.</li>
       <li><span class="ctl">LIMITER</span>: the limiter&rsquo;s mode, and the delay (latency) it adds now.</li>
+      <li><span class="ctl">COMP KEY</span>: which part of the sound COMP listens to.</li>
       <li><span class="ctl">TONE</span>: the sound coming in (shaded) and going out (line), with the tone curve and its
         points.</li>
       <li><span class="ctl">DRIVE</span>: analog-style colour, how much and which kind.</li>
@@ -162,6 +164,10 @@ meters and displays show what it is doing as the music plays.</p>
     while recording or playing live through OxLite). <b>FAST</b> looks 0.4 ms ahead for cleaner peaks.
     <b>BRICKWALL</b> holds the true peak exactly under &minus;1 dB (best on a mix bus); it delays the sound a few
     milliseconds. The number on the right is the delay now; your music app makes up for it on playback.</li>
+  <li><span class="ctl">COMP KEY</span>: which part of the sound COMP listens to when it decides how much to turn
+    down. <b>AUTO</b> is the source&rsquo;s own choice. <b>125 Hz</b>, <b>250 Hz</b> and <b>500 Hz</b> make it ignore
+    everything below that: on drums, at 250 or 500 the kick no longer pumps the kit, and COMP rounds off the snare and
+    the cymbals instead; on a mix, the bass no longer pushes everything down. The sound itself keeps all its lows.</li>
 </ul>
 
 <h3>TONE and DRIVE</h3>

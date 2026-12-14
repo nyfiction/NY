@@ -1,8 +1,12 @@
 #!/bin/bash
 # Builds Ox (Release) into the build folder outside Google Drive (see Tools/paths.sh), then runs the offline tests.
 #
-#   Tools/build.sh            build and test
-#   Tools/build.sh --no-test  build only
+#   Tools/build.sh            build, test, then make the installer in DEV/INSTALLERS
+#   Tools/build.sh --no-test  build only (no tests, no installer)
+#
+# The owner's rule (2026-12-14): after every build DEV/INSTALLERS holds the installer of what was just built
+# (Tools/make_installer.sh, which also trashes the earlier Ox zip). Only after the tests pass; not on CI, whose
+# workflow makes its own.
 #
 # Starts the build folder fresh when makeasound or the project location changed, or it grew over 1 GB.
 
@@ -34,4 +38,7 @@ echo "Built: $LITE_COMPONENT"
 
 if [[ "${1:-}" != "--no-test" ]]; then
     "$TESTS"
+    if [[ -z "${CI:-}" ]]; then
+        "$(dirname "$0")/make_installer.sh"
+    fi
 fi

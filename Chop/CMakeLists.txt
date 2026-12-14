@@ -12,7 +12,7 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.20.0 LANGUAGES C CXX)
+project(Chop VERSION 2.20.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
 endif()
@@ -198,6 +198,12 @@ set(CHOP_GUI_SOURCES
     Source/Gui/WriteSheet.cpp
     Source/Gui/RecordPanel.cpp
     Source/Gui/MainView.cpp)
+# 2.20.1: the keys the window doesn't use go on to the music app (Source/Shell/HostKeys.h)
+if(APPLE)
+    set(CHOP_HOST_KEYS Source/Shell/HostKeys-macOS.mm)
+else()
+    set(CHOP_HOST_KEYS Source/Shell/HostKeys-Other.cpp)
+endif()
 set(CHOP_STANDALONE_ARGS)
 if(APPLE)
     set(CHOP_STANDALONE_ARGS STANDALONE_SOURCES Source/Shell/App.mm)   # the Mac app's own main, menus, snapshot modes
@@ -209,7 +215,7 @@ makeasound_add_plugin(Chop
     COMPANY NY
     VERSION ${PROJECT_VERSION}
     NO_INSTALL
-    SOURCES Source/Shell/ChopPlugin.cpp ${CHOP_GUI_SOURCES} ${SC_CORE_SOURCES}
+    SOURCES Source/Shell/ChopPlugin.cpp ${CHOP_HOST_KEYS} ${CHOP_GUI_SOURCES} ${SC_CORE_SOURCES}
     ${CHOP_STANDALONE_ARGS})
 target_compile_definitions(Chop PRIVATE CHOP_VERSION="${PROJECT_VERSION}" CHOP_PLUGIN_NAME="Chop" CHOP_PLUGIN_CODE="Scut")
 target_include_directories(Chop PRIVATE "${PERKEY_DIR}/include")

@@ -62,6 +62,8 @@ public:
     void filesDropped (const eacp::Vector<std::string>& files, eacp::UI::Point) override;
     bool showCard (const eacp::Apps::AlertOptions&, std::function<void (int)> done);   // 2.1.0: a question as this window's card
     bool modalOpen() const;
+    // 2.20.1: inside a music app the space bar is the host's (play / stop), not the note preview's
+    void setSpaceToHost (bool host) { spaceToHost = host; }
     void mouseDown (const MouseEvent&) override;   // (2.0.1: on NY | CHOP = About)
 
     // for the snapshot mode and checks
@@ -188,6 +190,7 @@ private:
     // 2.14.0: notes from the computer's keys (TypingKeys.h): each held key's note, the octave (Z / X) and velocity (C / V)
     std::map<uint16_t, int> typed, typedMisses;
     int typingOctave = 0, velocityStep = 5;
+    bool spaceToHost = false;
     bool keyStateKnown = true;   // eacp tells whether a key is still held (else only key-ups release)
     int typingBase() const;      // what A plays
     int typingVelocity() const;

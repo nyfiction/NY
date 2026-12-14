@@ -1417,12 +1417,12 @@ bool MainView::keyDown (const KeyEvent& key)
         }
     }
     if (keymap != nullptr)
-        return true;   // (the map open: only Escape / Return and the note keys)
+        return ! (spaceToHost && key.keyCode == K::Space);   // (the map open: only Escape / Return and the note keys)
     if (command || selected < 0)
     {
         return false;
     }
-    if (key.keyCode == K::Space)
+    if (key.keyCode == K::Space && ! spaceToHost)
     {
         if (player.engine().isPlaying())
             player.engine().stop();

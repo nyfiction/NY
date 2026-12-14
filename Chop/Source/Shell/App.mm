@@ -15,6 +15,7 @@
 //   --progress-snapshot <recording> <png> <ms>
 //   --preset-menu-check
 //   --preset-switch-check   (2.13.1: after another preset, a key plays only the new one)
+//   --host-keys-check       (2.20.1: in a music app Space and unused keys go on to the host; the app keeps Space)
 //   --icon <png>
 // A relative <png> goes into the build folder; one inside Google Drive is refused (the owner's rule).
 
@@ -341,6 +342,8 @@ public:
             presetMenuCheck();
         else if (mode == "--preset-switch-check")
             presetSwitchCheck();
+        else if (mode == "--host-keys-check")
+            hostKeysCheck();
         else if (mode == "--progress-snapshot" && arguments.size() >= 4)
             progressSnapshot();
         else
@@ -753,6 +756,75 @@ private:
     }
     std::string pendingName;
 
+    // 2.20.1 (the owner: a plug-in's window must not keep the keys the host uses, above all the space bar): the same
+    // preset opened in the plug-in's window inside a host and in the app's window, a note selected, then keys sent
+    // through each window's own dispatch. Kept = the window used it; passed on = it went (or would go) to the host.
+    void hostKeysCheck()
+    {
+        hosted = std::make_unique<sc::ChopPlugin>();   // no AppSide: as inside a music app
+        hosted->prepare ({ 48000.0, 512, MS::BusLayout::instrument() });
+        hostedEditor = hosted->createEditor();
+        auto& hostView = static_cast<sc::gui::WindowHost&> (hostedEditor->view());
+        hostView.setBounds ({ 0, 0, 1280, 800 });
+        hostView.resized();
+        auto& appView = windowHost();
+        hostView.main().choosePresetForTest (1);
+        appView.main().choosePresetForTest (1);
+        switchTimer = std::make_unique<eacp::Threads::Timer> ([this, &hostView, &appView]
+        {
+            hostView.main().timerTickForTest();
+            appView.main().timerTickForTest();
+            render (512, {});   // (both engines run, as in a host: the takes are handed over while they play)
+            float left[512] {}, right[512] {};
+            float* out[2] { left, right };
+            hosted->engine().process (out, 2, 512, nullptr, 0);
+            const bool ready = hosted->engine().takesReady() && plugin().engine().takesReady()
+                            && ! hostView.main().busyForTest() && ! appView.main().busyForTest();
+            if (switchAt >= 100000)
+                return;
+            if (++switchAt > 600)
+            {
+                std::cout << "WRONG the preset never became ready" << std::endl;
+                finish (1);
+                return;
+            }
+            if (! ready || switchAt < 20 || switchAt >= 100000)
+                return;
+            switchAt = 100000;   // (once: the timer keeps its lambda alive, so it isn't reset from inside it)
+            hostView.main().selectNote (0);
+            appView.main().selectNote (0);
+            namespace K = eacp::Graphics::KeyCode;
+            auto keep = [] (eacp::Graphics::View& v, uint16_t code, const char* text, bool down)
+            {
+                eacp::Graphics::KeyEvent k;
+                k.keyCode = code;
+                k.characters = k.charactersIgnoringModifiers = text;
+                k.type = down ? eacp::Graphics::KeyEventType::Down : eacp::Graphics::KeyEventType::Up;
+                return v.dispatchKeyEvent (k);
+            };
+            int failures = 0;
+            auto expect = [&failures] (const char* what, bool kept, bool want)
+            {
+                std::cout << (kept == want ? "ok    " : "WRONG ") << what << ": " << (kept ? "kept" : "passed on") << std::endl;
+                failures += kept == want ? 0 : 1;
+            };
+            expect ("in a host, Space down", keep (hostView, K::Space, " ", true), false);
+            expect ("in a host, Space up", keep (hostView, K::Space, " ", false), false);
+            expect ("in a host, B (unused) down", keep (hostView, K::B, "b", true), false);
+            expect ("in a host, A (plays a note) down", keep (hostView, K::A, "a", true), true);
+            expect ("in a host, A up", keep (hostView, K::A, "a", false), true);
+            expect ("in a host, Down arrow (next note)", keep (hostView, K::DownArrow, "", true), true);
+            expect ("in the app, Space down (the preview)", keep (appView, K::Space, " ", true), true);
+            keep (appView, K::Space, " ", true);   // (stops the preview again)
+            std::cout << (failures == 0 ? "all ok" : std::to_string (failures) + " wrong") << std::endl;
+            hostedEditor = {};   // (the hosted window and plug-in closed before the app quits)
+            hosted.reset();
+            finish (failures == 0 ? 0 : 1);
+        }, 50);
+    }
+    std::unique_ptr<sc::ChopPlugin> hosted;
+    MS::OwningPointer<MS::Editor> hostedEditor;
+
     void presetMenuCheck()
     {
         // 0.36.0: every preset chosen through the menu's own path from another one, a timer tick, then exactly its
@@ -830,7 +902,7 @@ bool isSnapshotMode()
 {
     if (arguments.empty())
         return false;
-    for (const char* m : { "--snapshot", "--record-panel", "--progress-snapshot", "--preset-menu-check", "--preset-switch-check", "--icon", "--text-metrics" })
+    for (const char* m : { "--snapshot", "--record-panel", "--progress-snapshot", "--preset-menu-check", "--preset-switch-check", "--host-keys-check", "--icon", "--text-metrics" })
         if (arguments[0] == m)
             return true;
     return false;

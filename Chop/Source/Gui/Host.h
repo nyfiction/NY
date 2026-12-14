@@ -5,6 +5,7 @@
 // or move off.
 #include "MainView.h"
 #include <eacp/Core/Threads/Timer.h>
+#include <functional>
 
 namespace sc::gui
 {
@@ -21,6 +22,12 @@ public:
     void mouseExited (const eacp::Graphics::MouseEvent&) override;
     void mouseWheel (const eacp::Graphics::MouseEvent&) override;
     void keyDown (const eacp::Graphics::KeyEvent&) override;
+    void keyUp (const eacp::Graphics::KeyEvent&) override;
+
+    // 2.20.1 (the owner): inside a music app, the keys the window doesn't use go on to the host (its transport, its
+    // shortcuts). Set by the plug-in's editor when it is in a host; true when the host took the key. Unset (the app,
+    // the web page): keys the window doesn't use are let go as before.
+    std::function<bool (const eacp::Graphics::KeyEvent&)> passToHost;
 
 private:
     class Tip;

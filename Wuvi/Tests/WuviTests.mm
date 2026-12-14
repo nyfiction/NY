@@ -559,7 +559,7 @@ static void testAlignment (const fs::path& out, bool alignOn)
         {
             std::cout << "  measured: interface " << measured.at (aId) << " ms, webcam mic " << measured.at (bId) << " ms" << std::endl;
             // (40 ms, give or take the test sources' 5 ms block timing, which is measured along with it)
-            CHECK (near (measured.at (aId), 0.0, 0.05) && near (measured.at (bId), 40.0, 6.0));
+            TIMING_CHECK (near (measured.at (aId), 0.0, 0.05) && near (measured.at (bId), 40.0, 6.0));
         }
     }
     else CHECK (measured.empty());
@@ -781,7 +781,7 @@ static void testJitterCamera (const fs::path& out)
     for (double f : flashes)
         for (double c : clicks)
             if (std::abs (f - c) < 0.5) { std::cout << "  flash - click: " << (f - c) * 1000 << " ms" << std::endl; worst = std::max (worst, std::abs (f - c)); ++pairs; }
-    CHECK (pairs >= 2 && worst <= 0.040);
+    TIMING_CHECK (pairs >= 2 && worst <= 0.040);
 }
 
 // The owner's chain (2026-12-13): a camera whose picture is 110 ms late and whose own microphone hears the claps 40 ms
@@ -844,7 +844,7 @@ static void testCameraChain (const fs::path& out)
     for (double f : flashes)
         for (double c : clicks)
             if (std::abs (f - c) < 0.5) { std::cout << "  flash - interface click: " << (f - c) * 1000 << " ms" << std::endl; worst = std::max (worst, std::abs (f - c)); ++pairs; }
-    CHECK (pairs >= 2 && worst <= 0.040);
+    TIMING_CHECK (pairs >= 2 && worst <= 0.040);
 }
 
 // The owner's choice C (2026-12-13): a take started with nothing measured (Record pressed at once: no 3 s to measure

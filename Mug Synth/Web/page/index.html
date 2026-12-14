@@ -26,6 +26,19 @@ if (MUG_MODE === 'tablet')
 <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<!-- what social media show with a link to this page: share.png is made by Tools/make_share_image.sh; deploy_web.sh puts it in
+     the version folder and rewrites its address below to that folder (a new picture = a new address, so sites fetch it) -->
+<meta name="description" content="Mug Synth, a stereo analog-style synthesizer by NY: play it in your browser with a MIDI keyboard or your computer keys.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NY">
+<meta property="og:title" content="NY | Mug Synth">
+<meta property="og:description" content="A stereo analog-style synthesizer: play it in your browser with a MIDI keyboard or your computer keys.">
+<meta property="og:url" content="https://nyfiction.com/mug/">
+<meta property="og:image" content="https://nyfiction.com/mug/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Mug Synth's panel: knobs, sliders, a stereo scope and a voice monitor">
+<meta name="twitter:card" content="summary_large_image">
 <script src="coi.js"></script>
 <style>
   html, body { margin: 0; min-height: 100%; background: #0e1220; color: #c9cede;

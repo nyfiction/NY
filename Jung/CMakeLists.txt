@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.3.1 LANGUAGES C CXX)
+project(Jung VERSION 1.3.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
 endif()
@@ -166,6 +166,14 @@ else()
     list(APPEND JUNG_CORE_SOURCES Source/Platform/Windows.cpp)
 endif()
 
+# Keys the window does not use go on to the music app (1.3.2): the Mac's route (eacp's key forwarder), a stub elsewhere
+if(APPLE)
+    set(JUNG_HOSTKEYS_SOURCES Source/MS/HostKeys-macOS.mm)
+    set_source_files_properties(Source/MS/HostKeys-macOS.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
+    set(JUNG_HOSTKEYS_SOURCES Source/MS/HostKeys-Other.cpp)
+endif()
+
 # The window (1.1.0, on eacp): the kit in Window/Kit (copied from the owner's Wuv and adapted), Jung's look, controls and
 # panels.
 set(JUNG_WINDOW_SOURCES
@@ -173,7 +181,7 @@ set(JUNG_WINDOW_SOURCES
     Source/Window/Look.cpp Source/Window/AboutCard.cpp Source/Window/Controls.cpp Source/Window/Dialogs.cpp Source/Window/Strips.cpp
     Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
     Source/Window/SampleViewer.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
-    Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp)
+    Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp Source/Window/KeyRoute.cpp)
 if(APPLE)
     set_source_files_properties(${JUNG_WINDOW_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 endif()
@@ -199,7 +207,7 @@ makeasound_add_plugin(Jung
     VST3_BUNDLE_ID com.ny.jung.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
-    SOURCES Source/MS/JungPlugin.cpp ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
+    SOURCES Source/MS/JungPlugin.cpp ${JUNG_HOSTKEYS_SOURCES} ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
 target_compile_definitions(Jung PUBLIC JUNG_VERSION="${PROJECT_VERSION}")
 target_include_directories(Jung PUBLIC "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(Jung PUBLIC ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})

@@ -1,6 +1,8 @@
 #include "JungPlugin.h"
 #include "../StateXml.h"
 #include "../Window/JungWindow.h"
+#include "../Window/KeyRoute.h"
+#include "HostKeys.h"
 #include <MakeASound/Plugin/Core/Editor.h>
 #include <eacp/UI/UI.h>
 #include <eacp/Core/Threads/Timer.h>
@@ -311,6 +313,19 @@ namespace
         }
         HostEdits edits;
         window::JungWindow window;
+
+        // Keys the window does not use (the space bar: the transport) go on to the music app (1.3.2, the owner): the
+        // focused panel, a text field or the window keeps what it uses, the host gets the rest
+        MS::Editor* editor = nullptr;
+        HostKeys hostKeys { *this };
+        void keyDown (const eacp::Graphics::KeyEvent& key) override { handKey (key, true); }
+        void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
+        void handKey (const eacp::Graphics::KeyEvent& key, bool down)
+        {
+            if (window::offerKey (*this, key, down)) return;
+            if (! ((editor != nullptr && editor->forwardUnhandledKey (key)) || hostKeys.pass (key)))
+                passKeyOn();
+        }
     };
 
     class JungEditor final : public MS::Editor
@@ -332,6 +347,7 @@ namespace
             if (view_ == nullptr)
             {
                 view_ = std::make_unique<WindowView> (plugin);
+                view_->editor = this;
                 view_->resized();
             }
             return *view_;

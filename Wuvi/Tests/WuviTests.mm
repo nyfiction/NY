@@ -512,7 +512,7 @@ static void testLook()
             f.jazz = jazz;
             int moves = 0;
             std::vector<float> buf ((size_t) block);
-            double hpState = 0, last = 0;
+            double hpState = 0, last = 0, rumble = 0;
             for (int b = 0; b < 300; ++b)
             {
                 for (int i = 0; i < block; ++i)
@@ -529,6 +529,12 @@ static void testLook()
                         hpState = w - last; last = w;
                         v += 0.15 * hpState * std::exp (-eighth / 0.02);
                     }
+                    if (what & 32)   // (a room's noise: a low rumble, about -50 dBFS)
+                    {
+                        rumble += 0.02 * (noise() - rumble);   // (one pole at ~150 Hz)
+                        v += 0.06 * rumble;
+                    }
+                    if (what & 64) v *= 0.1;   // (20 dB quieter)
                     buf[(size_t) i] = (float) v;
                 }
                 if (f.feed (ears.hear (buf.data(), block), (b + 1) * block / rate)) ++moves;
@@ -537,12 +543,15 @@ static void testLook()
         };
         const int kicks = run (1 | 2, false), jazz = run (1 | 2, true), snares = run (1 | 4, false), both = run (2 | 4, false);
         const int hats = run (8, false), chord = run (1, false), close = run (2 | 16, false);
+        const int room = run (32, false), quietKicks = run (1 | 2 | 64, false);
         std::cout << "  beat (10 s): kicks under a chord " << kicks << " (Jazz " << jazz << "), snares " << snares << ", kick + snare "
-                  << both << ", hi-hats alone " << hats << ", the chord alone " << chord << ", kick + snare 150 ms apart " << close << std::endl;
+                  << both << ", hi-hats alone " << hats << ", the chord alone " << chord << ", kick + snare 150 ms apart " << close
+                  << ", room noise " << room << ", kicks 20 dB quieter " << quietKicks << std::endl;
         CHECK (kicks >= 19 && kicks <= 21 && jazz >= 9 && jazz <= 11);
         CHECK (snares >= 19 && snares <= 21 && both >= 38 && both <= 42);
         CHECK (hats <= 2 && chord <= 1);
         CHECK (close >= 38 && close <= 42);
+        CHECK (room <= 1 && quietKicks >= 19 && quietKicks <= 21);
     }
     // the presets
     CHECK (presets().size() >= 6 && std::string (presets().front().id) == "natural");

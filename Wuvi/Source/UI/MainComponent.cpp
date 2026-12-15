@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Core/Arrange.h"
 #include "Core/FrameRates.h"
 #include "Core/Geometry.h"
 #include "Core/Naming.h"
@@ -323,6 +324,15 @@ void MainComponent::editSource (const std::string& id)
     eng->snapOwnWindow (ui::ifAlive (alive, [this, open] { editOpening = false; open(); }));
 }
 
+void MainComponent::sourceChanged (const std::string& id)
+{
+    auto* shot = currentShot();
+    auto* v = shot != nullptr ? shot->findVideo (id) : nullptr;
+    if (v == nullptr) return;
+    arrange::lineUp (*v, *shot);
+    lineUpPending[id] = now() + 10;
+}
+
 void MainComponent::shotDialog (const std::string& id)
 {
     shotDialogView.setBounds (getLocalBox());
@@ -428,6 +438,12 @@ void MainComponent::checkFrameSizes()
             if (const auto size = eng->frameSize (v); v.kind != VideoKind::text && size && (size->first != v.nativeW || size->second != v.nativeH))
             {
                 geometry::setNativeSize (v, size->first, size->second);
+                // (a source just changed: lined up again at its real shape)
+                if (const auto p = lineUpPending.find (v.id); p != lineUpPending.end())
+                {
+                    if (p->second > now()) arrange::lineUp (v, s);
+                    lineUpPending.erase (p);
+                }
                 any = true;
             }
     if (any) changed (false);

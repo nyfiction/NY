@@ -535,6 +535,7 @@ void SourceDialog::confirm()
                 v->name = vkind != VideoKind::display ? ch.name.substr (0, std::min<size_t> (ch.name.size(), 40))
                         : v->name.rfind ("Display ", 0) == 0 ? v->name : Project::freeName (*shot, "Display");
             if (ch.width > 0 && ch.height > 0) geometry::setNativeSize (*v, ch.width, ch.height);
+            app.sourceChanged (v->id);   // (lined up with the shot's small pictures)
         }
         if (typed) v->name = n;
         v->showCursor = cursor.getToggleState();

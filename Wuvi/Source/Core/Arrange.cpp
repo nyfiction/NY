@@ -571,33 +571,24 @@ void applyPreset (Project& p, Shot& s, Preset preset, const PresetDevices& d)
 }
 double margin (const Shot& s) { return marginOf (s); }
 
-void placeNew (VideoSource& v, const Shot& s)
+namespace
 {
+// The places lined up with the small pictures already in the shot (front first; each: its row's other side, next to it
+// in the row, its column's other end, next to it in the column), at the picture's shape; then the free corners at
+// Auto Arrange's size (`corners`). `v` itself is left out of the shot's pictures.
+struct Places { bool anyPicture = false; std::vector<Rect> linedUp, corners; };
+Places placesFor (const VideoSource& v, const Shot& s)
+{
+    Places out;
     const double W = s.width, H = s.height, m = marginOf (s);
-    bool any = false;
     std::vector<Rect> small;   // the small pictures there, front first
     for (auto o = s.video.rbegin(); o != s.video.rend(); ++o)
     {
-        if (o->kind == VideoKind::text || ! o->layer.visible) continue;
-        any = true;
+        if (o->id == v.id || o->kind == VideoKind::text || ! o->layer.visible) continue;
+        out.anyPicture = true;
         const auto r = geometry::boxOf (o->layer);
         if (r.w * r.h < 0.5 * W * H) small.push_back (r);
     }
-    if (! any) { geometry::fit (v, s.width, s.height); return; }
-    v.layer.crop = {};
-    v.layer.zoom = 1;
-    // Auto Arrange's size for a small picture
-    const double a = geometry::aspect (v);
-    const double frac = s.portrait() ? (isCamera (v) ? 0.40 : 0.60) : (isCamera (v) ? 0.25 : 0.32);
-    double w = W * frac, h = w / a;
-    if (const double maxH = H * (s.portrait() ? 0.28 : 0.40); h > maxH) { h = maxH; w = h * a; }
-    auto put = [&] (Rect r)
-    {
-        v.layer.x = std::round (r.x);
-        v.layer.y = std::round (r.y);
-        v.layer.w = r.w;
-        v.layer.h = r.h;
-    };
     // a place inside the shot, not over another small picture, not too big
     auto fits = [&] (const Rect& r)
     {
@@ -607,25 +598,59 @@ void placeNew (VideoSource& v, const Shot& s)
             if (r.x < q.x + q.w - 0.5 && q.x < r.x + r.w - 0.5 && r.y < q.y + q.h - 0.5 && q.y < r.y + r.h - 0.5) return false;
         return true;
     };
+    const double a = geometry::aspect (v);
     for (const auto& t : small)
     {
         const bool right = t.x + t.w / 2 > W / 2, bottom = t.y + t.h / 2 > H / 2;
-        // in its row: its height
-        const double rw = t.h * a;
-        // in its column: its width
-        const double ch = t.w / a;
-        const Rect tries[] = {
-            { right ? m : W - m - rw, t.y, rw, t.h },                        // the row's other side
-            { right ? t.x - m - rw : t.x + t.w + m, t.y, rw, t.h },          // the row, next to it
-            { t.x, bottom ? m : H - m - ch, t.w, ch },                       // the column's other end
-            { t.x, bottom ? t.y - m - ch : t.y + t.h + m, t.w, ch },         // the column, next to it
-        };
-        for (const auto& r : tries)
-            if (fits (r)) { put (r); return; }
+        const double rw = t.h * a;   // in its row: its height
+        const double ch = t.w / a;   // in its column: its width
+        for (const Rect r : { Rect { right ? m : W - m - rw, t.y, rw, t.h },                  // the row's other side
+                              Rect { right ? t.x - m - rw : t.x + t.w + m, t.y, rw, t.h },    // the row, next to it
+                              Rect { t.x, bottom ? m : H - m - ch, t.w, ch },                 // the column's other end
+                              Rect { t.x, bottom ? t.y - m - ch : t.y + t.h + m, t.w, ch } }) // the column, next to it
+            if (fits (r)) out.linedUp.push_back (r);
     }
-    // the corners, bottom right first
+    // Auto Arrange's size for a small picture, in the corners (bottom right first)
+    const double frac = s.portrait() ? (isCamera (v) ? 0.40 : 0.60) : (isCamera (v) ? 0.25 : 0.32);
+    double w = W * frac, h = w / a;
+    if (const double maxH = H * (s.portrait() ? 0.28 : 0.40); h > maxH) { h = maxH; w = h * a; }
     for (const Rect r : { Rect { W - m - w, H - m - h, w, h }, Rect { m, H - m - h, w, h }, Rect { W - m - w, m, w, h }, Rect { m, m, w, h } })
-        if (fits (r)) { put (r); return; }
-    put ({ W - m - w, H - m - h, w, h });
+        if (fits (r)) out.corners.push_back (r);
+    if (out.corners.empty()) out.corners.push_back ({ W - m - w, H - m - h, w, h });
+    return out;
+}
+
+void putAt (VideoSource& v, Rect r)
+{
+    v.layer.x = std::round (r.x);
+    v.layer.y = std::round (r.y);
+    v.layer.w = r.w;
+    v.layer.h = r.h;
+}
+} // namespace
+
+void placeNew (VideoSource& v, const Shot& s)
+{
+    const auto places = placesFor (v, s);
+    if (! places.anyPicture) { geometry::fit (v, s.width, s.height); return; }
+    v.layer.crop = {};
+    v.layer.zoom = 1;
+    putAt (v, ! places.linedUp.empty() ? places.linedUp.front() : places.corners.front());
+}
+
+bool lineUp (VideoSource& v, const Shot& s)
+{
+    if (v.kind == VideoKind::text || ! v.layer.visible) return false;
+    const auto box = geometry::boxOf (v.layer);
+    if (box.w * box.h >= 0.5 * s.width * s.height) return false;   // (a big picture keeps its place)
+    const auto places = placesFor (v, s);
+    if (places.linedUp.empty()) return false;
+    // the lined-up place nearest to where it was
+    const auto c = box.centre();
+    auto dist = [&] (const Rect& r) { const auto d = r.centre(); return std::hypot (d.x - c.x, d.y - c.y); };
+    const auto best = std::min_element (places.linedUp.begin(), places.linedUp.end(),
+                                        [&] (const Rect& p, const Rect& q) { return dist (p) < dist (q); });
+    putAt (v, *best);
+    return true;
 }
 } // namespace wuvi::arrange

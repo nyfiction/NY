@@ -74,6 +74,9 @@ public:
     virtual bool recording() const = 0;
     // The source edit dialog, a short message under the top bar
     virtual void editSource (const std::string& sourceId) = 0;
+    // A picture source now captures something else: lined up again with the shot's small pictures, now and once more
+    // when its real picture size arrives (the owner, 2026-12-15)
+    virtual void sourceChanged (const std::string& sourceId) = 0;
     // The shot dialog: a new shot (empty id) or that shot's name and size
     virtual void shotDialog (const std::string& shotId) = 0;
     // A text element: edited in place (rich text, the floating text panel); ended by Done, Escape or a click elsewhere

@@ -36,6 +36,10 @@ double margin (const Shot&);
 // bottom: the other side, else next to it towards the middle), else in its column (the same left and right: the
 // other end, else next to it). No small picture yet: the bottom right corner. `v` is not in the shot yet.
 void placeNew (VideoSource& v, const Shot&);
+// An existing small picture whose source changed (the owner, 2026-12-15): resized and moved to the lined-up place
+// (as above) nearest to where it was, at its new shape. A big picture (half the shot or more), a text, a hidden one,
+// or no small picture to line up with: left as it is (false).
+bool lineUp (VideoSource& v, const Shot&);
 
 enum class Preset { empty, desktop, desktopCam, verticalDesktop, verticalDesktopCam };
 struct PresetInfo { Preset preset; const char* name; bool vertical; bool camera; };

@@ -9,30 +9,45 @@ namespace wuvi
 {
 namespace colours
 {
+    // The graphite look (2026-12-14, colours measured from the owner's design): cool greys, cards lighter at the top, the picture in a dark well
     inline const ui::Color textSource  = ui::argb (0xffc9b3ff);   // text elements (lilac)
-    inline const ui::Color window      = ui::argb (0xff1b1d22);
-    inline const ui::Color chrome      = ui::argb (0xff141619);   // the top bar
-    inline const ui::Color panel       = ui::argb (0xff17191d);   // the shot list, panels
-    inline const ui::Color lane        = ui::argb (0xff111316);   // behind the video
-    inline const ui::Color field       = ui::argb (0xff15171b);
-    inline const ui::Color button      = ui::argb (0xff24272d);
-    inline const ui::Color buttonOn    = ui::argb (0xff2b3a3f);
-    inline const ui::Color border      = ui::argb (0xff2c3037);
-    inline const ui::Color line        = ui::argb (0xff262a30);
-    inline const ui::Color text        = ui::argb (0xffe8ebef);
-    inline const ui::Color textSoft    = ui::argb (0xffc9ced6);
-    inline const ui::Color muted       = ui::argb (0xff9aa1ab);
-    inline const ui::Color faint       = ui::argb (0xff6b727c);
+    inline const ui::Color window      = ui::argb (0xff282b30);   // the main area (a gradient from windowTop)
+    inline const ui::Color windowTop   = ui::argb (0xff30343a);
+    inline const ui::Color chrome      = ui::argb (0xff2b2e33);   // the top bar (from chromeTop)
+    inline const ui::Color chromeTop   = ui::argb (0xff36393e);
+    inline const ui::Color panel       = ui::argb (0xff23262b);   // the shot list
+    inline const ui::Color cardTop     = ui::argb (0xff3c4146);   // panels and cards: a gradient, top to bottom
+    inline const ui::Color cardBottom  = ui::argb (0xff282b30);
+    inline const ui::Color lane        = ui::argb (0xff15181b);   // behind the video (a well)
+    inline const ui::Color field       = ui::argb (0xff1a1d21);
+    inline const ui::Color button      = ui::argb (0xff43474d);
+    inline const ui::Color buttonOn    = ui::argb (0xff2b3e3d);
+    inline const ui::Color border      = ui::argb (0xff4a4f55);
+    inline const ui::Color cardBorder  = ui::argb (0xff44494f);
+    inline const ui::Color line        = ui::argb (0xff3a3e43);
+    inline const ui::Color text        = ui::argb (0xffe8eaed);
+    inline const ui::Color textSoft    = ui::argb (0xffc9ccd1);
+    inline const ui::Color muted       = ui::argb (0xff9a9fa6);
+    inline const ui::Color faint       = ui::argb (0xff6e737a);
     inline const ui::Color accent      = ui::argb (0xff2fbfa5);
     inline const ui::Color accentLight = ui::argb (0xff7fe3d0);
     inline const ui::Color amber       = ui::argb (0xffffb547);   // audio sources
-    inline const ui::Color danger      = ui::argb (0xffff6b6b);   // recording, problems
+    inline const ui::Color danger      = ui::argb (0xffff5a5a);   // recording, problems
+    inline const ui::Color record      = ui::argb (0xffc93434);   // the Record button (a gradient from recordTop)
+    inline const ui::Color recordTop   = ui::argb (0xffe04747);
     inline const ui::Color recordBg    = ui::argb (0xff3a2226);
-    inline const ui::Color mixStrip    = ui::argb (0xff1d2a2d);
+    inline const ui::Color mixStrip    = ui::argb (0xff23302f);
+    inline const ui::Color power       = ui::argb (0xff3ad47e);   // a shot that's on (green, glowing)
+    inline const ui::Color led         = ui::argb (0xffff3b3b);   // the time's digits
+    inline const ui::Color meterLow    = ui::argb (0xff3fcf6e);   // meters: green, yellow, red
+    inline const ui::Color meterMid    = ui::argb (0xffe8d04a);
+    inline const ui::Color meterHigh   = ui::argb (0xffff4d4d);
 }
 
 using ui::uiFont;
 
+// A card (a panel of the bottom bar, a gallery card, a shot in the list): the graphite look's raised gradient
+void drawPanelCard (ui::Painter&, ui::Box, float radius = 8);
 // A small heading ("SOURCES", "AUDIO MIXER"): 11 pt, bold, spaced, muted
 void drawHeading (ui::Painter&, std::string_view, ui::Box);
 // The layer-settings icon (three sliders), drawn in a box

@@ -44,8 +44,8 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     addAndMakeVisible (record);
     time.setFont (ui::monoFont (20));
     time.setText ("00:00:00");
-    time.setColour (colours::textSoft);
-    time.setJustification (ui::Align::right);
+    time.setColour (colours::led);
+    time.setJustification (ui::Align::centred);
     addAndMakeVisible (time);
     count.setColour (colours::muted);
     count.setFont (uiFont (13));
@@ -383,7 +383,7 @@ void MainComponent::refreshAll()
     count.setText (std::to_string (n) + (n == 1 ? " shot" : " shots"));
     record.recording = recording();
     record.repaint();
-    time.setColour (recording() ? colours::danger : colours::textSoft);
+    time.setColour (colours::led);
     if (! recording()) time.setText ("00:00:00");
     list.refresh();
     shotView.refresh();
@@ -638,7 +638,12 @@ ui::Box MainComponent::mainArea() const
 void MainComponent::paint (ui::Painter& g)
 {
     g.fillAll (colours::window);
+    g.setGradient ({ 0, (float) TopBar::height }, colours::windowTop, { 0, getHeight() }, colours::window);
+    g.fillRect (getLocalBox());
+    g.setColour (colours::window);
     const auto a = mainArea();
+    // the time: red digits in a dark well
+    ui::drawWell (g, time.getBox().expanded (0, 4), 6, ui::argb (0xff121314), colours::line);
     auto* shot = const_cast<MainComponent*> (this)->currentShot();
     const float x = tabGallery.getRight() + 16;
     if (! gallery && shot != nullptr)

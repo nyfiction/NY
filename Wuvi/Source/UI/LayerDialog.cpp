@@ -163,10 +163,7 @@ void LayerDialog::paint (ui::Painter& g)
     const auto b = getLocalBox();
     g.setColour (ui::Color::black().withAlpha (0.35f));
     g.fillRoundedRect (b.translated (0, 6).reduced (2), 12);
-    g.setColour (colours::window);
-    g.fillRoundedRect (b.reduced (0, 0).withHeight (b.h - 6), 10);
-    g.setColour (colours::border);
-    g.drawRoundedRect (b.withHeight (b.h - 6).reduced (0.5f), 10, 1.0f);
+    ui::drawCard (g, b.reduced (0, 0).withHeight (b.h - 6), 10, colours::cardTop, colours::cardBottom, colours::border);
     drawHeading (g, "LAYER", { 14, 16, 60, 14 });
     if (auto* s = source())
     {

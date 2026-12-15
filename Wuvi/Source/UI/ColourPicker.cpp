@@ -135,10 +135,7 @@ void ColourPicker::paint (ui::Painter& g)
     const auto b = getLocalBox();
     g.setColour (ui::Color::black().withAlpha (0.35f));
     g.fillRoundedRect (b.translated (0, 4).reduced (2), 10);
-    g.setColour (colours::window);
-    g.fillRoundedRect (b.withHeight (b.h - 4), 9);
-    g.setColour (colours::border);
-    g.drawRoundedRect (b.withHeight (b.h - 4).reduced (0.5f), 9, 1.0f);
+    ui::drawCard (g, b.withHeight (b.h - 4), 9, colours::cardTop, colours::cardBottom, colours::border);
     drawHeading (g, "COLOUR", { 14, 12, 100, 14 });
     const auto sb = squareBox(), bb = barBox();
     if (square.isValid()) g.drawImage (square, sb);

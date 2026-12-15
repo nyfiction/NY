@@ -18,6 +18,52 @@ Color dimmed (Color c, bool enabled) { return enabled ? c : withMultipliedAlpha 
 // ------------------------------------------------------------------------------------------ Label
 Label::Label (std::string t) : text (std::move (t)), font (uiFont (13.f)) { setInterceptsMouseClicks (false); }
 
+void drawRaised (Painter& g, Box r, float radius, Color base, Color border, bool hover, bool down)
+{
+    // as Wuv 1.1.0's keys (the owner: halfway between raised and flat): a 1 pt lip, a gentle top light, a faint top edge
+    auto c = base;
+    if (down) c = shade (c, 0.88f);
+    else if (hover) c = shade (c, 1.12f);
+    g.setColour (Color::black().withAlpha (0.45f));   // the lip (and the frame)
+    g.fillRoundedRect (r, radius);
+    auto face = r.reduced (0.5f);
+    if (! down) face = face.withHeight (face.getHeight() - 1.0f);   // pressed: the face sinks onto the lip
+    g.setGradient ({ 0.0f, face.getY() }, shade (c, 1.06f), { 0.0f, face.getBottom() }, shade (c, 0.88f));
+    g.fillRoundedRect (face, radius - 0.5f);
+    g.setColour (Color::white().withAlpha (0.16f));   // light catching the top edge
+    g.fillRect (face.getX() + radius, face.getY() + 0.5f, std::max (0.f, face.getWidth() - 2 * radius), 1.0f);
+    const auto plain = argb (0xff4a4f55);   // (the kit's border colour: no outline then)
+    if (border.a > 0 && (border.r != plain.r || border.g != plain.g || border.b != plain.b || border.a != plain.a))   // a state's outline
+    {
+        g.setColour (border);
+        g.drawRoundedRect (face.reduced (0.5f), radius - 0.5f, 1.f);
+    }
+}
+
+void drawCard (Painter& g, Box r, float radius, Color top, Color bottom, Color border)
+{
+    g.setColour (Color::black().withAlpha (0.30f));
+    g.fillRoundedRect (r.translated (0, 2).reduced (1, 0), radius);
+    g.setGradient ({ r.x, r.y }, top, { r.x, r.getBottom() }, bottom);
+    g.fillRoundedRect (r, radius);
+    g.setColour (border);
+    g.drawRoundedRect (r.reduced (0.5f), radius, 1.f);
+    g.setColour (Color::white().withAlpha (0.05f));
+    g.fillRect (r.x + radius, r.y + 1, std::max (0.f, r.w - 2 * radius), 1);
+}
+
+void drawWell (Painter& g, Box r, float radius, Color fill, Color border)
+{
+    g.setColour (fill);
+    g.fillRoundedRect (r, radius);
+    g.setColour (Color::black().withAlpha (0.35f));
+    g.fillRect (r.x + radius * 0.6f, r.y + 1, std::max (0.f, r.w - radius * 1.2f), 1);
+    g.setColour (Color::black().withAlpha (0.15f));
+    g.fillRect (r.x + radius * 0.6f, r.y + 2, std::max (0.f, r.w - radius * 1.2f), 1);
+    g.setColour (border);
+    g.drawRoundedRect (r.reduced (0.5f), radius, 1.f);
+}
+
 void Label::paint (Painter& g)
 {
     g.setFont (font);
@@ -39,21 +85,30 @@ void TextButton::setColours (std::optional<Color> background, std::optional<Colo
 void TextButton::paint (Painter& g)
 {
     const auto& wc = widgetColours();
-    const auto r = getLocalBox().reduced (0.5f);
+    const auto r = getLocalBox().reduced (0.5f, 0.5f).withTrimmedBottom (1.f);
     auto c = toggled ? bgOn.value_or (wc.buttonOn) : bg.value_or (wc.button);
     if (! isEnabled()) c = withMultipliedAlpha (c, 0.5f);
-    else if (down) c = c.brighter (0.2f);
-    else if (over) c = c.brighter (0.1f);
     const float radius = 6.f;
-    g.setColour (c);
-    g.fillRoundedRect (r, radius);
-    if (connected & left) g.fillRect (r.withWidth (radius));           // squared where it joins another button
-    if (connected & right) g.fillRect (r.withLeft (r.getRight() - radius));
-    g.setColour (toggled ? withMultipliedAlpha (wc.accent, 0.6f) : wc.border);
-    g.drawRoundedRect (r, radius, 1.f);
+    g.save();
+    if (connected != 0)
+    {
+        // two buttons touching (a segmented control): each is drawn wider and cut at the join
+        Box wide = r;
+        if (connected & left) wide = wide.withLeft (wide.x - radius);
+        if (connected & right) wide = wide.withRight (wide.getRight() + radius);
+        g.clipTo (r.expanded (0.5f, 2.f));
+        drawRaised (g, wide, radius, c, toggled ? withMultipliedAlpha (wc.accent, 0.55f) : wc.border, over && isEnabled(), down || toggled);
+    }
+    else drawRaised (g, r, radius, c, toggled ? withMultipliedAlpha (wc.accent, 0.55f) : wc.border, over && isEnabled(), down);
+    g.restore();
+    if (connected & right)
+    {
+        g.setColour (Color::black().withAlpha (0.35f));
+        g.fillRect (r.getRight() - 0.5f, r.y + 1, 1, r.h - 2);
+    }
     g.setFont (font.value_or (uiFont (std::min (13.f, getHeight() * 0.45f), true)));
     g.setColour (dimmed (toggled ? fgOn.value_or (wc.accentLight) : fg.value_or (wc.textSoft), isEnabled()));
-    g.drawText (text, getLocalBox().reduced (4.f, 0.f), Align::centred);
+    g.drawText (text, getLocalBox().reduced (4.f, 0.f).withTrimmedBottom (1.f), Align::centred);
 }
 
 void TextButton::mouseUp (const Mouse& m)
@@ -78,6 +133,26 @@ bool TextButton::keyPressed (const Key& k)
 
 // ------------------------------------------------------------------------------------------ ToggleButton
 ToggleButton::ToggleButton (std::string t) : text (std::move (t)) {}
+
+void SwitchButton::paint (Painter& g)
+{
+    const auto& wc = widgetColours();
+    const bool on = toggled;
+    const auto r = getLocalBox().reduced (0.5f);
+    const float radius = r.h / 2;
+    drawWell (g, r, radius, on ? shade (wc.accent, 0.38f) : wc.field, on ? withMultipliedAlpha (wc.accent, 0.7f) : wc.border);
+    // the knob: a light raised dot at the switched-to end
+    const float k = r.h - 6;
+    const Box knob { on ? r.getRight() - 3 - k : r.x + 3, r.y + 3, k, k };
+    g.setGradient ({ 0, knob.y }, argb (0xffe9ebee), { 0, knob.getBottom() }, argb (0xffaeb2b8));
+    g.fillEllipse (knob);
+    g.setColour (Color::black().withAlpha (0.4f));
+    g.drawEllipse (knob.reduced (0.5f), 1.f);
+    g.setFont (font.value_or (uiFont (11.5f, true)));
+    g.setColour (dimmed (on ? wc.accentLight : wc.muted, isEnabled()));
+    const Box label = on ? r.withRight (knob.x).withTrimmedLeft (4) : r.withLeft (knob.getRight()).withTrimmedRight (4);
+    g.drawText (text, label, Align::centred);
+}
 
 void ToggleButton::paint (Painter& g)
 {
@@ -231,20 +306,16 @@ void ComboBox::showPopup()
 void ComboBox::paint (Painter& g)
 {
     const auto& wc = widgetColours();
-    const auto r = getLocalBox().reduced (0.5f);
-    g.setColour (wc.field);
-    g.fillRoundedRect (r, 5.f);
-    g.setColour (wc.border);
-    g.drawRoundedRect (r, 5.f, 1.f);
+    drawWell (g, getLocalBox(), 6.f, wc.field, wc.border);
+    // up and down chevrons (a menu that opens around its choice)
     const float cx = getWidth() - 12.f, cy = getHeight() * 0.5f;
-    PathBuilder arrow;
-    arrow.moveTo ({ cx - 4, cy - 2 }); arrow.lineTo ({ cx + 4, cy - 2 }); arrow.lineTo ({ cx, cy + 3 }); arrow.close();
     g.setColour (wc.muted);
-    g.fillPath (arrow);
+    g.drawPolyline ({ { cx - 3.5f, cy - 2.f }, { cx, cy - 5.5f }, { cx + 3.5f, cy - 2.f } }, 1.5f);
+    g.drawPolyline ({ { cx - 3.5f, cy + 2.f }, { cx, cy + 5.5f }, { cx + 3.5f, cy + 2.f } }, 1.5f);
     const auto t = getText();
     g.setFont (font.value_or (uiFont (13.f)));
     g.setColour (dimmed (t.empty() ? wc.faint : wc.text, isEnabled()));
-    g.drawText (t.empty() ? empty : t, getLocalBox().reduced (8.f, 0.f).withTrimmedRight (16.f), Align::left);
+    g.drawText (t.empty() ? empty : t, getLocalBox().reduced (9.f, 0.f).withTrimmedRight (16.f), Align::left);
 }
 
 // ------------------------------------------------------------------------------------------ TextField
@@ -277,10 +348,7 @@ void TextField::resized() { editor.setBounds (getLocalBox().reduced (6.f, 1.f));
 void TextField::paint (Painter& g)
 {
     const auto& wc = widgetColours();
-    g.setColour (wc.field);
-    g.fillRoundedRect (getLocalBox(), 5.f);
-    g.setColour (editor.hasKeyboardFocus() ? wc.accent : wc.border);
-    g.drawRoundedRect (getLocalBox().reduced (0.5f), 5.f, 1.f);
+    drawWell (g, getLocalBox(), 5.f, wc.field, editor.hasKeyboardFocus() ? wc.accent : wc.border);
 }
 
 // ------------------------------------------------------------------------------------------ Slider

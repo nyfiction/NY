@@ -38,21 +38,21 @@ struct { float ny = 0.25f, name = -2.75f, sub = 0.5f, line = 0; } titleNudge;
 
 void RecordButton::paint (ui::Painter& g)
 {
-    const auto b = getLocalBox().reduced (0.75f);
-    const float r = 10;
-    g.setColour (recording ? colours::danger : (over ? ui::argb (0xff4a2a2f) : colours::recordBg));
-    g.fillRoundedRect (b, r);
-    g.setColour (colours::danger);
-    g.drawRoundedRect (b, r, 1.5f);
+    const auto b = getLocalBox().reduced (2.f, 2.f);
+    const float r = 9;
+    // a soft red glow, then the button: red, softly raised
+    g.setColour (colours::danger.withAlpha (0.16f));
+    g.fillRoundedRect (b.expanded (2.f), r + 2);
+    ui::drawRaised (g, b, r, recording ? ui::shade (colours::recordTop, 1.20f) : colours::record, ui::argb (0xffe86a6a), over, false);
     const float d = 14;
-    const auto label = std::string (recording ? "Stop" : "Record");
+    const auto label = std::string (recording ? "STOP" : "RECORD");   // (capitals: the owner's design, 2026-12-14)
     const auto font = uiFont (16, true);
     const float tw = ui::textWidth (label, font);
     const float x = std::round ((getWidth() - d - 10 - tw) / 2), y = (getHeight() - d) / 2;
-    g.setColour (recording ? colours::window : colours::danger);
+    g.setColour (ui::argb (0xffffffff));
     if (recording) g.fillRoundedRect ({ x + 0.5f, y + 0.5f, d - 1, d - 1 }, 2);
     else g.fillEllipse ({ x, y, d, d });
-    g.setColour (recording ? colours::window : (isEnabled() ? ui::argb (0xffffffff) : colours::faint));
+    g.setColour (isEnabled() ? ui::argb (0xffffffff) : colours::faint);
     g.setFont (font);
     g.drawText (label, { x + d + 10, 0, tw + 4, getHeight() });
 }
@@ -207,8 +207,9 @@ void TopBar::showMore()
 
 void TopBar::paint (ui::Painter& g)
 {
-    g.fillAll (colours::chrome);
-    g.setColour (colours::line);
+    g.setGradient ({ 0, 0 }, colours::chromeTop, { 0, getHeight() }, colours::chrome);
+    g.fillRect (getLocalBox());
+    g.setColour (ui::Color::black().withAlpha (0.45f));
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
     // The NY | Wuvi lockup (the NY title rule): NY and RECORDER centred on Wuvi's ink, the line midway between NY's

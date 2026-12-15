@@ -132,6 +132,9 @@ struct GeneralSettings
     // The files' sound (the owner, 2026-12-13; the top bar's "Tracks: Separate | Mix"): one track per audio source
     // (false), or one stereo track, the sources mixed by the mixer's faders and mutes (true; solo is for listening)
     bool mixdown = false;
+    // The bottom bar's panels (the owner, 2026-12-15: the gaps between them are dragged): the Sources and Look
+    // panels' widths (points); the mixer takes the rest
+    double sourcesWidth = 330, lookWidth = 400;
 };
 
 struct Project

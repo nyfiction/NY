@@ -6,7 +6,8 @@ namespace wuvi
 {
 namespace
 {
-constexpr float stripW = 56, gap = 6, top = 38;
+constexpr float stripW = 56, gap = 6, top = 38, minWaveW = 180, barH = 8;
+constexpr double waveSeconds = 3;
 constexpr double minDb = -60, maxDb = 12;
 
 std::string dbText (double db)
@@ -36,19 +37,60 @@ double MixerPanel::posToDb (float pos)
     return minDb + std::sqrt (pos / 0.75) * -minDb;
 }
 
+float MixerPanel::contentWidth() const
+{
+    auto* shot = const_cast<App&> (app).currentShot();
+    const float n = shot != nullptr ? (float) shot->audio.size() : 0.f;
+    return 12 + n * (stripW + gap) + 8 + stripW + 8 + 12 + minWaveW + 12;
+}
+
+float MixerPanel::stripsBottom() const { return getHeight() - 12 - (overflow() > 0 ? barH + 4 : 0); }
+
+ui::Box MixerPanel::waveBox() const
+{
+    auto* shot = const_cast<App&> (app).currentShot();
+    const float n = shot != nullptr ? (float) shot->audio.size() : 0.f;
+    const float x = 12 + n * (stripW + gap) + 8 + stripW + 8 + 12;   // (after the monitor)
+    return { x - scrollX, top, std::max (minWaveW, getWidth() - 12 - x), stripsBottom() - top };
+}
+
+ui::Box MixerPanel::scrollTrack() const { return { 12, getHeight() - 12 - barH + 2, getWidth() - 24, barH }; }
+
+ui::Box MixerPanel::scrollThumb() const
+{
+    const auto t = scrollTrack();
+    const float content = contentWidth(), view = getWidth();
+    const float w = std::max (24.f, t.w * view / std::max (view, content));
+    const float x = overflow() > 0 ? t.x + (t.w - w) * scrollX / overflow() : t.x;
+    return { x, t.y, w, t.h };
+}
+
+void MixerPanel::scrollTo (float x)
+{
+    const float next = std::clamp (x, 0.f, overflow());
+    if (next != scrollX) { scrollX = next; repaint(); }
+}
+
+void MixerPanel::mouseWheelMove (const ui::Mouse& m)
+{
+    // (a trackpad's sideways swipe, or the wheel)
+    scrollTo (scrollX - (std::abs (m.wheelX) > std::abs (m.wheelY) ? m.wheelX : m.wheelY));
+}
+
 std::vector<MixerPanel::Strip> MixerPanel::strips() const
 {
     std::vector<Strip> out;
     auto* shot = const_cast<App&> (app).currentShot();
     if (shot == nullptr) return out;
-    float x = 12;
+    const float boxH = stripsBottom() - top;
+    float x = 12 - std::min (scrollX, overflow());
     int track = 1;
     for (const auto& a : shot->audio)
     {
         Strip s;
         s.id = a.id;
         s.track = track++;
-        s.box = { x, top, stripW, getHeight() - top - 12 };
+        s.box = { x, top, stripW, boxH };
         const float inner = s.box.y + 22, bottom = s.box.getBottom() - 52;
         s.meter = { s.box.x + 9, inner, 10, bottom - inner };
         s.fader = { s.box.x + 31, inner, 14, bottom - inner };
@@ -61,7 +103,7 @@ std::vector<MixerPanel::Strip> MixerPanel::strips() const
     Strip m;
     m.id = "monitor";
     m.track = 0;
-    m.box = { x + 8, top, stripW + 8, getHeight() - top - 12 };
+    m.box = { x + 8, top, stripW + 8, boxH };
     const float inner = m.box.y + 22, bottom = m.box.getBottom() - 52;
     m.meter = { m.box.x + 10, inner, 10, bottom - inner };
     m.fader = { m.box.x + 35, inner, 14, bottom - inner };
@@ -100,6 +142,11 @@ void MixerPanel::meters()
         if (std::abs (next - l) > 0.002f) any = true;
         l = next < 0.001f ? 0.0f : next;
     }
+    // the mix's waveform: one column a point
+    const bool live = app.engine().mixWave (*shot, waveSeconds, std::max (1, (int) waveBox().w - 8), waveLow, waveHigh);
+    if (live || waveLive) any = true;
+    waveLive = live;
+    if (scrollX > overflow()) scrollTo (overflow());   // (a source taken away)
     if (any) repaint();
 }
 
@@ -131,13 +178,42 @@ void MixerPanel::paint (ui::Painter& g)
     auto* shot = app.currentShot();
     if (shot == nullptr) return;
     const auto list = strips();
-    if (list.size() == 1)
-    {
-        g.setColour (colours::faint);
-        g.setFont (uiFont (12));
-        g.drawText ("No audio sources: + Audio adds one", { list[0].box.getRight() + 16, top + 6, 300, 20 });
-    }
     const bool anySolo = std::any_of (shot->audio.begin(), shot->audio.end(), [] (const AudioSource& a) { return a.solo; });
+    g.save();
+    g.clipTo ({ 4, top - 2, getWidth() - 8, stripsBottom() - top + 4 });
+    // the mix's waveform (centre line; each column from its lowest to its highest sample)
+    {
+        const auto w = waveBox();
+        ui::drawRaised (g, w, 6, ui::argb (0xff393f45), colours::line);
+        g.setColour (colours::text);
+        g.setFont (uiFont (10, true));
+        g.drawText ("Mix", { w.x + 8, w.y + 5, 60, 13 });
+        g.setColour (colours::faint);
+        g.setFont (uiFont (9));
+        g.drawText ("last 3 s", { w.getRight() - 68, w.y + 6, 60, 12 }, ui::Align::right);
+        const ui::Box well { w.x + 4, w.y + 22, w.w - 8, w.h - 28 };
+        ui::drawWell (g, well, 4, ui::argb (0xff111214), colours::line);
+        const float mid = well.getCentreY(), half = well.h / 2 - 2;
+        g.setColour (colours::line);
+        g.fillRect (well.x + 2, mid, well.w - 4, 1);
+        if (waveLive)
+        {
+            const size_t n = waveLow.size();
+            const float colW = well.w / (float) std::max<size_t> (1, n);
+            g.setColour (colours::meterLow);
+            for (size_t i = 0; i < n && i < waveHigh.size(); ++i)
+            {
+                const float y0 = mid - waveHigh[i] * half, y1 = mid - waveLow[i] * half;
+                g.fillRect (well.x + i * colW, y0, std::max (1.f, colW), std::max (1.f, y1 - y0));
+            }
+        }
+        else
+        {
+            g.setColour (colours::faint);
+            g.setFont (uiFont (10.5f));
+            g.drawText (shot->audio.empty() ? "No audio sources: + Audio adds one" : "No sound", well, ui::Align::centred);
+        }
+    }
     for (const auto& s : list)
     {
         if (s.id == "monitor")
@@ -211,12 +287,32 @@ void MixerPanel::paint (ui::Painter& g)
         g.drawText (app.project().settings.mixdown ? std::string ("Mix") : "Tr " + std::to_string (s.track),
                     { s.box.x, s.box.getBottom() - 13, s.box.w, 10 }, ui::Align::centred);
     }
+    g.restore();
+    // wider than the panel: the scrollbar
+    if (overflow() > 0)
+    {
+        const auto t = scrollTrack();
+        g.setColour (ui::argb (0xff111214));
+        g.fillRoundedRect (t, t.h / 2);
+        g.setColour (scrollGrab >= 0 ? colours::accentLight : colours::muted);
+        g.fillRoundedRect (scrollThumb(), t.h / 2);
+    }
 }
 
 void MixerPanel::mouseDown (const ui::Mouse& m)
 {
     auto* shot = app.currentShot();
     if (shot == nullptr) return;
+    if (overflow() > 0 && scrollTrack().expanded (0, 3).contains (m.position))
+    {
+        // the thumb: held where it was taken; the track: the thumb jumps there
+        auto thumb = scrollThumb();
+        if (! thumb.contains (m.position)) { scrollTo ((m.x() - thumb.w / 2 - scrollTrack().x) / std::max (1.f, scrollTrack().w - thumb.w) * overflow()); thumb = scrollThumb(); }
+        scrollGrab = m.x() - thumb.x;
+        repaint();
+        return;
+    }
+    if (m.y() > stripsBottom()) return;
     for (const auto& s : strips())
     {
         bool ok = false;
@@ -263,6 +359,13 @@ void MixerPanel::mouseDown (const ui::Mouse& m)
 
 void MixerPanel::mouseDrag (const ui::Mouse& m)
 {
+    if (scrollGrab >= 0)
+    {
+        const auto t = scrollTrack();
+        const float thumbW = scrollThumb().w;
+        scrollTo ((m.x() - scrollGrab - t.x) / std::max (1.f, t.w - thumbW) * overflow());
+        return;
+    }
     auto* shot = app.currentShot();
     if (shot == nullptr || dragging.empty()) return;
     for (const auto& s : strips())
@@ -281,6 +384,7 @@ void MixerPanel::mouseDrag (const ui::Mouse& m)
 
 void MixerPanel::mouseUp (const ui::Mouse&)
 {
+    if (scrollGrab >= 0) { scrollGrab = -1; repaint(); return; }
     if (! dragging.empty()) app.changed (true);
     dragging.clear();
     repaint();

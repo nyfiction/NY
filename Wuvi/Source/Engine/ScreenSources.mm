@@ -7,16 +7,89 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreMedia/CoreMedia.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <CoreImage/CoreImage.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <mutex>
 
 using namespace wuvi;
+
+// ------------------------------------------------------------------------------------------ Wuvi's own window
+// (the owner, 2026-12-15) Wuvi's window can be a Window source, its shot view frozen: that part of every frame is
+// a still, the first frame's, so the picture doesn't show itself inside itself. The part (the "hole") is set by the
+// window (Engine::setOwnWindowHole); a new hole takes a new still.
+namespace
+{
+struct Hole { double x = 0, y = 0, w = 0, h = 0; std::uint64_t generation = 0; bool set = false; };
+std::mutex holeLock;
+Hole hole;
+
+class OwnPatch
+{
+public:
+    OwnPatch()
+    {
+        // (no colour conversion: the pixels pass through as they are)
+        context = [CIContext contextWithOptions: @{ kCIContextWorkingColorSpace: [NSNull null], kCIContextOutputColorSpace: [NSNull null],
+                                                     kCIContextCacheIntermediates: @NO }];
+    }
+    ~OwnPatch()
+    {
+        if (pool != nullptr) CVPixelBufferPoolRelease (pool);
+        if (still != nullptr) CGImageRelease (still);
+    }
+    Frame apply (CVPixelBufferRef pb)
+    {
+        Hole h;
+        { std::lock_guard l (holeLock); h = hole; }
+        const int w = (int) CVPixelBufferGetWidth (pb), ht = (int) CVPixelBufferGetHeight (pb);
+        if (! h.set || h.w <= 0 || h.h <= 0) return Frame::retain (pb);
+        @autoreleasepool
+        {
+            CIImage* src = [CIImage imageWithCVPixelBuffer: pb options: @{ kCIImageColorSpace: [NSNull null] }];
+            // the hole in Core Image's bottom-left pixels
+            const CGRect r = CGRectIntegral (CGRectMake (h.x * w, (1 - h.y - h.h) * ht, h.w * w, h.h * ht));
+            if (still == nullptr || h.generation != generation || w != width || ht != height)
+            {
+                if (still != nullptr) CGImageRelease (still);
+                still = [context createCGImage: src fromRect: r format: kCIFormatBGRA8 colorSpace: nil];
+                stillAt = r;
+                generation = h.generation;
+            }
+            if (w != width || ht != height || pool == nullptr)
+            {
+                if (pool != nullptr) CVPixelBufferPoolRelease (pool);
+                pool = nullptr;
+                NSDictionary* attrs = @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA), (id) kCVPixelBufferWidthKey: @(w),
+                                         (id) kCVPixelBufferHeightKey: @(ht), (id) kCVPixelBufferIOSurfacePropertiesKey: @{} };
+                CVPixelBufferPoolCreate (nullptr, nullptr, (__bridge CFDictionaryRef) attrs, &pool);
+                width = w;
+                height = ht;
+            }
+            CVPixelBufferRef out = nullptr;
+            if (pool == nullptr || still == nullptr || CVPixelBufferPoolCreatePixelBuffer (nullptr, pool, &out) != kCVReturnSuccess) return Frame::retain (pb);
+            CIImage* patch = [[CIImage imageWithCGImage: still options: @{ kCIImageColorSpace: [NSNull null] }]
+                              imageByApplyingTransform: CGAffineTransformMakeTranslation (stillAt.origin.x, stillAt.origin.y)];
+            [context render: [patch imageByCompositingOverImage: src] toCVPixelBuffer: out bounds: CGRectMake (0, 0, w, ht) colorSpace: nil];
+            return Frame::adopt (out);
+        }
+    }
+private:
+    CIContext* context = nil;
+    CVPixelBufferPoolRef pool = nullptr;
+    CGImageRef still = nullptr;
+    CGRect stillAt {};
+    std::uint64_t generation = ~0ull;
+    int width = 0, height = 0;
+};
+} // namespace
 
 // ------------------------------------------------------------------------------------------ the stream's output
 @interface WuviStreamOutput : NSObject <SCStreamOutput, SCStreamDelegate>
 @property (nonatomic) wuvi::FrameSlot* slot;
 @property (nonatomic) std::shared_ptr<wuvi::AudioRing> ring;
+@property (nonatomic) std::shared_ptr<OwnPatch> patch;   // Wuvi's own window: its shot view a still
 @property (atomic, copy) NSString* problem;
 @end
 
@@ -36,7 +109,7 @@ using namespace wuvi;
         }
         if (CVPixelBufferRef pb = CMSampleBufferGetImageBuffer (sample))
         {
-            auto f = Frame::retain (pb);
+            auto f = self.patch != nullptr ? self.patch->apply (pb) : Frame::retain (pb);
             const CMTime pts = CMSampleBufferGetPresentationTimeStamp (sample);   // (the host clock)
             f.time = CMTIME_IS_VALID (pts) ? CMTimeGetSeconds (pts) : hostNow();
             self.slot->set (std::move (f));
@@ -139,6 +212,17 @@ NSArray<SCRunningApplication*>* ownApps (SCShareableContent* content)
     return own;
 }
 
+// Wuvi's main window: its biggest ordinary one
+SCWindow* ownMainWindow (SCShareableContent* content)
+{
+    SCWindow* best = nil;
+    for (SCWindow* w in content.windows)
+        if (w.owningApplication != nil && isOwnApp (w.owningApplication) && w.windowLayer == 0
+            && (best == nil || w.frame.size.width * w.frame.size.height > best.frame.size.width * best.frame.size.height))
+            best = w;
+    return best;
+}
+
 // ------------------------------------------------------------------------------------------ a picture stream
 class ScreenVideo : public VideoCapture
 {
@@ -171,6 +255,19 @@ public:
                     std::tie (w, h) = displayPixels (d.displayID);
                     if (own.count == 0) { display = d; selfMissing = true; }
                 }
+        }
+        else if (kind == VideoKind::window && device == "self")
+        {
+            // Wuvi's own (main) window: found again at every start (its number changes with each launch)
+            SCShareableContent* all = fetchContent (false);
+            if (SCWindow* win = ownMainWindow (all != nil ? all : content))
+            {
+                filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow: win];
+                const double scale = displayScale (CGMainDisplayID());
+                w = (int) std::lround (win.frame.size.width * scale);
+                h = (int) std::lround (win.frame.size.height * scale);
+                output.patch = std::make_shared<OwnPatch>();
+            }
         }
         else if (kind == VideoKind::window)
         {
@@ -446,6 +543,9 @@ std::vector<Choice> windows()
     if (permission() != Permission::granted) return out;
     SCShareableContent* content = fetchContent();
     const double scale = displayScale (CGMainDisplayID());
+    if (SCWindow* own = ownMainWindow (content))
+        out.push_back ({ "self", "Wuvi: this window (its picture as a still)", "Wuvi",
+                         (int) std::lround (own.frame.size.width * scale), (int) std::lround (own.frame.size.height * scale) });
     for (SCWindow* w in content.windows)
     {
         // Ordinary windows (layer 0) and floating panels up to modal panels (layer 8): a plug-in's window in a host
@@ -466,6 +566,24 @@ std::vector<Choice> windows()
     }
     std::stable_sort (out.begin(), out.end(), [] (const Choice& a, const Choice& b) { return a.detail < b.detail; });
     return out;
+}
+
+void setOwnHole (double x, double y, double w, double h, double contentW, double contentH)
+{
+    // the window's frame (its title bar above the content), found from Wuvi's biggest window
+    NSWindow* win = nil;
+    for (NSWindow* n in NSApp.windows)
+        if (n.isVisible && (win == nil || n.frame.size.width * n.frame.size.height > win.frame.size.width * win.frame.size.height)) win = n;
+    if (win == nil || contentW <= 0 || contentH <= 0) return;
+    const double fw = win.frame.size.width, fh = win.frame.size.height;
+    const double k = [win contentRectForFrameRect: win.frame].size.width / contentW;   // (content points to window points)
+    const double title = fh - [win contentRectForFrameRect: win.frame].size.height;
+    Hole n { x * k / fw, (title + y * k) / fh, w * k / fw, h * k / fh, 0, w > 0 && h > 0 };
+    std::lock_guard l (holeLock);
+    if (hole.set == n.set && std::abs (hole.x - n.x) < 1e-4 && std::abs (hole.y - n.y) < 1e-4 && std::abs (hole.w - n.w) < 1e-4
+        && std::abs (hole.h - n.h) < 1e-4) return;
+    n.generation = hole.generation + 1;
+    hole = n;
 }
 
 std::unique_ptr<VideoCapture> makeVideo (VideoKind kind, const std::string& device, int fps, bool showCursor)

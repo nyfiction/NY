@@ -205,6 +205,14 @@ static void testArrange()
         const bool column = (near (c2.x, c1.x, 1) && near (c2.w, c1.w, 1)) || (near (c2.x, w1.x, 1) && near (c2.w, w1.w, 1));
         const bool row = near (c2.y, c1.y, 1) && near (c2.h, c1.h, 1);
         CHECK ((column || row) && layoutOk (s));
+        // a source changed (the owner, 2026-12-15): the window becomes a square one: still in c1's row (its top and
+        // bottom), on its side; a big picture and one with nothing to line up with stay
+        auto& wl = s.video[2];
+        geometry::setNativeSize (wl, 900, 900);
+        CHECK (! near (wl.layer.h, c1.h, 1) || ! near (wl.layer.y, c1.y, 1));
+        CHECK (arrange::lineUp (wl, s) && near (wl.layer.y, c1.y, 1) && near (wl.layer.h, c1.h, 1) && near (wl.layer.w, c1.h, 1)
+               && wl.layer.x < 1920 / 2 && layoutOk (s));
+        CHECK (! arrange::lineUp (s.video[0], s));   // (the full display)
     }
     {
         // lined up (the owner, 2026-12-13): small pictures in one row share their top and bottom, in one column their

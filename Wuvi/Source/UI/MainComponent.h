@@ -13,6 +13,7 @@
 #include "SourcesPanel.h"
 #include "ColourPicker.h"
 #include "LookPanel.h"
+#include <map>
 #include "TextPanel.h"
 #include "TopBar.h"
 #include <filesystem>
@@ -61,6 +62,7 @@ public:
     void changed (bool structural) override;
     bool recording() const override { return eng->isRecording(); }
     void editSource (const std::string&) override;
+    void sourceChanged (const std::string&) override;
     void shotDialog (const std::string&) override;
     void editText (const std::string& sourceId) override;
     void endTextEditing() override;
@@ -153,7 +155,8 @@ private:
     void checkFrameSizes();
     void save();
     ui::Box mainArea() const;
-    bool editOpening = false;   // (an Edit dialog waiting for the window's still)
+    bool editOpening = false;
+    std::map<std::string, double> lineUpPending;   // source id -> until when its real size still lines it up   // (an Edit dialog waiting for the window's still)
     void placeLayerDialog();   // at the picture's left (or where it was dragged, kept in the window)
     void updateOwnCover();     // tells the engine where the layer dialog is: a recording of this window leaves it out
     ui::Watch alive;           // (last: gone first)

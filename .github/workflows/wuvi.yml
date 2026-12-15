@@ -17,61 +17,73 @@ on:
   pull_request:
     paths: ["Wuvi/**", "Libs/AudioInputsMS/**", ".github/workflows/wuvi.yml"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (wuvi-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: wuvi-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: wuvi-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh wuvi builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
   macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 90
-    env:
-      WUVI_BUILD_DIR: ${{ github.workspace }}/_out/wuvi-build
-      WUVI_INSTALLERS: ${{ github.workspace }}/_out/wuvi-installers
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/_out/cpm
-      WUVI_LENIENT_TIMING: "1"   # (the sync / alignment timing checks: reported, not counted, on these shared machines)
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh wuvi)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Cache fetched libraries
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/_out/cpm
-          key: cpm-wuvi-macos-${{ hashFiles('Wuvi/CMakeLists.txt') }}
-          restore-keys: cpm-wuvi-macos-
-
-      - name: Build and test
-        run: Wuvi/Tools/build.sh
-
-      - name: Make the installer (and the guide, and the release screenshot)
-        run: Wuvi/Tools/make_installer.sh "$WUVI_INSTALLERS"
-
-      - name: Keep the installer and the screenshot
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: wuvi-macos
-          path: |
-            ${{ env.WUVI_INSTALLERS }}/Wuvi-*-macOS-AppleSilicon.zip
-            ${{ env.WUVI_BUILD_DIR }}/guide/screenshot.png
+          path: pieces/wuvi-macos/
           if-no-files-found: error
 
   release:
     name: Publish on wuvi-releases
-    if: startsWith(github.ref, 'refs/tags/wuvi-v')
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/wuvi-v') && needs.macos.outputs.ready == 'true'
     needs: [macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.WUVI_RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: Wuvi/Tools/ci_publish.sh artifacts

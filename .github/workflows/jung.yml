@@ -26,74 +26,71 @@ on:
     paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**",
             ".github/workflows/jung.yml"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (jung-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: jung-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: jung-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh jung builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
   macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 120
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
-
-      # Folders next to the checkout, as absolute paths: upload-artifact refuses any path with ".." in it.
-      - name: Set the build folders
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          up="$(cd .. && pwd)"
-          echo "JUNG_BUILD_DIR=$up/jung-build" >> "$GITHUB_ENV"
-          echo "JUNG_INSTALLERS=$up/jung-installers" >> "$GITHUB_ENV"
-          echo "CPM_SOURCE_CACHE=$up/cpm" >> "$GITHUB_ENV"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh jung)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Fetch the sample sources (private)
-        uses: actions/checkout@v4
-        with:
-          repository: nyfiction/jung-content
-          token: ${{ secrets.JUNG_CONTENT_TOKEN }}
-          path: Jung/Content/Imported
-
-      - name: Cache fetched libraries
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-jung-${{ hashFiles('Jung/CMakeLists.txt') }}
-          restore-keys: cpm-jung-
-
-      - name: Build and test
-        run: Jung/Tools/build.sh
-
-      - name: Make the installer
-        run: |
-          mkdir -p "$JUNG_INSTALLERS"
-          Jung/Tools/make_installer.sh "$JUNG_INSTALLERS"
-
-      - name: Keep the installer and the screenshot
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: jung-macos
-          path: |
-            ${{ env.JUNG_INSTALLERS }}/Jung-*-macOS-AppleSilicon.zip
-            ${{ env.JUNG_BUILD_DIR }}/test-output/release/screenshot.png
+          path: pieces/jung-macos/
           if-no-files-found: error
 
-      # For the Windows installer: the factory sample library (made from the private sample sources) and the guide.
-      - name: Keep the sample library
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: jung-samples
-          path: ${{ env.JUNG_BUILD_DIR }}/installer/samples-root/
+          path: pieces/jung-samples/
           if-no-files-found: error
 
-      - name: Keep the guide
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: jung-guide
-          path: ${{ env.JUNG_BUILD_DIR }}/installer/zip/*/Jung - Getting Started.pdf
+          path: pieces/jung-guide/
           if-no-files-found: error
 
   windows-build:
@@ -117,6 +114,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
 
       # The tests build sample libraries from the sample sources, as on the Mac.
       - name: Fetch the sample sources (private)
@@ -168,12 +167,15 @@ jobs:
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
+    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -190,18 +192,20 @@ jobs:
 
   release:
     name: Publish on jung-releases
-    if: startsWith(github.ref, 'refs/tags/jung-v')
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/jung-v') && needs.macos.outputs.ready == 'true'
     needs: [macos, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.JUNG_RELEASES_TOKEN }}
-          JUNG_TAG: ${{ github.ref_name }}
+          JUNG_TAG: ${{ env.RELEASE_TAG }}
           JUNG_REQUIRE_WINDOWS: "1"
         run: |
           mkdir -p dist

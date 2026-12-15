@@ -34,65 +34,64 @@ on:
       - "Libs/signalsmith/**"
       - ".github/workflows/chop.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (chop-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: chop-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: chop-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh chop builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
   macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 90
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
-
-      # Build folders beside the checkout, as absolute paths (upload-artifact refuses paths with "..")
-      - name: Folders
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          up="$(cd .. && pwd)"
-          echo "CHOP_BUILD_DIR=$up/chop-build" >> "$GITHUB_ENV"
-          echo "CHOP_INSTALLERS=$up/chop-installers" >> "$GITHUB_ENV"
-          echo "CPM_SOURCE_CACHE=$up/cpm" >> "$GITHUB_ENV"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh chop)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Cache fetched libraries
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-chop-macos-${{ hashFiles('Chop/CMakeLists.txt') }}
-          restore-keys: cpm-chop-macos-
-
-      - name: Build, test, make the installer (with the Getting Started guide)
-        run: Chop/Tools/build.sh
-
-      - name: The release screenshot
-        run: Chop/Tools/make_screenshot.sh "$CHOP_BUILD_DIR/release-shot/screenshot.png"
-
-      - name: Keep the installer and the screenshot
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: chop-macos
-          path: |
-            ${{ env.CHOP_INSTALLERS }}/Chop-*-macOS-AppleSilicon.zip
-            ${{ env.CHOP_BUILD_DIR }}/release-shot/screenshot.png
+          path: pieces/chop-macos/
           if-no-files-found: error
 
-      - name: What the Windows zip shares (factory presets, guide, credits)
-        run: |
-          S="$CHOP_BUILD_DIR/windows-shared"
-          rm -rf "$S"; mkdir -p "$S"
-          "$CHOP_BUILD_DIR/ChopTool" factory-presets "Chop/Content/Factory Presets" "$S/Factory Presets" >/dev/null
-          Chop/Tools/make_guide.sh "$S/Chop - Getting Started.pdf"
-          Chop/Tools/make_credits.sh "$S/Credits and Licenses.txt" windows
-
-      - name: Keep them
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: chop-shared
-          path: ${{ env.CHOP_BUILD_DIR }}/windows-shared/
+          path: pieces/chop-shared/
           if-no-files-found: error
 
   windows-build:
@@ -116,6 +115,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
@@ -156,12 +157,15 @@ jobs:
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
+    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -177,16 +181,18 @@ jobs:
 
   release:
     name: Publish on chop-releases
-    if: startsWith(github.ref, 'refs/tags/chop-v')
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/chop-v') && needs.macos.outputs.ready == 'true'
     needs: [macos, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.CHOP_RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: Chop/Tools/ci_publish.sh artifacts

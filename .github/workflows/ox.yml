@@ -19,77 +19,64 @@ on:
   pull_request:
     paths: ["Ox/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", ".github/workflows/ox.yml"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (ox-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ox-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: ox-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh ox builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
   macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 90
-    env:
-      OX_BUILD_DIR: ${{ github.workspace }}/../ox-build
-      OX_TRASH_DIR: ${{ github.workspace }}/../ox-trash
-      CPM_SOURCE_CACHE: ${{ github.workspace }}/../cpm
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
-
-      # upload-artifact refuses paths with ".." in them: give the later steps the same folders as plain paths.
-      - name: Folders as absolute paths
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          up="$(cd .. && pwd)"
-          echo "OX_BUILD_DIR=$up/ox-build" >> "$GITHUB_ENV"
-          echo "OX_TRASH_DIR=$up/ox-trash" >> "$GITHUB_ENV"
-          echo "OX_INSTALLERS=$up/ox-installers" >> "$GITHUB_ENV"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh ox)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Cache fetched libraries
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/../cpm
-          key: cpm-ox-macos-${{ hashFiles('Ox/CMakeLists.txt') }}
-          restore-keys: cpm-ox-macos-
-
-      - name: Build and test
-        run: Ox/Tools/build.sh
-
-      - name: The release pages' picture (Ox and OxLite side by side)
-        run: swift Ox/Tools/side_by_side.swift "$OX_BUILD_DIR/test-output/panel.png" "$OX_BUILD_DIR/test-output/panel-lite.png" "$OX_BUILD_DIR/test-output/screenshot.png"
-
-      - name: Validate the Audio Units (auval, bus layouts)
-        run: |
-          Ox/Tools/install_local.sh
-          Ox/Tools/validate.sh || { tail -40 "$OX_BUILD_DIR"/auval-report*.txt; exit 1; }
-
-      - name: Make the installer
-        run: |
-          mkdir -p "$OX_INSTALLERS" "$OX_TRASH_DIR"
-          Ox/Tools/make_installer.sh "$OX_INSTALLERS"   # one installer for both (0.10.1)
-
-      - name: Keep the installer and the picture
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ox-macos
-          path: |
-            ${{ env.OX_INSTALLERS }}/Ox-*-macOS-AppleSilicon.zip
-            ${{ env.OX_BUILD_DIR }}/test-output/screenshot.png
+          path: pieces/ox-macos/
           if-no-files-found: error
 
-      - name: Make the guides (for the Windows zip)
-        run: |
-          mkdir -p "$OX_INSTALLERS/guides"
-          Ox/Tools/make_guide.sh "$OX_INSTALLERS/guides/Ox - Getting Started.pdf"
-          Ox/Tools/make_guide.sh --lite "$OX_INSTALLERS/guides/OxLite - Getting Started.pdf"
-
-      - name: Keep the guides
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ox-guides
-          path: ${{ env.OX_INSTALLERS }}/guides/
+          path: pieces/ox-guides/
           if-no-files-found: error
 
   windows-build:
@@ -113,6 +100,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
@@ -153,12 +142,15 @@ jobs:
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
+    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -173,16 +165,18 @@ jobs:
 
   release:
     name: Publish on ox-releases
-    if: startsWith(github.ref, 'refs/tags/ox-v')
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/ox-v') && needs.macos.outputs.ready == 'true'
     needs: [macos, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.OX_RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: Ox/Tools/ci_publish.sh artifacts

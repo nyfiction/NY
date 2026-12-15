@@ -19,70 +19,64 @@ on:
   pull_request:
     paths: ["Mug Synth/**", "Libs/EffectsCore/**", "Libs/PerKeyPressure/**", ".github/workflows/mug.yml"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (mug-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: mug-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  group: mug-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh mug builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
   macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-15
-    timeout-minutes: 90
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
     steps:
-      - uses: actions/checkout@v4
-
-      # Work folders beside the checkout, as absolute paths (upload-artifact refuses a path with "..").
-      - name: Work folders
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          up="$(cd .. && pwd)"
-          {
-            echo "MUG_BUILD_DIR=$up/mug-build"
-            echo "MUG_TRASH_DIR=$up/mug-trash"
-            echo "MUG_INSTALLERS=$up/mug-installers"
-            echo "CPM_SOURCE_CACHE=$up/cpm"
-          } >> "$GITHUB_ENV"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh mug)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Cache fetched libraries
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-mug-macos-${{ hashFiles('Mug Synth/CMakeLists.txt') }}
-          restore-keys: cpm-mug-macos-
-
-      - name: Build and test
-        run: '"Mug Synth/Tools/build.sh" --test'
-
-      - name: Validate the Audio Unit (auval)
-        run: |
-          "Mug Synth/Tools/install_local.sh"
-          "Mug Synth/Tools/validate.sh" || { tail -40 "$MUG_BUILD_DIR/auval-report.txt"; exit 1; }
-
-      - name: Make the installer
-        run: |
-          mkdir -p "$MUG_INSTALLERS" "$MUG_TRASH_DIR"
-          "Mug Synth/Tools/make_installer.sh" "$MUG_INSTALLERS"
-
-      - name: Keep the installer and the screenshot
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mug-macos
-          path: |
-            ${{ env.MUG_INSTALLERS }}/MugSynth-*-macOS-AppleSilicon.zip
-            ${{ env.MUG_BUILD_DIR }}/test-output/release/screenshot.png
+          path: pieces/mug-macos/
           if-no-files-found: error
 
-      - name: Make the guide (for the Windows zip)
-        run: '"Mug Synth/Tools/make_guide.sh" "$MUG_INSTALLERS/Mug Synth - Getting Started.pdf"'
-
-      - name: Keep the guide
+      - if: steps.get.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: mug-guide
-          path: ${{ env.MUG_INSTALLERS }}/Mug Synth - Getting Started.pdf
+          path: pieces/mug-guide/
           if-no-files-found: error
 
   windows-build:
@@ -106,6 +100,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
 
       - name: Cache fetched libraries
         uses: actions/cache@v4
@@ -146,12 +142,15 @@ jobs:
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
+    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -167,16 +166,18 @@ jobs:
 
   release:
     name: Publish on mugsynth-releases
-    if: startsWith(github.ref, 'refs/tags/mug-v')
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/mug-v') && needs.macos.outputs.ready == 'true'
     needs: [macos, windows-installer]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.MUG_RELEASES_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: '"Mug Synth/Tools/ci_publish.sh" artifacts'

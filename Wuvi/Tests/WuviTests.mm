@@ -408,7 +408,8 @@ static void testMatch()
         const auto after = fixes[0].apply (before);
         std::cout << "  " << (which == 0 ? "skin " : "clothes ") << before[0] << " " << before[1] << " " << before[2] << " -> " << after[0]
                   << " " << after[1] << " " << after[2] << " (the reference: " << target[0] << " " << target[1] << " " << target[2] << ")" << std::endl;
-        CHECK (std::abs (lumaOf (after) - lumaOf (target)) < 0.5 * std::abs (lumaOf (before) - lumaOf (target)));   // brightness: closer
+        // brightness: closer (the face most of the way; the clothes only as far as the curve may bend)
+        CHECK (std::abs (lumaOf (after) - lumaOf (target)) < (which == 0 ? 0.5 : 0.9) * std::abs (lumaOf (before) - lumaOf (target)));
         CHECK (std::abs (share (after, 2) - share (target, 2)) < 0.6 * std::abs (share (before, 2) - share (target, 2)));   // colour: closer
     }
     // the curve keeps rising (no band of colours turned backwards)
@@ -416,6 +417,26 @@ static void testMatch()
     bool rising = true;
     for (int k = 0; k <= 100; ++k) { const double y = fixes[0].tone (k / 100.0); rising = rising && y >= last - 1e-9; last = y; }
     CHECK (rising);
+    // never bent too far (the owner's take, 2026-12-15): a flat-lit reference (a dim face, a navy hoodie) and a contrasty
+    // camera (a bright face, a black hoodie): every part of its curve keeps its slope within 0.7 .. 1.4, so its blacks
+    // stay dark and its face isn't pushed down flat (it had been: darks 3x up, a washed-out picture, glaring red walls)
+    {
+        Stats flat = warm, punchy = warm;
+        flat.skin = { 0.52, 0.47, 0.40 };     flat.clothes = { 0.12, 0.25, 0.42 };   flat.skinShare = 0.1;
+        punchy.skin = { 0.84, 0.78, 0.69 };   punchy.clothes = { 0.06, 0.12, 0.20 }; punchy.skinShare = 0.3;
+        flat.hasClothes = punchy.hasClothes = true;
+        const auto bent = matchCameras ({ flat, punchy }, 0)[1];
+        double steepest = 0, flattest = 9;
+        for (int k = 0; k < 100; ++k)
+        {
+            const double slope = (bent.tone ((k + 1) / 100.0) - bent.tone (k / 100.0)) * 100;
+            steepest = std::max (steepest, slope);
+            flattest = std::min (flattest, slope);
+        }
+        std::cout << "  a flat reference: slopes " << flattest << " .. " << steepest << ", 0.07 -> " << bent.tone (0.07)
+                  << ", 0.78 -> " << bent.tone (0.78) << std::endl;
+        CHECK (flattest > 0.55 && steepest < 1.6 && bent.tone (0.07) < 0.1 && bent.tone (0.78) > 0.62 && bent.tone (0.78) < 0.78);
+    }
     // one camera: nothing to match
     const auto alone = matchCameras ({ warm }, 0);
     CHECK (alone.size() == 1 && alone[0].same (ColourFix {}, 1e-9));

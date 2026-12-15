@@ -97,6 +97,12 @@ struct Shot
     int arrangement = -1;             // the Auto Arrange layout last applied (not saved; -1: none)
     // Camera colour (the owner, 2026-12-13; Core/Look): automatic fixes, cameras matched, a look preset; cameras only
     bool lookOn = false;
+    bool matchOn = false;
+    // the Look panel's knobs (the owner, 2026-12-14), each -1..1, 0 = none; with Look on, after the preset
+    double lookBrightness = 0, lookContrast = 0, lookHue = 0, lookSaturation = 0;
+    // Disco / Jazz (the owner, 2026-12-14; with Look on): the cameras' brightness, contrast, hue and saturation jump
+    // to the shot's sound - at each attack (Disco) or every second one (Jazz), attacks at least 200 ms apart
+    std::string beat = "off";   // "off", "disco", "jazz"   // Match (the owner, 2026-12-14): its cameras brought to the best-looking one (2+ cameras)
     std::string look = "natural";
 
     VideoSource* findVideo (const std::string& id);

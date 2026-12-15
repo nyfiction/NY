@@ -51,7 +51,9 @@ json::Value toJson (const Project& p)
                                             { "gainDb", a.gainDb }, { "mute", a.mute }, { "solo", a.solo },
                                             { "alignMs", a.alignMs } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
-                                        { "active", s.active }, { "lookOn", s.lookOn }, { "look", s.look },
+                                        { "active", s.active }, { "lookOn", s.lookOn }, { "matchOn", s.matchOn }, { "look", s.look },
+                                        { "lookBrightness", s.lookBrightness }, { "lookContrast", s.lookContrast },
+                                        { "lookHue", s.lookHue }, { "lookSaturation", s.lookSaturation }, { "beat", s.beat },
                                         { "video", std::move (video) }, { "audio", std::move (audio) } });
     }
     const auto& g = p.settings;
@@ -94,7 +96,15 @@ Project fromJson (const json::Value& j)
         s.height = std::clamp (sj["height"].integer (1080), 16, 8192);
         s.active = sj["active"].flag (true);
         s.lookOn = sj["lookOn"].flag (false);
+        s.matchOn = sj["matchOn"].flag (false);
+        s.lookBrightness = std::clamp (sj["lookBrightness"].num (0.0), -1.0, 1.0);
+        s.lookContrast = std::clamp (sj["lookContrast"].num (0.0), -1.0, 1.0);
+        s.lookHue = std::clamp (sj["lookHue"].num (0.0), -1.0, 1.0);
+        s.lookSaturation = std::clamp (sj["lookSaturation"].num (0.0), -1.0, 1.0);
+        s.beat = sj["beat"].str ("off");
+        if (s.beat != "disco" && s.beat != "jazz") s.beat = "off";
         s.look = sj["look"].str ("natural");
+        if (s.look == "match") { s.look = "natural"; s.matchOn = true; }   // (Match was a preset for a day: 2026-12-14)
         for (const auto& vj : sj["video"].items())
         {
             VideoSource v;

@@ -24,13 +24,15 @@ struct Compositor::Impl
     }
     ~Impl() { CGColorSpaceRelease (colourSpace); }
 
-    // A camera's colour table (32 x 32 x 32): its fix (Core/Look), then the preset; remade only when either changes
-    struct Table { look::ColourFix fix; std::string preset; NSData* data = nil; };
+    // A camera's colour table (32 x 32 x 32): its fix (Match), the shared one (Look's light correction), then the
+    // preset; remade only when one of them changes
+    struct Table { look::ColourFix fix, common; std::string preset; look::Adjust adjust; NSData* data = nil; };
     std::map<std::string, Table> tables;   // by video source id
-    NSData* table (const std::string& sourceId, const look::ColourFix& fix, const std::string& preset)
+    NSData* table (const std::string& sourceId, const look::ColourFix& fix, const look::ColourFix& common, const std::string& preset,
+                   const look::Adjust& adjust)
     {
         auto& t = tables[sourceId];
-        if (t.data != nil && t.preset == preset && t.fix.same (fix, 0.004)) return t.data;
+        if (t.data != nil && t.preset == preset && t.adjust == adjust && t.fix.same (fix, 0.004) && t.common.same (common, 0.004)) return t.data;
         const int n = 32;
         NSMutableData* d = [NSMutableData dataWithLength: (NSUInteger) n * n * n * 4 * sizeof (float)];
         auto* p = (float*) d.mutableBytes;
@@ -38,20 +40,64 @@ struct Compositor::Impl
             for (int g = 0; g < n; ++g)
                 for (int r = 0; r < n; ++r)
                 {
-                    const auto c = look::applyLook (preset, fix.apply (look::Rgb { r / (n - 1.0), g / (n - 1.0), b / (n - 1.0) }));
+                    const auto c = look::adjust (adjust, look::applyLook (preset, common.apply (fix.apply (look::Rgb { r / (n - 1.0), g / (n - 1.0), b / (n - 1.0) }))));
                     *p++ = (float) c[0]; *p++ = (float) c[1]; *p++ = (float) c[2]; *p++ = 1.f;
                 }
-        t = { fix, preset, d };
+        t = { fix, common, preset, adjust, d };
         return d;
     }
-    CIImage* colour (CIImage* img, const std::string& sourceId, const look::ColourFix& fix, const std::string& preset)
+    CIImage* colour (CIImage* img, const std::string& sourceId, const look::ColourFix& fix, const look::ColourFix& common,
+                     const std::string& preset, const look::Adjust& adjust)
     {
         CIFilter* c = [CIFilter filterWithName: @"CIColorCubeWithColorSpace"];
         [c setValue: img forKey: kCIInputImageKey];
         [c setValue: @32 forKey: @"inputCubeDimension"];
-        [c setValue: table (sourceId, fix, preset) forKey: @"inputCubeData"];
+        [c setValue: table (sourceId, fix, common, preset, adjust) forKey: @"inputCubeData"];
         [c setValue: (__bridge id) colourSpace forKey: @"inputColorSpace"];
         return c.outputImage;
+    }
+
+    // Disco / Jazz's moves: Core Image's own filters (cheap every frame; the colour table would be remade each time),
+    // the same order and the same curves as look::adjust - brightness bends the middle (a power), contrast the soft S
+    // (a tone curve through look::adjust's points: black and white stay), then hue, then saturation
+    CIImage* beatFilters (CIImage* img, const look::Adjust& a)
+    {
+        if (a.brightness != 0)
+        {
+            CIFilter* f = [CIFilter filterWithName: @"CIGammaAdjust"];
+            [f setValue: img forKey: kCIInputImageKey];
+            [f setValue: @(std::pow (2.0, -0.8 * a.brightness)) forKey: @"inputPower"];
+            img = f.outputImage;
+        }
+        if (a.contrast != 0)
+        {
+            CIFilter* f = [CIFilter filterWithName: @"CIToneCurve"];
+            [f setValue: img forKey: kCIInputImageKey];
+            NSString* keys[5] = { @"inputPoint0", @"inputPoint1", @"inputPoint2", @"inputPoint3", @"inputPoint4" };
+            for (int i = 0; i < 5; ++i)
+            {
+                const double x = i / 4.0, y = look::adjust ({ 0, a.contrast, 0, 0 }, { x, x, x })[0];
+                [f setValue: [CIVector vectorWithX: x Y: y] forKey: keys[i]];
+            }
+            img = f.outputImage;
+        }
+        if (a.hue != 0)
+        {
+            CIFilter* f = [CIFilter filterWithName: @"CIHueAdjust"];
+            [f setValue: img forKey: kCIInputImageKey];
+            [f setValue: @(a.hue * M_PI) forKey: @"inputAngle"];
+            img = f.outputImage;
+        }
+        if (a.saturation != 0)
+        {
+            CIFilter* f = [CIFilter filterWithName: @"CIColorControls"];
+            [f setValue: img forKey: kCIInputImageKey];
+            [f setValue: @(1 + a.saturation) forKey: @"inputSaturation"];
+            [f setValue: @0 forKey: @"inputBrightness"];
+            [f setValue: @1 forKey: @"inputContrast"];
+            img = f.outputImage;
+        }
+        return img;
     }
 
     // The shot's picture (Core Image's bottom-left origin, 0..width x 0..height)
@@ -67,7 +113,10 @@ struct Compositor::Impl
             CIImage* img = [CIImage imageWithCVPixelBuffer: frame.get() options: @{ kCIImageColorSpace: (__bridge id) colourSpace }];
             // a camera's colour (the shot's look: cameras only)
             if (look != nullptr && look->on && i < look->fixes.size() && look->fixes[i])
-                img = colour (img, src.id, *look->fixes[i], look->preset);
+            {
+                img = colour (img, src.id, *look->fixes[i], look->common, look->preset, look->adjust);
+                if (! look->beat.none()) img = beatFilters (img, look->beat);
+            }
             const int fw = frame.width(), fh = frame.height();
             // the crop (top-left frame pixels -> Core Image's bottom-left)
             const auto c = geometry::cropInFrame (src, fw, fh);

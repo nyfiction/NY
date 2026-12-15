@@ -51,7 +51,6 @@ public:
     // The window's content view (NSView), for the text editor
     void attachNativeView (void* view) { textEditor.attach (view); }
     bool keepWritingOnResize = false;
-    void openLookPicker() { if (lookPanel.onOpenPicker) lookPanel.onOpenPicker(); }
     void showColourPicker (bool background);   // (the text panel's; public for the snapshot mode)   // (the snapshot mode: its off-screen render resizes the window)
     void message (const std::string&) override;
     const eacp::Graphics::Image& preview (const std::string& shotId) override;
@@ -109,8 +108,9 @@ private:
     TextEditor textEditor;
     TextPanel textPanel { textEditor };
     ColourPicker colourPicker;
-    LookPicker lookPicker { *this };
-    LookPanel lookPanel { *this, lookPicker };
+    LookPanel lookPanel { *this };
+    std::map<std::string, std::uint64_t> lookSequences;
+    std::uint64_t fastTicks = 0;   // (the timer's: 60 a second; `ticks` counts every second one)   // (the Look panel's pictures, per shot)
     std::string editingText;   // the text element being written (empty: none)
     void applyText (VideoSource&, const std::string& rtf, const std::string& family);
     void textTyped();

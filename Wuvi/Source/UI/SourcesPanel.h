@@ -16,7 +16,7 @@ public:
     void mouseDown (const ui::Mouse&) override;
     void mouseWheelMove (const ui::Mouse&) override;
     bool wantsWheel() const override { return true; }
-    static constexpr float width = 400;
+    static constexpr float width = 330;   // (400 until 2026-12-14: the Look panel took 70 for its knobs)
 private:
     struct Row { std::string id; bool video; bool text = false; std::string name; ui::Box box, edit, remove; };
     std::vector<Row> rows() const;

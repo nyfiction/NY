@@ -82,6 +82,29 @@ public:
     void paint (Painter&) override;
 };
 
+// A small rotary control for a value -1..1 around 0 (the Look panel's brightness, contrast, hue, saturation; the
+// owner, 2026-12-14): a ring of ticks lit from the top (0) toward the value, a dark cap with a light pointer, its
+// label under it. Drag up / down to turn it (150 pt: the whole way); a double-click: back to 0.
+class Knob : public Component
+{
+public:
+    explicit Knob (std::string label = {}) : label (std::move (label)) {}
+    void setValue (double v, bool notify = false);
+    double getValue() const { return value; }
+    std::function<void()> onValueChange;
+    void paint (Painter&) override;
+    void mouseDown (const Mouse&) override;
+    void mouseDrag (const Mouse&) override;
+    void mouseUp (const Mouse&) override { dragging = false; repaint(); }
+    void mouseDoubleClick (const Mouse&) override { setValue (0, true); }
+    Box labelBox() const;   // where its label is (for lining things up with it)
+private:
+    Box knobBox() const;
+    std::string label;
+    double value = 0, dragFrom = 0;
+    bool dragging = false;
+};
+
 class ToggleButton : public Component
 {
 public:

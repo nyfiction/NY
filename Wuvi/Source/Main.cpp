@@ -1,7 +1,7 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--look-picker] [--samples <folder>]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
@@ -332,8 +332,10 @@ struct WuviApp
             auto& first = demo.shots.front();
             if (has ("--portrait")) std::swap (first.width, first.height);
             if (has ("--mix")) demo.settings.mixdown = true;
-            // --look <preset>: the first shot's camera look on; --look-picker: its presets open
+            // --look <preset>: the first shot's camera look on (its thumbnails in the Look panel)
             if (const auto l = value ("--look"); ! l.empty()) { first.lookOn = true; first.look = l; }
+            if (has ("--match")) first.matchOn = true;   // (Match: needs two cameras)
+            if (const auto b = value ("--beat"); ! b.empty()) first.beat = b;   // (disco / jazz)
             if (has ("--text") || has ("--edit-text"))
             {
                 // a title on the first shot, at its natural size, in the lower middle (Auto Arrange's place)
@@ -388,7 +390,6 @@ struct WuviApp
                 if (has ("--colour-picker")) main->showColourPicker (true);
             }
             if (has ("--screen-dialog") && shot != nullptr) main->editSource (shot->video.front().id);
-            if (has ("--look-picker")) main->openLookPicker();
             // --system-dialog: the second audio source as the Mac's sound; --input-dialog: the first as the input with the most channels
             if (has ("--system-dialog") && shot != nullptr && shot->audio.size() > 1)
             {

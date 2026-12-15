@@ -1,5 +1,6 @@
 #include "Kit.h"
 #include "Window.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -378,7 +379,41 @@ void Component::paintOverChildren (eacp::UI::Graphics& g)
     paintOverChildren (p);
 }
 
-void Component::mouseDown (const eacp::UI::MouseEvent& e) { if (isEnabled()) mouseDown (toMouse (e)); }
+namespace
+{
+std::vector<std::pair<int, std::function<void (Component&)>>>& mouseDownListeners()
+{
+    static std::vector<std::pair<int, std::function<void (Component&)>>> l;
+    return l;
+}
+} // namespace
+
+int addMouseDownListener (std::function<void (Component&)> f)
+{
+    static int next = 1;
+    mouseDownListeners().emplace_back (next, std::move (f));
+    return next++;
+}
+
+void removeMouseDownListener (int id)
+{
+    auto& l = mouseDownListeners();
+    l.erase (std::remove_if (l.begin(), l.end(), [id] (const auto& p) { return p.first == id; }), l.end());
+}
+
+bool isWithin (const eacp::UI::Component& c, const eacp::UI::Component& ancestor)
+{
+    for (const eacp::UI::Component* p = &c; p != nullptr; p = p->getParentComponent())
+        if (p == &ancestor) return true;
+    return false;
+}
+
+void Component::mouseDown (const eacp::UI::MouseEvent& e)
+{
+    const auto listeners = mouseDownListeners();   // (a copy: a listener may remove itself)
+    for (const auto& [id, f] : listeners) f (*this);
+    if (isEnabled()) mouseDown (toMouse (e));
+}
 void Component::mouseDrag (const eacp::UI::MouseEvent& e) { if (isEnabled()) mouseDrag (toMouse (e)); }
 void Component::mouseUp (const eacp::UI::MouseEvent& e) { if (isEnabled()) mouseUp (toMouse (e)); }
 void Component::mouseMove (const eacp::UI::MouseEvent& e) { if (isEnabled()) mouseMove (toMouse (e)); }

@@ -35,6 +35,9 @@ struct Layer
     int rotation = 0;           // clockwise: 0, 90, 180 or 270
     Crop crop;
     bool visible = true;
+    // Zoom into the (cropped) picture's middle, 1 to 2 (the layer dialog's Zoom, 100-200 %): the box stays the same,
+    // its picture comes from the middle 1/zoom of the crop (the owner, 2026-12-15)
+    double zoom = 1;
     bool operator== (const Layer&) const = default;
 };
 

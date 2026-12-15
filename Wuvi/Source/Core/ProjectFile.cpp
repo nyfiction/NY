@@ -12,7 +12,7 @@ constexpr int fileVersion = 1;
 json::Value layerJson (const Layer& l)
 {
     return json::Object { { "x", l.x }, { "y", l.y }, { "w", l.w }, { "h", l.h }, { "rotation", l.rotation },
-                          { "visible", l.visible },
+                          { "visible", l.visible }, { "zoom", l.zoom },
                           { "crop", json::Object { { "top", l.crop.top }, { "bottom", l.crop.bottom },
                                                    { "left", l.crop.left }, { "right", l.crop.right } } } };
 }
@@ -23,6 +23,7 @@ Layer layerFrom (const json::Value& j)
     l.x = j["x"].num(); l.y = j["y"].num(); l.w = j["w"].num(); l.h = j["h"].num();
     l.rotation = ((j["rotation"].integer() % 360 + 360) % 360) / 90 * 90;
     l.visible = j["visible"].flag (true);
+    l.zoom = std::clamp (j["zoom"].num (1.0), 1.0, 2.0);
     const auto& c = j["crop"];
     l.crop = { std::max (0, c["top"].integer()), std::max (0, c["bottom"].integer()),
                std::max (0, c["left"].integer()), std::max (0, c["right"].integer()) };

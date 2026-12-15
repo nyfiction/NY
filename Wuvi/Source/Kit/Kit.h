@@ -264,6 +264,11 @@ private:
 };
 
 Mouse toMouse (const eacp::UI::MouseEvent&);
+// Told of every mouse press on any component, before the component itself (a floating panel closes on a click
+// outside it). Several may listen; each returns its id for removeMouseDownListener.
+int addMouseDownListener (std::function<void (Component&)>);
+void removeMouseDownListener (int id);
+bool isWithin (const eacp::UI::Component& c, const eacp::UI::Component& ancestor);   // c is ancestor or inside it
 Key toKey (const eacp::UI::KeyEvent&);
 Modifiers currentModifiers();
 

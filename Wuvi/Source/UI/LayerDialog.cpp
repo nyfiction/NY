@@ -1,6 +1,7 @@
 #include "LayerDialog.h"
 #include "Core/Arrange.h"
 #include "Core/Geometry.h"
+#include <algorithm>
 #include <cmath>
 
 namespace wuvi
@@ -84,7 +85,26 @@ LayerDialog::LayerDialog (App& a) : app (a)
         refresh();
     };
     addAndMakeVisible (autoArrange);
+    zoom.setRange (100, 200, 1);
+    zoom.setDefault (100);
+    zoom.setValue (100);
+    zoom.setTextBoxWidth (52);
+    zoom.textFromValue = [] (double v) { return whole (v) + " %"; };
+    zoom.valueFromText = [] (const std::string& t) { return (double) number (t, 100); };
+    zoom.setTooltip ("Closer into the middle of the picture; the layer keeps its size (double-click: 100 %)");
+    zoom.onValueChange = [this]
+    {
+        if (auto* s = source()) { s->layer.zoom = std::clamp (zoom.getValue() / 100.0, 1.0, 2.0); app.changed (false); }
+    };
+    addAndMakeVisible (zoom);
+    // a click anywhere outside the dialog closes it (the owner, 2026-12-15)
+    clickListener = ui::addMouseDownListener ([this] (ui::Component& c)
+    {
+        if (isVisible() && ! ui::isWithin (c, *this)) { hide(); if (onClose) onClose(); }
+    });
 }
+
+LayerDialog::~LayerDialog() { ui::removeMouseDownListener (clickListener); }
 
 Shot* LayerDialog::shot() { return app.currentShot(); }
 
@@ -120,6 +140,7 @@ void LayerDialog::refresh()
     r180.setToggleState (s->layer.rotation == 180);
     r270.setToggleState (s->layer.rotation == 270);
     hidden.setToggleState (! s->layer.visible);
+    zoom.setValue (std::round (s->layer.zoom * 100));
     // (two or more layers, at least one a picture: texts alone are only placed with pictures)
     autoArrange.setEnabled (shot() != nullptr && shot()->video.size() > 1 && arrange::count (*shot()) > 0);
     repaint();
@@ -179,6 +200,7 @@ void LayerDialog::paint (ui::Painter& g)
     g.setColour (colours::muted);
     g.setFont (uiFont (11));
     g.drawText ("Rotation", { 14, 262, 100, 14 });
+    g.drawText ("Zoom", { 14, 322, 100, 14 });
 }
 
 void LayerDialog::resized()
@@ -212,16 +234,17 @@ void LayerDialog::resized()
     cx = m;
     for (auto* b : { &fit, &fill, &centre, &reset })
     {
-        b->setBounds (cx, 322, quarter, 28);
+        b->setBounds (cx, 372, quarter, 28);
         cx += quarter + 6;
     }
     const float third = (inner - 12) / 3;
     cx = m;
     for (auto* b : { &forward, &back, &hidden })
     {
-        b->setBounds (cx, 364, third, 28);
+        b->setBounds (cx, 414, third, 28);
         cx += third + 6;
     }
-    autoArrange.setBounds (m, 406, inner, 28);
+    autoArrange.setBounds (m, 456, inner, 28);
+    zoom.setBounds (m, 338, inner, 20);
 }
 } // namespace wuvi

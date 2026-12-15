@@ -104,6 +104,11 @@ static void testGeometry()
     geometry::setCrop (v, { 108, 0, 192, 0 });
     const auto fc = geometry::cropInFrame (v, 960, 540);
     CHECK (near (fc.x, 96) && near (fc.y, 54) && near (fc.w, 864) && near (fc.h, 486));
+    // zoom 150 %: the crop's middle two thirds, same shape
+    v.layer.zoom = 1.5;
+    const auto fz = geometry::cropInFrame (v, 960, 540);
+    CHECK (near (fz.w, 576) && near (fz.h, 324) && near (fz.x, 96 + 144) && near (fz.y, 54 + 81));
+    v.layer.zoom = 1;
     // the real size arriving later: the aspect follows
     VideoSource u;
     u.layer = { 0, 0, 400, 300, 0, {}, true };

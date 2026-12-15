@@ -21,6 +21,7 @@
 #include <fstream>
 #include <cmath>
 #include <limits>
+#include <deque>
 #include <map>
 #include <mutex>
 
@@ -89,7 +90,7 @@ struct RenderShot
     bool preview = false;
     int previewSide = 960;
     int writer = -1;                                        // recording: its writer
-    struct Sound { Feed feed; double gain = 1; };
+    struct Sound { Feed feed; double gain = 1; std::string id; double alignMs = 0; };
     std::vector<Sound> sounds;                              // its audio sources (Disco / Jazz listen to them)
 };
 
@@ -314,7 +315,7 @@ public:
         for (auto& rs : next)
             for (const auto& a : rs.shot.audio)
                 if (auto it = feeds.find (a.id); it != feeds.end() && ! a.mute)
-                    rs.sounds.push_back ({ it->second, std::pow (10.0, a.gainDb / 20.0) });
+                    rs.sounds.push_back ({ it->second, std::pow (10.0, a.gainDb / 20.0), a.id, a.alignMs });
         // ---- the render thread's copy ----
         {
             std::lock_guard l (lock);
@@ -1014,6 +1015,37 @@ private:
         dispatch_resume (timer);
     }
 
+    // The picture's time (host seconds; -1: no frame with a time): the moment its main source (the first visible camera,
+    // else the newest frame) shows, less that source's extra delay: its Picture delay and its own microphone's
+    // alignment (this take's; not recording: the last learned). From the tick's time and the source's smoothed age, so
+    // the file's frames stay evenly spaced (a frame's own stamp jitters by up to a frame).
+    double pictureTime (const RenderShot& rs, const std::vector<Frame>& frames, double host, double period, const Recording* rec)
+    {
+        int main = -1;
+        for (size_t i = 0; i < frames.size(); ++i)
+            if (frames[i] && frames[i].time > 0 && rs.shot.video[i].layer.visible && rs.shot.video[i].kind == VideoKind::camera)
+            { main = (int) i; break; }
+        if (main < 0)
+            for (size_t i = 0; i < frames.size(); ++i)
+                if (frames[i] && frames[i].time > 0 && (main < 0 || frames[i].time > frames[(size_t) main].time)) main = (int) i;
+        if (main < 0) return -1;
+        const auto& v = rs.shot.video[(size_t) main];
+        const auto age = ages.find (rs.captures[(size_t) main].get());
+        const bool camera = rs.captures[(size_t) main]->keepsHistory();
+        // (a camera's frame taken is on average a whole frame older than its arrival age: half a frame behind on
+        // purpose, half a frame between frames)
+        const double shown = age != ages.end() && age->second.mean > -1 ? host - age->second.mean - (camera ? period : 0.0)
+                                                                         : frames[(size_t) main].time;
+        double lead = 0;
+        if (rec != nullptr)
+        {
+            const auto it = rec->pictureLead.find (v.id);
+            if (it != rec->pictureLead.end()) lead = it->second;
+        }
+        else if (const auto* mic = ownMicrophone (rs.shot, v)) lead = mic->alignMs / 1000.0;
+        return shown - v.delayMs / 1000.0 - lead;
+    }
+
     // The render thread, once a frame
     void tick()
     {
@@ -1064,44 +1096,23 @@ private:
                 }
                 frames.push_back (it->second);
             }
-            const ShotLook look = lookOf (rs, frames);
+            // when this picture was taken, as the file places it (and Disco / Jazz move with it, not with the newest sound)
+            const double pictureHost = pictureTime (rs, frames, host, period, rec);
+            const ShotLook look = lookOf (rs, frames, pictureHost > 0 ? pictureHost : host, rec);
             if (rec != nullptr && rs.writer >= 0 && rs.writer < (int) rec->writers.size())
             {
-                // The picture's time: the moment its main source (the first visible camera, else the newest frame)
-                // shows, less that source's extra delay. From the tick's time and the source's smoothed age, so the
-                // file's frames stay evenly spaced (a frame's own stamp jitters by up to a frame).
-                int main = -1;
-                for (size_t i = 0; i < frames.size(); ++i)
-                    if (frames[i] && frames[i].time > 0 && rs.shot.video[i].layer.visible && rs.shot.video[i].kind == VideoKind::camera)
-                    { main = (int) i; break; }
-                if (main < 0)
-                    for (size_t i = 0; i < frames.size(); ++i)
-                        if (frames[i] && frames[i].time > 0 && (main < 0 || frames[i].time > frames[(size_t) main].time)) main = (int) i;
-                double pts = t;
-                if (main >= 0)
-                {
-                    const auto& v = rs.shot.video[(size_t) main];
-                    const auto age = ages.find (rs.captures[(size_t) main].get());
-                    const bool camera = rs.captures[(size_t) main]->keepsHistory();
-                    // (a camera's frame taken is on average a whole frame older than its arrival age: half a frame
-                    // behind on purpose, half a frame between frames)
-                    const double shown = age != ages.end() && age->second.mean > -1
-                                       ? host - age->second.mean - (camera ? period : 0.0)
-                                       : frames[(size_t) main].time;
-                    const auto lead = rec->pictureLead.find (v.id);
-                    pts = shown - v.delayMs / 1000.0 - (lead != rec->pictureLead.end() ? lead->second : 0.0) - rec->startHost;
-                }
+                const double pts = pictureHost > 0 ? pictureHost - rec->startHost : t;
                 auto& last = rec->lastPts[(size_t) rs.writer];
-                if (last >= 0) pts = std::max (pts, last + 0.5 / std::max (1, timerFps));
+                const double due = last >= 0 ? std::max (pts, last + 0.5 / std::max (1, timerFps)) : pts;
                 auto& w = *rec->writers[(size_t) rs.writer];
-                if (pts < 0) {}   // (taken before the recording began)
+                if (due < 0) {}   // (taken before the recording began)
                 else if (CVPixelBufferRef pb = w.newBuffer())
                 {
                     Shot even = rs.shot;
                     even.width &= ~1;
                     even.height &= ~1;
                     compositor.render (even, frames, pb, &look);
-                    if (w.appendVideo (pb, pts)) last = pts;
+                    if (w.appendVideo (pb, due)) last = due;
                     CVPixelBufferRelease (pb);
                 }
             }
@@ -1291,7 +1302,7 @@ private:
     // Match (on by itself, or because Look is on): the best-looking camera kept, the others brought to it. Look on:
     // then one light correction for all (measured on that reference camera), then the preset. Cameras only (and test
     // patterns).
-    ShotLook lookOf (const RenderShot& rs, const std::vector<Frame>& frames)
+    ShotLook lookOf (const RenderShot& rs, const std::vector<Frame>& frames, double pictureHost, const Recording* rec)
     {
         ShotLook out;
         const auto& shot = rs.shot;
@@ -1334,7 +1345,7 @@ private:
         }
         if (shot.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
         if (shot.lookOn) out.adjust = { shot.lookBrightness, shot.lookContrast, shot.lookHue, shot.lookSaturation };
-        if (beatOn) out.beat = beatOf (rs);
+        if (beatOn) out.beat = beatOf (rs, pictureHost, rec);
         else beats.erase (shot.id);
         out.fixes.resize (shot.video.size());
         for (size_t k = 0; k < which.size(); ++k) out.fixes[which[k]] = fixes[k];
@@ -1353,6 +1364,7 @@ private:
         struct Ear { const AudioRing* ring = nullptr; int first = 0; std::int64_t next = -1; look::BeatEars ears; };
         std::vector<Ear> sounds;   // (per audio source: where it was read up to, its filters)
         double changedAt = -1;
+        std::deque<double> heard;   // attacks heard, by when their sound was captured, not yet reached by the picture
         look::Adjust from, to;
         std::uint32_t seed = 12345;
         double random()   // -1 .. 1 (a small generator of its own: the render thread's, no locks)
@@ -1363,11 +1375,14 @@ private:
     };
     std::map<std::string, Beat> beats;   // (the render thread's)
     std::vector<float> beatScratch, beatChannel;
-    look::Adjust beatOf (const RenderShot& rs)
+    // (the owner, 2026-12-15: in a take the moves came ~145 ms before the drums. The picture shown at a tick was taken
+    // that much earlier - a camera's arrival, its Picture delay, its microphone's alignment - and the file puts it
+    // there, but the moves followed the newest sound. Now each attack is timed by when its sound was captured (less
+    // that input's alignment, as the file places it) and the move waits until the picture reaches that moment.)
+    look::Adjust beatOf (const RenderShot& rs, double pictureHost, const Recording* rec)
     {
         auto& b = beats[rs.shot.id];
         const double now = hostNow(), period = 1.0 / std::max (1, timerFps);
-        bool attack = false;
         if (b.sounds.size() != rs.sounds.size()) b.sounds.resize (rs.sounds.size());
         for (size_t k = 0; k < rs.sounds.size(); ++k)
         {
@@ -1391,16 +1406,29 @@ private:
                 ring->read (s.feed.first + c, from, n, beatChannel.data());
                 for (int i = 0; i < n; ++i) beatScratch[(size_t) i] += beatChannel[(size_t) i] * g;
             }
-            if (ear.ears.hear (beatScratch.data(), n)) attack = true;
+            const int at = ear.ears.hearAt (beatScratch.data(), n);
+            if (at < 0) continue;
+            // when that sound was captured, as the file places it (an input lined up later starts later in the file)
+            double alignMs = s.alignMs;
+            if (rec != nullptr) { const auto u = rec->usedMs.find (s.id); alignMs = u != rec->usedMs.end() ? u->second : 0.0; }
+            const double heardAt = ring->hasClock() ? ring->timeOf (from + at) - alignMs / 1000.0 : now;
+            b.heard.push_back (heardAt);
         }
+        std::sort (b.heard.begin(), b.heard.end());
+        // the attacks the picture has reached (one heard more than a second ago goes anyway: the picture's time would be off)
         b.ears.jazz = rs.shot.beat == "jazz";
-        if (b.ears.feed (attack, now))
+        while (! b.heard.empty() && (b.heard.front() <= pictureHost || b.heard.front() < now - 1.0))
         {
-            b.from = easedBeat (b, rs.shot.beat, now);
-            b.to = { 0.35 * b.random(), 0.45 * b.random(), 0.6 * b.random(), 0.5 * b.random() };
-            b.changedAt = now;
+            const double at = b.heard.front();
+            b.heard.pop_front();
+            if (b.ears.feed (true, at))
+            {
+                b.from = easedBeat (b, rs.shot.beat, pictureHost);
+                b.to = { 0.35 * b.random(), 0.45 * b.random(), 0.6 * b.random(), 0.5 * b.random() };
+                b.changedAt = at;
+            }
         }
-        return easedBeat (b, rs.shot.beat, now);
+        return easedBeat (b, rs.shot.beat, pictureHost);
     }
     static look::Adjust easedBeat (const Beat& b, const std::string& mode, double now)
     {

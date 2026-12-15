@@ -103,6 +103,7 @@ class BeatEars
 public:
     explicit BeatEars (double sampleRate = 48000);
     bool hear (const float* samples, int n);   // true: an attack in these samples
+    int hearAt (const float* samples, int n);  // where the first attack is (the end of its slice), else -1
 private:
     struct Biquad
     {

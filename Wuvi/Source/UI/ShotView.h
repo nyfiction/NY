@@ -14,6 +14,10 @@ public:
     void refresh();                    // the shot or its layers changed
     void newPreview() { repaint(); }
     void openLayer (const std::string& sourceId);   // (the snapshot mode)
+    // The layer dialog lives in the window, not in this view (it opens at the picture's left, over the shots list):
+    // the window adds it and places it when told
+    LayerDialog& layerDialog() { return dialog; }
+    std::function<void()> onPlaceDialog;
     ui::Box pictureBox() const;        // where the picture is drawn
     void paint (ui::Painter&) override;
     void paintOverChildren (ui::Painter&) override {}

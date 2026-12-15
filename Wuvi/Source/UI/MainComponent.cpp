@@ -81,6 +81,11 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     }
     addChildComponent (galleryView);
     addAndMakeVisible (lookPanel);
+    // the layer dialog: in the window (it opens over the shots list, at the picture's left), under the other dialogs
+    addChildComponent (shotView.layerDialog());
+    shotView.layerDialog().setVisible (false);
+    shotView.onPlaceDialog = [this] { placeLayerDialog(); };
+    shotView.layerDialog().onMoved = [this] { updateOwnCover(); };
     addChildComponent (sourceDialog);
     addChildComponent (shotDialogView);
     shotView.addChildComponent (textPanel);   // (over the picture, as the layer dialog is)
@@ -272,6 +277,7 @@ void MainComponent::restoreView (const std::string& shotId, bool g)
 void MainComponent::showGallery (bool g)
 {
     gallery = g;
+    if (g && shotView.layerDialog().isVisible()) shotView.layerDialog().hide();
     shotView.setVisible (! g);
     sources.setVisible (! g);
     mixer.setVisible (! g);
@@ -754,5 +760,34 @@ void MainComponent::resized()
     // Wuvi's own window as a source: the picture (or the gallery) is a still in it, else it would show itself
     const auto hole = gallery ? galleryView.getBox() : shotView.getBox();
     eng->setOwnWindowHole (hole.x, hole.y, hole.w, hole.h, getWidth(), getHeight());
+    if (shotView.layerDialog().isVisible()) placeLayerDialog();
+    updateOwnCover();
+}
+
+void MainComponent::placeLayerDialog()
+{
+    auto& d = shotView.layerDialog();
+    const auto limits = getLocalBox().withTrimmedTop (TopBar::height).reduced (6);
+    d.setLimits (limits);
+    const float w = LayerDialog::width, h = std::min (LayerDialog::height, limits.h);
+    float x = d.getX(), y = d.getY();
+    if (! d.wasDragged())
+    {
+        // its right edge just left of the picture: the picture stays in view (the owner, 2026-12-15)
+        const auto pic = shotView.pictureBox();
+        x = shotView.getX() + pic.x - 10 - w;
+        y = shotView.getY() + pic.y;
+    }
+    x = std::clamp (x, limits.x, std::max (limits.x, limits.getRight() - w));
+    y = std::clamp (y, limits.y, std::max (limits.y, limits.getBottom() - h));
+    d.setBounds (std::round (x), std::round (y), w, h);
+    updateOwnCover();
+}
+
+void MainComponent::updateOwnCover()
+{
+    const auto& d = shotView.layerDialog();
+    if (d.isVisible()) eng->setOwnWindowCover (d.getX(), d.getY(), d.getWidth(), d.getHeight(), getWidth(), getHeight());
+    else eng->setOwnWindowCover (0, 0, 0, 0, getWidth(), getHeight());
 }
 } // namespace wuvi

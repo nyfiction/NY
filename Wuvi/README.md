@@ -14,7 +14,8 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
   music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
   the other layers; hold Command to place it freely), drag its corners to resize it. The small icon on a layer opens
-  its dialog: crop, quarter turns, zoom, Auto Arrange; a click outside it closes it.
+  its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
+  it closes it. In the Sources list the top picture is in front; drag a row to change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
   in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
   or column line up.
@@ -28,7 +29,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   camera's Edit dialog can measure how late its picture is (Measure: clap a few times).
 - **Look**: at the right of the bottom bar. ON fixes each camera's brightness and colour, matches the cameras to
   each other and applies a look (Natural, Orange & Teal, Blue Moon, Warm Film, Clean & Bright, Moody, Vintage,
-  Black & White). Screens, apps and titles keep their colours.
+  Black & White), the same for every shot. Screens, apps and titles keep their colours.
 - **Recording**: the format (MOV or MP4; H.264, HEVC or ProRes 422), the frame rate and the sound format are on the
   top bar. Press Record; each active shot becomes a file in the recordings folder (~/Movies/Wuvi unless you choose
   another). The Gallery tab shows all the shots side by side.

@@ -1,5 +1,5 @@
 #pragma once
-// The shot's camera look (the owner, 2026-12-13 / 14), at the right of the bottom bar: LOOK and Match cameras with
+// The camera look, the same for every shot (the owner, 2026-12-13 / 14; global since 2026-12-15), at the right of the bottom bar: LOOK and Match cameras with
 // their switches at the left, Disco and Jazz (the colours moving to the shot's sound) at the right, and every look as a small live thumbnail (the shot's main camera - the largest shown - with
 // that look; the sample scene when there's no camera), a click choosing it (and turning Look on); at the right, a
 // column of knobs: brightness, contrast, hue, saturation (with Look on; a double-click resets one). Cameras only: the
@@ -33,6 +33,8 @@ private:
     bool live = false;                           // (from a camera; else the sample scene)
     std::string sourceShot;                      // (the shot the live thumbnails show)
     int cameraCount() const;
+    // the Look panel's settings: the project's, every shot the same (the owner, 2026-12-15)
+    CameraLook& cl() const { return const_cast<App&> (app).project().settings.cameraLook; }
     bool hasCamera() const;
     ui::Box cell (int i) const;
     void sampleThumbs();

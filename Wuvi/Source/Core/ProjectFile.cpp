@@ -52,12 +52,11 @@ json::Value toJson (const Project& p)
                                             { "gainDb", a.gainDb }, { "mute", a.mute }, { "solo", a.solo },
                                             { "alignMs", a.alignMs } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
-                                        { "active", s.active }, { "lookOn", s.lookOn }, { "matchOn", s.matchOn }, { "look", s.look },
-                                        { "lookBrightness", s.lookBrightness }, { "lookContrast", s.lookContrast },
-                                        { "lookHue", s.lookHue }, { "lookSaturation", s.lookSaturation }, { "beat", s.beat },
+                                        { "active", s.active },
                                         { "video", std::move (video) }, { "audio", std::move (audio) } });
     }
     const auto& g = p.settings;
+    const auto& l = g.cameraLook;
     return json::Object {
         { "wuvi", fileVersion },
         { "nextId", p.nextId },
@@ -66,9 +65,32 @@ json::Value toJson (const Project& p)
                                      { "videoMbps", g.videoMbps }, { "sampleRate", g.sampleRate },
                                      { "monitorOn", g.monitorOn }, { "monitorDb", g.monitorDb },
                                      { "monitorDevice", g.monitorDevice }, { "alignAudio", g.alignAudio },
-                                     { "mixdown", g.mixdown }, { "sourcesWidth", g.sourcesWidth }, { "lookWidth", g.lookWidth } } },
+                                     { "mixdown", g.mixdown }, { "sourcesWidth", g.sourcesWidth }, { "lookWidth", g.lookWidth },
+                                     { "cameraLook", json::Object { { "lookOn", l.lookOn }, { "matchOn", l.matchOn }, { "look", l.look },
+                                                                    { "lookBrightness", l.lookBrightness }, { "lookContrast", l.lookContrast },
+                                                                    { "lookHue", l.lookHue }, { "lookSaturation", l.lookSaturation },
+                                                                    { "beat", l.beat } } } } },
         { "shots", std::move (shots) } };
 }
+
+namespace
+{
+CameraLook lookFrom (const json::Value& j)
+{
+    CameraLook l;
+    l.lookOn = j["lookOn"].flag (false);
+    l.matchOn = j["matchOn"].flag (false);
+    l.lookBrightness = std::clamp (j["lookBrightness"].num (0.0), -1.0, 1.0);
+    l.lookContrast = std::clamp (j["lookContrast"].num (0.0), -1.0, 1.0);
+    l.lookHue = std::clamp (j["lookHue"].num (0.0), -1.0, 1.0);
+    l.lookSaturation = std::clamp (j["lookSaturation"].num (0.0), -1.0, 1.0);
+    l.beat = j["beat"].str ("off");
+    if (l.beat != "disco" && l.beat != "jazz") l.beat = "off";
+    l.look = j["look"].str ("natural");
+    if (l.look == "match") { l.look = "natural"; l.matchOn = true; }   // (Match was a preset for a day: 2026-12-14)
+    return l;
+}
+} // namespace
 
 Project fromJson (const json::Value& j)
 {
@@ -88,6 +110,8 @@ Project fromJson (const json::Value& j)
     p.settings.mixdown = g["mixdown"].flag (false);
     p.settings.sourcesWidth = std::clamp (g["sourcesWidth"].num (330.0), 200.0, 2000.0);
     p.settings.lookWidth = std::clamp (g["lookWidth"].num (400.0), 200.0, 2000.0);
+    bool hasLook = g["cameraLook"].isObject();
+    if (hasLook) p.settings.cameraLook = lookFrom (g["cameraLook"]);
     int highest = 0;
     auto note = [&] (const std::string& id) { if (id.size() > 1) highest = std::max (highest, std::atoi (id.c_str() + 1)); };
     for (const auto& sj : j["shots"].items())
@@ -98,16 +122,12 @@ Project fromJson (const json::Value& j)
         s.width = std::clamp (sj["width"].integer (1920), 16, 8192);
         s.height = std::clamp (sj["height"].integer (1080), 16, 8192);
         s.active = sj["active"].flag (true);
-        s.lookOn = sj["lookOn"].flag (false);
-        s.matchOn = sj["matchOn"].flag (false);
-        s.lookBrightness = std::clamp (sj["lookBrightness"].num (0.0), -1.0, 1.0);
-        s.lookContrast = std::clamp (sj["lookContrast"].num (0.0), -1.0, 1.0);
-        s.lookHue = std::clamp (sj["lookHue"].num (0.0), -1.0, 1.0);
-        s.lookSaturation = std::clamp (sj["lookSaturation"].num (0.0), -1.0, 1.0);
-        s.beat = sj["beat"].str ("off");
-        if (s.beat != "disco" && s.beat != "jazz") s.beat = "off";
-        s.look = sj["look"].str ("natural");
-        if (s.look == "match") { s.look = "natural"; s.matchOn = true; }   // (Match was a preset for a day: 2026-12-14)
+        // (a file from before the Look was global: the first shot with any of it on gives everyone's)
+        if (! hasLook && (sj["lookOn"].flag (false) || sj["matchOn"].flag (false) || sj["beat"].str ("off") != "off"))
+        {
+            p.settings.cameraLook = lookFrom (sj);
+            hasLook = true;
+        }
         for (const auto& vj : sj["video"].items())
         {
             VideoSource v;

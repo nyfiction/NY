@@ -306,6 +306,20 @@ static void testProjectFile (const fs::path& out)
     CHECK (q.settings.container == Container::mp4 && q.settings.codec == VideoCodec::hevc && q.settings.fps == 25);
     CHECK (q.nextId == p.nextId);
     CHECK (q.newId ('v') != v.id);
+    // the Look panel, global (2026-12-15): kept in the settings; an older file's per-shot look becomes everyone's
+    {
+        Project l = projectfile::starter();
+        l.settings.cameraLook = { true, true, 0.25, -0.5, 0.1, 0.3, "jazz", "moody" };
+        Project back = projectfile::fromJson (projectfile::toJson (l));
+        const auto& c = back.settings.cameraLook;
+        CHECK (c.lookOn && c.matchOn && near (c.lookBrightness, 0.25, 1e-9) && near (c.lookContrast, -0.5, 1e-9)
+               && near (c.lookSaturation, 0.3, 1e-9) && c.beat == "jazz" && c.look == "moody");
+        json::Value old;
+        CHECK (json::read ("{\"wuvi\": 1, \"settings\": {}, \"shots\": [{\"id\": \"s1\"}, {\"id\": \"s2\", \"lookOn\": true, "
+                           "\"look\": \"vintage\", \"beat\": \"disco\", \"lookHue\": 0.5}]}", old, error));
+        const auto& o = projectfile::fromJson (old).settings.cameraLook;
+        CHECK (o.lookOn && o.look == "vintage" && o.beat == "disco" && near (o.lookHue, 0.5, 1e-9));
+    }
     // not a project
     json::Value j;
     CHECK (! json::read ("{\"a\":", j, error));
@@ -836,7 +850,7 @@ static void testDiscoTiming (const fs::path& out)
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
     s.audio.push_back (tone (p, "kick", "Kick"));
-    s.beat = "disco";
+    p.settings.cameraLook.beat = "disco";
     auto engine = Engine::create();
     engine->sync (p, {});
     runFor (0.6);

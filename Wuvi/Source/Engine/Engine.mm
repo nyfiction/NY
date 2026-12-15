@@ -86,6 +86,7 @@ struct TrackFeed
 struct RenderShot
 {
     Shot shot;
+    CameraLook look;                                        // (the project's: the Look panel is global)
     std::vector<std::shared_ptr<VideoCapture>> captures;   // per video source (null: none)
     bool preview = false;
     int previewSide = 960;
@@ -165,6 +166,7 @@ public:
     std::vector<Choice> apps() override { return screen::apps(); }
     std::vector<Choice> windows() override { return screen::windows(); }
     void setOwnWindowHole (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnHole (x, y, w, h, cw, ch); }
+    void setOwnWindowCover (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnCover (x, y, w, h, cw, ch); }
     std::vector<Choice> cameras() override { return cameras::list(); }
     std::vector<AudioDeviceChoice> audioInputs() override { return inputs.list(); }
     std::string defaultAudioInput() override
@@ -207,6 +209,7 @@ public:
             if (! needed) continue;
             RenderShot rs;
             rs.shot = shot;
+            rs.look = p.settings.cameraLook;
             rs.preview = shown.count (shot.id) > 0;
             if (auto it = previewSides.find (shot.id); it != previewSides.end()) rs.previewSide = it->second;
             for (const auto& v : shot.video)
@@ -1306,13 +1309,14 @@ private:
     {
         ShotLook out;
         const auto& shot = rs.shot;
+        const auto& cl = rs.look;
         // (Disco / Jazz run on their own too, the owner 2026-12-15: then the cameras keep their colour, only the moves)
-        const bool colourOn = shot.lookOn || shot.matchOn, beatOn = shot.beat != "off";
+        const bool colourOn = cl.lookOn || cl.matchOn, beatOn = cl.beat != "off";
         if (! colourOn) lookStats.erase (shot.id);
         if (! colourOn && ! beatOn) { beats.erase (shot.id); return out; }
         out.on = true;
         out.colour = colourOn;
-        out.preset = shot.lookOn ? shot.look : std::string ("natural");
+        out.preset = cl.lookOn ? cl.look : std::string ("natural");
         auto& stats = lookStats[shot.id];
         const bool measureNow = ticks % 60 == 1 || stats.empty();
         std::vector<look::Stats> list;
@@ -1343,8 +1347,8 @@ private:
             fixes = look::matchCameras (list, ref);
             reference = ref;
         }
-        if (shot.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
-        if (shot.lookOn) out.adjust = { shot.lookBrightness, shot.lookContrast, shot.lookHue, shot.lookSaturation };
+        if (cl.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
+        if (cl.lookOn) out.adjust = { cl.lookBrightness, cl.lookContrast, cl.lookHue, cl.lookSaturation };
         if (beatOn) out.beat = beatOf (rs, pictureHost, rec);
         else beats.erase (shot.id);
         out.fixes.resize (shot.video.size());
@@ -1416,19 +1420,19 @@ private:
         }
         std::sort (b.heard.begin(), b.heard.end());
         // the attacks the picture has reached (one heard more than a second ago goes anyway: the picture's time would be off)
-        b.ears.jazz = rs.shot.beat == "jazz";
+        b.ears.jazz = rs.look.beat == "jazz";
         while (! b.heard.empty() && (b.heard.front() <= pictureHost || b.heard.front() < now - 1.0))
         {
             const double at = b.heard.front();
             b.heard.pop_front();
             if (b.ears.feed (true, at))
             {
-                b.from = easedBeat (b, rs.shot.beat, pictureHost);
+                b.from = easedBeat (b, rs.look.beat, pictureHost);
                 b.to = { 0.35 * b.random(), 0.45 * b.random(), 0.6 * b.random(), 0.5 * b.random() };
                 b.changedAt = at;
             }
         }
-        return easedBeat (b, rs.shot.beat, pictureHost);
+        return easedBeat (b, rs.look.beat, pictureHost);
     }
     static look::Adjust easedBeat (const Beat& b, const std::string& mode, double now)
     {
@@ -1488,7 +1492,7 @@ private:
         if (look.on && (size_t) main < look.fixes.size() && look.fixes[(size_t) main])
             for (auto& p : out.pixels) p = look.fixes[(size_t) main]->apply (p);
         // Look on: the very correction the shot uses (measured on Match's reference camera); off: what it would be
-        out.light = shot.lookOn && look.on ? look.common : look::lightFix (look::measure (out.pixels, w));
+        out.light = rs.look.lookOn && look.on ? look.common : look::lightFix (look::measure (out.pixels, w));
         out.width = w;
         out.height = h;
         return out;

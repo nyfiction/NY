@@ -494,7 +494,10 @@ bool BeatEars::slicePassed()
             }
             b.rises.push_back (rise);
             if (b.rises.size() > keep) b.rises.erase (b.rises.begin());
-            up = rise > usual + b.need && db > b.loud - 12 && db > -55;
+            // (and loud enough: -40 dBFS in the band. The owner, 2026-12-15: a laptop microphone's room noise, about -51 dBFS
+            // with its rumble reaching -42 in the kick's band, made ~275 moves a minute at the old -55; at -40 none,
+            // while the album keeps 99.7 % of its moves, ~80 % played 20 dB quieter, ~48 % 30 dB quieter)
+            up = rise > usual + b.need && db > b.loud - 12 && db > -40;
         }
         b.since = up ? 0 : std::min (1000, b.since + 1);
         b.loud = std::max (db, b.loud - 0.06);   // (the recent loudest, falling about 7 dB a second)

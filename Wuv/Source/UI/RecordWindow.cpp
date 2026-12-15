@@ -471,8 +471,8 @@ void RecordWindow::paint (ui::Painter& g)
             g.fillRect ((float) (x0 + x), std::min (top, bottom), 1.0f, std::max (1.0f, std::abs (bottom - top)));
         }
 
-        // 0.27.0 (the owner): the warnings' thresholds, mirrored: clipping (red), too quiet (light blue, dashed; it
-        // follows the room tone), noisy room (grey, dashed)
+        // 0.27.0 (the owner): the warnings' thresholds, mirrored: clipping (red), too quiet (cream since 1.1.2, dashed; it
+        // follows the room tone), noisy room (a dim stone since 1.1.2, dashed)
         const float lx0 = (float) x0, lx1 = waveArea.getRight() - 6.0f;
         g.setFont (uiFont (10.5f, true));
         {   // 0.28.0: the room noise, measured once per input (the lines wait for it)
@@ -595,8 +595,10 @@ std::vector<RecordWindow::ThresholdLine> RecordWindow::thresholdLines() const
 {
     if (! levelWatch.roomMeasured()) return { { 0.0f, colours::danger, false, "clipping", false } };
     return { { 0.0f, colours::danger, false, "clipping", false },
-             { LevelWatch::roomTooLoudDb, ui::argb (0xffa0a6ae), true, "noisy room", true },
-             { levelWatch.quietLineDb(), ui::argb (0xff7cc4ff), true, "too quiet", false } };
+             // 1.1.2 (the owner: in the new scheme's colours; told apart by lightness): noisy room a dim stone, too
+             // quiet the keys' cream; clipping stays red (the meters' red end)
+             { LevelWatch::roomTooLoudDb, ui::argb (0xff9a917f), true, "noisy room", true },
+             { levelWatch.quietLineDb(), colours::ledMid, true, "too quiet", false } };
 }
 
 LevelWatch::Warning RecordWindow::levelWarning() const

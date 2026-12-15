@@ -14,6 +14,7 @@
 #include "Core/Naming.h"
 #include "Core/Align.h"
 #include <AudioInputsMS/Recorder.h>
+#import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #include <array>
 #include <chrono>
@@ -123,6 +124,21 @@ public:
         dispatch_source_set_timer (learnTimer, dispatch_time (DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
         dispatch_source_set_event_handler (learnTimer, ^{ learnAlignment(); });
         dispatch_resume (learnTimer);
+        // inputs waiting for the microphone to be allowed: opened once it is (the owner, 2026-12-15: on another Mac
+        // the microphone stayed silent after allowing it in System Settings)
+        micTimer = dispatch_source_create (DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer (micTimer, dispatch_time (DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 4);
+        dispatch_source_set_event_handler (micTimer, ^{
+            if (micWaiting && cameras::microphonePermission() == Permission::granted) resync();
+        });
+        dispatch_resume (micTimer);
+    }
+
+    void resync()
+    {
+        const auto p = project;
+        const auto s = shown;
+        sync (p, s);
     }
 
     ~MacEngine() override
@@ -132,6 +148,7 @@ public:
         if (drainTimer != nullptr) { dispatch_source_cancel (drainTimer); drainTimer = nullptr; }
         alive->store (false);
         if (learnTimer != nullptr) { dispatch_source_cancel (learnTimer); learnTimer = nullptr; }
+        if (micTimer != nullptr) { dispatch_source_cancel (micTimer); micTimer = nullptr; }
         if (learnQueue != nullptr) dispatch_sync (learnQueue, ^{});
         if (measureTimer != nullptr) { dispatch_source_cancel (measureTimer); measureTimer = nullptr; }
         if (measureQueue != nullptr) dispatch_sync (measureQueue, ^{});
@@ -234,10 +251,29 @@ public:
             it = keepTones.count (it->first) == 0 ? tones.erase (it) : std::next (it);
         std::map<std::string, std::shared_ptr<AudioRing>> deviceRings;
         std::map<std::string, std::string> deviceErrors;
+        // the microphone not allowed (yet): nothing opened (an input opened then only ever hears silence); never
+        // asked: macOS asks now, and the inputs open once it's allowed (micTimer)
+        const auto mic = cameras::microphonePermission();
+        micWaiting = ! channelsOfDevice.empty() && mic != Permission::granted;
+        if (micWaiting)
+        {
+            inputs.closeAllBut ({});
+            if (mic == Permission::notAsked && ! micAsked)
+            {
+                micAsked = true;
+                auto stillHere = alive;
+                [AVCaptureDevice requestAccessForMediaType: AVMediaTypeAudio completionHandler: ^(BOOL) {
+                    dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load() && micWaiting) resync(); });
+                }];
+            }
+        }
         for (const auto& [device, channels] : channelsOfDevice)
         {
             std::string error;
-            deviceRings[device] = inputs.open (device, channels, rate, error);
+            if (micWaiting)
+                error = mic == Permission::notAsked ? "Waiting for microphone access: allow it in the window macOS shows"
+                                                    : "Wuvi may not use the microphone yet: allow it in System Settings > Privacy & Security > Microphone";
+            else deviceRings[device] = inputs.open (device, channels, rate, error);
             deviceErrors[device] = error;
         }
         for (const auto& bundle : keepScreenAudio)
@@ -1409,6 +1445,8 @@ private:
     dispatch_source_t measureTimer = nullptr;   // (main thread)
     dispatch_queue_t learnQueue = nullptr;
     dispatch_source_t learnTimer = nullptr;
+    dispatch_source_t micTimer = nullptr;
+    bool micWaiting = false, micAsked = false;
     bool learning = false;
     std::map<std::string, double> learned;      // audio id -> ms, found in the background (main thread)
     std::map<std::string, double> learnedAt;    // audio id -> when (host seconds)

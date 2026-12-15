@@ -540,9 +540,11 @@ bool BeatEars::slicePassed()
     return bands[0].since == 0 || (bands[1].since <= 3 && bands[2].since <= 3 && (bands[1].since == 0 || bands[2].since == 0));
 }
 
-bool BeatEars::hear (const float* x, int n)
+bool BeatEars::hear (const float* x, int n) { return hearAt (x, n) >= 0; }
+
+int BeatEars::hearAt (const float* x, int n)
 {
-    bool attack = false;
+    int attack = -1;
     for (int i = 0; i < n; ++i)
     {
         const double v = x[i];
@@ -555,7 +557,7 @@ bool BeatEars::hear (const float* x, int n)
         if (++filled == slice)
         {
             filled = 0;
-            if (slicePassed()) attack = true;
+            if (slicePassed() && attack < 0) attack = i;
         }
     }
     return attack;

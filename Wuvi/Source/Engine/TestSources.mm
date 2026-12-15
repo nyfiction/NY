@@ -52,8 +52,10 @@ public:
             const auto bar = device.find ('|');
             loadPicture (bar == std::string::npos ? std::string() : device.substr (bar + 1));
         }
-        else if (device.rfind ("flash", 0) == 0 || device.rfind ("lag", 0) == 0)
+        else if (device.rfind ("flash", 0) == 0 || device.rfind ("lag", 0) == 0 || device.rfind ("grey", 0) == 0)
         {
+            // (grey:<ms>: as flash, but always one orange: Disco's moves are all that change it)
+            grey = device.rfind ("grey", 0) == 0;
             // flash:<ms> a camera `ms` late that stamps its frames right; lag:<ms> one that stamps them on arrival
             flash = true;
             stampedLate = device.rfind ("lag", 0) == 0;
@@ -100,7 +102,10 @@ public:
             else
             {
                 const std::uint8_t v = std::fmod (seen, 1.0) < 0.1 ? 255 : 30;
-                for (int y = 0; y < h; ++y) std::memset (base + (size_t) y * row, v, (size_t) w * 4);
+                for (int y = 0; y < h; ++y)
+                    if (grey)   // (an orange: Disco's hue, saturation and brightness all show on it)
+                        for (int x = 0; x < w; ++x) { auto* p = base + (size_t) y * row + (size_t) x * 4; p[0] = 60; p[1] = 120; p[2] = 200; p[3] = 255; }
+                    else std::memset (base + (size_t) y * row, v, (size_t) w * 4);
             }
             CVPixelBufferUnlockBaseAddress (pb, 0);
             auto f = Frame::adopt (pb);
@@ -164,7 +169,7 @@ private:
     }
 
     std::vector<std::uint8_t> picture;
-    bool flash = false, stampedLate = false;
+    bool flash = false, stampedLate = false, grey = false;
     double late = 0;
     int w = 1280, h = 720;
     std::chrono::steady_clock::time_point start;
@@ -285,14 +290,15 @@ Tone::Tone (const std::string& device, int sampleRate)
     // repeat (the alignment must go by loudness)
     const bool synth = device.rfind ("synth", 0) == 0;
     const bool noise = device.rfind ("noise", 0) == 0 || synth;
-    const bool click = device == "click";
+    const bool click = device == "click" || device == "kick";
+    const bool kick = device == "kick";   // (a kick drum at each whole second: Disco's timing test)
     const double frequency = noise || click ? 0.0 : (device.empty() ? 440.0 : std::max (20.0, std::atof (device.c_str())));
     // noise:<ms> a microphone hearing a shared noise <ms> late; noiseclick:<ms> one hearing quiet noise and the clicks
     // (claps), both <ms> late
     const bool claps = device.rfind ("noiseclick", 0) == 0;
     const auto colon = device.find (':');
     const auto delay = noise && colon != std::string::npos ? (std::int64_t) std::llround (std::atof (device.c_str() + colon + 1) * sampleRate / 1000.0) : 0;
-    r->thread = std::thread ([ring, r, frequency, sampleRate, noise, delay, click, claps, synth]
+    r->thread = std::thread ([ring, r, frequency, sampleRate, noise, delay, click, claps, synth, kick]
     {
         // (noise sources share one clock, so the "same sound" is the same in each, as two microphones hear it)
         static const auto epoch = std::chrono::steady_clock::now();
@@ -317,6 +323,8 @@ Tone::Tone (const std::string& device, int sampleRate)
                     if (click)
                     {
                         const double at = blockTime + (double) i / sampleRate;
+                        const double ph = std::fmod (at, 1.0);
+                        if (kick) { block[i] = ph < 0.25 ? (float) (0.7 * std::exp (-ph / 0.06) * std::sin (2 * M_PI * 60 * ph)) : 0.0f; continue; }
                         block[i] = std::fmod (at, 1.0) < 0.1 ? noiseAt (made + (std::int64_t) i, sampleRate) * 2.0f + 0.3f * (float) std::sin (at * 6283.0) : 0.0f;
                         continue;
                     }

@@ -124,7 +124,8 @@ void requestAccess (std::function<void()> done);
 // ---- generated sources: a test pattern, a test tone (the tests, snapshots) ----
 namespace testsources
 {
-// device: "WxH" (default 1280x720); or "flash:<ms>": a dark picture that turns white for the first 100 ms of every
+// device: "WxH" (default 1280x720); "grey:<ms>": one orange, its frames <ms> late (Disco's timing test); or
+// "flash:<ms>": a dark picture that turns white for the first 100 ms of every
 // host-clock second, its frames delivered <ms> late but stamped with when they were "captured" (the sync tests)
 std::unique_ptr<VideoCapture> makePattern (const std::string& device);
 // A sine (device: its frequency in Hz, default 440) at -12 dBFS, mono, written in real time; or (device

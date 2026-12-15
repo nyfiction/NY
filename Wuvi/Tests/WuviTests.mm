@@ -822,6 +822,63 @@ static void testSync (const fs::path& out, int lateMs)
     TIMING_CHECK (worst <= 0.040);   // within a frame (33 ms) and a little
 }
 
+// Disco in a take (the owner, 2026-12-15: the moves came ~145 ms before the drums): a camera 150 ms late (stamped
+// right) and a click every second; the file's picture must change on the click, not before it
+static void testDiscoTiming (const fs::path& out)
+{
+    const int lateMs = 150;
+    std::cout << "== engine: Disco in a take, camera " << lateMs << " ms late ==" << std::endl;
+    Project p;
+    p.settings.fps = 30;
+    auto& s = p.addShot ("Disco", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    v.device = "grey:" + std::to_string (lateMs);
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    s.audio.push_back (tone (p, "kick", "Kick"));
+    s.beat = "disco";
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    runFor (0.6);
+    std::string error;
+    const auto take = out / "take-disco";
+    std::error_code ec;
+    fs::remove_all (take, ec);
+    CHECK (engine->startRecording (take, error));
+    runFor (3.6);
+    bool done = false;
+    RecordResult result;
+    engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+    for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+    CHECK (done && result.error.empty() && result.files.size() == 1);
+    if (result.files.size() != 1) return;
+    const auto frames = readBrightness (result.files[0]);
+    const auto audio = readTrack (result.files[0], 0);
+    std::vector<double> moves, clicks;
+    for (size_t i = 1; i < frames.size(); ++i)
+        if (std::abs (frames[i].second - frames[i - 1].second) > 0.004) moves.push_back (frames[i].first);
+    int quiet = 0;
+    for (size_t i = 0; i < audio.size(); ++i)
+    {
+        if (std::abs (audio[i]) > 0.02f) { if (quiet > 24000) clicks.push_back (i / 48000.0); quiet = 0; }
+        else ++quiet;
+    }
+    // each click: the nearest move (a move can be too small to see: a random brightness near 0)
+    int pairs = 0;
+    double worst = 0;
+    for (double c : clicks)
+    {
+        double best = 1;
+        for (double m : moves) if (std::abs (m - c) < std::abs (best)) best = m - c;
+        if (std::abs (best) > 0.4) continue;
+        std::cout << "  click at " << c << " s: the picture moved " << best * 1000 << " ms after it" << std::endl;
+        worst = std::max (worst, std::abs (best - 0.02));   // (heard at the end of an 8 ms slice, shown in the next frame)
+        ++pairs;
+    }
+    CHECK (pairs >= 2);
+    TIMING_CHECK (worst <= 0.045);
+}
+
 // A camera whose frames are stamped on arrival, its picture 80 ms late: measured from the claps (a flash and a click
 // at the same moments)
 static void testPictureDelay (int lateMs)
@@ -1412,6 +1469,7 @@ int main (int argc, char** argv)
         }
         testSync (out, 80);
         testSync (out, 0);
+        testDiscoTiming (out);
         testPictureDelay (80);
         testPictureDelay (0);
         testJitterCamera (out);

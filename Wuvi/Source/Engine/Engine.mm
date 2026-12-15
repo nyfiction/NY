@@ -163,6 +163,7 @@ public:
     std::vector<Choice> displays() override { return screen::displays(); }
     std::vector<Choice> apps() override { return screen::apps(); }
     std::vector<Choice> windows() override { return screen::windows(); }
+    void setOwnWindowHole (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnHole (x, y, w, h, cw, ch); }
     std::vector<Choice> cameras() override { return cameras::list(); }
     std::vector<AudioDeviceChoice> audioInputs() override { return inputs.list(); }
     std::string defaultAudioInput() override
@@ -386,6 +387,52 @@ public:
         for (int c = 0; c < f.count; ++c) p = std::max (p, f.ring->takePeak (f.first + c));
         return a.mute ? 0.0f : p * (float) std::pow (10.0, a.gainDb / 20.0);
     }
+
+    bool mixWave (const Shot& shot, double seconds, int columns, std::vector<float>& low, std::vector<float>& high) override
+    {
+        columns = std::max (1, columns);
+        low.assign ((size_t) columns, 0.f);
+        high.assign ((size_t) columns, 0.f);
+        // mixed at 8 kHz (enough to draw), each source's nearest sample, from the newest back
+        constexpr double rate = 8000;
+        const int n = std::max (columns, (int) (seconds * rate));
+        waveMix.assign ((size_t) n, 0.f);
+        bool any = false;
+        for (const auto& a : shot.audio)
+        {
+            if (a.mute) continue;
+            const auto it = feeds.find (a.id);
+            if (it == feeds.end() || it->second.ring == nullptr) continue;
+            const auto& f = it->second;
+            const double r = f.ring->rate();
+            const std::int64_t end = f.ring->written(), from = std::max (f.ring->oldest(), end - (std::int64_t) std::ceil (seconds * r) - 1);
+            const int m = (int) std::max<std::int64_t> (0, end - from);
+            if (m <= 0 || r <= 0) continue;
+            waveSource.assign ((size_t) m, 0.f);
+            waveChannel.resize ((size_t) m);
+            const float g = (float) (std::pow (10.0, a.gainDb / 20.0) / std::max (1, f.count));
+            for (int c = 0; c < f.count; ++c)
+            {
+                f.ring->read (f.first + c, from, m, waveChannel.data());
+                for (int i = 0; i < m; ++i) waveSource[(size_t) i] += waveChannel[(size_t) i] * g;
+            }
+            for (int i = 0; i < n; ++i)
+            {
+                const auto k = (std::int64_t) (m - 1) - (std::int64_t) ((n - 1 - i) / rate * r);
+                if (k >= 0) waveMix[(size_t) i] += waveSource[(size_t) k];
+            }
+            any = true;
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            const auto c = (size_t) ((std::int64_t) i * columns / n);
+            const float v = std::clamp (waveMix[(size_t) i], -1.f, 1.f);
+            low[c] = std::min (low[c], v);
+            high[c] = std::max (high[c], v);
+        }
+        return any;
+    }
+    std::vector<float> waveMix, waveSource, waveChannel;   // (mixWave's: the main thread's)
 
     void measurePictureDelay (const std::string& shotId, const std::string& videoId, double seconds,
                               std::function<void (PictureDelayResult)> done) override
@@ -1248,8 +1295,12 @@ private:
     {
         ShotLook out;
         const auto& shot = rs.shot;
-        if (! shot.lookOn && ! shot.matchOn) { lookStats.erase (shot.id); return out; }
+        // (Disco / Jazz run on their own too, the owner 2026-12-15: then the cameras keep their colour, only the moves)
+        const bool colourOn = shot.lookOn || shot.matchOn, beatOn = shot.beat != "off";
+        if (! colourOn) lookStats.erase (shot.id);
+        if (! colourOn && ! beatOn) { beats.erase (shot.id); return out; }
         out.on = true;
+        out.colour = colourOn;
         out.preset = shot.lookOn ? shot.look : std::string ("natural");
         auto& stats = lookStats[shot.id];
         const bool measureNow = ticks % 60 == 1 || stats.empty();
@@ -1260,6 +1311,7 @@ private:
             const auto& v = shot.video[i];
             if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
             if (v.device.rfind ("picture:screen|", 0) == 0) continue;   // a sample picture standing in for a screen
+            if (! colourOn) { list.push_back ({}); which.push_back (i); continue; }   // (the moves only)
             if (measureNow && frames[i])
                 if (const auto s = sample (frames[i]); s.valid) stats[v.id] = look::blend (stats[v.id], s, 0.35);
             const auto it = stats.find (v.id);
@@ -1269,7 +1321,7 @@ private:
         }
         std::vector<look::ColourFix> fixes (list.size());
         int reference = list.size() == 1 ? 0 : -1;
-        if (list.size() >= 2)   // (Match: on by itself, or with Look)
+        if (list.size() >= 2 && colourOn)   // (Match: on by itself, or with Look)
         {
             // Match: the best-looking camera kept, the others brought to it (kept as the reference while it stays best)
             int previous = -1;
@@ -1282,7 +1334,7 @@ private:
         }
         if (shot.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
         if (shot.lookOn) out.adjust = { shot.lookBrightness, shot.lookContrast, shot.lookHue, shot.lookSaturation };
-        if (shot.lookOn && shot.beat != "off") out.beat = beatOf (rs);
+        if (beatOn) out.beat = beatOf (rs);
         else beats.erase (shot.id);
         out.fixes.resize (shot.video.size());
         for (size_t k = 0; k < which.size(); ++k) out.fixes[which[k]] = fixes[k];

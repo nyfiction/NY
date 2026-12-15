@@ -66,7 +66,7 @@ json::Value toJson (const Project& p)
                                      { "videoMbps", g.videoMbps }, { "sampleRate", g.sampleRate },
                                      { "monitorOn", g.monitorOn }, { "monitorDb", g.monitorDb },
                                      { "monitorDevice", g.monitorDevice }, { "alignAudio", g.alignAudio },
-                                     { "mixdown", g.mixdown } } },
+                                     { "mixdown", g.mixdown }, { "sourcesWidth", g.sourcesWidth }, { "lookWidth", g.lookWidth } } },
         { "shots", std::move (shots) } };
 }
 
@@ -86,6 +86,8 @@ Project fromJson (const json::Value& j)
     p.settings.monitorDevice = g["monitorDevice"].str();
     p.settings.alignAudio = g["alignAudio"].flag (true);
     p.settings.mixdown = g["mixdown"].flag (false);
+    p.settings.sourcesWidth = std::clamp (g["sourcesWidth"].num (330.0), 200.0, 2000.0);
+    p.settings.lookWidth = std::clamp (g["lookWidth"].num (400.0), 200.0, 2000.0);
     int highest = 0;
     auto note = [&] (const std::string& id) { if (id.size() > 1) highest = std::max (highest, std::atoi (id.c_str() + 1)); };
     for (const auto& sj : j["shots"].items())

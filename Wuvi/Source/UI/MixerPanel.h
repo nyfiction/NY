@@ -1,7 +1,9 @@
 #pragma once
 // The shot's audio mixer: one narrow strip per audio source (the owner: half the mockup's width), each with a meter,
 // a fader (the level written to its track; double-click: 0 dB), mute, solo (monitoring only), and its track number;
-// then the Monitor strip: on / off, its volume, its meter (the shot shown, to the output chosen under the ••• menu).
+// then the Monitor strip: on / off, its volume, its meter (the shot shown, to the output chosen under the ••• menu);
+// then the mix's waveform, moving (the owner, 2026-12-15: the last 3 s of the shot's mix, as the file's Mix track),
+// filling the rest. Wider than the panel: a scrollbar at the bottom (drag it, or the wheel / trackpad).
 #include "App.h"
 #include <map>
 
@@ -18,10 +20,22 @@ public:
     void mouseDrag (const ui::Mouse&) override;
     void mouseUp (const ui::Mouse&) override;
     void mouseDoubleClick (const ui::Mouse&) override;
+    void mouseWheelMove (const ui::Mouse&) override;
+    bool wantsWheel() const override { return overflow() > 0; }
 private:
     // (the monitor's strip has the id "monitor": its fader is the monitoring volume, its button turns it on)
     struct Strip { std::string id; ui::Box box, fader, mute, solo, meter; int track; };
     std::vector<Strip> strips() const;
+    // the strips' and the wave's total width, unscrolled; past the panel's width: how much (the scrollbar shows)
+    float contentWidth() const;
+    float overflow() const { return std::max (0.f, contentWidth() - getWidth()); }
+    float stripsBottom() const;          // (above the scrollbar when it shows)
+    ui::Box waveBox() const;             // the waveform (scrolled)
+    ui::Box scrollTrack() const, scrollThumb() const;
+    void scrollTo (float x);
+    float scrollX = 0, scrollGrab = -1;  // (scrollGrab: where the thumb was held, while dragging it)
+    std::vector<float> waveLow, waveHigh;
+    bool waveLive = false;
     static float dbToPos (double db);   // 0..1 along the fader
     static double posToDb (float pos);
     App& app;

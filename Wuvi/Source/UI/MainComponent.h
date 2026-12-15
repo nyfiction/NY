@@ -25,6 +25,25 @@ namespace cmd
 enum : int { record = 1, newShot, newProject, open, saveAs, gallery, shotView, revealTakes };
 }
 
+// A gap between two bottom panels, dragged sideways to resize them (the owner, 2026-12-15)
+class PanelDivider : public ui::Component
+{
+public:
+    PanelDivider() { setMouseCursor (eacp::Graphics::MouseCursor::ResizeLeftRight); }
+    std::function<void()> onStart, onEnd;
+    std::function<void (float)> onDrag;   // how far from where it was taken (points)
+    void mouseDown (const ui::Mouse& m) override { startX = m.x() + getBox().x; held = true; if (onStart) onStart(); repaint(); }
+    void mouseDrag (const ui::Mouse& m) override { if (onDrag) onDrag (m.x() + getBox().x - startX); }
+    void mouseUp (const ui::Mouse&) override { held = false; if (onEnd) onEnd(); repaint(); }
+    void mouseEnter (const ui::Mouse&) override { hover = true; repaint(); }
+    void mouseExit (const ui::Mouse&) override { hover = false; repaint(); }
+    void paint (ui::Painter&) override;
+    bool isHeld() const { return held; }
+private:
+    float startX = 0;
+    bool held = false, hover = false;
+};
+
 class MainComponent : public ui::Component, public App, public ui::Timer, public ui::CommandTarget
 {
 public:
@@ -102,6 +121,8 @@ private:
     ShotView shotView;
     SourcesPanel sources;
     MixerPanel mixer;
+    PanelDivider leftDivider, rightDivider;   // (between sources and mixer, mixer and look)
+    double widthAtDrag = 0;
     GalleryView galleryView;
     SourceDialog sourceDialog;
     ShotDialog shotDialogView;

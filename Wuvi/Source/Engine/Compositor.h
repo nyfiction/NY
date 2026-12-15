@@ -13,6 +13,7 @@ namespace wuvi
 struct ShotLook
 {
     bool on = false;
+    bool colour = true;   // false: Disco / Jazz alone (Look and Match off): no colour table, only the moves
     std::string preset = "natural";
     std::vector<std::optional<look::ColourFix>> fixes;   // per video source (cameras only): Match's
     look::ColourFix common;                               // then the same for every camera (Look's light correction)

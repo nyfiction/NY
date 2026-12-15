@@ -12,7 +12,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Shots**: the list on the left. + New shot starts from a preset (Desktop, Desktop and Cam, and their vertical
   versions) or empty. The round button on a shot makes it active (it records) or inactive (it doesn't).
 - **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
-  music app, say), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
+  music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
   the other layers; hold Command to place it freely), drag its corners to resize it. The small icon on a layer opens
   its dialog: crop, quarter turns, zoom, Auto Arrange; a click outside it closes it.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
@@ -22,7 +22,8 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
 - **Sound**: + Audio adds an input (a microphone, an interface's channel or pair), the Mac's sound or one app's
   sound. Each sound is its own track in the file (Tracks: Separate), or all are mixed into one stereo track
-  (Tracks: Mix). The mixer sets each one's level, mute and solo.
+  (Tracks: Mix). The mixer sets each one's level, mute and solo, and shows the mix's waveform. Drag the gaps
+  between the bottom panels to resize them.
 - **In step**: Wuvi lines the audio inputs up with each other before recording (they hear the same sound), and a
   camera's Edit dialog can measure how late its picture is (Measure: clap a few times).
 - **Look**: at the right of the bottom bar. ON fixes each camera's brightness and colour, matches the cameras to

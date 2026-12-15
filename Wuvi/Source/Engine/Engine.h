@@ -114,11 +114,19 @@ public:
     virtual std::optional<std::pair<int, int>> frameSize (const VideoSource&) = 0;
     // An audio source's peak (0..1, after its gain) since the last call
     virtual float takePeak (const AudioSource&) = 0;
+    // The shot's mix over the last `seconds` (the owner, 2026-12-15: the mixer's waveform): its audio sources at their
+    // faders, muted ones left out, as the file's Mix track; each of `columns` columns' lowest and highest sample
+    // (-1..1, oldest first). False: no sound running
+    virtual bool mixWave (const Shot&, double seconds, int columns, std::vector<float>& low, std::vector<float>& high) = 0;
     // A source that can't run (no permission, unplugged ...): why. Empty when fine.
     virtual std::string problem (const std::string& sourceId) = 0;
     // A window or app source: seconds since its last new picture (macOS sends one only when it changes on screen; an
     // app may stop drawing a window that's covered); -1 for other sources or not running
     virtual double secondsWithoutPicture (const std::string& sourceId) = 0;
+
+    // Wuvi's own window as a Window source ("self"; the owner, 2026-12-15): the part of the window (content points,
+    // from its top-left; the window's content size) that its picture shows as a still, else it would show itself
+    virtual void setOwnWindowHole (float x, float y, float w, float h, float contentW, float contentH) = 0;
 
     // ---- text elements ----
     // A text's natural size (shot pixels at its own font sizes): its layer's shape

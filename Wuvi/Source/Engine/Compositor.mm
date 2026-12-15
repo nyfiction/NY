@@ -114,7 +114,7 @@ struct Compositor::Impl
             // a camera's colour (the shot's look: cameras only)
             if (look != nullptr && look->on && i < look->fixes.size() && look->fixes[i])
             {
-                img = colour (img, src.id, *look->fixes[i], look->common, look->preset, look->adjust);
+                if (look->colour) img = colour (img, src.id, *look->fixes[i], look->common, look->preset, look->adjust);
                 if (! look->beat.none()) img = beatFilters (img, look->beat);
             }
             const int fw = frame.width(), fh = frame.height();

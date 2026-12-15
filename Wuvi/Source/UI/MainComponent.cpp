@@ -67,6 +67,18 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     addAndMakeVisible (shotView);
     addAndMakeVisible (sources);
     addAndMakeVisible (mixer);
+    addAndMakeVisible (leftDivider);
+    addAndMakeVisible (rightDivider);
+    // dragging the gaps: the Sources panel's right edge, the Look panel's left edge; saved with the project
+    leftDivider.onStart = [this] { widthAtDrag = proj.settings.sourcesWidth; };
+    leftDivider.onDrag = [this] (float dx) { proj.settings.sourcesWidth = widthAtDrag + dx; resized(); };
+    rightDivider.onStart = [this] { widthAtDrag = proj.settings.lookWidth; };
+    rightDivider.onDrag = [this] (float dx) { proj.settings.lookWidth = widthAtDrag - dx; resized(); };
+    for (auto* d : { &leftDivider, &rightDivider })
+    {
+        d->onEnd = [this] { changed (false); };
+        d->setTooltip ("Drag to resize the panels");
+    }
     addChildComponent (galleryView);
     addAndMakeVisible (lookPanel);
     addChildComponent (sourceDialog);
@@ -263,6 +275,8 @@ void MainComponent::showGallery (bool g)
     shotView.setVisible (! g);
     sources.setVisible (! g);
     mixer.setVisible (! g);
+    leftDivider.setVisible (! g);
+    rightDivider.setVisible (! g);
     galleryView.setVisible (g);
     syncEngine();
     refreshAll();
@@ -681,6 +695,14 @@ void MainComponent::paint (ui::Painter& g)
     }
 }
 
+void PanelDivider::paint (ui::Painter& g)
+{
+    // three small dots in the middle; brighter while it's pointed at or held
+    g.setColour (held ? colours::accentLight : hover ? colours::textSoft : colours::faint.withAlpha (0.6f));
+    const float cx = getWidth() / 2, cy = getHeight() / 2;
+    for (int i = -1; i <= 1; ++i) g.fillRoundedRect ({ cx - 1.5f, cy + i * 7 - 1.5f, 3, 3 }, 1.5f);
+}
+
 void MainComponent::resized()
 {
     // (the picture moves with the window's size: the in-place editor would be left behind)
@@ -701,14 +723,36 @@ void MainComponent::resized()
     const float bodyY = a.y + headerH + gapY;
     const float viewH = a.getBottom() - bodyY - gapY - bottomH;
     shotView.setBounds (a.x, bodyY, a.w, viewH);
-    sources.setBounds (a.x, a.getBottom() - bottomH, SourcesPanel::width, bottomH);
-    // the bottom bar: sources, the mixer, and the shot's camera look at the right
-    mixer.setBounds (a.x + SourcesPanel::width + gapY, a.getBottom() - bottomH,
-                     a.w - SourcesPanel::width - gapY - LookPanel::width - gapY, bottomH);
-    lookPanel.setBounds (a.getRight() - LookPanel::width, a.getBottom() - bottomH, LookPanel::width, bottomH);
+    // the bottom bar: sources, the mixer, and the shot's camera look at the right; their widths dragged (kept within
+    // what each needs, the mixer at least minMixer; it scrolls); the values kept as they are, so a wider window gives
+    // them back
+    {
+        constexpr float minSources = 280, maxSources = 640, minLook = 380, maxLook = 520, minMixer = 200;
+        auto& st = proj.settings;
+        st.sourcesWidth = std::clamp (st.sourcesWidth, (double) minSources, (double) maxSources);
+        st.lookWidth = std::clamp (st.lookWidth, (double) minLook, (double) maxLook);
+        // (while one is dragged: the other stays, this one stops where the mixer would get too narrow)
+        float sw = (float) st.sourcesWidth, lw = (float) st.lookWidth;
+        const float room = a.w - 2 * gapY - minMixer;
+        if (sw + lw > room)
+        {
+            if (leftDivider.isHeld()) { sw = std::max (minSources, room - lw); st.sourcesWidth = sw; }
+            else if (rightDivider.isHeld()) { lw = std::max (minLook, room - sw); st.lookWidth = lw; }
+            else { sw = std::max (minSources, room - lw); lw = std::max (minLook, room - sw); }
+        }
+        const float y = a.getBottom() - bottomH;
+        sources.setBounds (a.x, y, sw, bottomH);
+        leftDivider.setBounds (a.x + sw, y, gapY, bottomH);
+        mixer.setBounds (a.x + sw + gapY, y, std::max (0.f, a.w - sw - lw - 2 * gapY), bottomH);
+        rightDivider.setBounds (a.getRight() - lw - gapY, y, gapY, bottomH);
+        lookPanel.setBounds (a.getRight() - lw, y, lw, bottomH);
+    }
     galleryView.setBounds (a.x, bodyY, a.w, a.getBottom() - bodyY);
     sourceDialog.setBounds (getLocalBox());
     shotDialogView.setBounds (getLocalBox());
     updatePreviewSizes();
+    // Wuvi's own window as a source: the picture (or the gallery) is a still in it, else it would show itself
+    const auto hole = gallery ? galleryView.getBox() : shotView.getBox();
+    eng->setOwnWindowHole (hole.x, hole.y, hole.w, hole.h, getWidth(), getHeight());
 }
 } // namespace wuvi

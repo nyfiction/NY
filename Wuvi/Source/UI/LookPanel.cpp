@@ -48,7 +48,7 @@ LookPanel::LookPanel (App& a) : app (a)
         refresh();
     };
     addAndMakeVisible (match);
-    // Disco / Jazz: one at a time, with Look on
+    // Disco / Jazz: one at a time, with or without Look and Match (the owner, 2026-12-15)
     for (auto [button, mode] : { std::pair { &disco, "disco" }, std::pair { &jazz, "jazz" } })
     {
         button->setClickingTogglesState (false);
@@ -56,16 +56,16 @@ LookPanel::LookPanel (App& a) : app (a)
         button->onClick = [this, mode = std::string (mode)]
         {
             auto* shot = app.currentShot();
-            if (shot == nullptr || ! shot->lookOn) return;
+            if (shot == nullptr || ! hasCamera()) return;
             shot->beat = shot->beat == mode ? "off" : mode;
             app.changed (false);
             refresh();
         };
         addAndMakeVisible (*button);
     }
-    disco.setTooltip ("With Look on: the cameras' brightness, contrast, hue and saturation jump to the shot's sound, at "
+    disco.setTooltip ("The cameras' brightness, contrast, hue and saturation jump to the shot's sound, at "
                       "every attack (at least 200 ms apart).");
-    jazz.setTooltip ("With Look on: as Disco, at half the tempo (every second attack), gliding more smoothly.");
+    jazz.setTooltip ("As Disco, at half the tempo (every second attack), gliding more smoothly.");
     // the knobs: the shot's own adjustments after the look (with Look on)
     struct K { ui::Knob* knob; double Shot::* field; const char* tip; };
     for (const auto& k : { K { &brightness, &Shot::lookBrightness, "Brightness (black and white stay). Double-click: none." },
@@ -125,10 +125,10 @@ void LookPanel::refresh()
     for (auto* k : { &brightness, &contrast, &hue, &saturation }) k->setEnabled (on);
     for (auto [button, mode] : { std::pair { &disco, "disco" }, std::pair { &jazz, "jazz" } })
     {
-        const bool lit = on && shot->beat == mode;
+        const bool lit = shot != nullptr && hasCamera() && shot->beat == mode;
         button->setButtonText (lit ? "ON" : "OFF");
         button->setToggleState (lit);
-        button->setEnabled (on);
+        button->setEnabled (hasCamera());
     }
     // another shot, or no camera now: the sample scene until its camera's picture comes
     if (live && (shot == nullptr || shot->id != sourceShot || ! hasCamera())) sampleThumbs();
@@ -205,7 +205,7 @@ void LookPanel::paint (ui::Painter& g)
         g.setFont (uiFont (10.5f));
         g.drawText ("(2+ cameras)", { nameX + ui::textWidth ("Match cameras", uiFont (12, true)) + 6, 41, 80, 16 });
     }
-    const bool on2 = shot != nullptr && shot->lookOn && hasCamera();
+    const bool on2 = shot != nullptr && hasCamera();
     g.setFont (uiFont (12, true));
     g.setColour (on2 ? colours::textSoft : colours::faint);
     g.drawText ("Disco", { contentRight() - 52 - 8 - 60, 11, 60, 18 }, ui::Align::right);

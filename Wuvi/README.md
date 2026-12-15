@@ -14,7 +14,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
   music app, say), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
   the other layers; hold Command to place it freely), drag its corners to resize it. The small icon on a layer opens
-  its dialog: crop, quarter turns, Auto Arrange.
+  its dialog: crop, quarter turns, zoom, Auto Arrange; a click outside it closes it.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
   in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
   or column line up.

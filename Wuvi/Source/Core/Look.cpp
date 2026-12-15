@@ -408,20 +408,20 @@ std::vector<ColourFix> matchCameras (const std::vector<Stats>& stats, int refere
             if (curve.empty() || f.curve[k][1] > curve.back()[1] + 0.02) { curve.push_back (f.curve[k]); tints.push_back (f.tints[k]); }
         // never bent too far (the owner's take, 2026-12-15: a flat-lit reference - a dim face, a navy hoodie - pulled a
         // contrasty camera's darks up 3x and its face down a third: grey blacks, glaring red walls, a flat picture).
-        // Every step of the curve (from black, between the points, to white) keeps its slope within 0.7 .. 1.4: the
-        // darker points' moves (the clothes) taken back first, in steps of light; the brightest (the face) only if that
-        // is not enough
+        // The curve as drawn (the smooth one, sampled finely: between its points it bends more than a straight line)
+        // keeps its slope within 0.85 .. 1.18 everywhere (the owner's next take, 2026-12-15: the dim camera's face
+        // brought up 30 % to the other's crushed everything above it - a face almost burnt): the darker points' moves
+        // (the clothes) taken back first, in steps of light; the brightest (the face) only if that is not enough
         auto bentOk = [&] (double kDark, double kBright)
         {
-            double px = 0, py = 0;
-            for (size_t j = 0; j <= curve.size(); ++j)
+            auto bent = curve;
+            for (size_t j = 0; j < bent.size(); ++j)
+                bent[j][1] = bent[j][0] * std::pow (bent[j][1] / bent[j][0], j + 1 == bent.size() ? kBright : kDark);
+            double py = 0;
+            for (int step = 1; step <= 100; ++step)
             {
-                const double k = j + 1 == curve.size() ? kBright : kDark;
-                const double x = j < curve.size() ? curve[j][0] : 1.0;
-                const double y = j < curve.size() ? curve[j][0] * std::pow (curve[j][1] / curve[j][0], k) : 1.0;
-                const double slope = (y - py) / std::max (1e-6, x - px);
-                if (slope < 0.7 || slope > 1.4) return false;
-                px = x;
+                const double y = smoothCurve (bent, step / 100.0), slope = (y - py) * 100;
+                if (slope < 0.85 || slope > 1.18) return false;
                 py = y;
             }
             return true;

@@ -406,6 +406,38 @@ std::vector<ColourFix> matchCameras (const std::vector<Stats>& stats, int refere
         std::vector<std::pair<double, Rgb>> tints;
         for (auto k : order)
             if (curve.empty() || f.curve[k][1] > curve.back()[1] + 0.02) { curve.push_back (f.curve[k]); tints.push_back (f.tints[k]); }
+        // never bent too far (the owner's take, 2026-12-15: a flat-lit reference - a dim face, a navy hoodie - pulled a
+        // contrasty camera's darks up 3x and its face down a third: grey blacks, glaring red walls, a flat picture).
+        // Every step of the curve (from black, between the points, to white) keeps its slope within 0.7 .. 1.4: the
+        // darker points' moves (the clothes) taken back first, in steps of light; the brightest (the face) only if that
+        // is not enough
+        auto bentOk = [&] (double kDark, double kBright)
+        {
+            double px = 0, py = 0;
+            for (size_t j = 0; j <= curve.size(); ++j)
+            {
+                const double k = j + 1 == curve.size() ? kBright : kDark;
+                const double x = j < curve.size() ? curve[j][0] : 1.0;
+                const double y = j < curve.size() ? curve[j][0] * std::pow (curve[j][1] / curve[j][0], k) : 1.0;
+                const double slope = (y - py) / std::max (1e-6, x - px);
+                if (slope < 0.7 || slope > 1.4) return false;
+                px = x;
+                py = y;
+            }
+            return true;
+        };
+        if (! bentOk (1, 1))
+        {
+            auto most = [] (auto ok) { double lo = 0, hi = 1; for (int step = 0; step < 24; ++step) { const double k = (lo + hi) / 2; (ok (k) ? lo : hi) = k; } return lo; };
+            double kDark = 0, kBright = 1;
+            if (curve.size() > 1 && bentOk (0, 1)) kDark = most ([&] (double k) { return bentOk (k, 1); });
+            else kBright = most ([&] (double k) { return bentOk (0, k); });
+            for (size_t j = 0; j < curve.size(); ++j)
+            {
+                curve[j][1] = curve[j][0] * std::pow (curve[j][1] / curve[j][0], j + 1 == curve.size() ? kBright : kDark);
+                tints[j].first = curve[j][1];
+            }
+        }
         f.curve = curve;
         f.tints = tints;
     }

@@ -44,7 +44,7 @@ RecordWindow::RecordWindow (Settings& s) : settings (s)
     for (auto* b : { &mono, &stereo })
     {
         b->setClickingTogglesState (false);
-        b->setColours ({}, colours::accent, {}, colours::white);
+        b->setColours ({}, colours::cream, {}, colours::creamText);   // 1.1.0: the chosen one lit cream, as a key
     }
     mono.setConnectedEdges (ui::TextButton::right);
     stereo.setConnectedEdges (ui::TextButton::left);
@@ -52,7 +52,7 @@ RecordWindow::RecordWindow (Settings& s) : settings (s)
     stereo.setTooltip ("Record a pair of inputs: left = the odd one, right = the even one (1+2, 3+4 ...)");
     mono.onClick = [this] { setStereo (false); };
     stereo.onClick = [this] { setStereo (true); };
-    record.setColours (ui::withMultipliedAlpha (colours::danger, 0.85f), {}, colours::white);
+    record.setRaised (ui::argb (0xffd6342c), colours::white);   // 1.1.0: a raised red key
     record.setTooltip ("Start recording (Space); press again to stop: the take opens in a new tab and this window closes");
     detect.setTooltip ("Play or sing into the input you want: Wuv listens to every input of your audio interfaces "
                        "and picks the loudest clear one; if nothing there, the Mac's other microphones (built-in, display, webcam)");
@@ -395,15 +395,22 @@ void RecordWindow::timerCallback()
 
 void RecordWindow::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - 58, 0.0f, getWidth());
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBox().removeFromBottom (57));
+    // 1.1.0 (the owner's new look): a grey chassis; everything but Record / Close on a dark panel set into it, its
+    // sections divided by thin lines
+    const auto inner = ui::paintChassis (g, getLocalBox(), 57.0f);
+    g.setColour (ui::Color::black().withAlpha (0.55f));
+    for (float y : { (folderLine.getBox().getBottom() + timeArea.getY()) / 2, (timeArea.getBottom() + waveArea.getY()) / 2,
+                     (waveArea.getBottom() + meterArea.getY()) / 2 - 2.0f })
+        g.fillRect (inner.getX(), std::round (y), inner.getWidth(), 1.0f);
 
-    // the rolling waveform: one 10 ms bin per pixel, grey while listening, red while recording
-    g.setColour (colours::lane);
+    // the rolling waveform: one 10 ms bin per pixel, grey while listening, red while recording. 1.1.0 (the owner's new
+    // look): a dark sunken panel with a faint grid
+    g.setColour (ui::argb (0xff15171b));   // (as the owner's design: a plain dark panel here, no picture tube)
     g.fillRoundedRect (waveArea, 6.0f);
+    g.setColour (ui::Color::black().withAlpha (0.6f));
+    g.raw().drawShadow (eacp::UI::ShadowShape (waveArea, 6.0f, { 0.0f, 1.0f }, 5.0f, 0.0f, true));
+    g.setColour (ui::argb (0xff2c3037));
+    g.drawRoundedRect (waveArea.reduced (0.5f), 6.0f, 1.0f);
     if (scanner != nullptr)
     {
         g.setColour (colours::text);
@@ -431,6 +438,26 @@ void RecordWindow::paint (ui::Painter& g)
 
         const auto written = recorder.binsWritten();
         const int x0 = (int) waveArea.getX() + waveScaleWidth + 2, w = (int) waveArea.getRight() - 6 - x0;
+        g.setColour (ui::Color::white().withAlpha (0.05f));   // the grid: the scale's levels, and every 10th of the width
+        for (int db : { 0, -6, -12 })
+            for (float side : { 1.0f, -1.0f })
+                g.fillRect ((float) x0, yOf ((float) db, side), (float) w, 1.0f);
+        for (int k = 1; k < 10; ++k)
+            g.fillRect ((float) x0 + std::round ((float) w * (float) k / 10.0f), waveArea.getY() + 6.0f, 1.0f, waveArea.getHeight() - 12.0f);
+        const auto red = ui::argb (0xffff5a4a);
+        for (const auto& [spread, alpha] : { std::pair { 4.0f, 0.07f }, std::pair { 2.0f, 0.12f } })   // the glow (as the main window's)
+        {
+            g.setColour (red.withAlpha (alpha));
+            for (int x = 0; x < w; ++x)
+            {
+                const auto index = written - w + x;
+                if (index < 0 || index < written - audioinputs::Recorder::waveBins) continue;
+                const auto bin = recorder.bin (index);
+                if (! bin.recorded) continue;
+                const float a = mid - std::clamp (bin.hi, -1.0f, 1.0f) * half, b = mid - std::clamp (bin.lo, -1.0f, 1.0f) * half;
+                g.fillRect ((float) (x0 + x) - spread * 0.5f, std::min (a, b) - spread, 1.0f + spread, std::abs (b - a) + 2 * spread);
+            }
+        }
         for (int x = 0; x < w; ++x)
         {
             const auto index = written - w + x;
@@ -440,7 +467,7 @@ void RecordWindow::paint (ui::Painter& g)
             auto heightOf = [] (float v) { return std::clamp (std::abs (v), 0.0f, 1.0f); };
             const float top = mid - heightOf (bin.hi) * half * (bin.hi >= 0 ? 1.0f : -1.0f);
             const float bottom = mid - heightOf (bin.lo) * half * (bin.lo >= 0 ? 1.0f : -1.0f);
-            g.setColour (bin.recorded ? ui::withMultipliedAlpha (colours::danger, 0.85f) : ui::argb (0xff6b727c));
+            g.setColour (bin.recorded ? red : ui::argb (0xff6b727c));
             g.fillRect ((float) (x0 + x), std::min (top, bottom), 1.0f, std::max (1.0f, std::abs (bottom - top)));
         }
 
@@ -482,11 +509,23 @@ void RecordWindow::paint (ui::Painter& g)
         g.setColour (colours::field);
         g.fillRoundedRect (bar, 3.0f);
         const float x = xOf (meter[(size_t) c]);
-        const float x12 = xOf (fromDbLin (-12.0f)), x3 = xOf (fromDbLin (-3.0f));
-        g.setColour (ui::argb (0xff3ecf6a));
-        g.fillRect (bar.withRight (std::min (x, x12)));
-        if (x > x12) { g.setColour (colours::amber); g.fillRect (bar.withLeft (x12).withRight (std::min (x, x3))); }
-        if (x > x3) { g.setColour (colours::danger); g.fillRect (bar.withLeft (x3).withRight (x)); }
+        // 1.1.0 (the owner: not green): amber LED segments as the main window's meters, deeper on the left, red from -3
+        auto leds = [&] (float alpha)
+        {
+            auto grad = eacp::UI::Gradient::linear ({ bar.getX(), 0.0f }, ui::argb (0xffc26a1c).withAlpha (alpha),
+                                                    { bar.getRight(), 0.0f }, colours::ledRed.withAlpha (alpha));
+            grad.addStop ((xOf (fromDbLin (-36.0f)) - bar.getX()) / bar.getWidth(), colours::ledAmber.withAlpha (alpha));
+            grad.addStop ((xOf (fromDbLin (-6.0f)) - bar.getX()) / bar.getWidth(), ui::argb (0xffffc36a).withAlpha (alpha));
+            grad.addStop ((xOf (fromDbLin (-3.0f)) - bar.getX()) / bar.getWidth(), colours::ledRed.withAlpha (alpha));
+            return grad;
+        };
+        g.raw().setGradient (leds (0.1f));   // the unlit LEDs
+        g.fillRect (bar.reduced (2.0f));
+        g.raw().setGradient (leds (1.0f));
+        g.fillRect (bar.reduced (2.0f).withRight (std::max (bar.getX() + 2.0f, x)));
+        g.setColour (colours::field);        // (ends the gradient) the gaps between segments, every 5 pt
+        for (float sx = bar.getX() + 2.0f + 5.0f; sx < bar.getRight() - 2.0f; sx += 5.0f)
+            g.fillRect (sx - 1.5f, bar.getY(), 1.5f, bar.getHeight());
         g.setColour (colours::text);
         g.fillRect (xOf (hold[(size_t) c]) - 1.0f, bar.getY(), 2.0f, bar.getHeight());
         g.setColour (colours::muted);
@@ -518,13 +557,38 @@ void RecordWindow::paint (ui::Painter& g)
         g.drawText ("CLIPPED", top.removeFromTop (barH).withTrimmedLeft (meterArea.getWidth() - 70), ui::Align::right);
     }
 
-    // the time and what is happening
-    g.setFont (monoFont (30.0f));
-    g.setColour (recorder.isRecording() ? colours::danger : colours::textSoft);
-    g.drawText (formatTime ((int64) std::llround (recorder.seconds() * 1000.0), 1000.0), timeArea, ui::Align::left);
+    // the time and what is happening. 1.1.0 (the owner's new look): red digits on a dark display, a glowing red light
+    const bool recording = recorder.isRecording();
+    const auto timeText = formatTime ((int64) std::llround (recorder.seconds() * 1000.0), 1000.0);
+    const auto timeFont = monoFont (30.0f);
+    const auto display = ui::Box (timeArea.getX() - 6.0f, timeArea.getY() - 4.0f, std::ceil (ui::textWidth (timeText, timeFont)) + 16.0f, timeArea.getHeight() + 8.0f);
+    g.setColour (ui::argb (0xff0c0d0f));
+    g.fillRoundedRect (display, 5.0f);
+    if (recording)
+    {
+        const auto c = display.getCentre();
+        g.raw().setGradient (eacp::UI::Gradient::radial (c, colours::ledRed.withAlpha (0.16f), { c.x + display.getWidth() * 0.55f, c.y }, colours::ledRed.withAlpha (0.0f)));
+        g.fillRoundedRect (display, 5.0f);
+    }
+    g.setColour (ui::Color::black().withAlpha (0.6f));   // (ends the gradient) sunk into the panel
+    g.raw().drawShadow (eacp::UI::ShadowShape (display, 5.0f, { 0.0f, 1.0f }, 4.0f, 0.0f, true));
+    g.setFont (timeFont);
+    g.setColour (recording ? colours::ledRed : colours::ledRed.withAlpha (0.45f));
+    g.drawText (timeText, timeArea, ui::Align::left);
     g.setFont (uiFont (13.0f, true));
-    g.drawText (recorder.isRecording() ? std::string ("\xe2\x97\x8f RECORDING") : recorder.isOpen() ? std::string ("Listening") : std::string(),
-                timeArea, ui::Align::right);
+    const std::string state = recording ? std::string ("\xe2\x97\x8f RECORDING") : recorder.isOpen() ? std::string ("Listening") : std::string();
+    g.setColour (recording ? colours::ledRed : colours::textSoft);
+    g.drawText (state, timeArea, ui::Align::right);
+    if (recording)   // the light, left of the words
+    {
+        const float d = 16.0f, lx = timeArea.getRight() - std::ceil (ui::textWidth (state, uiFont (13.0f, true))) - 14.0f - d;
+        const auto led = ui::Box (lx, timeArea.getCentreY() - d / 2, d, d);
+        const auto c = led.getCentre();
+        g.raw().setGradient (eacp::UI::Gradient::radial (c, colours::ledRed.withAlpha (0.5f), { c.x + d * 1.4f, c.y }, colours::ledRed.withAlpha (0.0f)));
+        g.fillEllipse (led.expanded (d * 0.9f));
+        g.setColour (colours::ledRed);
+        g.fillEllipse (led);
+    }
 }
 
 std::vector<RecordWindow::ThresholdLine> RecordWindow::thresholdLines() const

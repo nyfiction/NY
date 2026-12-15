@@ -141,12 +141,12 @@ void Meters::paint (ui::Painter& g)
     auto levelColours = [&] (float alpha)
     {
         auto a = [alpha] (ui::Color c) { return ui::withMultipliedAlpha (c, alpha); };
-        auto grad = eacp::UI::Gradient::linear ({ 0.0f, sampleInner.getBottom() }, a (ui::argb (0xff1f8f7c)),
-                                                { 0.0f, sampleInner.getY() }, a (colours::danger));
-        grad.addStop (dbToFrac (-12.0f), a (colours::accent));
-        grad.addStop (dbToFrac (-9.0f), a (colours::amber));
-        grad.addStop (dbToFrac (-4.0f), a (colours::amber));
-        grad.addStop (dbToFrac (-2.0f), a (colours::danger));
+        // 1.1.0 (the owner's new look): amber LEDs, deeper at the bottom, red from -2
+        auto grad = eacp::UI::Gradient::linear ({ 0.0f, sampleInner.getBottom() }, a (ui::argb (0xffc26a1c)),
+                                                { 0.0f, sampleInner.getY() }, a (colours::ledRed));
+        grad.addStop (dbToFrac (-24.0f), a (colours::ledAmber));
+        grad.addStop (dbToFrac (-4.0f), a (ui::argb (0xffffc36a)));
+        grad.addStop (dbToFrac (-2.0f), a (colours::ledRed));
         return grad;
     };
     const float marks[] = { 0.0f, -6.0f, -12.0f, -18.0f, -24.0f, -36.0f, -48.0f };
@@ -158,8 +158,9 @@ void Meters::paint (ui::Painter& g)
         const bool live = true;   // 0.23.1 (the owner): a mono file plays on both L and R, and both meters show it
         // the clip LED: exactly as wide as the meter inside the frame
         const auto led = ui::Box (inner.getX(), leds.getY(), inner.getWidth(), ledH);
-        if (live && clipped[c]) { g.setColour (colours::danger); g.fillRoundedRect (led, 1.5f); }
-        else { g.setColour (ui::argb (0xff4a4f58)); g.drawRoundedRect (led.reduced (0.5f), 1.5f, 1.0f); }
+        // 1.1.0: a red LED, dark until that channel clips
+        g.setColour (live && clipped[c] ? colours::ledRed : colours::ledRed.withAlpha (0.2f));
+        g.fillRoundedRect (led, 1.5f);
         g.setColour (colours::field);
         g.fillRoundedRect (frame, 5.0f);
         g.setColour (colours::border);
@@ -172,6 +173,8 @@ void Meters::paint (ui::Painter& g)
             g.save();
             g.raw().reduceClipRegion (inner, eacp::UI::CornerRadii::all (3.0f));
             auto upTo = [&] (float db) { return inner.withTop (inner.getBottom() - inner.getHeight() * dbToFrac (db)); };
+            g.raw().setGradient (levelColours (0.1f));   // the unlit LEDs
+            g.fillRect (inner);
             g.raw().setGradient (levelColours (0.6f));
             g.fillRect (upTo (bar[c]));                 // up to the peak: lighter
             g.raw().setGradient (levelColours (1.0f));
@@ -183,6 +186,9 @@ void Meters::paint (ui::Painter& g)
             g.raw().setGradient (sheen);
             g.fillRect (peakArea);
             g.raw().clearGradient();
+            g.setColour (colours::field);   // the gaps between LED segments (every 4 pt, from the bottom)
+            for (float y = inner.getBottom() - 4.0f; y > inner.getY(); y -= 4.0f)
+                g.fillRect (inner.getX(), y, inner.getWidth(), 1.5f);
             if (hold[c] > floorDb)
             {
                 g.setColour (ui::argb (0xfff4f6f8));

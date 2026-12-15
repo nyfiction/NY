@@ -107,7 +107,12 @@ void WaveView::paint (ui::Painter& g)
         else if (mode == ViewMode::split) specRect = waveRect.removeFromBottom ((float) ((y1 - y0) / 2));
         if ((int) waveRects.size() != channels) waveRects.assign ((size_t) channels, {});
         waveRects[(size_t) c] = waveRect;
-        if (! waveRect.isEmpty()) paintLane (g, c, waveRect, spans);
+        if (! waveRect.isEmpty())
+        {
+            // 1.1.0 (the owner's new look): each channel's waveform on its own old-TV glass screen
+            ui::paintScreen (g, waveRect, colours::screenGlow, colours::screenEdge, 0.0f);
+            paintLane (g, c, waveRect, spans);
+        }
         if (! specRect.isEmpty())
         {
             if ((int) spectrograms.size() < channels) spectrograms.resize ((size_t) channels);
@@ -231,9 +236,11 @@ void WaveView::paintRuler (ui::Painter& g, ui::Box r)
     g.setFont (monoFont (10.5f));
     g.save();
     g.clipTo (r.withTrimmedLeft ((float) scaleWidth));
+    gridXs.clear();
     for (double t = first; t <= last + step; t += step)
     {
         const float x = sampleToX (t / unitsPerSample);
+        if (x >= (float) scaleWidth) gridXs.push_back (x);
         g.setColour (ui::argb (0xff3a3f48));
         g.fillRect (x, r.getY(), 1.0f, r.getHeight());
         for (int k = 1; k < 5; ++k)   // minor ticks
@@ -268,10 +275,11 @@ void WaveView::paintLane (ui::Painter& g, int c, ui::Box lane, const std::vector
             g.fillRect (sx1 - 1.0f, lane.getY(), 1.0f, h);
         }
     }
-    // grid
-    g.setColour (ui::argb (0xff23272d));
+    // grid (1.1.0: warm lines on the screen, and one down from each of the ruler's main marks)
+    g.setColour (colours::screenGrid);
+    for (float x : gridXs)
+        if (x > lane.getX() && x < lane.getRight()) g.fillRect (x, lane.getY(), 1.0f, h);
     g.drawHorizontalLine ((float) (int) mid, lane.getX(), lane.getRight());
-    g.setColour (colours::grid);
     for (float level : { 0.5f, -0.5f })
     {
         const float y = mid - level * half;
@@ -289,6 +297,9 @@ void WaveView::paintLane (ui::Painter& g, int c, ui::Box lane, const std::vector
     if (spp >= 1.0)
     {
         const int left = (int) lane.getX(), right = (int) lane.getRight();
+        struct Column { float x, top, height; };
+        std::vector<Column> columns;
+        columns.reserve ((size_t) std::max (0, right - left));
         for (int x = left; x < right; ++x)   // one pixel column at a time
         {
             const double s0 = xToSample ((float) x), s1 = s0 + spp;
@@ -296,8 +307,23 @@ void WaveView::paintLane (ui::Painter& g, int c, ui::Box lane, const std::vector
             const auto m = owner.peaks().get (audio, c, (int64) std::floor (s0), (int64) std::ceil (s1));
             const float top = mid - std::clamp (m.max, -1.0f, 1.0f) * half;
             const float bottom = mid - std::clamp (m.min, -1.0f, 1.0f) * half;
-            g.setColour (colourAt ((float) x));
-            g.fillRect ((float) x, top, 1.0f, std::max (1.0f, bottom - top));
+            columns.push_back ({ (float) x, top, std::max (1.0f, bottom - top) });
+        }
+        // 1.1.0: the glow - the same columns, wider and faint, under the waveform (the GPU draws them as one batch;
+        // the drawing library has no blur, and this needs none)
+        g.save();
+        g.clipTo (lane);
+        for (const auto& [spread, alpha] : { std::pair { 4.0f, 0.07f }, std::pair { 2.0f, 0.12f } })
+        {
+            g.setColour (colours::accent.withAlpha (alpha));
+            for (const auto& col : columns)
+                g.fillRect (col.x - spread * 0.5f, col.top - spread, 1.0f + spread, col.height + 2 * spread);
+        }
+        g.restore();
+        for (const auto& col : columns)
+        {
+            g.setColour (colourAt (col.x));
+            g.fillRect (col.x, col.top, 1.0f, col.height);
         }
     }
     else
@@ -314,6 +340,8 @@ void WaveView::paintLane (ui::Painter& g, int c, ui::Box lane, const std::vector
         }
         g.save();
         g.clipTo (lane);
+        g.setColour (colours::accent.withAlpha (0.18f));   // 1.1.0: the glow
+        g.strokePath (path, 6.0f);
         g.setColour (colours::accent);
         g.strokePath (path, 1.5f);
         if (spp < 1.0 / 6.0)

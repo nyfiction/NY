@@ -1,5 +1,5 @@
 # AudioInputsMS: choosing and recording audio inputs on macOS (and Windows since 1.2.0), on makeasound - no JUCE. A remake of AudioInputs
-# (DEV/Libs/AudioInputs, JUCE, still used by Chop) for apps moving to makeasound (Wuv 0.36.0 on, 2026-12-09: the
+# (the JUCE version, retired 2026-12-13: no app used it any more) for apps moving to makeasound (Wuv 0.36.0 on, 2026-12-09: the
 # owner, "for everything that uses shared libraries, create versions of those libraries that fit the new scheme").
 # Same behaviour and rules; plain C++ types (std::string, std::filesystem) instead of JUCE's.
 #

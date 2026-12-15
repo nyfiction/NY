@@ -37,6 +37,7 @@ private:
     int pencilChannel = 0;
     int64 lastPencil = -1;
     std::vector<ui::Box> waveRects;   // where each channel's waveform is (for the pencil)
+    std::vector<float> gridXs;        // 1.1.0: the ruler's main marks, carried down the screen as grid lines
     bool pencilAllowed() const { return owner.samplesPerPixel() <= 0.5; }
     void pencilTo (ui::Point);
     // markers: the flags as drawn (for clicks), and the one being dragged

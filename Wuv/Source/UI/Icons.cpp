@@ -1,4 +1,5 @@
 #include "Icons.h"
+#include "Kit/Widgets.h"
 #include "Theme.h"
 #include <eacp/SVG/SVGPathParser.h>
 
@@ -83,21 +84,14 @@ void IconButton::paint (ui::Painter& g)
     const bool on = toggled, enabled = isEnabled();
     if (on && onLooksPrimary && ! round)   // as the Apply button: the accent, a plain border, a dark icon
     {
-        auto c = colours::accent;
-        if (! enabled) c = ui::withMultipliedAlpha (c, 0.5f);
-        else if (down) c = c.brighter (0.2f);
-        else if (over) c = c.brighter (0.1f);
-        g.setColour (c);
-        g.fillRoundedRect (r, 6.0f);
-        g.setColour (colours::border);
-        g.drawRoundedRect (r, 6.0f, 1.0f);
-        g.setColour (enabled ? ui::argb (0xff0d1013) : ui::argb (0xff0d1013).withAlpha (0.5f));
-        drawIcon (g, icon, r.withSizeKeepingCentre (16.0f, 16.0f));
+        ui::paintRaised (g, getLocalBox(), colours::cream, 6.0f, over, down, enabled);   // 1.1.0: Apply is a cream key
+        g.setColour (enabled ? colours::creamText : ui::widgetColours().keyOffText);
+        drawIcon (g, icon, r.withSizeKeepingCentre (16.0f, 16.0f).translated (0.0f, down ? 0.0f : -0.75f));
         return;
     }
-    ui::Color bg = primary ? (enabled ? colours::accent : colours::button) : on ? colours::buttonOn : (round || framed ? colours::button : colours::transparent);
+    ui::Color bg = primary ? (enabled ? colours::accent : colours::button) : on ? colours::buttonOn : colours::button;
     if (enabled && (over || down)) bg = (bg.a == 0.f ? colours::button : bg.brighter (down ? 0.2f : 0.1f));
-    if (framed && ! round)   // as a TextButton (Normalize): its fill, a 1 px border
+    if (! round)   // 1.1.0 (the owner's new look): every square icon button is a dark framed key
     {
         g.setColour (enabled ? bg : ui::withMultipliedAlpha (bg, 0.5f));
         g.fillRoundedRect (r, 6.0f);

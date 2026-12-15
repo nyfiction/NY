@@ -35,7 +35,7 @@ void Overview::paint (ui::Painter& g)
             g.setColour (colours::accentLight.withAlpha (0.12f));
             g.fillRect (x0, 0.0f, std::max (1.0f, x1 - x0), h);
         }
-        g.setColour (ui::argb (0xff4b5560));
+        g.setColour (colours::accent.withAlpha (0.75f));   // 1.1.0: the waveform's teal, a little dimmer
         const float mid = h * 0.5f, half = h * 0.5f - 2.0f;
         for (int x = 0; x < w; ++x)
         {

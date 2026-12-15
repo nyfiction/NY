@@ -1,4 +1,5 @@
 #include "SourcesPanel.h"
+#include "Core/Arrange.h"
 #include "Core/Geometry.h"
 #include <cmath>
 
@@ -250,7 +251,7 @@ void SourcesPanel::addVideoSource (VideoKind kind, const Choice& c)
     v.nativeW = c.width;
     v.nativeH = c.height;
     if (v.nativeW <= 0 || v.nativeH <= 0) { v.nativeW = 1920; v.nativeH = 1080; }
-    geometry::place (v, *shot, shot->video.empty());
+    arrange::placeNew (v, *shot);   // (lined up with the small pictures there)
     shot->video.push_back (v);
     app.changed (true);
 }

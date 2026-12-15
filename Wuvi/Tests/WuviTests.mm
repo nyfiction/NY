@@ -186,6 +186,27 @@ static void testArrange()
         CHECK (layoutOk (s) && arrange::name (s, 2) == "Grid");
     }
     {
+        // a new picture (the owner, 2026-12-15): the first fills the shot; the next small at the bottom right; the next
+        // in that one's row (the same top and bottom) on the other side; then in a column with one of them
+        auto& s = p.addShot ("New pictures", 1920, 1080);
+        auto add = [&] (VideoSource v) { arrange::placeNew (v, s); s.video.push_back (v); return v.layer; };
+        auto d = pattern (p, "2560x1440");
+        d.kind = VideoKind::display;
+        const auto full = add (d);
+        CHECK (near (full.w, 1920) && near (full.h, 1080));
+        const auto c1 = add (camera (p, 1280, 720));
+        const double mg = arrange::margin (s);
+        CHECK (near (c1.x + c1.w, 1920 - mg, 1) && near (c1.y + c1.h, 1080 - mg, 1) && c1.w < 1920 * 0.3);
+        auto w = pattern (p, "1442x772");
+        w.kind = VideoKind::window;
+        const auto w1 = add (w);
+        CHECK (near (w1.y, c1.y, 1) && near (w1.h, c1.h, 1) && near (w1.x, mg, 1));   // the row's other side
+        const auto c2 = add (camera (p, 1080, 1920));   // an upright phone: in a column (same left and right)
+        const bool column = (near (c2.x, c1.x, 1) && near (c2.w, c1.w, 1)) || (near (c2.x, w1.x, 1) && near (c2.w, w1.w, 1));
+        const bool row = near (c2.y, c1.y, 1) && near (c2.h, c1.h, 1);
+        CHECK ((column || row) && layoutOk (s));
+    }
+    {
         // lined up (the owner, 2026-12-13): small pictures in one row share their top and bottom, in one column their
         // left and right, whatever their shapes (resized; a camera held both ways is cropped, a screen never)
         auto& s = p.addShot ("Lined up", 1920, 1080);

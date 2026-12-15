@@ -153,7 +153,9 @@ private:
     void checkFrameSizes();
     void save();
     ui::Box mainArea() const;
+    bool editOpening = false;   // (an Edit dialog waiting for the window's still)
     void placeLayerDialog();   // at the picture's left (or where it was dragged, kept in the window)
     void updateOwnCover();     // tells the engine where the layer dialog is: a recording of this window leaves it out
+    ui::Watch alive;           // (last: gone first)
 };
 } // namespace wuvi

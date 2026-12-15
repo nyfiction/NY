@@ -1,16 +1,19 @@
 #pragma once
-// Camera colour (the owner, 2026-12-13): per shot, for its cameras only (never displays, apps, windows, texts).
-//   1. automatic fixes: brightness toward a normal level, white balance (grey world), a little contrast if flat
-//   2. with several cameras: each brought toward the main one (the largest), channel by channel
-//   3. a look preset (a colour grade)
-// Steps 1 and 2 are one ColourFix per camera; step 3 is a function of the colour (applyLook); the compositor turns
-// both into one colour table per camera. Colours are 0..1, as the pictures store them (sRGB).
+// Camera colour (the owner, 2026-12-13 / 14): per shot, for its cameras only (never displays, apps, windows, texts).
+//   1. Match (the ONLY matching): the best-looking camera kept, the others brought to it (matchCameras)
+//   2. with Look on: one light correction for all the cameras (the automatic fix, measured on the reference camera,
+//      at half strength: lightFix), the same for each, so they stay alike
+//   3. with Look on: the preset (a colour grade; Natural: none, so Natural = matched + the light correction)
+// Look on always means Match on (the owner, 2026-12-14). Steps 1 and 2 are ColourFixes (a camera's own, then the
+// shared one); step 3 is a function of the colour (applyLook); the compositor turns them into one colour table per
+// camera. Colours are 0..1, as the pictures store them (sRGB).
 // The owner's takes (2026-12-13): the first version (a gain and contrast on each channel) looked good on the flat
 // webcam but burnt out the bright keyboard camera's hand and white keys; curves per channel then kept the whites but
 // greyed strong colours (the red hat). So: brightness and contrast on the BRIGHTNESS only, each pixel keeping its
 // colour (its channels' proportions), a soft shoulder only where something would pass white, less lift for a picture
 // that already has bright parts, a touch more saturation.
 #include <array>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -23,9 +26,15 @@ struct Stats
 {
     Rgb mean { 0.5, 0.5, 0.5 }, sd { 0.2, 0.2, 0.2 };
     double high = 0.8;   // the brightness (luma) 2% of the picture is above
+    // (Match) the lit skin's colour (the brightest quarter of the skin-coloured pixels) and their share of the
+    // picture; with a grid (measure's cols), the clothes just below the face (found from where the lit skin is)
+    Rgb skin { 0.6, 0.45, 0.38 };
+    Rgb clothes { 0.1, 0.1, 0.15 };
+    bool hasClothes = false;   // the mean of its skin-coloured pixels (Match), and their share of the picture
+    double skinShare = 0;
     bool valid = false;
 };
-Stats measure (const std::vector<Rgb>& pixels);
+Stats measure (const std::vector<Rgb>& pixels, int cols = 0);   // cols: the pixels are a grid, row by row
 Stats blend (const Stats& old, const Stats& now, double k);   // (smoothing: k of the new)
 
 // x * balance (white balance; grey keeps its brightness), then its brightness l: a MIDTONE lift
@@ -37,21 +46,91 @@ struct ColourFix
     Rgb balance { 1, 1, 1 };
     double gain = 1;   // (<= 1: a picture brought DOWN, evenly: safe, nothing passes white; up is the lift's job)
     double lift = 0, mid = 0.46, contrast = 1, saturation = 1;
+    // Match (the owner: "tint, and separate darks, midtones and brights"): when `curve` has points, the brightness
+    // follows a smooth rising curve through them (and 0 -> 0, 1 -> 1) instead of the gain / lift / contrast; `tints`
+    // colour each brightness (each channel times this; between the points it blends, toward white it fades out;
+    // the pixel keeps its brightness). Points: { in, out } and { out brightness, tint }, by brightness.
+    std::vector<std::array<double, 2>> curve;
+    std::vector<std::pair<double, Rgb>> tints;
     static double lifted (double l, double lift) { return l + lift * l * (1 - l) * (1 - l); }
     double tone (double l) const;   // the brightness curve
     Rgb apply (const Rgb&) const;
     Stats apply (const Stats&) const;   // what the fix makes of a picture's stats (about)
     bool same (const ColourFix&, double tolerance) const;
 };
-// 1. The automatic fix of one camera's picture
+// The automatic fix of one camera's picture
 ColourFix autoFix (const Stats&);
-// 2. Each camera's fix (auto, then matched to camera `main`); fixes[i] for stats[i]
-std::vector<ColourFix> fixCameras (const std::vector<Stats>& stats, int main);
+// A fix taken only part of the way (k: 0 none .. 1 all of it): Look's light correction is lightFix (autoFix (the
+// reference camera's stats))
+ColourFix partly (const ColourFix&, double k);
+inline ColourFix lightFix (const Stats& s) { return partly (autoFix (s), 0.5); }
+
+// Match (the owner, 2026-12-14; a switch of its own under Look's, for two or more cameras): no automatic fix; the
+// camera that looks best (the coolest skin, then the most contrast; see matchReference) is kept as it is and every
+// other camera is brought to it: its skin's colour and brightness (the whole picture's if a camera shows no skin,
+// colour then only half way: one camera's red wall is not another's cast) and its contrast
+// (previous: the reference so far, kept unless another camera now scores clearly better: no flipping between two)
+int matchReference (const std::vector<Stats>&, int previous = -1);
+std::vector<ColourFix> matchCameras (const std::vector<Stats>&, int reference);
+bool isSkin (const Rgb&);
+Rgb tintAt (const std::vector<std::pair<double, Rgb>>& tints, double brightness);   // (ColourFix::tints)
 
 // 3. The presets
 struct Preset { const char* id; const char* name; };
 const std::vector<Preset>& presets();     // "natural" first
 Rgb applyLook (const std::string& presetId, const Rgb&);
+
+// 4. The shot's own adjustments (the owner, 2026-12-14: four knobs in the Look panel), after the preset; each -1..1
+// (hue: -1..1 = -180..180 degrees), 0 = none. Brightness bends the middle (black and white stay); contrast is the
+// presets' soft S (black and white stay); hue turns the colours around the grey; saturation 0..2 times the colour.
+struct Adjust
+{
+    double brightness = 0, contrast = 0, hue = 0, saturation = 0;
+    bool none() const { return brightness == 0 && contrast == 0 && hue == 0 && saturation == 0; }
+    bool operator== (const Adjust&) const = default;
+};
+Rgb adjust (const Adjust&, const Rgb&);
+
+// Disco / Jazz's ears (the owner, 2026-12-14: kicks and snares every time; hi-hats don't matter). Tuned on the owner's
+// album (16 songs, offline: Wuvi/CLAUDE.md): three bands - the kick (35-150 Hz), a snare's body (150-400 Hz) and its
+// crack (1.5-5 kHz) - measured in slices of about 8 ms; in a band, a rise is its level over the lowest of the last 4
+// slices (33 ms), and it counts when it beats that band's usual rise (the median over the last 1.5 s) by 5 dB (kick)
+// / 3 dB (body) / 4 dB (crack), near the band's recent loudest (within 12 dB). An attack: the kick's rise, or the
+// snare's body AND crack rising together (within 3 slices: a hi-hat or a voice alone is none). One sound source;
+// it keeps its filters and history from one block to the next.
+class BeatEars
+{
+public:
+    explicit BeatEars (double sampleRate = 48000);
+    bool hear (const float* samples, int n);   // true: an attack in these samples
+private:
+    struct Biquad
+    {
+        double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        double run (double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
+    };
+    struct Band
+    {
+        std::vector<Biquad> filters;
+        double need = 4, sum = 0, loud = -100;
+        std::vector<double> recent;   // the last 4 slices' levels
+        std::vector<double> rises;    // the last 1.5 s of rises
+        int since = 1000;             // slices since its last rise that counted
+    };
+    std::array<Band, 3> bands;
+    int slice = 400, filled = 0;
+    bool slicePassed();   // a slice's levels: did it make an attack
+};
+
+// When the colours move: at each attack (Disco) or every second one (Jazz), at least 120 ms after the last move
+// (the owner, 2026-12-14: 200 ms could go - a kick and a snare close together are two hits)
+struct BeatFollower
+{
+    bool jazz = false;
+    double lastAttack = -1e9;   // (the last one counted)
+    int attacks = 0;
+    bool feed (bool attack, double seconds);   // true: move now
+};
 
 // The demonstration picture (a small scene drawn in code: sky, sun, a face, foliage, a shadow), RGBA 8-bit,
 // with a look applied

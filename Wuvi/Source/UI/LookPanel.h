@@ -1,48 +1,41 @@
 #pragma once
-// The shot's camera look (the owner, 2026-12-13), at the right of the bottom bar: LOOK, on / off, and the preset
-// (its sample picture and name; a click opens the presets, each shown on the sample scene). Cameras only: the
+// The shot's camera look (the owner, 2026-12-13 / 14), at the right of the bottom bar: LOOK and Match cameras with
+// their switches at the left, Disco and Jazz (the colours moving to the shot's sound) at the right, and every look as a small live thumbnail (the shot's main camera - the largest shown - with
+// that look; the sample scene when there's no camera), a click choosing it (and turning Look on); at the right, a
+// column of knobs: brightness, contrast, hue, saturation (with Look on; a double-click resets one). Cameras only: the
 // displays, apps, windows and texts keep their colours.
 #include "App.h"
+#include "Engine/Engine.h"
 
 namespace wuvi
 {
-// The presets, each on the sample scene (Core/Look), as a grid over the window
-class LookPicker : public ui::Component
-{
-public:
-    explicit LookPicker (App&);
-    void show();
-    void paint (ui::Painter&) override;
-    void mouseUp (const ui::Mouse&) override;
-    static constexpr int columns = 4, thumbW = 168, thumbH = 95;
-    static constexpr float width = columns * (thumbW + 12) + 12, height = 2 * (thumbH + 34) + 46;
-    std::function<void()> onChosen;
-    void resized() override { close.setBounds (width - 12 - 24, 8, 24, 24); }
-private:
-    App& app;
-    ui::TextButton close { "\xC3\x97" };
-    std::vector<eacp::Graphics::Image> thumbs;
-    ui::Box cell (int i) const;
-};
-
 class LookPanel : public ui::Component
 {
 public:
-    LookPanel (App&, LookPicker&);
+    explicit LookPanel (App&);
     void refresh();
+    // A new picture of the shot's main camera (from the engine): the thumbnails are made again from it
+    void setSource (const LookSource&);
     void paint (ui::Painter&) override;
     void resized() override;
     void mouseUp (const ui::Mouse&) override;
-    static constexpr float width = 250;
-    std::function<void()> onOpenPicker;
+    static constexpr float width = 400;
 private:
     App& app;
-    LookPicker& picker;
     ui::SwitchButton onOff { "OFF" };
-    eacp::Graphics::Image thumb;
-    std::string thumbFor;
-    ui::Box presetBox() const;
+    ui::SwitchButton match { "OFF" };   // Match, under ON (two cameras or more)
+    ui::SwitchButton disco { "OFF" }, jazz { "OFF" };   // (with Look on; one at a time)
+    ui::Knob brightness { "Brightness" }, contrast { "Contrast" }, hue { "Hue" }, saturation { "Saturation" };
+    LookSource source;                           // (the last camera picture: the thumbnails are made again from it)
+    void makeThumbs();
+    float contentRight() const;                  // (where the knobs' column begins)
+    std::vector<eacp::Graphics::Image> thumbs;   // one per look (look::presets() order)
+    bool live = false;                           // (from a camera; else the sample scene)
+    std::string sourceShot;                      // (the shot the live thumbnails show)
+    int cameraCount() const;
     bool hasCamera() const;
+    ui::Box cell (int i) const;
+    void sampleThumbs();
 };
 
 // One preset's sample picture (w x h)

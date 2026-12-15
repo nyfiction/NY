@@ -15,6 +15,7 @@
 #include "Core/Align.h"
 #include <AudioInputsMS/Recorder.h>
 #import <Foundation/Foundation.h>
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <cmath>
@@ -87,6 +88,8 @@ struct RenderShot
     bool preview = false;
     int previewSide = 960;
     int writer = -1;                                        // recording: its writer
+    struct Sound { Feed feed; double gain = 1; };
+    std::vector<Sound> sounds;                              // its audio sources (Disco / Jazz listen to them)
 };
 
 struct Recording
@@ -270,6 +273,11 @@ public:
                 problems[a.id] = why;
             }
 
+        // (each shot's sounds, for Disco / Jazz)
+        for (auto& rs : next)
+            for (const auto& a : rs.shot.audio)
+                if (auto it = feeds.find (a.id); it != feeds.end() && ! a.mute)
+                    rs.sounds.push_back ({ it->second, std::pow (10.0, a.gainDb / 20.0) });
         // ---- the render thread's copy ----
         {
             std::lock_guard l (lock);
@@ -308,6 +316,16 @@ public:
         std::lock_guard l (previewLock);
         const auto it = previews.find (shotId);
         if (it == previews.end() || it->second.second == sequence) return false;
+        out = it->second.first;
+        sequence = it->second.second;
+        return true;
+    }
+
+    bool takeLookSource (const std::string& shotId, LookSource& out, std::uint64_t& sequence) override
+    {
+        std::lock_guard l (previewLock);
+        const auto it = lookSources.find (shotId);
+        if (it == lookSources.end() || it->second.second == sequence) return false;
         out = it->second.first;
         sequence = it->second.second;
         return true;
@@ -1004,6 +1022,21 @@ private:
                     CVPixelBufferRelease (pb);
                 }
             }
+            // the Look panel's thumbnails: the main camera every 5 s (and at once for a shot that has none yet); never
+            // while recording (the owner, 2026-12-14: much less often, and not while recording)
+            bool firstOne = false;
+            {
+                std::lock_guard l (previewLock);
+                firstOne = lookSources.count (rs.shot.id) == 0;
+            }
+            if (rs.preview && rec == nullptr && (firstOne || ticks % 150 == 7))
+                if (auto src = lookSource (rs, frames, look); src.width > 0)
+                {
+                    std::lock_guard l (previewLock);
+                    auto& slot = lookSources[rs.shot.id];
+                    slot.first = std::move (src);
+                    ++slot.second;
+                }
             // previews: every frame for one or two shots on screen, every other frame for a gallery
             if (rs.preview && (! many || ticks % 2 == 0))
             {
@@ -1162,28 +1195,30 @@ private:
     std::atomic<bool> recordingFlag { false };
     std::mutex previewLock;
     std::map<std::string, std::pair<eacp::Graphics::Image, std::uint64_t>> previews;
+    std::map<std::string, std::pair<LookSource, std::uint64_t>> lookSources;   // (previewLock)
     std::mutex sizeLock;
     std::map<std::string, std::pair<int, int>> sizes;
 
     // render thread
     Compositor compositor;
-    std::map<std::string, std::map<std::string, look::Stats>> lookStats;   // shot id -> camera's video id -> its colour
+    std::map<std::string, std::map<std::string, look::Stats>> lookStats;
+    std::map<std::string, std::string> matchRefs;   // shot id -> the camera Match keeps as it is   // shot id -> camera's video id -> its colour
 
-    // A shot's camera colour (its look on): each camera's picture measured every 2 s (a 48 x 27 grid of it, smoothed),
-    // fixed and matched to the main camera (the largest), then the look preset. Cameras only (and test patterns).
+    // A shot's camera colour (Core/Look): each camera's picture measured every 2 s (a 64 x 36 grid of it, smoothed).
+    // Match (on by itself, or because Look is on): the best-looking camera kept, the others brought to it. Look on:
+    // then one light correction for all (measured on that reference camera), then the preset. Cameras only (and test
+    // patterns).
     ShotLook lookOf (const RenderShot& rs, const std::vector<Frame>& frames)
     {
         ShotLook out;
         const auto& shot = rs.shot;
-        if (! shot.lookOn) { lookStats.erase (shot.id); return out; }
+        if (! shot.lookOn && ! shot.matchOn) { lookStats.erase (shot.id); return out; }
         out.on = true;
-        out.preset = shot.look;
+        out.preset = shot.lookOn ? shot.look : std::string ("natural");
         auto& stats = lookStats[shot.id];
         const bool measureNow = ticks % 60 == 1 || stats.empty();
         std::vector<look::Stats> list;
         std::vector<size_t> which;
-        int main = -1;
-        double biggest = -1;
         for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
         {
             const auto& v = shot.video[i];
@@ -1193,13 +1228,153 @@ private:
                 if (const auto s = sample (frames[i]); s.valid) stats[v.id] = look::blend (stats[v.id], s, 0.35);
             const auto it = stats.find (v.id);
             if (it == stats.end()) continue;
-            if (v.layer.visible && v.layer.w * v.layer.h > biggest) { biggest = v.layer.w * v.layer.h; main = (int) list.size(); }
             list.push_back (it->second);
             which.push_back (i);
         }
-        const auto fixes = look::fixCameras (list, main);
+        std::vector<look::ColourFix> fixes (list.size());
+        int reference = list.size() == 1 ? 0 : -1;
+        if (list.size() >= 2)   // (Match: on by itself, or with Look)
+        {
+            // Match: the best-looking camera kept, the others brought to it (kept as the reference while it stays best)
+            int previous = -1;
+            if (const auto r = matchRefs.find (shot.id); r != matchRefs.end())
+                for (size_t k = 0; k < which.size(); ++k) if (shot.video[which[k]].id == r->second) previous = (int) k;
+            const int ref = look::matchReference (list, previous);
+            if (ref >= 0) matchRefs[shot.id] = shot.video[which[(size_t) ref]].id;
+            fixes = look::matchCameras (list, ref);
+            reference = ref;
+        }
+        if (shot.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
+        if (shot.lookOn) out.adjust = { shot.lookBrightness, shot.lookContrast, shot.lookHue, shot.lookSaturation };
+        if (shot.lookOn && shot.beat != "off") out.beat = beatOf (rs);
+        else beats.erase (shot.id);
         out.fixes.resize (shot.video.size());
         for (size_t k = 0; k < which.size(); ++k) out.fixes[which[k]] = fixes[k];
+        return out;
+    }
+    // Disco / Jazz (the owner, 2026-12-14): the shot's sound (its sources, after their faders; muted ones left out),
+    // each source's new samples since the last frame heard by its own look::BeatEars (a kick, or a snare's body and
+    // crack together: tuned on the owner's album), an attack in any of them counting; look::BeatFollower then says
+    // when to move (at least 120 ms apart). Disco moves at each attack, Jazz at every
+    // second; a move: new brightness, contrast, hue and saturation at random (around the knobs): Disco at once, Jazz
+    // gliding (120 ms, most of it at the start). (The owner, 2026-12-14: less lag - Disco eased over 60 ms and Jazz
+    // over 250 ms, both slow to start.)
+    struct Beat
+    {
+        look::BeatFollower ears;
+        struct Ear { const AudioRing* ring = nullptr; int first = 0; std::int64_t next = -1; look::BeatEars ears; };
+        std::vector<Ear> sounds;   // (per audio source: where it was read up to, its filters)
+        double changedAt = -1;
+        look::Adjust from, to;
+        std::uint32_t seed = 12345;
+        double random()   // -1 .. 1 (a small generator of its own: the render thread's, no locks)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            return (double) (seed >> 8) / (double) (1u << 24) * 2 - 1;
+        }
+    };
+    std::map<std::string, Beat> beats;   // (the render thread's)
+    std::vector<float> beatScratch, beatChannel;
+    look::Adjust beatOf (const RenderShot& rs)
+    {
+        auto& b = beats[rs.shot.id];
+        const double now = hostNow(), period = 1.0 / std::max (1, timerFps);
+        bool attack = false;
+        if (b.sounds.size() != rs.sounds.size()) b.sounds.resize (rs.sounds.size());
+        for (size_t k = 0; k < rs.sounds.size(); ++k)
+        {
+            const auto& s = rs.sounds[k];
+            const auto* ring = s.feed.ring.get();
+            if (ring == nullptr) continue;
+            auto& ear = b.sounds[k];
+            if (ear.ring != ring || ear.first != s.feed.first) ear = { ring, s.feed.first, -1, look::BeatEars (ring->rate()) };
+            // its new samples (a first look, or a long gap: the last frame's worth), its channels mixed
+            const auto end = ring->written();
+            std::int64_t from = ear.next;
+            if (from < 0 || end - from > (std::int64_t) (ring->rate() * 0.25)) from = end - (std::int64_t) (ring->rate() * period);
+            const int n = (int) std::clamp<std::int64_t> (end - from, 0, 16384);
+            ear.next = end;
+            if (n <= 0) continue;
+            beatScratch.assign ((size_t) n, 0.f);
+            beatChannel.resize ((size_t) n);
+            const float g = (float) (s.gain / s.feed.count);   // (its fader; its channels mixed)
+            for (int c = 0; c < s.feed.count; ++c)
+            {
+                ring->read (s.feed.first + c, from, n, beatChannel.data());
+                for (int i = 0; i < n; ++i) beatScratch[(size_t) i] += beatChannel[(size_t) i] * g;
+            }
+            if (ear.ears.hear (beatScratch.data(), n)) attack = true;
+        }
+        b.ears.jazz = rs.shot.beat == "jazz";
+        if (b.ears.feed (attack, now))
+        {
+            b.from = easedBeat (b, rs.shot.beat, now);
+            b.to = { 0.35 * b.random(), 0.45 * b.random(), 0.6 * b.random(), 0.5 * b.random() };
+            b.changedAt = now;
+        }
+        return easedBeat (b, rs.shot.beat, now);
+    }
+    static look::Adjust easedBeat (const Beat& b, const std::string& mode, double now)
+    {
+        if (b.changedAt < 0) return {};
+        if (mode != "jazz") return b.to;   // Disco: at once
+        const double t = std::clamp ((now - b.changedAt) / 0.12, 0.0, 1.0), k = 1 - (1 - t) * (1 - t) * (1 - t);   // (fast at first)
+        auto mix = [k] (double a, double c) { return a + (c - a) * k; };
+        return { mix (b.from.brightness, b.to.brightness), mix (b.from.contrast, b.to.contrast), mix (b.from.hue, b.to.hue),
+                 mix (b.from.saturation, b.to.saturation) };
+    }
+
+    // The shot's main camera (the largest shown) as a small picture for the Look panel: after its Match fix, with the
+    // light correction measured on it (none: no camera, or no picture yet)
+    LookSource lookSource (const RenderShot& rs, const std::vector<Frame>& frames, const ShotLook& look)
+    {
+        LookSource out;
+        const auto& shot = rs.shot;
+        int main = -1;
+        double biggest = -1;
+        for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
+        {
+            const auto& v = shot.video[i];
+            if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
+            if (v.device.rfind ("picture:screen|", 0) == 0 || ! frames[i] || ! v.layer.visible) continue;
+            if (v.layer.w * v.layer.h > biggest) { biggest = v.layer.w * v.layer.h; main = (int) i; }
+        }
+        if (main < 0) return out;
+        CVPixelBufferRef pb = frames[(size_t) main].get();
+        if (pb == nullptr || CVPixelBufferGetPixelFormatType (pb) != kCVPixelFormatType_32BGRA) return out;
+        constexpr int w = 128, h = 72;
+        out.pixels.reserve (w * h);
+        CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+        const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
+        const size_t row = CVPixelBufferGetBytesPerRow (pb);
+        const int fw = (int) CVPixelBufferGetWidth (pb), fh = (int) CVPixelBufferGetHeight (pb);
+        if (base != nullptr)
+        {
+            // the middle 16:9 of the frame (a tall camera's middle), each thumbnail pixel the mean of a 2 x 2 patch
+            const double sw = std::min ((double) fw, fh * 16.0 / 9.0), sh = sw * 9.0 / 16.0, x0 = (fw - sw) / 2, y0 = (fh - sh) / 2;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                {
+                    look::Rgb sum {};
+                    for (int dy = 0; dy < 2; ++dy)
+                        for (int dx = 0; dx < 2; ++dx)
+                        {
+                            const int px = std::clamp ((int) (x0 + (x + 0.25 + dx * 0.5) * sw / w), 0, fw - 1);
+                            const int py = std::clamp ((int) (y0 + (y + 0.25 + dy * 0.5) * sh / h), 0, fh - 1);
+                            const auto* p = base + (size_t) py * row + (size_t) px * 4;
+                            sum[0] += p[2]; sum[1] += p[1]; sum[2] += p[0];
+                        }
+                    out.pixels.push_back ({ sum[0] / 1020.0, sum[1] / 1020.0, sum[2] / 1020.0 });
+                }
+        }
+        CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
+        if (out.pixels.size() != (size_t) (w * h)) { out.pixels.clear(); return out; }
+        if (look.on && (size_t) main < look.fixes.size() && look.fixes[(size_t) main])
+            for (auto& p : out.pixels) p = look.fixes[(size_t) main]->apply (p);
+        // Look on: the very correction the shot uses (measured on Match's reference camera); off: what it would be
+        out.light = shot.lookOn && look.on ? look.common : look::lightFix (look::measure (out.pixels, w));
+        out.width = w;
+        out.height = h;
         return out;
     }
     // A frame's colour, from a grid of its pixels (BGRA)
@@ -1208,20 +1383,21 @@ private:
         CVPixelBufferRef pb = f.get();
         if (pb == nullptr || CVPixelBufferGetPixelFormatType (pb) != kCVPixelFormatType_32BGRA) return {};
         std::vector<look::Rgb> px;
-        px.reserve (48 * 27);
+        constexpr int cols = 64, rows = 36;   // (a face and the clothes below it, even in a small camera)
+        px.reserve (cols * rows);
         CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
         const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
         const size_t row = CVPixelBufferGetBytesPerRow (pb);
         const int w = (int) CVPixelBufferGetWidth (pb), h = (int) CVPixelBufferGetHeight (pb);
         if (base != nullptr)
-            for (int y = 0; y < 27; ++y)
-                for (int x = 0; x < 48; ++x)
+            for (int y = 0; y < rows; ++y)
+                for (int x = 0; x < cols; ++x)
                 {
-                    const auto* p = base + (size_t) ((y * 2 + 1) * h / 54) * row + (size_t) ((x * 2 + 1) * w / 96) * 4;
+                    const auto* p = base + (size_t) ((y * 2 + 1) * h / (rows * 2)) * row + (size_t) ((x * 2 + 1) * w / (cols * 2)) * 4;
                     px.push_back ({ p[2] / 255.0, p[1] / 255.0, p[0] / 255.0 });
                 }
         CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
-        return look::measure (px);
+        return look::measure (px, cols);
     }
     struct Age { double mean = -2; double lastTime = -1; };   // a capture's frames' age on arrival (s; -2: not yet)
     std::map<VideoCapture*, Age> ages;

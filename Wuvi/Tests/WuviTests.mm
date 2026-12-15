@@ -359,6 +359,63 @@ static void testNaming()
 
 // Camera colour (Core/Look): a dark, blue-cast picture is brightened and neutralised; a second camera with a warm
 // cast is matched to the first; the presets differ from Natural and keep grey grey (except the tinted ones)
+// Match (2026-12-14): the camera with the cooler skin is the reference and stays as it is; in the other, the face's
+// skin and the clothes below it are brought near the reference's; a dark red wall isn't skin; the face and the clothes
+// are found on a grid; one camera alone is left as it is
+static void testMatch()
+{
+    std::cout << "== Match ==" << std::endl;
+    using namespace look;
+    // a camera on a 32 x 18 grid: a room, a face (lit skin, a darker side), and a sweater under it
+    auto camera = [] (Rgb room, Rgb skin, Rgb sweater)
+    {
+        std::vector<Rgb> px;
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 32; ++x)
+            {
+                const double k = 0.6 + 0.8 * (((x * 7 + y * 13) % 10) / 10.0);
+                Rgb c = room;
+                if (x >= 13 && x < 19 && y >= 3 && y < 9) c = x < 17 ? skin : Rgb { skin[0] * 0.7, skin[1] * 0.7, skin[2] * 0.7 };
+                else if (x >= 9 && x < 23 && y >= 11) c = sweater;
+                else c = { c[0] * k, c[1] * k, c[2] * k };
+                px.push_back ({ std::clamp (c[0], 0.0, 1.0), std::clamp (c[1], 0.0, 1.0), std::clamp (c[2], 0.0, 1.0) });
+            }
+        return measure (px, 32);
+    };
+    CHECK (isSkin ({ 0.57, 0.48, 0.41 }) && isSkin ({ 0.38, 0.32, 0.31 }));
+    CHECK (! isSkin ({ 0.40, 0.08, 0.08 }) && ! isSkin ({ 0.5, 0.5, 0.5 }) && ! isSkin ({ 0.2, 0.3, 0.6 }));
+    const auto cool = camera ({ 0.24, 0.23, 0.26 }, { 0.68, 0.61, 0.59 }, { 0.05, 0.09, 0.15 });   // the big camera, about
+    const auto warm = camera ({ 0.30, 0.29, 0.27 }, { 0.82, 0.67, 0.58 }, { 0.02, 0.03, 0.07 });  // the small one
+    CHECK (cool.hasClothes && warm.hasClothes);
+    std::cout << "  clothes found: " << cool.clothes[0] << " " << cool.clothes[1] << " " << cool.clothes[2] << " / "
+              << warm.clothes[0] << " " << warm.clothes[1] << " " << warm.clothes[2] << std::endl;
+    CHECK (std::abs (cool.clothes[2] - 0.15) < 0.02 && std::abs (warm.clothes[2] - 0.07) < 0.02);
+    const std::vector<Stats> both { warm, cool };
+    const int ref = matchReference (both);
+    CHECK (ref == 1);
+    const auto fixes = matchCameras (both, ref);
+    CHECK (fixes[1].same (ColourFix {}, 1e-9));   // the reference as it is
+    const auto lumaOf = [] (const Rgb& c) { return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
+    auto share = [&] (const Rgb& c, int k) { return c[(size_t) k] / lumaOf (c); };
+    for (int which = 0; which < 2; ++which)
+    {
+        const auto before = which == 0 ? warm.skin : warm.clothes, target = which == 0 ? cool.skin : cool.clothes;
+        const auto after = fixes[0].apply (before);
+        std::cout << "  " << (which == 0 ? "skin " : "clothes ") << before[0] << " " << before[1] << " " << before[2] << " -> " << after[0]
+                  << " " << after[1] << " " << after[2] << " (the reference: " << target[0] << " " << target[1] << " " << target[2] << ")" << std::endl;
+        CHECK (std::abs (lumaOf (after) - lumaOf (target)) < 0.5 * std::abs (lumaOf (before) - lumaOf (target)));   // brightness: closer
+        CHECK (std::abs (share (after, 2) - share (target, 2)) < 0.6 * std::abs (share (before, 2) - share (target, 2)));   // colour: closer
+    }
+    // the curve keeps rising (no band of colours turned backwards)
+    double last = -1;
+    bool rising = true;
+    for (int k = 0; k <= 100; ++k) { const double y = fixes[0].tone (k / 100.0); rising = rising && y >= last - 1e-9; last = y; }
+    CHECK (rising);
+    // one camera: nothing to match
+    const auto alone = matchCameras ({ warm }, 0);
+    CHECK (alone.size() == 1 && alone[0].same (ColourFix {}, 1e-9));
+}
+
 static void testLook()
 {
     using namespace look;
@@ -413,15 +470,75 @@ static void testLook()
         const auto o = f.apply (red);
         CHECK (o[0] > o[1] && o[1] >= o[2] - 0.02 && (o[0] - o[2]) / std::max (0.01, o[0]) > 0.75 * (red[0] - red[2]) / red[0]);
     }
-    // two cameras: the second (warm, bright) matched to the first (main): brightness most of the way, colour part of it
-    const auto warm = picture ({ 1.2, 1.0, 0.8 }, 0.6, 0.12);
-    const auto fixes = fixCameras ({ dark, warm }, 0);
-    const auto a = fixes[0].apply (dark), b = fixes[1].apply (warm);
-    const auto alone = autoFix (warm).apply (warm);   // (the second camera fixed on its own: still apart)
-    CHECK (std::abs (lum (a.mean) - lum (b.mean)) < 0.3 * std::abs (lum (a.mean) - lum (alone.mean)) + 0.01);
-    for (int c = 0; c < 3; ++c) CHECK (std::abs (a.mean[c] - b.mean[c]) < 0.7 * std::abs (a.mean[c] - alone.mean[c]) + 0.015);
-    std::cout << "  look: dark " << lum (dark.mean) << " -> " << lum (fixed.mean) << ", cameras apart by "
-              << std::abs (a.mean[0] - b.mean[0]) << " / " << std::abs (a.mean[2] - b.mean[2]) << " (red / blue)" << std::endl;
+    // Look's light correction (2026-12-14): the automatic fix half way - closer than none, gentler than all of it
+    {
+        const auto full = autoFix (dark), light = lightFix (dark);
+        const double none = lum (dark.mean), all = lum (full.apply (dark).mean), half = lum (light.apply (dark).mean);
+        std::cout << "  light correction: " << none << " -> " << half << " (all of it: " << all << ")" << std::endl;
+        CHECK (half > none + 0.25 * (all - none) && half < all - 0.1 * (all - none));
+        CHECK (partly (full, 0).same (ColourFix {}, 1e-9) && partly (full, 1).same (full, 1e-9));
+    }
+    // the Look panel's knobs (2026-12-14): none = as it was; brightness lifts the middle, black and white stay; contrast
+    // spreads the middle, black and white stay; hue turns colours, grey stays; saturation 0 = grey
+    {
+        const Rgb mid { 0.4, 0.4, 0.4 }, red { 0.7, 0.2, 0.15 };
+        auto same = [] (const Rgb& a, const Rgb& b) { return std::abs (a[0] - b[0]) + std::abs (a[1] - b[1]) + std::abs (a[2] - b[2]) < 1e-3; };
+        CHECK (same (adjust ({}, red), red));
+        CHECK (adjust ({ 0.5, 0, 0, 0 }, mid)[0] > 0.45 && same (adjust ({ 0.5, 0, 0, 0 }, { 0, 0, 0 }), { 0, 0, 0 }) && same (adjust ({ 0.5, 0, 0, 0 }, { 1, 1, 1 }), { 1, 1, 1 }));
+        CHECK (adjust ({ 0, 0.8, 0, 0 }, { 0.3, 0.3, 0.3 })[0] < 0.3 && adjust ({ 0, 0.8, 0, 0 }, { 0.7, 0.7, 0.7 })[0] > 0.7 && same (adjust ({ 0, 0.8, 0, 0 }, { 1, 1, 1 }), { 1, 1, 1 }));
+        const auto turned = adjust ({ 0, 0, 1.0 / 3, 0 }, red);   // (a third of a half turn: 60 degrees)
+        CHECK (same (adjust ({ 0, 0, 0.7, 0 }, mid), mid) && ! same (turned, red) && turned[0] < red[0]);
+        const auto grey = adjust ({ 0, 0, 0, -1 }, red);
+        CHECK (std::abs (grey[0] - grey[1]) < 1e-3 && std::abs (grey[1] - grey[2]) < 1e-3);
+    }
+    // Disco / Jazz's ears (2026-12-14, tuned on the owner's album): made-up drums in 10 s of sound, heard in blocks of
+    // 1/30 s as the engine does - kicks under a loud held chord, snares (a body and a crack), hi-hats alone (none), a
+    // kick and a snare 150 ms apart (two moves), the chord alone (at most its start)
+    {
+        const double rate = 48000;
+        const int block = 1600;
+        std::uint32_t seed = 1;
+        auto noise = [&seed] { seed = seed * 1664525u + 1013904223u; return (double) (seed >> 8) / (double) (1u << 24) * 2 - 1; };
+        // what: bit 1 chord, 2 kick on the beat, 4 snare on the off-beat, 8 hi-hats every 1/8 s, 16 a snare 150 ms after each kick
+        auto run = [&] (int what, bool jazz)
+        {
+            BeatEars ears (rate);
+            BeatFollower f;
+            f.jazz = jazz;
+            int moves = 0;
+            std::vector<float> buf ((size_t) block);
+            double hpState = 0, last = 0;
+            for (int b = 0; b < 300; ++b)
+            {
+                for (int i = 0; i < block; ++i)
+                {
+                    const double t = (b * block + i) / rate, beat = std::fmod (t, 0.5), off = std::fmod (t + 0.25, 0.5), eighth = std::fmod (t, 0.125);
+                    double v = 0;
+                    if (what & 1) v += 0.2 * (std::sin (2 * M_PI * 440 * t) + std::sin (2 * M_PI * 554 * t) + std::sin (2 * M_PI * 660 * t));
+                    if (what & 2) v += 0.5 * std::sin (2 * M_PI * 55 * beat) * std::exp (-beat / 0.08);
+                    const double sn = (what & 16) ? std::fmod (t + 0.35, 0.5) : off;   // (16: 150 ms after the kick)
+                    if (what & (4 | 16)) v += (0.25 * std::sin (2 * M_PI * 200 * sn) + 0.2 * noise()) * std::exp (-sn / 0.06);
+                    if (what & 8)
+                    {
+                        const double w = noise();   // (a hi-hat: noise over ~6 kHz, a crude high-pass)
+                        hpState = w - last; last = w;
+                        v += 0.15 * hpState * std::exp (-eighth / 0.02);
+                    }
+                    buf[(size_t) i] = (float) v;
+                }
+                if (f.feed (ears.hear (buf.data(), block), (b + 1) * block / rate)) ++moves;
+            }
+            return moves;
+        };
+        const int kicks = run (1 | 2, false), jazz = run (1 | 2, true), snares = run (1 | 4, false), both = run (2 | 4, false);
+        const int hats = run (8, false), chord = run (1, false), close = run (2 | 16, false);
+        std::cout << "  beat (10 s): kicks under a chord " << kicks << " (Jazz " << jazz << "), snares " << snares << ", kick + snare "
+                  << both << ", hi-hats alone " << hats << ", the chord alone " << chord << ", kick + snare 150 ms apart " << close << std::endl;
+        CHECK (kicks >= 19 && kicks <= 21 && jazz >= 9 && jazz <= 11);
+        CHECK (snares >= 19 && snares <= 21 && both >= 38 && both <= 42);
+        CHECK (hats <= 2 && chord <= 1);
+        CHECK (close >= 38 && close <= 42);
+    }
     // the presets
     CHECK (presets().size() >= 6 && std::string (presets().front().id) == "natural");
     const Rgb skin { 0.85, 0.62, 0.5 };
@@ -1240,6 +1357,7 @@ int main (int argc, char** argv)
         testProjectFile (out);
         testNaming();
         testLook();
+        testMatch();
         testAlign();
         {
             // the monitor opens the default output and runs (with nothing to play: silent)

@@ -39,7 +39,16 @@ Rgb split (const Rgb& c, const Rgb& shadows, const Rgb& highlights)
 }
 } // namespace
 
-Stats measure (const std::vector<Rgb>& pixels)
+bool isSkin (const Rgb& p)
+{
+    const double y = luma (p);
+    const double cb = 0.5 - 0.1687 * p[0] - 0.3313 * p[1] + 0.5 * p[2], cr = 0.5 + 0.5 * p[0] - 0.4187 * p[1] - 0.0813 * p[2];
+    // (and red over green over blue, not too strong: a dark red wall is inside the box, the owner's studio)
+    return y > 0.12 && y < 0.92 && cb > 0.30 && cb < 0.50 && cr > 0.52 && cr < 0.68
+        && p[0] >= p[1] && p[1] >= p[2] * 0.9 && (p[0] - p[2]) < 0.55 * p[0];
+}
+
+Stats measure (const std::vector<Rgb>& pixels, int cols)
 {
     Stats s;
     if (pixels.empty()) return s;
@@ -56,6 +65,69 @@ Stats measure (const std::vector<Rgb>& pixels)
     {
         s.mean[c] = sum[c] / n;
         s.sd[c] = std::sqrt (std::max (0.0, sq[c] / n - s.mean[c] * s.mean[c]));
+    }
+    // skin: the usual YCbCr box (Cb 77..127, Cr 133..173 of 255), not too dark or bright; its colour from the
+    // brightest quarter only: the face is the lit skin, while a skin-coloured ceiling, wood or shadow is mostly dimmer
+    // (the owner's take, 2026-12-14: all of it averaged 0.33 in the big camera where the face was 0.63, so Match made
+    // the small camera's face much darker; the brighter half still left it 0.57 against 0.63; the brightest quarter: 0.60)
+    std::vector<size_t> skins;
+    for (size_t i = 0; i < pixels.size(); ++i)
+        if (isSkin (pixels[i])) skins.push_back (i);
+    s.skinShare = (double) skins.size() / n;
+    if (! skins.empty())
+    {
+        std::sort (skins.begin(), skins.end(), [&] (size_t a, size_t b) { return luma (pixels[a]) > luma (pixels[b]); });
+        skins.resize (std::max<size_t> (1, skins.size() / 4));   // the lit skin
+        Rgb skin {};
+        for (auto i : skins) for (int c = 0; c < 3; ++c) skin[c] += pixels[i][c];
+        for (int c = 0; c < 3; ++c) s.skin[c] = skin[c] / (double) skins.size();
+        // the face: where the lit skin is (its middle, and its spread: the median distance from it), then the clothes
+        // just below it (the owner's take, 2026-12-14: matched on the darkest quarter of each picture - black
+        // corners in one, the sweater in the other - the small camera's sweater went almost black)
+        const int rows = cols > 0 ? (int) pixels.size() / cols : 0;
+        if (cols > 0 && rows > 0 && skins.size() >= 3)
+        {
+            // where: the middle of the brightest tenth of the skin (a skin-coloured wall's many dimmer pixels don't
+            // pull it away); how big: from all the skin-coloured pixels near there (the face's shaded side too)
+            auto median = [] (std::vector<double> v) { std::nth_element (v.begin(), v.begin() + (long) (v.size() / 2), v.end()); return v[v.size() / 2]; };
+            std::vector<double> xs, ys;
+            for (size_t k = 0; k < std::max<size_t> (3, skins.size() * 2 / 5) && k < skins.size(); ++k)
+            { xs.push_back ((double) (skins[k] % (size_t) cols)); ys.push_back ((double) (skins[k] / (size_t) cols)); }
+            const double sx = median (xs), sy = median (ys), rx = std::max (2.0, cols / 6.0), ry = std::max (2.0, rows / 3.0);
+            xs.clear();
+            ys.clear();
+            for (size_t i = 0; i < pixels.size(); ++i)
+            {
+                const double x = (double) (i % (size_t) cols), y = (double) (i / (size_t) cols);
+                if (std::abs (x - sx) <= rx && std::abs (y - sy) <= ry && isSkin (pixels[i])) { xs.push_back (x); ys.push_back (y); }
+            }
+            std::sort (xs.begin(), xs.end());
+            std::sort (ys.begin(), ys.end());
+            auto at = [] (const std::vector<double>& v, double q) { return v[std::min (v.size() - 1, (size_t) (q * (double) v.size()))]; };
+            // the face's edges (10 % / 90 %: a stray pixel doesn't stretch it); the clothes from half a face below the chin
+            // (the neck), two faces down, no wider than the face and a half (the room beside the shoulders left out)
+            const double top = at (ys, 0.1), bottom = at (ys, 0.9), left = at (xs, 0.1), right = at (xs, 0.9);
+            const double fh = std::max (1.0, bottom - top + 1), fw = std::max (1.0, right - left + 1), cx = (left + right) / 2;
+            const int y0 = (int) std::ceil (bottom + 1 + fh * 0.5), y1 = std::min (rows, y0 + (int) std::ceil (fh * 2));
+            const int x0 = std::max (0, (int) std::floor (cx - fw * 0.75)), x1 = std::min (cols, (int) std::ceil (cx + fw * 0.75) + 1);
+            std::vector<const Rgb*> below;
+            for (int y = y0; y < y1; ++y)
+                for (int x = x0; x < x1; ++x)
+                {
+                    const auto& p = pixels[(size_t) y * (size_t) cols + (size_t) x];
+                    if (! isSkin (p) && luma (p) < 0.85) below.push_back (&p);   // (not a hand, not a title)
+                }
+            if (below.size() >= 4)
+            {
+                // its middle half by brightness (a zipper, a fold, a cord left out)
+                std::sort (below.begin(), below.end(), [] (const Rgb* a, const Rgb* b) { return luma (*a) < luma (*b); });
+                Rgb sum {};
+                size_t cnt = 0;
+                for (size_t k = below.size() / 4; k < below.size() - below.size() / 4; ++k, ++cnt) for (int c = 0; c < 3; ++c) sum[c] += (*below[k])[c];
+                for (int c = 0; c < 3; ++c) s.clothes[c] = sum[c] / (double) std::max<size_t> (1, cnt);
+                s.hasClothes = true;
+            }
+        }
     }
     const auto k = (size_t) std::floor (0.98 * (double) (lumas.size() - 1));
     std::nth_element (lumas.begin(), lumas.begin() + (long) k, lumas.end());
@@ -75,12 +147,68 @@ Stats blend (const Stats& a, const Stats& b, double k)
         s.sd[c] = a.sd[c] + (b.sd[c] - a.sd[c]) * k;
     }
     s.high = a.high + (b.high - a.high) * k;
+    for (int c = 0; c < 3; ++c) s.skin[c] = a.skin[c] + (b.skin[c] - a.skin[c]) * k;
+    // the clothes: blended when both found them, else the one that did (a turned head loses them for a moment)
+    s.hasClothes = a.hasClothes || b.hasClothes;
+    for (int c = 0; c < 3; ++c)
+        s.clothes[c] = a.hasClothes && b.hasClothes ? a.clothes[c] + (b.clothes[c] - a.clothes[c]) * k : (b.hasClothes ? b.clothes[c] : a.clothes[c]);
+    s.skinShare = a.skinShare + (b.skinShare - a.skinShare) * k;
     s.valid = true;
     return s;
 }
 
+namespace
+{
+// A smooth rising curve through the points (0, 0), pts..., (1, 1) (monotone cubic, Fritsch-Carlson: never dips)
+double smoothCurve (const std::vector<std::array<double, 2>>& pts, double x)
+{
+    std::vector<std::array<double, 2>> p { { 0, 0 } };
+    for (const auto& q : pts) if (q[0] > p.back()[0] + 1e-4 && q[0] < 1 - 1e-4) p.push_back (q);
+    p.push_back ({ 1, 1 });
+    const size_t n = p.size();
+    std::vector<double> d (n - 1), m (n);
+    for (size_t i = 0; i + 1 < n; ++i) d[i] = (p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (size_t i = 1; i + 1 < n; ++i) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (size_t i = 0; i + 1 < n; ++i)
+        if (d[i] == 0) m[i] = m[i + 1] = 0;
+        else
+        {
+            const double a = m[i] / d[i], b = m[i + 1] / d[i], r = a * a + b * b;
+            if (r > 9) { const double t = 3 / std::sqrt (r); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+        }
+    x = clamp01 (x);
+    size_t i = 0;
+    while (i + 2 < n && x > p[i + 1][0]) ++i;
+    const double hgt = p[i + 1][0] - p[i][0], t = (x - p[i][0]) / hgt, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * p[i][1] + (t3 - 2 * t2 + t) * hgt * m[i] + (-2 * t3 + 3 * t2) * p[i + 1][1] + (t3 - t2) * hgt * m[i + 1];
+}
+} // namespace
+
+Rgb tintAt (const std::vector<std::pair<double, Rgb>>& tints, double y)
+{
+    // below the first point: its tint; between points: blended; above the last: fading to none at white
+    if (tints.empty()) return { 1, 1, 1 };
+    if (y <= tints.front().first) return tints.front().second;
+    for (size_t i = 0; i + 1 < tints.size(); ++i)
+        if (y <= tints[i + 1].first)
+        {
+            const double k = (y - tints[i].first) / std::max (1e-6, tints[i + 1].first - tints[i].first);
+            Rgb o;
+            for (size_t c = 0; c < 3; ++c) o[c] = tints[i].second[c] + (tints[i + 1].second[c] - tints[i].second[c]) * k;
+            return o;
+        }
+    const auto& last = tints.back();
+    const double k = (y - last.first) / std::max (1e-6, 1 - last.first);
+    Rgb o;
+    for (size_t c = 0; c < 3; ++c) o[c] = last.second[c] + (1 - last.second[c]) * k;
+    return o;
+}
+
 double ColourFix::tone (double l) const
 {
+    if (! curve.empty()) return clamp01 (smoothCurve (curve, l));
     auto lin = [this] (double x) { return mid + (lifted (std::clamp (x * gain, 0.0, 1.0), lift) - mid) * contrast; };
     double y = lin (l);
     // a soft shoulder from 0.7 if white would pass 1 (lin (1) lands exactly on 1, the slope kept at 0.7)
@@ -105,6 +233,13 @@ Rgb ColourFix::apply (const Rgb& in) const
     const Rgb b { in[0] * balance[0], in[1] * balance[1], in[2] * balance[2] };
     const double l = luma (b), y = tone (l);
     Rgb out = l > 1e-5 ? Rgb { b[0] * y / l, b[1] * y / l, b[2] * y / l } : Rgb { y, y, y };
+    // Match's tints, by brightness (the pixel's brightness kept)
+    if (! tints.empty())
+    {
+        const auto m = tintAt (tints, y);
+        for (size_t k = 0; k < 3; ++k) out[k] *= m[k];
+        if (const double lo = luma (out); lo > 1e-5) for (auto& v : out) v *= y / lo;
+    }
     out = saturate (out, saturation);
     // a channel under 0 (the saturation): eased toward its grey; a channel past 1: the whole pixel scaled down, so a
     // strong colour keeps its colour and gives up a little brightness (eased toward grey, the red hat went dull)
@@ -132,6 +267,14 @@ bool ColourFix::same (const ColourFix& o, double t) const
 {
     for (size_t c = 0; c < 3; ++c)
         if (std::abs (balance[c] - o.balance[c]) > t) return false;
+    if (curve.size() != o.curve.size() || tints.size() != o.tints.size()) return false;
+    for (size_t i = 0; i < curve.size(); ++i)
+        if (std::abs (curve[i][0] - o.curve[i][0]) > t || std::abs (curve[i][1] - o.curve[i][1]) > t) return false;
+    for (size_t i = 0; i < tints.size(); ++i)
+    {
+        if (std::abs (tints[i].first - o.tints[i].first) > t) return false;
+        for (size_t c = 0; c < 3; ++c) if (std::abs (tints[i].second[c] - o.tints[i].second[c]) > t) return false;
+    }
     return std::abs (lift - o.lift) <= t && std::abs (gain - o.gain) <= t && std::abs (mid - o.mid) <= t && std::abs (contrast - o.contrast) <= t
         && std::abs (saturation - o.saturation) <= t;
 }
@@ -174,46 +317,97 @@ ColourFix autoFix (const Stats& s)
     return f;
 }
 
-std::vector<ColourFix> fixCameras (const std::vector<Stats>& stats, int main)
+ColourFix partly (const ColourFix& f, double k)
 {
-    std::vector<ColourFix> fixes;
-    for (const auto& s : stats) fixes.push_back (autoFix (s));
-    if (stats.size() < 2 || main < 0 || main >= (int) stats.size() || ! stats[(size_t) main].valid) return fixes;
-    const auto ref = fixes[(size_t) main].apply (stats[(size_t) main]);
-    const double refL = std::max (0.02, luma (ref.mean));
-    auto inputL = [] (const Stats& s, const ColourFix& f)
-    { return std::clamp (luma (Rgb { s.mean[0] * f.balance[0], s.mean[1] * f.balance[1], s.mean[2] * f.balance[2] }), 0.02, 0.98); };
+    ColourFix o = f;
+    for (size_t c = 0; c < 3; ++c) o.balance[c] = std::pow (f.balance[c], k);
+    normalise (o.balance);
+    o.gain = std::pow (f.gain, k);
+    o.lift = f.lift * k;
+    o.contrast = 1 + (f.contrast - 1) * k;
+    o.saturation = 1 + (f.saturation - 1) * k;
+    // the contrast's middle: part of the way too (with no contrast change it doesn't matter)
+    o.mid = ColourFix {}.mid + (f.mid - ColourFix {}.mid) * k;
+    return o;
+}
+
+namespace
+{
+constexpr double minSkin = 0.01;   // (1 % of the picture: a face in a corner camera is 2-10 %)
+bool hasSkin (const Stats& s) { return s.skinShare >= minSkin; }
+} // namespace
+
+int matchReference (const std::vector<Stats>& stats, int previous)
+{
+    // the owner: the camera with the cooler skin tone, or better contrast, is the good one. A score: a warm cast (red
+    // over blue, of the skin, else of the picture) counts against; contrast (the brightness's spread for its level,
+    // so a brighter picture doesn't win by being brighter) counts half; a picture burnt at the top a little against
+    int best = -1;
+    double bestScore = -1e9;
+    std::vector<double> scores (stats.size(), -1e9);
     for (size_t i = 0; i < stats.size(); ++i)
     {
-        if ((int) i == main || ! stats[i].valid) continue;
+        const auto& s = stats[i];
+        if (! s.valid) continue;
+        const Rgb& c = hasSkin (s) ? s.skin : s.mean;
+        const double warmth = (c[0] - c[2]) / std::max (0.05, luma (c));
+        scores[i] = 0.5 * std::min (1.0, luma (s.sd) / std::max (0.05, luma (s.mean))) - warmth - (s.high > 0.97 ? 0.1 : 0.0);
+        if (scores[i] > bestScore) { bestScore = scores[i]; best = (int) i; }
+    }
+    if (previous >= 0 && previous < (int) stats.size() && stats[(size_t) previous].valid && bestScore - scores[(size_t) previous] < 0.05)
+        return previous;
+    return best;
+}
+
+std::vector<ColourFix> matchCameras (const std::vector<Stats>& stats, int reference)
+{
+    std::vector<ColourFix> fixes (stats.size());   // (all as they are)
+    if (stats.size() < 2 || reference < 0 || reference >= (int) stats.size() || ! stats[(size_t) reference].valid) return fixes;
+    const auto& ref = stats[(size_t) reference];
+    for (size_t i = 0; i < stats.size(); ++i)
+    {
+        const auto& s = stats[i];
+        if ((int) i == reference || ! s.valid) continue;
         auto& f = fixes[i];
-        // brightness most of the way to the main camera's, colour (each channel's share) half way, contrast most of
-        // the way; then the fix refined to land there
-        const auto start = f.apply (stats[i]);
-        const double startL = std::max (0.02, luma (start.mean));
-        const double wantL = std::exp (std::log (startL) + 0.8 * (std::log (refL) - std::log (startL)));
-        Rgb wantShare;
-        for (size_t c = 0; c < 3; ++c)
+        f.saturation = 1;
+        // the points matched, each with its brightness (the curve) and its colour (a tint): the face's lit skin
+        // (the midtones), the clothes below it (the darks); without skin in both, the whole picture (its colour
+        // only half way: one camera's red wall is not another's cast)
+        struct Point { Rgb from, to; double colourK, reach; };
+        std::vector<Point> pts;
+        if (hasSkin (s) && hasSkin (ref))
         {
-            const double a = std::max (0.02, start.mean[c]) / startL, b = std::max (0.02, ref.mean[c]) / refL;
-            wantShare[c] = std::exp (std::log (a) + 0.5 * (std::log (b) - std::log (a)));
+            pts.push_back ({ s.skin, ref.skin, 1.0, 0.9 });
+            if (s.hasClothes && ref.hasClothes && luma (s.clothes) < luma (s.skin) - 0.08 && luma (ref.clothes) < luma (ref.skin) - 0.08)
+                pts.push_back ({ s.clothes, ref.clothes, 0.5, 0.8 });   // (dark: its colour is noisier, half way; 80 % of the light)
         }
-        f.contrast = std::clamp (f.contrast + 0.8 * (fixes[(size_t) main].contrast - f.contrast), 1.0, 1.25);
-        for (int round = 0; round < 4; ++round)
+        else pts.push_back ({ s.mean, ref.mean, 0.5, 0.8 });
+        for (const auto& p : pts)
         {
-            const auto now = f.apply (stats[i]);
-            const double nowL = std::max (0.02, luma (now.mean));
-            // up: the midtone lift; down: less lift first, then the whole picture evenly
-            const double li = std::clamp (inputL (stats[i], f) * f.gain, 0.02, 0.98);
-            if (wantL >= nowL || f.lift > 0)
-                f.lift = std::clamp (f.lift + (wantL - nowL) / (li * (1 - li) * (1 - li)), 0.0, 1.5);
-            else
-                f.gain = std::clamp (f.gain * wantL / nowL, 0.4, 1.0);
+            // brightness: most of the way (in steps of light), the slope kept sane (a nearly black point is noise)
+            const double in = std::clamp (luma (p.from), 0.01, 0.99), target = std::clamp (luma (p.to), 0.01, 0.99);
+            const double out = std::clamp (std::exp (std::log (in) + p.reach * (std::log (target) - std::log (in))), in * 0.4, std::min (0.99, in * 2.5));
+            f.curve.push_back ({ in, out });
+            // colour: each channel's share of the brightness, the reference's (colourK of the way)
+            Rgb m;
             for (size_t c = 0; c < 3; ++c)
-                f.balance[c] = std::clamp (f.balance[c] * wantShare[c] / (std::max (0.02, now.mean[c]) / nowL), 0.7, 1.35);
-            normalise (f.balance);
-            f.mid = std::min (0.85, wantL);
+            {
+                const double a = std::max (0.01, p.from[c]) / in, b = std::max (0.01, p.to[c]) / target;
+                m[c] = std::clamp (std::exp (p.colourK * (std::log (b) - std::log (a))), 0.75, 1.33);
+            }
+            normalise (m);
+            f.tints.push_back ({ out, m });
         }
+        // by brightness, and rising: a point that would fold the curve back is dropped (the clothes, if anything)
+        std::vector<size_t> order (f.curve.size());
+        for (size_t k = 0; k < order.size(); ++k) order[k] = k;
+        std::sort (order.begin(), order.end(), [&] (size_t a, size_t b) { return f.curve[a][0] < f.curve[b][0]; });
+        std::vector<std::array<double, 2>> curve;
+        std::vector<std::pair<double, Rgb>> tints;
+        for (auto k : order)
+            if (curve.empty() || f.curve[k][1] > curve.back()[1] + 0.02) { curve.push_back (f.curve[k]); tints.push_back (f.tints[k]); }
+        f.curve = curve;
+        f.tints = tints;
     }
     return fixes;
 }
@@ -233,6 +427,111 @@ static Rgb fit (Rgb c)
     for (auto& v : c) v = std::max (0.0, v);
     if (const double hi = std::max ({ c[0], c[1], c[2] }); hi > 1) c = { c[0] / hi, c[1] / hi, c[2] / hi };
     return c;
+}
+
+Rgb adjust (const Adjust& a, const Rgb& in)
+{
+    if (a.none()) return in;
+    Rgb c = clamp01 (in);
+    if (a.brightness != 0) c = gamma (c, std::pow (2.0, -0.8 * std::clamp (a.brightness, -1.0, 1.0)));
+    if (a.contrast != 0) c = contrast (c, 1 + 0.4 * std::clamp (a.contrast, -1.0, 1.0));
+    if (a.hue != 0)
+    {
+        // turned around the grey axis (YIQ: the brightness kept, the colour's direction turned)
+        const double y = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        const double i = 0.596 * c[0] - 0.274 * c[1] - 0.322 * c[2], q = 0.211 * c[0] - 0.523 * c[1] + 0.312 * c[2];
+        const double t = std::clamp (a.hue, -1.0, 1.0) * M_PI, i2 = i * std::cos (t) - q * std::sin (t), q2 = i * std::sin (t) + q * std::cos (t);
+        c = { y + 0.956 * i2 + 0.621 * q2, y - 0.272 * i2 - 0.647 * q2, y - 1.106 * i2 + 1.703 * q2 };
+    }
+    if (a.saturation != 0) c = saturate (c, 1 + std::clamp (a.saturation, -1.0, 1.0));
+    return clamp01 (fit (c));
+}
+
+namespace
+{
+// the usual biquads (RBJ's cookbook), Q 0.707
+template <typename B> void lowPass (B& f, double fc, double rate)
+{
+    const double w = 2 * M_PI * fc / rate, cw = std::cos (w), al = std::sin (w) / (2 * 0.7071), a0 = 1 + al;
+    f.b0 = (1 - cw) / 2 / a0; f.b1 = (1 - cw) / a0; f.b2 = f.b0; f.a1 = -2 * cw / a0; f.a2 = (1 - al) / a0;
+}
+template <typename B> void highPass (B& f, double fc, double rate)
+{
+    const double w = 2 * M_PI * fc / rate, cw = std::cos (w), al = std::sin (w) / (2 * 0.7071), a0 = 1 + al;
+    f.b0 = (1 + cw) / 2 / a0; f.b1 = -(1 + cw) / a0; f.b2 = f.b0; f.a1 = -2 * cw / a0; f.a2 = (1 - al) / a0;
+}
+} // namespace
+
+BeatEars::BeatEars (double rate)
+{
+    rate = std::max (8000.0, rate);
+    slice = std::max (32, (int) std::lround (rate / 120));   // (about 8 ms)
+    auto lp = [rate] (double f) { Biquad q; lowPass (q, f, rate); return q; };
+    auto hp = [rate] (double f) { Biquad q; highPass (q, f, rate); return q; };
+    bands[0].filters = { hp (35), lp (150) };              // the kick
+    bands[1].filters = { hp (150), lp (400) };             // a snare's body
+    bands[2].filters = { hp (1500), hp (1500), lp (5000) };   // its crack
+    bands[0].need = 5; bands[1].need = 3; bands[2].need = 4;
+}
+
+bool BeatEars::slicePassed()
+{
+    const size_t keep = 180;   // (1.5 s of slices)
+    for (auto& b : bands)
+    {
+        const double db = 10 * std::log10 (std::max (1e-10, b.sum / slice));
+        b.sum = 0;
+        bool up = false;
+        if (b.recent.size() >= 4)
+        {
+            const double rise = db - *std::min_element (b.recent.end() - 4, b.recent.end());
+            double usual = 0;
+            if (b.rises.size() > 8)
+            {
+                auto tmp = b.rises;
+                std::nth_element (tmp.begin(), tmp.begin() + (long) (tmp.size() / 2), tmp.end());
+                usual = std::max (0.0, tmp[tmp.size() / 2]);
+            }
+            b.rises.push_back (rise);
+            if (b.rises.size() > keep) b.rises.erase (b.rises.begin());
+            up = rise > usual + b.need && db > b.loud - 12 && db > -55;
+        }
+        b.since = up ? 0 : std::min (1000, b.since + 1);
+        b.loud = std::max (db, b.loud - 0.06);   // (the recent loudest, falling about 7 dB a second)
+        b.recent.push_back (db);
+        if (b.recent.size() > 8) b.recent.erase (b.recent.begin());
+    }
+    // the kick alone; the snare's body and crack together
+    return bands[0].since == 0 || (bands[1].since <= 3 && bands[2].since <= 3 && (bands[1].since == 0 || bands[2].since == 0));
+}
+
+bool BeatEars::hear (const float* x, int n)
+{
+    bool attack = false;
+    for (int i = 0; i < n; ++i)
+    {
+        const double v = x[i];
+        for (auto& b : bands)
+        {
+            double y = v;
+            for (auto& f : b.filters) y = f.run (y);
+            b.sum += y * y;
+        }
+        if (++filled == slice)
+        {
+            filled = 0;
+            if (slicePassed()) attack = true;
+        }
+    }
+    return attack;
+}
+
+bool BeatFollower::feed (bool attack, double now)
+{
+    if (! attack || now - lastAttack < 0.12 - 1e-6) return false;
+    lastAttack = now;
+    ++attacks;
+    return ! jazz || attacks % 2 == 0;
 }
 
 Rgb applyLook (const std::string& id, const Rgb& in)

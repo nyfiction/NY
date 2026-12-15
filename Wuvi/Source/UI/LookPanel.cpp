@@ -1,5 +1,6 @@
 #include "LookPanel.h"
 #include "Core/Look.h"
+#include <cmath>
 #include <cstring>
 
 namespace wuvi
@@ -12,77 +13,18 @@ eacp::Graphics::Image lookSample (const std::string& presetId, int w, int h)
     return img;
 }
 
-// ------------------------------------------------------------------------------------------ the presets' grid
-LookPicker::LookPicker (App& a) : app (a)
+namespace
 {
-    setVisible (false);
-    for (const auto& p : look::presets()) thumbs.push_back (lookSample (p.id, thumbW * 2, thumbH * 2));
-    close.onClick = [this] { setVisible (false); };
-    addAndMakeVisible (close);
-}
+constexpr int columns = 4, gap = 6;
+constexpr float gridTop = 70, labelH = 14;
+} // namespace
 
-void LookPicker::show()
-{
-    setVisible (true);
-    toFront();
-    repaint();
-}
-
-ui::Box LookPicker::cell (int i) const
-{
-    const int c = i % columns, r = i / columns;
-    return { 12.f + c * (thumbW + 12), 40.f + r * (thumbH + 34), (float) thumbW, (float) thumbH };
-}
-
-void LookPicker::paint (ui::Painter& g)
-{
-    const auto b = getLocalBox();
-    g.setColour (ui::Color::black().withAlpha (0.35f));
-    g.fillRoundedRect (b.translated (0, 4).reduced (2), 10);
-    ui::drawCard (g, b.withHeight (b.h - 4), 9, colours::cardTop, colours::cardBottom, colours::border);
-    drawHeading (g, "LOOK PRESETS", { 14, 13, 200, 14 });
-    g.setColour (colours::faint);
-    g.setFont (uiFont (11));
-    g.drawText ("The shot's cameras: fixed automatically, matched to each other, then this look", { 130, 11, width - 144, 18 });
-    auto* shot = app.currentShot();
-    const auto current = shot != nullptr ? shot->look : std::string ("natural");
-    const auto& list = look::presets();
-    for (int i = 0; i < (int) list.size() && i < (int) thumbs.size(); ++i)
-    {
-        const auto c = cell (i);
-        g.drawImage (thumbs[(size_t) i], c);
-        const bool chosen = list[(size_t) i].id == current;
-        g.setColour (chosen ? colours::accentLight : colours::border);
-        g.drawRoundedRect (c.expanded (chosen ? 2.f : 0.5f), 4, chosen ? 2.f : 1.f);
-        g.setColour (chosen ? colours::accentLight : colours::textSoft);
-        g.setFont (uiFont (12, chosen));
-        g.drawText (list[(size_t) i].name, { c.x, c.getBottom() + 4, c.w, 18 }, ui::Align::centred);
-    }
-}
-
-void LookPicker::mouseUp (const ui::Mouse& m)
-{
-    auto* shot = app.currentShot();
-    const auto& list = look::presets();
-    for (int i = 0; i < (int) list.size(); ++i)
-        if (cell (i).expanded (4, 22).contains (m.position) && shot != nullptr)
-        {
-            shot->look = list[(size_t) i].id;
-            shot->lookOn = true;   // (choosing a look turns it on)
-            app.changed (false);
-            setVisible (false);
-            if (onChosen) onChosen();
-            return;
-        }
-}
-
-// ------------------------------------------------------------------------------------------ the panel
-LookPanel::LookPanel (App& a, LookPicker& p) : app (a), picker (p)
+LookPanel::LookPanel (App& a) : app (a)
 {
     onOff.setClickingTogglesState (false);
     onOff.setFont (uiFont (11.5f, true));
-    onOff.setTooltip ("Camera colour for this shot: fixed automatically (brightness, white balance), cameras matched to "
-                      "each other, then the look. The displays, apps, windows and texts keep their colours.");
+    onOff.setTooltip ("Camera colour for this shot: the cameras matched to each other, lightly corrected, then the look. "
+                      "The displays, apps, windows and texts keep their colours.");
     onOff.onClick = [this]
     {
         auto* shot = app.currentShot();
@@ -92,15 +34,76 @@ LookPanel::LookPanel (App& a, LookPicker& p) : app (a), picker (p)
         refresh();
     };
     addAndMakeVisible (onOff);
+    match.setClickingTogglesState (false);
+    match.setFont (uiFont (11.5f, true));
+    match.setTooltip ("Two cameras or more: the best-looking one (the coolest skin, the most contrast) kept as it is, the "
+                      "others brought to it - skin, clothes, contrast. Always on while Look is on (Look then corrects them "
+                      "all lightly and adds its preset).");
+    match.onClick = [this]
+    {
+        auto* shot = app.currentShot();
+        if (shot == nullptr || cameraCount() < 2 || shot->lookOn) return;   // (Look on: Match on, always)
+        shot->matchOn = ! shot->matchOn;
+        app.changed (false);
+        refresh();
+    };
+    addAndMakeVisible (match);
+    // Disco / Jazz: one at a time, with Look on
+    for (auto [button, mode] : { std::pair { &disco, "disco" }, std::pair { &jazz, "jazz" } })
+    {
+        button->setClickingTogglesState (false);
+        button->setFont (uiFont (11.5f, true));
+        button->onClick = [this, mode = std::string (mode)]
+        {
+            auto* shot = app.currentShot();
+            if (shot == nullptr || ! shot->lookOn) return;
+            shot->beat = shot->beat == mode ? "off" : mode;
+            app.changed (false);
+            refresh();
+        };
+        addAndMakeVisible (*button);
+    }
+    disco.setTooltip ("With Look on: the cameras' brightness, contrast, hue and saturation jump to the shot's sound, at "
+                      "every attack (at least 200 ms apart).");
+    jazz.setTooltip ("With Look on: as Disco, at half the tempo (every second attack), gliding more smoothly.");
+    // the knobs: the shot's own adjustments after the look (with Look on)
+    struct K { ui::Knob* knob; double Shot::* field; const char* tip; };
+    for (const auto& k : { K { &brightness, &Shot::lookBrightness, "Brightness (black and white stay). Double-click: none." },
+                           K { &contrast, &Shot::lookContrast, "Contrast (black and white stay). Double-click: none." },
+                           K { &hue, &Shot::lookHue, "Hue: the colours turned around (up to half a turn either way). Double-click: none." },
+                           K { &saturation, &Shot::lookSaturation, "Saturation: from grey to twice as colourful. Double-click: none." } })
+    {
+        k.knob->setTooltip (k.tip);
+        k.knob->onValueChange = [this, knob = k.knob, field = k.field]
+        {
+            auto* shot = app.currentShot();
+            if (shot == nullptr) return;
+            shot->*field = knob->getValue();
+            app.changed (false);
+            makeThumbs();
+        };
+        addAndMakeVisible (*k.knob);
+    }
+    sampleThumbs();
 }
 
-bool LookPanel::hasCamera() const
+void LookPanel::sampleThumbs()
+{
+    thumbs.clear();
+    for (const auto& p : look::presets()) thumbs.push_back (lookSample (p.id, 96 * 2, 54 * 2));
+    live = false;
+}
+
+int LookPanel::cameraCount() const
 {
     auto* shot = const_cast<App&> (app).currentShot();
-    if (shot == nullptr) return false;
-    for (const auto& v : shot->video) if (v.kind == VideoKind::camera || v.kind == VideoKind::testPattern) return true;
-    return false;
+    int n = 0;
+    if (shot != nullptr)
+        for (const auto& v : shot->video) if (v.kind == VideoKind::camera || v.kind == VideoKind::testPattern) ++n;
+    return n;
 }
+
+bool LookPanel::hasCamera() const { return cameraCount() > 0; }
 
 void LookPanel::refresh()
 {
@@ -109,44 +112,153 @@ void LookPanel::refresh()
     onOff.setButtonText (on ? "ON" : "OFF");
     onOff.setToggleState (on);
     onOff.setEnabled (hasCamera());
-    const auto id = shot != nullptr ? shot->look : std::string ("natural");
-    if (id != thumbFor) { thumb = lookSample (id, 96 * 2, 54 * 2); thumbFor = id; }
+    // Match: on by itself, or always while Look is on (the owner, 2026-12-14: then it can't be turned off)
+    const bool lookOn = shot != nullptr && shot->lookOn;
+    const bool matching = shot != nullptr && (shot->matchOn || lookOn) && cameraCount() >= 2;
+    match.setButtonText (matching ? "ON" : "OFF");
+    match.setToggleState (matching);
+    match.setEnabled (cameraCount() >= 2 && ! lookOn);
+    brightness.setValue (shot != nullptr ? shot->lookBrightness : 0);
+    contrast.setValue (shot != nullptr ? shot->lookContrast : 0);
+    hue.setValue (shot != nullptr ? shot->lookHue : 0);
+    saturation.setValue (shot != nullptr ? shot->lookSaturation : 0);
+    for (auto* k : { &brightness, &contrast, &hue, &saturation }) k->setEnabled (on);
+    for (auto [button, mode] : { std::pair { &disco, "disco" }, std::pair { &jazz, "jazz" } })
+    {
+        const bool lit = on && shot->beat == mode;
+        button->setButtonText (lit ? "ON" : "OFF");
+        button->setToggleState (lit);
+        button->setEnabled (on);
+    }
+    // another shot, or no camera now: the sample scene until its camera's picture comes
+    if (live && (shot == nullptr || shot->id != sourceShot || ! hasCamera())) sampleThumbs();
     repaint();
 }
 
-ui::Box LookPanel::presetBox() const { return { 12, 72, getWidth() - 24, 76 }; }
+void LookPanel::setSource (const LookSource& src)
+{
+    auto* shot = app.currentShot();
+    if (shot == nullptr || src.width <= 0 || src.pixels.size() != (size_t) (src.width * src.height)) return;
+    source = src;
+    sourceShot = shot->id;
+    makeThumbs();
+}
+
+void LookPanel::makeThumbs()
+{
+    auto* shot = app.currentShot();
+    if (shot == nullptr || source.width <= 0 || shot->id != sourceShot) return;
+    // each look on the camera's picture: Natural's light correction, then the preset, then the knobs (as the engine
+    // draws it)
+    const look::Adjust adj { shot->lookBrightness, shot->lookContrast, shot->lookHue, shot->lookSaturation };
+    const auto& list = look::presets();
+    std::vector<look::Rgb> corrected;   // (the light correction once, then each preset)
+    corrected.reserve (source.pixels.size());
+    for (const auto& px : source.pixels) corrected.push_back (source.light.apply (px));
+    thumbs.resize (list.size());
+    for (size_t k = 0; k < list.size(); ++k)
+    {
+        auto& img = thumbs[k];
+        auto* p = img.prepareForOverwrite (source.width, source.height);
+        if (p == nullptr) continue;
+        for (const auto& px : corrected)
+        {
+            const auto c = look::adjust (adj, look::applyLook (list[k].id, px));
+            for (int i = 0; i < 3; ++i) *p++ = (std::uint8_t) std::lround (std::clamp (c[(size_t) i], 0.0, 1.0) * 255);
+            *p++ = 255;
+        }
+    }
+    live = true;
+    repaint();
+}
+
+float LookPanel::contentRight() const { return getWidth() - 12 - 52 - 12; }
+
+ui::Box LookPanel::cell (int i) const
+{
+    const float tw = (contentRight() - 12 - gap * (columns - 1)) / columns, th = std::round (tw * 9 / 16);
+    const int c = i % columns, r = i / columns;
+    // the bottom row's names on the same line as the Saturation knob's (the owner, 2026-12-14); the label sits 3 pt
+    // under its thumbnail, labelH tall, its text centred, as the knob's (12 pt)
+    const auto sat = saturation.labelBox().translated (saturation.getX(), saturation.getY());
+    const float row = th + labelH + 6;
+    const float top = std::max (gridTop, sat.getCentreY() - labelH / 2 - 3 - th - row);
+    return { 12 + c * (tw + gap), top + r * row, tw, th };
+}
 
 void LookPanel::paint (ui::Painter& g)
 {
-    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
-    drawHeading (g, "LOOK", { 14, 13, 60, 14 });
-    g.setColour (colours::faint);
-    g.setFont (uiFont (11));
-    g.drawText (hasCamera() ? "Cameras only" : "No camera in this shot", { 14, 38, getWidth() - 28, 16 });
-    // the preset: its sample and name (a click: all of them)
-    const auto b = presetBox();
     auto* shot = app.currentShot();
-    const bool on = shot != nullptr && shot->lookOn && hasCamera();
-    ui::drawRaised (g, b, 6, ui::shade (colours::button, 0.85f), colours::border);
-    const ui::Box t { b.x + 8, b.y + 11, 88, 50 };
-    if (thumb.isValid()) g.drawImage (thumb, t, on ? 1.f : 0.45f);
-    std::string name = "Natural";
-    for (const auto& p : look::presets()) if (shot != nullptr && p.id == shot->look) name = p.name;
-    g.setColour (on ? colours::text : colours::muted);
-    g.setFont (uiFont (12.5f, true));
-    g.drawText (name, { t.getRight() + 10, b.y + 14, b.getRight() - t.getRight() - 16, 18 });
+    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
+    // the switches at the left, their names after them; Disco and Jazz at the right, their names before them
+    const float nameX = 12 + 52 + 8;
+    drawHeading (g, "LOOK", { nameX, 13, 60, 14 });
     g.setColour (colours::faint);
     g.setFont (uiFont (11));
-    g.drawText ("Change\xE2\x80\xA6", { t.getRight() + 10, b.y + 36, 80, 16 });
+    g.drawText (hasCamera() ? "Cameras only" : "No camera", { nameX + 46, 13, 90, 14 });
+    g.setColour (cameraCount() >= 2 ? colours::textSoft : colours::faint);
+    g.setFont (uiFont (12, true));
+    g.drawText ("Match cameras", { nameX, 40, 120, 18 });
+    if (cameraCount() < 2)
+    {
+        g.setColour (colours::faint);
+        g.setFont (uiFont (10.5f));
+        g.drawText ("(2+ cameras)", { nameX + ui::textWidth ("Match cameras", uiFont (12, true)) + 6, 41, 80, 16 });
+    }
+    const bool on2 = shot != nullptr && shot->lookOn && hasCamera();
+    g.setFont (uiFont (12, true));
+    g.setColour (on2 ? colours::textSoft : colours::faint);
+    g.drawText ("Disco", { contentRight() - 52 - 8 - 60, 11, 60, 18 }, ui::Align::right);
+    g.drawText ("Jazz", { contentRight() - 52 - 8 - 60, 40, 60, 18 }, ui::Align::right);
+    // (a line between the looks and the knobs)
+    g.setColour (colours::line);
+    g.fillRect (contentRight() + 6, 12, 1, getHeight() - 26);
+    // every look, live; the chosen one framed (bright while Look is on)
+    const bool on = shot != nullptr && shot->lookOn && hasCamera();
+    const auto current = shot != nullptr ? shot->look : std::string ("natural");
+    const auto& list = look::presets();
+    for (int i = 0; i < (int) list.size() && i < (int) thumbs.size(); ++i)
+    {
+        const auto c = cell (i);
+        const bool chosen = list[(size_t) i].id == current;
+        ui::drawWell (g, c.expanded (1), 3, colours::lane, colours::line);
+        if (thumbs[(size_t) i].isValid()) g.drawImage (thumbs[(size_t) i], c, on || ! hasCamera() ? 1.f : 0.6f);
+        if (chosen)
+        {
+            g.setColour (on ? colours::accentLight : colours::muted);
+            g.drawRoundedRect (c.expanded (2), 4, 2);
+        }
+        g.setColour (chosen && on ? colours::accentLight : (chosen ? colours::text : colours::muted));
+        g.setFont (uiFont (9.5f, chosen));
+        g.drawText (list[(size_t) i].name, { c.x - 3, c.getBottom() + 3, c.w + 6, labelH }, ui::Align::centred);
+    }
 }
 
 void LookPanel::resized()
 {
-    onOff.setBounds (getWidth() - 12 - 52, 8, 52, 24);
+    onOff.setBounds (12, 8, 52, 24);
+    match.setBounds (12, 37, 52, 24);
+    disco.setBounds (contentRight() - 52, 8, 52, 24);
+    jazz.setBounds (contentRight() - 52, 37, 52, 24);
+    // the knobs: a column at the right, from the top to the bottom
+    const float x = getWidth() - 10 - 52, top = 10, h = (getHeight() - 2 - top - 8) / 4;
+    int i = 0;
+    for (auto* k : { &brightness, &contrast, &hue, &saturation }) k->setBounds (x, top + h * (float) i++, 52, h);
 }
 
 void LookPanel::mouseUp (const ui::Mouse& m)
 {
-    if (presetBox().contains (m.position) && hasCamera() && onOpenPicker) onOpenPicker();
+    auto* shot = app.currentShot();
+    if (shot == nullptr || ! hasCamera()) return;
+    const auto& list = look::presets();
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (cell (i).expanded (3, 3).withHeight (cell (i).h + labelH + 6).contains (m.position))
+        {
+            shot->look = list[(size_t) i].id;
+            shot->lookOn = true;   // (choosing a look turns it on)
+            app.changed (false);
+            refresh();
+            return;
+        }
 }
 } // namespace wuvi

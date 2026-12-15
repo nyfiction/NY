@@ -69,17 +69,6 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     addAndMakeVisible (mixer);
     addChildComponent (galleryView);
     addAndMakeVisible (lookPanel);
-    addChildComponent (lookPicker);
-    lookPicker.setVisible (false);
-    lookPanel.onOpenPicker = [this]
-    {
-        if (lookPicker.isVisible()) { lookPicker.setVisible (false); return; }
-        const auto p = lookPanel.getBox();
-        lookPicker.setBounds (std::max (8.f, p.getRight() - LookPicker::width), p.y - LookPicker::height - 8,
-                              LookPicker::width, LookPicker::height);
-        lookPicker.show();
-    };
-    lookPicker.onChosen = [this] { lookPanel.refresh(); };
     addChildComponent (sourceDialog);
     addChildComponent (shotDialogView);
     shotView.addChildComponent (textPanel);   // (over the picture, as the layer dialog is)
@@ -99,7 +88,7 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     updateRates();
     syncEngine();
     refreshAll();
-    startTimerHz (30);
+    startTimerHz (60);   // (60: a new picture shown up to 16 ms sooner - Disco's lag, 2026-12-14; the rest runs at 30)
 }
 
 MainComponent::~MainComponent()
@@ -249,7 +238,11 @@ void MainComponent::textTyped()
 
 void MainComponent::selectShot (const std::string& id)
 {
-    if (id != current) { endTextEditing(); lookPicker.setVisible (false); }
+    if (id != current)
+    {
+        endTextEditing();
+        lookSequences.erase (id);   // (the Look panel takes that shot's latest camera picture at once)
+    }
     if (proj.findShot (id) == nullptr) return;
     current = id;
     if (gallery) showGallery (false);
@@ -422,7 +415,10 @@ void MainComponent::pumpPreviews()
 
 void MainComponent::timerCallback()
 {
-    ++ticks;
+    // the previews every time (60 a second: the engine draws at the frame rate, so a new one shows sooner); the rest
+    // every second time (30 a second, as before)
+    const bool slow = (++fastTicks % 2) == 0;
+    if (slow) ++ticks;
     bool currentNew = false, anyNew = false;
     for (const auto& id : shownShots())
     {
@@ -436,6 +432,17 @@ void MainComponent::timerCallback()
         }
     }
     if (currentNew && ! gallery) shotView.newPreview();
+    if (! slow)
+    {
+        if (anyNew && gallery) galleryView.repaint();
+        return;
+    }
+    // the Look panel's thumbnails: the current shot's main camera
+    if (! current.empty())
+    {
+        LookSource src;
+        if (eng->takeLookSource (current, src, lookSequences[current])) lookPanel.setSource (src);
+    }
     if (anyNew && gallery) galleryView.repaint();
     if (anyNew && ticks % 6 == 0) list.repaint();
     if (! gallery) mixer.meters();

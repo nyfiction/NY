@@ -1,5 +1,6 @@
 #include "Widgets.h"
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 
 namespace wuvi::ui
@@ -152,6 +153,78 @@ void SwitchButton::paint (Painter& g)
     g.setColour (dimmed (on ? wc.accentLight : wc.muted, isEnabled()));
     const Box label = on ? r.withRight (knob.x).withTrimmedLeft (4) : r.withLeft (knob.getRight()).withTrimmedRight (4);
     g.drawText (text, label, Align::centred);
+}
+
+void Knob::setValue (double v, bool notify)
+{
+    v = std::clamp (v, -1.0, 1.0);
+    if (std::abs (v) < 0.02) v = 0;   // (near the middle: exactly none)
+    if (v == value) return;
+    value = v;
+    repaint();
+    if (notify && onValueChange) onValueChange();
+}
+
+void Knob::mouseDown (const Mouse&)
+{
+    if (! isEnabled()) return;
+    dragging = true;
+    dragFrom = value;
+    repaint();
+}
+
+void Knob::mouseDrag (const Mouse& m)
+{
+    if (! dragging) return;
+    setValue (dragFrom - m.distanceFromDragStartY() / 75.0, true);   // (150 pt: -1 .. 1)
+}
+
+Box Knob::knobBox() const
+{
+    const float labelH = 12;
+    const float d = std::min ({ getWidth(), getHeight() - labelH - 2, 34.f });
+    const float top = std::max (0.f, (getHeight() - d - labelH - 1) / 2);   // (the knob and its label together, centred)
+    return { (getWidth() - d) / 2, top, d, d };
+}
+
+Box Knob::labelBox() const { return { 0, knobBox().getBottom() - 5, getWidth(), 12 }; }   // (up into the ring's open bottom)
+
+void Knob::paint (Painter& g)
+{
+    const auto& wc = widgetColours();
+    const bool on = isEnabled();
+    const auto k = knobBox();
+    const float d = k.w;
+    const float R = d * 0.5f, cx = k.getCentreX(), cy = k.getCentreY();
+    // 270 degrees of travel (7:30 to 4:30 on a clock), 0 at the top
+    auto at = [&] (double v, float radius) {
+        const float th = (float) (v * 135.0) * 3.14159265f / 180.f;
+        return Point { cx + radius * std::sin (th), cy - radius * std::cos (th) };
+    };
+    for (int i = -6; i <= 6; ++i)
+    {
+        const double v = i / 6.0;
+        const bool lit = on && value != 0 && ((value > 0 && v > 0 && v <= value + 1e-6) || (value < 0 && v < 0 && v >= value - 1e-6));
+        g.setColour (lit ? wc.accentLight : (i == 0 ? withMultipliedAlpha (wc.textSoft, on ? 0.7f : 0.3f) : withMultipliedAlpha (wc.muted, on ? 0.35f : 0.15f)));
+        const auto a = at (v, R * (i == 0 ? 0.78f : 0.83f)), b = at (v, R * 0.98f);
+        g.drawLine (a.x, a.y, b.x, b.y, i == 0 ? 1.6f : 1.3f);
+    }
+    const auto cap = k.withSizeKeepingCentre (R * 1.3f, R * 1.3f);
+    g.setColour (Color::black().withAlpha (0.45f));
+    g.fillEllipse (cap.translated (0, 1.5f));
+    g.setGradient ({ 0.f, cap.y }, argb (0xff4a4d53), { 0.f, cap.getBottom() }, argb (0xff1e2023));
+    g.fillEllipse (cap);
+    g.setColour (Color::white().withAlpha (dragging ? 0.25f : 0.1f));
+    g.drawEllipse (cap.reduced (0.5f), 1.f);
+    const auto a = at (value, R * 0.12f), b = at (value, R * 0.6f);
+    g.setColour (on ? (dragging ? wc.accentLight : argb (0xffe9ebee)) : withMultipliedAlpha (wc.textSoft, 0.35f));
+    g.drawLine (a.x, a.y, b.x, b.y, 2.f);
+    // the label; turning it: the value
+    g.setFont (uiFont (9.f, dragging));
+    g.setColour (dimmed (dragging ? wc.accentLight : (value != 0 ? wc.textSoft : wc.muted), on));
+    char buf[16];
+    std::snprintf (buf, sizeof buf, "%+d", (int) std::lround (value * 100));
+    g.drawText (dragging ? std::string (buf) : label, labelBox(), Align::centred);
 }
 
 void ToggleButton::paint (Painter& g)

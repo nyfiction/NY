@@ -6,6 +6,7 @@
 //
 // One interface, one implementation per platform: macOS today (Engine.mm: ScreenCaptureKit, eacp's cameras, Core
 // Image, AVAssetWriter, makeasound); Windows later. Call it from the main thread.
+#include "Core/Look.h"
 #include "Core/Model.h"
 #include <eacp/Graphics/Image/Image.h>
 #include <cstdint>
@@ -20,6 +21,15 @@
 
 namespace wuvi
 {
+// The Look panel's thumbnails (the owner, 2026-12-14): a small picture of a shot's main camera (the largest shown),
+// after Match, and the light correction Natural would add (measured on that camera); the window applies each look
+struct LookSource
+{
+    int width = 0, height = 0;
+    std::vector<look::Rgb> pixels;   // row by row, top first
+    look::ColourFix light;
+};
+
 // Something a source can capture, for the Add Source menus
 struct Choice
 {
@@ -98,6 +108,8 @@ public:
     virtual void setPreviewSize (const std::string& shotId, int longestSide) = 0;
     // The latest preview of a shot, if newer than `sequence` (which is updated); straight RGBA
     virtual bool takePreview (const std::string& shotId, eacp::Graphics::Image& out, std::uint64_t& sequence) = 0;
+    // The latest LookSource of a shot on screen with a camera, if newer than `sequence` (which is updated)
+    virtual bool takeLookSource (const std::string& shotId, LookSource& out, std::uint64_t& sequence) = 0;
     // A video source's picture size as it really arrives (for its layer's aspect), once known
     virtual std::optional<std::pair<int, int>> frameSize (const VideoSource&) = 0;
     // An audio source's peak (0..1, after its gain) since the last call

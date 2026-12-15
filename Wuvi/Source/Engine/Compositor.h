@@ -14,7 +14,10 @@ struct ShotLook
 {
     bool on = false;
     std::string preset = "natural";
-    std::vector<std::optional<look::ColourFix>> fixes;   // per video source (cameras only)
+    std::vector<std::optional<look::ColourFix>> fixes;   // per video source (cameras only): Match's
+    look::ColourFix common;                               // then the same for every camera (Look's light correction)
+    look::Adjust adjust;                                  // after the preset (the Look panel's knobs)
+    look::Adjust beat;                                    // then Disco / Jazz's moves (GPU filters: they change often)
 };
 
 class Compositor

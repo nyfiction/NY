@@ -3,6 +3,8 @@
 #include "Capture.h"
 #include <eacp/Camera/Camera.h>
 #import <AVFoundation/AVFoundation.h>
+#include <atomic>
+#include <mutex>
 
 namespace wuvi::cameras
 {
@@ -15,18 +17,67 @@ std::optional<eacp::Cameras::CameraDevice> find (const std::string& id)
     return std::nullopt;
 }
 
+Permission convert (AVAuthorizationStatus s);
+
 class CameraVideo : public VideoCapture
 {
 public:
-    CameraVideo (const std::string& id, int fps)
+    // Opened at once when it may; otherwise it keeps trying every second (on the main queue) until the camera is
+    // allowed and connected (the owner, 2026-12-15: on another Mac the camera stayed unreachable after allowing it in
+    // System Settings: the capture had given up when it was made). Never asked yet: macOS asks now.
+    CameraVideo (const std::string& cameraId, int framesPerSecond) : id (cameraId), fps (framesPerSecond) { tryOpen(); }
+    ~CameraVideo() override
     {
-        if (permission() != Permission::granted)
+        alive->store (false);
+        camera.stop();
+        camera.setFrameCallback ({});
+    }
+
+    Frame latest() override { return slot.get(); }
+    Frame at (double host) override { return slot.at (host); }
+    bool keepsHistory() const override { return true; }
+    std::string problem() const override { std::lock_guard<std::mutex> l (lock); return why; }
+
+private:
+    std::string id;
+    int fps;
+    FrameSlot slot { 4 };   // (a few: the render picks the one due; AVFoundation lends them from a pool too)
+    eacp::Cameras::Camera camera;
+    mutable std::mutex lock;
+    std::string why;
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
+
+    void setProblem (std::string w) { std::lock_guard<std::mutex> l (lock); why = std::move (w); }
+
+    // calls tryOpen again later on the main queue, unless this capture is gone by then
+    void again (double seconds)
+    {
+        auto stillHere = alive;
+        dispatch_after (dispatch_time (DISPATCH_TIME_NOW, (int64_t) (seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (stillHere->load()) tryOpen();
+        });
+    }
+
+    void tryOpen()
+    {
+        const auto status = convert ([AVCaptureDevice authorizationStatusForMediaType: AVMediaTypeVideo]);
+        if (status == Permission::notAsked)
         {
-            why = "Wuvi may not use the camera yet: allow it in System Settings > Privacy & Security > Camera";
+            setProblem ("Waiting for camera access: allow it in the window macOS shows");
+            auto stillHere = alive;
+            [AVCaptureDevice requestAccessForMediaType: AVMediaTypeVideo completionHandler: ^(BOOL) {
+                dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load()) tryOpen(); });
+            }];
+            return;
+        }
+        if (status != Permission::granted)
+        {
+            setProblem ("Wuvi may not use the camera yet: allow it in System Settings > Privacy & Security > Camera");
+            again (1);
             return;
         }
         const auto device = find (id);
-        if (! device) { why = "That camera isn't connected"; return; }
+        if (! device) { setProblem ("That camera isn't connected"); again (1); return; }
         eacp::Cameras::CameraConfig config;
         config.deviceId = id;
         config.frameRate = fps;
@@ -55,23 +106,9 @@ public:
             f.time = t > 0 && t <= now + 0.05 && t > now - 2.0 ? t : now;
             slot.set (std::move (f));
         });
-        if (! camera.start (config)) why = "The camera can't be opened (another app may be using it)";
+        if (camera.start (config)) setProblem ({});
+        else { setProblem ("The camera can't be opened (another app may be using it)"); again (2); }
     }
-    ~CameraVideo() override
-    {
-        camera.stop();
-        camera.setFrameCallback ({});
-    }
-
-    Frame latest() override { return slot.get(); }
-    Frame at (double host) override { return slot.at (host); }
-    bool keepsHistory() const override { return true; }
-    std::string problem() const override { return why; }
-
-private:
-    FrameSlot slot { 4 };   // (a few: the render picks the one due; AVFoundation lends them from a pool too)
-    eacp::Cameras::Camera camera;
-    std::string why;
 };
 
 Permission convert (AVAuthorizationStatus s)

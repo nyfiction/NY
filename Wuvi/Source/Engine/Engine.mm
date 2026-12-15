@@ -167,6 +167,7 @@ public:
     std::vector<Choice> windows() override { return screen::windows(); }
     void setOwnWindowHole (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnHole (x, y, w, h, cw, ch); }
     void setOwnWindowCover (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnCover (x, y, w, h, cw, ch); }
+    void snapOwnWindow (std::function<void()> done) override { screen::snapOwnWindow (std::move (done)); }
     std::vector<Choice> cameras() override { return cameras::list(); }
     std::vector<AudioDeviceChoice> audioInputs() override { return inputs.list(); }
     std::string defaultAudioInput() override

@@ -12,8 +12,9 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Shots**: the list on the left. + New shot starts from a preset (Desktop, Desktop and Cam, and their vertical
   versions) or empty. The round button on a shot makes it active (it records) or inactive (it doesn't).
 - **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
-  music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle and
-  the other layers; hold Command to place it freely), drag its corners to resize it. The small icon on a layer opens
+  music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle, Auto
+  Arrange's margins and the other layers; hold Command to place it freely), drag its corners to resize it (it snaps
+  too). A new picture comes in lined up with the small ones there. The small icon on a layer opens
   its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
   it closes it. In the Sources list the top picture is in front; drag a row to change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera

@@ -569,4 +569,63 @@ void applyPreset (Project& p, Shot& s, Preset preset, const PresetDevices& d)
     }
     apply (s, 0);
 }
+double margin (const Shot& s) { return marginOf (s); }
+
+void placeNew (VideoSource& v, const Shot& s)
+{
+    const double W = s.width, H = s.height, m = marginOf (s);
+    bool any = false;
+    std::vector<Rect> small;   // the small pictures there, front first
+    for (auto o = s.video.rbegin(); o != s.video.rend(); ++o)
+    {
+        if (o->kind == VideoKind::text || ! o->layer.visible) continue;
+        any = true;
+        const auto r = geometry::boxOf (o->layer);
+        if (r.w * r.h < 0.5 * W * H) small.push_back (r);
+    }
+    if (! any) { geometry::fit (v, s.width, s.height); return; }
+    v.layer.crop = {};
+    v.layer.zoom = 1;
+    // Auto Arrange's size for a small picture
+    const double a = geometry::aspect (v);
+    const double frac = s.portrait() ? (isCamera (v) ? 0.40 : 0.60) : (isCamera (v) ? 0.25 : 0.32);
+    double w = W * frac, h = w / a;
+    if (const double maxH = H * (s.portrait() ? 0.28 : 0.40); h > maxH) { h = maxH; w = h * a; }
+    auto put = [&] (Rect r)
+    {
+        v.layer.x = std::round (r.x);
+        v.layer.y = std::round (r.y);
+        v.layer.w = r.w;
+        v.layer.h = r.h;
+    };
+    // a place inside the shot, not over another small picture, not too big
+    auto fits = [&] (const Rect& r)
+    {
+        if (r.w < 16 || r.h < 16 || r.w > W * 0.6 || r.h > H * 0.6) return false;
+        if (r.x < -0.5 || r.y < -0.5 || r.x + r.w > W + 0.5 || r.y + r.h > H + 0.5) return false;
+        for (const auto& q : small)
+            if (r.x < q.x + q.w - 0.5 && q.x < r.x + r.w - 0.5 && r.y < q.y + q.h - 0.5 && q.y < r.y + r.h - 0.5) return false;
+        return true;
+    };
+    for (const auto& t : small)
+    {
+        const bool right = t.x + t.w / 2 > W / 2, bottom = t.y + t.h / 2 > H / 2;
+        // in its row: its height
+        const double rw = t.h * a;
+        // in its column: its width
+        const double ch = t.w / a;
+        const Rect tries[] = {
+            { right ? m : W - m - rw, t.y, rw, t.h },                        // the row's other side
+            { right ? t.x - m - rw : t.x + t.w + m, t.y, rw, t.h },          // the row, next to it
+            { t.x, bottom ? m : H - m - ch, t.w, ch },                       // the column's other end
+            { t.x, bottom ? t.y - m - ch : t.y + t.h + m, t.w, ch },         // the column, next to it
+        };
+        for (const auto& r : tries)
+            if (fits (r)) { put (r); return; }
+    }
+    // the corners, bottom right first
+    for (const Rect r : { Rect { W - m - w, H - m - h, w, h }, Rect { m, H - m - h, w, h }, Rect { W - m - w, m, w, h }, Rect { m, m, w, h } })
+        if (fits (r)) { put (r); return; }
+    put ({ W - m - w, H - m - h, w, h });
+}
 } // namespace wuvi::arrange

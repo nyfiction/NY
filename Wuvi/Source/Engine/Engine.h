@@ -129,6 +129,9 @@ public:
     virtual void setOwnWindowHole (float x, float y, float w, float h, float contentW, float contentH) = 0;
     // ...and where Wuvi's layer dialog is over the window (w, h 0: closed): that window's recording leaves it out
     virtual void setOwnWindowCover (float x, float y, float w, float h, float contentW, float contentH) = 0;
+    // ...and a still of the window taken now, before a dialog covers it (the next "self" still is cut from it);
+    // `done` on the main thread once it's taken (at most 0.4 s)
+    virtual void snapOwnWindow (std::function<void()> done) = 0;
 
     // ---- text elements ----
     // A text's natural size (shot pixels at its own font sizes): its layer's shape

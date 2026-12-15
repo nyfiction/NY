@@ -98,6 +98,8 @@ std::unique_ptr<VideoCapture> makeVideo (VideoKind, const std::string& device, i
 void setOwnHole (double x, double y, double w, double h, double contentW, double contentH);
 // ...and Wuvi's layer dialog over it (w, h 0: closed), left out: that part taken from the frame before it showed
 void setOwnCover (double x, double y, double w, double h, double contentW, double contentH);
+// A still of Wuvi's window now, for the next new still of the same hole; `done` on the main thread (within 0.4 s)
+void snapOwnWindow (std::function<void()> done);
 // The system's sound (bundleId empty) or one app's, into a stereo ring at `sampleRate`
 class AudioCapture
 {

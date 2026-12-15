@@ -29,6 +29,12 @@ struct Cover { double x = 0, y = 0, w = 0, h = 0; bool on = false; double offAt 
 std::mutex holeLock;
 Hole hole;
 Cover cover;
+// A still of Wuvi's window taken just before a picture source's Edit dialog opens (the owner, 2026-12-15: a
+// "Wuvi: this window" chosen in that dialog started with its picture area black where the dialog had been). A new
+// still for the same hole, within two minutes, is cut from it (once).
+CGImageRef ownSnap = nullptr;
+std::uint64_t ownSnapGeneration = 0;
+double ownSnapAt = 0;
 
 class OwnPatch
 {
@@ -82,8 +88,21 @@ public:
                 if (still == nullptr || h.generation != generation || w != width || ht != height)
                 {
                     if (still != nullptr) CGImageRelease (still);
-                    // (taken without the dialog when it's open)
-                    still = [context createCGImage: coverOn ? before : src fromRect: r format: kCIFormatBGRA8 colorSpace: nil];
+                    // (taken without the dialog when it's open; from the still taken before an Edit dialog opened, if
+                    // there's one for this hole)
+                    CIImage* from = coverOn ? before : src;
+                    {
+                        std::lock_guard l (holeLock);
+                        if (ownSnap != nullptr && ownSnapGeneration == h.generation && CACurrentMediaTime() - ownSnapAt < 120)
+                        {
+                            CIImage* snap = [CIImage imageWithCGImage: ownSnap options: asIs];
+                            from = [snap imageByApplyingTransform: CGAffineTransformMakeScale (w / snap.extent.size.width,
+                                                                                               ht / snap.extent.size.height)];
+                            CGImageRelease (ownSnap);
+                            ownSnap = nullptr;
+                        }
+                    }
+                    still = [context createCGImage: from fromRect: r format: kCIFormatBGRA8 colorSpace: nil];
                     stillAt = r;
                     generation = h.generation;
                 }
@@ -663,6 +682,51 @@ void setOwnHole (double x, double y, double w, double h, double contentW, double
         && std::abs (hole.h - n.h) < 1e-4) return;
     n.generation = hole.generation + 1;
     hole = n;
+}
+
+void snapOwnWindow (std::function<void()> done)
+{
+    // (one call of `done`, on the main queue, whatever happens)
+    auto once = std::make_shared<std::function<void()>> (std::move (done));
+    auto finish = [once]
+    {
+        dispatch_async (dispatch_get_main_queue(), ^{
+            if (*once) { auto f = std::move (*once); *once = nullptr; f(); }
+        });
+    };
+    std::uint64_t generation = 0;
+    { std::lock_guard l (holeLock); generation = hole.generation; }
+    if (@available (macOS 14.0, *))
+    {
+        [SCShareableContent getShareableContentExcludingDesktopWindows: YES onScreenWindowsOnly: NO
+                                                     completionHandler: ^(SCShareableContent* content, NSError*) {
+            SCWindow* win = content != nil ? ownMainWindow (content) : nil;
+            if (win == nil) { finish(); return; }
+            SCStreamConfiguration* config = [SCStreamConfiguration new];
+            const double scale = displayScale (CGMainDisplayID());
+            config.width = (size_t) std::lround (win.frame.size.width * scale);
+            config.height = (size_t) std::lround (win.frame.size.height * scale);
+            config.showsCursor = NO;
+            [SCScreenshotManager captureImageWithFilter: [[SCContentFilter alloc] initWithDesktopIndependentWindow: win]
+                                          configuration: config
+                                      completionHandler: ^(CGImageRef image, NSError*) {
+                if (image != nullptr)
+                {
+                    std::lock_guard l (holeLock);
+                    if (ownSnap != nullptr) CGImageRelease (ownSnap);
+                    ownSnap = CGImageRetain (image);
+                    ownSnapGeneration = generation;
+                    ownSnapAt = CACurrentMediaTime();
+                }
+                finish();
+            }];
+        }];
+    }
+    else finish();
+    // (never kept waiting: the dialog opens anyway after 0.4 s)
+    dispatch_after (dispatch_time (DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (*once) { auto f = std::move (*once); *once = nullptr; f(); }
+    });
 }
 
 void setOwnCover (double x, double y, double w, double h, double contentW, double contentH)

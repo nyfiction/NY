@@ -29,6 +29,13 @@ std::string name (const Shot&, int k);
 void apply (Shot&, int k);
 // The next layout after the last applied one
 int next (const Shot&);
+// The space Auto Arrange keeps between small pictures and the shot's edges (and between them)
+double margin (const Shot&);
+// A new picture's first place (the owner, 2026-12-15): the first picture fills the shot (Fit); a later one is small
+// (Auto Arrange's size for it) in a corner, lined up with a small picture already there: in its row (the same top and
+// bottom: the other side, else next to it towards the middle), else in its column (the same left and right: the
+// other end, else next to it). No small picture yet: the bottom right corner. `v` is not in the shot yet.
+void placeNew (VideoSource& v, const Shot&);
 
 enum class Preset { empty, desktop, desktopCam, verticalDesktop, verticalDesktopCam };
 struct PresetInfo { Preset preset; const char* name; bool vertical; bool camera; };

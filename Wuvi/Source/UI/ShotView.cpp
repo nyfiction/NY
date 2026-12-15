@@ -1,4 +1,5 @@
 #include "ShotView.h"
+#include "Core/Arrange.h"
 #include <cmath>
 
 namespace wuvi
@@ -158,7 +159,7 @@ void ShotView::paint (ui::Painter& g)
         drawSlidersIcon (g, ib.reduced (ib.w * 0.22f), isSel ? colours::accentLight : colours::textSoft);
     }
     // while dragging: the lines the layer is snapped to
-    if (drag == Drag::move)
+    if (drag != Drag::none)
     {
         const double k = scale();
         g.setColour (colours::accentLight.withAlpha (0.9f));
@@ -229,30 +230,48 @@ void ShotView::mouseDrag (const ui::Mouse& m)
     auto* v = find (selected);
     if (v == nullptr || drag == Drag::none) return;
     const auto p = toShot (m.position);
+    // Snap (within 8 view points; Command held: none), moving AND resizing (the owner, 2026-12-13 / 15): to the shot's
+    // edges, middle lines and Auto Arrange's margins, and to the other pictures' edges and middles. The line it's held
+    // to shows.
+    guideX = guideY = -1;
+    auto* shot = app.currentShot();
+    const bool snapping = ! m.mods.isCommandDown() && shot != nullptr;
+    const double tol = 8 / scale();
+    std::vector<double> linesX, linesY;
+    if (snapping)
+    {
+        const double mg = arrange::margin (*shot), W = shot->width, H = shot->height;
+        linesX = { 0, mg, W / 2, W - mg, W };
+        linesY = { 0, mg, H / 2, H - mg, H };
+        for (const auto& o : shot->video)
+        {
+            if (o.id == v->id || ! o.layer.visible) continue;
+            linesX.insert (linesX.end(), { o.layer.x, o.layer.x + o.layer.w / 2, o.layer.x + o.layer.w });
+            linesY.insert (linesY.end(), { o.layer.y, o.layer.y + o.layer.h / 2, o.layer.y + o.layer.h });
+        }
+    }
+    // the closest line to a position (within tol): its distance, or tol if none
+    auto nearest = [&] (double pos, const std::vector<double>& lines, double& line)
+    {
+        double best = tol;
+        for (double l : lines)
+            if (const double d = std::abs (pos - l); d < best) { best = d; line = l; }
+        return best;
+    };
     if (drag == Drag::move)
     {
         double nx = startLayer.x + (p.x - startPoint.x), ny = startLayer.y + (p.y - startPoint.y);
-        // Snap (within 8 view points; Command held: none): the layer's edges or middle to the shot's edges and middle
-        // lines, and to the other layers' edges and middles (the owner, 2026-12-13). The line it's held to shows.
-        guideX = guideY = -1;
-        if (! m.mods.isCommandDown())
+        if (snapping)
         {
-            auto* shot = app.currentShot();
-            const double tol = 8 / scale();
-            std::vector<double> linesX { 0, shot->width / 2.0, (double) shot->width }, linesY { 0, shot->height / 2.0, (double) shot->height };
-            for (const auto& o : shot->video)
-            {
-                if (o.id == v->id || ! o.layer.visible) continue;
-                linesX.insert (linesX.end(), { o.layer.x, o.layer.x + o.layer.w / 2, o.layer.x + o.layer.w });
-                linesY.insert (linesY.end(), { o.layer.y, o.layer.y + o.layer.h / 2, o.layer.y + o.layer.h });
-            }
             // the closest of: its start, middle or end on a line
-            auto snap = [tol] (double pos, double size, const std::vector<double>& lines, double& guide)
+            auto snap = [&] (double pos, double size, const std::vector<double>& lines, double& guide)
             {
                 double best = tol, out = pos;
-                for (double line : lines)
-                    for (double part : { 0.0, size / 2, size })
-                        if (const double d = std::abs (pos + part - line); d < best) { best = d; out = line - part; guide = line; }
+                for (double part : { 0.0, size / 2, size })
+                {
+                    double line = 0;
+                    if (const double d = nearest (pos + part, lines, line); d < best) { best = d; out = line - part; guide = line; }
+                }
                 return out;
             };
             nx = snap (nx, v->layer.w, linesX, guideX);
@@ -264,6 +283,29 @@ void ShotView::mouseDrag (const ui::Mouse& m)
     {
         v->layer = startLayer;
         geometry::dragCorner (*v, corner, p, 16);
+        if (snapping)
+        {
+            // the moving corner's side or end onto the nearest line; the other follows at the picture's shape
+            const bool left = corner == geometry::Corner::topLeft || corner == geometry::Corner::bottomLeft;
+            const bool top = corner == geometry::Corner::topLeft || corner == geometry::Corner::topRight;
+            const double ax = left ? startLayer.x + startLayer.w : startLayer.x, ay = top ? startLayer.y + startLayer.h : startLayer.y;
+            const double mx = left ? v->layer.x : v->layer.x + v->layer.w, my = top ? v->layer.y : v->layer.y + v->layer.h;
+            const double a = v->layer.w / std::max (1e-9, v->layer.h);
+            double lx = 0, ly = 0;
+            const double dx = nearest (mx, linesX, lx), dy = nearest (my, linesY, ly);
+            if (dx < tol || dy < tol)
+            {
+                double w, h;
+                if (dx <= dy) { w = std::abs (lx - ax); h = w / a; guideX = lx; }
+                else { h = std::abs (ly - ay); w = h * a; guideY = ly; }
+                if (w >= 16 && h >= 16)
+                {
+                    v->layer = startLayer;
+                    geometry::dragCorner (*v, corner, { left ? ax - w : ax + w, top ? ay - h : ay + h }, 16);
+                }
+                else guideX = guideY = -1;
+            }
+        }
     }
     app.changed (false);
     if (dialog.isVisible()) dialog.refresh();

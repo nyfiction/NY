@@ -309,8 +309,18 @@ void MainComponent::changed (bool structural)
 
 void MainComponent::editSource (const std::string& id)
 {
-    sourceDialog.setBounds (getLocalBox());
-    sourceDialog.open (id);
+    auto open = [this, id]
+    {
+        sourceDialog.setBounds (getLocalBox());
+        sourceDialog.open (id);
+    };
+    // a picture source (not a text): Wuvi's window is taken as a still first, so that a "Wuvi: this window" chosen in
+    // the dialog shows the window as it was without it (the owner, 2026-12-15)
+    auto* shot = currentShot();
+    const auto* v = shot != nullptr ? shot->findVideo (id) : nullptr;
+    if (v == nullptr || v->kind == VideoKind::text || editOpening) { open(); return; }
+    editOpening = true;
+    eng->snapOwnWindow (ui::ifAlive (alive, [this, open] { editOpening = false; open(); }));
 }
 
 void MainComponent::shotDialog (const std::string& id)

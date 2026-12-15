@@ -70,10 +70,7 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
 
 void SourcesPanel::paint (ui::Painter& g)
 {
-    g.setColour (colours::panel);
-    g.fillRoundedRect (getLocalBox(), 8);
-    g.setColour (colours::line);
-    g.drawRoundedRect (getLocalBox().reduced (0.5f), 8, 1.0f);
+    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
     drawHeading (g, "SOURCES", { 14, 13, 120, 14 });
     g.save();
     g.clipTo ({ 0, top - 1, getWidth(), getHeight() - top - 4 });
@@ -88,9 +85,18 @@ void SourcesPanel::paint (ui::Painter& g)
     {
         g.setColour (colours::line);
         g.fillRect (r.box.x, r.box.y, r.box.w, 1);
-        g.setColour (r.text ? colours::textSource : r.video ? colours::accentLight : colours::amber);
-        g.setFont (uiFont (10, true));
-        g.drawText (r.text ? "TEXT" : r.video ? "VIDEO" : "AUDIO", { r.box.x + 2, r.box.y, 46, rowH });
+        {
+            // the kind: an outlined tag in its colour
+            const auto kc = r.text ? colours::textSource : r.video ? colours::accentLight : colours::amber;
+            const ui::Box tag { r.box.x + 2, r.box.y + rowH / 2 - 9, 44, 18 };
+            g.setColour (kc.withAlpha (0.12f));
+            g.fillRoundedRect (tag, 4);
+            g.setColour (kc.withAlpha (0.55f));
+            g.drawRoundedRect (tag.reduced (0.5f), 4, 1);
+            g.setColour (kc);
+            g.setFont (uiFont (9.5f, true));
+            g.drawText (r.text ? "TEXT" : r.video ? "VIDEO" : "AUDIO", tag, ui::Align::centred);
+        }
         const bool problem = ! app.engine().problem (r.id).empty();
         float nx = r.box.x + 52;
         if (problem)
@@ -103,12 +109,8 @@ void SourcesPanel::paint (ui::Painter& g)
         g.setFont (uiFont (13, true));
         g.drawText (r.name, { nx, r.box.y, r.edit.x - nx - 8, rowH });
         // Edit, remove
-        g.setColour (colours::button);
-        g.fillRoundedRect (r.edit, 4);
-        g.fillRoundedRect (r.remove, 4);
-        g.setColour (colours::border);
-        g.drawRoundedRect (r.edit.reduced (0.5f), 4, 1);
-        g.drawRoundedRect (r.remove.reduced (0.5f), 4, 1);
+        ui::drawRaised (g, r.edit, 4, colours::button, colours::border);
+        ui::drawRaised (g, r.remove, 4, colours::button, colours::border);
         g.setColour (colours::textSoft);
         g.setFont (uiFont (11));
         g.drawText ("Edit", r.edit, ui::Align::centred);

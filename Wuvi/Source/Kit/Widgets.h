@@ -8,11 +8,19 @@ namespace wuvi::ui
 // The colours the widgets use (the theme's, set once in Theme.cpp)
 struct WidgetColours
 {
-    Color field = argb (0xff15171b), border = argb (0xff2c3037), button = argb (0xff24272d), buttonOn = argb (0xff2b3a3f),
-          text = argb (0xffe8ebef), textSoft = argb (0xffc9ced6), muted = argb (0xff9aa1ab), faint = argb (0xff6b727c),
-          accent = argb (0xff2fbfa5), accentLight = argb (0xff7fe3d0), menu = argb (0xff20232a), menuHighlightText = argb (0xff0d1013);
+    Color field = argb (0xff1a1d21), border = argb (0xff4a4f55), button = argb (0xff43474d), buttonOn = argb (0xff2b3e3d),
+          text = argb (0xffe8eaed), textSoft = argb (0xffc9ccd1), muted = argb (0xff9a9fa6), faint = argb (0xff6e737a),
+          accent = argb (0xff2fbfa5), accentLight = argb (0xff7fe3d0), menu = argb (0xff2a2c30), menuHighlightText = argb (0xff0d1013);
 };
 WidgetColours& widgetColours();
+
+// The graphite look (2026-12-14): buttons softly raised (a faint gradient, a light top edge, a thin shadow), cards a
+// little lighter at the top, wells (fields, the picture's background) sunken with a shadow along their top edge
+// A colour lighter (f > 1) or darker (f < 1) in proportion (eacp's brighter / darker add or take away a fixed amount)
+inline Color shade (Color c, float f) { return { std::min (1.f, c.r * f), std::min (1.f, c.g * f), std::min (1.f, c.b * f), c.a }; }
+void drawRaised (Painter&, Box, float radius, Color base, Color border, bool hover = false, bool down = false);
+void drawCard (Painter&, Box, float radius, Color top, Color bottom, Color border);
+void drawWell (Painter&, Box, float radius, Color fill, Color border);
 
 class Label : public Component
 {
@@ -63,6 +71,15 @@ protected:
     std::optional<Color> bg, bgOn, fg, fgOn;
     std::optional<Font> font;
     int connected = 0;
+};
+
+// A TextButton drawn as a sliding switch (the graphite look): its text inside the track, the knob at the end it's
+// switched to (on: right, the track lit in the accent; off: left). Clicks as a TextButton.
+class SwitchButton : public TextButton
+{
+public:
+    using TextButton::TextButton;
+    void paint (Painter&) override;
 };
 
 class ToggleButton : public Component

@@ -53,12 +53,9 @@ void GalleryView::paint (ui::Painter& g)
     {
         const auto* s = app.project().findShot (c.id);
         if (s == nullptr) continue;
-        g.setColour (colours::panel);
-        g.fillRoundedRect (c.box, 8);
-        g.setColour (current != nullptr && current->id == c.id ? colours::accent : colours::line);
-        g.drawRoundedRect (c.box.reduced (0.5f), 8, 1.0f);
-        g.setColour (colours::lane);
-        g.fillRoundedRect (c.picture, 4);
+        ui::drawCard (g, c.box, 8, colours::cardTop, colours::cardBottom,
+                      current != nullptr && current->id == c.id ? colours::accent : colours::cardBorder);
+        ui::drawWell (g, c.picture.expanded (1), 4, colours::lane, colours::line);
         drawShotThumbnail (g, app.preview (s->id), *s, c.picture.reduced (2));
         const float y = c.picture.getBottom() + 10;
         g.setColour (colours::text);
@@ -75,10 +72,7 @@ void GalleryView::paint (ui::Painter& g)
             g.drawText ("REC", { c.box.getRight() - 120, y + 2, 30, 16 });
         }
         const ui::Box open { c.box.getRight() - 70, y + 2, 58, 26 };
-        g.setColour (colours::button);
-        g.fillRoundedRect (open, 5);
-        g.setColour (colours::border);
-        g.drawRoundedRect (open.reduced (0.5f), 5, 1);
+        ui::drawRaised (g, open, 5, colours::button, colours::border);
         g.setColour (colours::text);
         g.setFont (uiFont (12));
         g.drawText ("Open", open, ui::Align::centred);

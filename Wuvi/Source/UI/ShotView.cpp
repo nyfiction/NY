@@ -84,10 +84,7 @@ void ShotView::resized()
 
 void ShotView::paint (ui::Painter& g)
 {
-    g.setColour (colours::lane);
-    g.fillRoundedRect (getLocalBox(), 8);
-    g.setColour (colours::line);
-    g.drawRoundedRect (getLocalBox().reduced (0.5f), 8, 1.0f);
+    ui::drawWell (g, getLocalBox(), 8, colours::lane, colours::line);
     auto* shot = app.currentShot();
     if (shot == nullptr) return;
     const auto pic = pictureBox();

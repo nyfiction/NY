@@ -6,9 +6,14 @@
 namespace wuvi
 {
 // ------------------------------------------------------------------------------------------ shared drawing
+void drawPanelCard (ui::Painter& g, ui::Box b, float radius)
+{
+    ui::drawCard (g, b, radius, colours::cardTop, colours::cardBottom, colours::cardBorder);
+}
+
 void drawHeading (ui::Painter& g, std::string_view text, ui::Box b)
 {
-    g.setColour (colours::muted);
+    g.setColour (colours::textSoft);
     g.setFont (uiFont (10.5f, true));
     // (letter-spaced by hand: eacp has no tracking)
     float x = b.x;
@@ -47,10 +52,7 @@ void Overlay::paint (ui::Painter& g)
 {
     g.fillAll (ui::Color::black().withAlpha (0.55f));
     const auto c = card();
-    g.setColour (colours::window);
-    g.fillRoundedRect (c, 12);
-    g.setColour (colours::border);
-    g.drawRoundedRect (c.reduced (0.5f), 12, 1.0f);
+    ui::drawCard (g, c, 12, colours::cardTop, colours::cardBottom, colours::border);
 }
 
 void Overlay::resized() { layoutCard (card()); }

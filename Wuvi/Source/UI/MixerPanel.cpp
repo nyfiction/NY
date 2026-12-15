@@ -103,12 +103,26 @@ void MixerPanel::meters()
     if (any) repaint();
 }
 
+// A level meter (0..1 of -60..0 dB): lit segments, green to -18 dB, yellow to -6, red above; unlit ones dim
+static void drawMeter (ui::Painter& g, ui::Box bar, float frac)
+{
+    g.setColour (ui::argb (0xff111214));
+    g.fillRect (bar);
+    const int n = std::max (6, (int) (bar.h / 4));
+    const float seg = bar.h / n;
+    for (int i = 0; i < n; ++i)
+    {
+        const float p = (i + 0.5f) / n;   // (from the bottom)
+        const auto c = p > 0.9f ? colours::meterHigh : p > 0.7f ? colours::meterMid : colours::meterLow;
+        const float y = bar.getBottom() - (i + 1) * seg;
+        g.setColour (p <= frac ? c : c.withAlpha (0.12f));
+        g.fillRect (bar.x, y + 0.5f, bar.w, std::max (1.f, seg - 1.f));
+    }
+}
+
 void MixerPanel::paint (ui::Painter& g)
 {
-    g.setColour (colours::panel);
-    g.fillRoundedRect (getLocalBox(), 8);
-    g.setColour (colours::line);
-    g.drawRoundedRect (getLocalBox().reduced (0.5f), 8, 1.0f);
+    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
     drawHeading (g, "AUDIO MIXER", { 14, 13, 120, 14 });
     g.setColour (colours::faint);
     g.setFont (uiFont (11));
@@ -131,28 +145,19 @@ void MixerPanel::paint (ui::Painter& g)
             const auto& st = app.project().settings;
             const bool on = st.monitorOn;
             const auto problem = app.engine().monitorProblem();
-            g.setColour (on ? colours::mixStrip : colours::field);
-            g.fillRoundedRect (s.box, 6);
-            g.setColour (on ? colours::accent.withAlpha (0.6f) : colours::line);
-            g.drawRoundedRect (s.box.reduced (0.5f), 6, 1.0f);
+            ui::drawRaised (g, s.box, 6, on ? colours::mixStrip : colours::cardTop, on ? colours::accent.withAlpha (0.6f) : colours::line);
             g.setColour (problem.empty() ? colours::text : colours::danger);
             g.setFont (uiFont (10, true));
             g.drawText ("Monitor", { s.box.x + 3, s.box.y + 5, s.box.w - 6, 13 }, ui::Align::centred);
             const float db = monitorLevel > 0 ? 20 * std::log10 (monitorLevel) : -100;
             const float frac = std::clamp ((db + 60) / 60, 0.f, 1.f);
-            g.setColour (colours::lane);
-            g.fillRect (s.meter);
-            g.setColour (db > -1 ? colours::danger : (db > -9 ? colours::amber : colours::accent));
-            g.fillRect (s.meter.x, s.meter.getBottom() - s.meter.h * frac, s.meter.w, s.meter.h * frac);
+            drawMeter (g, s.meter, frac);
             g.setColour (colours::lane);
             g.fillRoundedRect ({ s.fader.getCentreX() - 1, s.fader.y, 2, s.fader.h }, 1);   // (thin: not a meter)
             const float capY = s.fader.getBottom() - s.fader.h * dbToPos (st.monitorDb);
             g.setColour (dragging == s.id ? colours::accentLight : colours::textSoft);
-            g.fillRoundedRect ({ s.fader.x - 1, capY - 4, s.fader.w + 2, 8 }, 2);
-            g.setColour (on ? colours::accent : colours::button);
-            g.fillRoundedRect (s.mute, 3);
-            g.setColour (colours::border);
-            g.drawRoundedRect (s.mute.reduced (0.5f), 3, 1);
+            ui::drawRaised (g, { s.fader.x - 2, capY - 5, s.fader.w + 4, 10 }, 2, dragging == s.id ? colours::accentLight : ui::argb (0xffb9bdc3), ui::argb (0xff2a2c30));
+            ui::drawRaised (g, s.mute, 3, on ? colours::accent : colours::button, colours::border);
             g.setColour (on ? colours::chrome : colours::muted);
             g.setFont (uiFont (9.5f, true));
             g.drawText (on ? "ON" : "OFF", s.mute, ui::Align::centred);
@@ -166,10 +171,7 @@ void MixerPanel::paint (ui::Painter& g)
         }
         const auto* a = shot->findAudio (s.id);
         if (a == nullptr) continue;
-        g.setColour (colours::field);
-        g.fillRoundedRect (s.box, 6);
-        g.setColour (colours::line);
-        g.drawRoundedRect (s.box.reduced (0.5f), 6, 1.0f);
+        ui::drawRaised (g, s.box, 6, ui::argb (0xff393f45), colours::line);
         g.setColour (colours::text);
         g.setFont (uiFont (10, true));
         g.drawText (a->name, { s.box.x + 3, s.box.y + 5, s.box.w - 6, 13 }, ui::Align::centred);
@@ -182,11 +184,7 @@ void MixerPanel::paint (ui::Painter& g)
         for (int b = 0; b < bars; ++b)
         {
             const ui::Box bar { s.meter.x + b * (bw + 2), s.meter.y, bw, s.meter.h };
-            g.setColour (colours::lane);
-            g.fillRect (bar);
-            const float h = bar.h * frac;
-            g.setColour (db > -1 ? colours::danger : (db > -9 ? colours::amber : colours::accent));
-            g.fillRect (bar.x, bar.getBottom() - h, bar.w, h);
+            drawMeter (g, bar, frac);
         }
         // the fader: a track and a cap
         g.setColour (colours::lane);
@@ -196,19 +194,13 @@ void MixerPanel::paint (ui::Painter& g)
         g.fillRect (s.fader.x - 1, zeroY, 3, 1);
         const float capY = s.fader.getBottom() - s.fader.h * dbToPos (a->gainDb);
         g.setColour (dragging == s.id ? colours::accentLight : colours::textSoft);
-        g.fillRoundedRect ({ s.fader.x - 1, capY - 4, s.fader.w + 2, 8 }, 2);
+        ui::drawRaised (g, { s.fader.x - 2, capY - 5, s.fader.w + 4, 10 }, 2, dragging == s.id ? colours::accentLight : ui::argb (0xffb9bdc3), ui::argb (0xff2a2c30));
         // mute, dB, track
-        g.setColour (a->mute ? colours::amber : colours::button);
-        g.fillRoundedRect (s.mute, 3);
-        g.setColour (colours::border);
-        g.drawRoundedRect (s.mute.reduced (0.5f), 3, 1);
+        ui::drawRaised (g, s.mute, 3, a->mute ? colours::amber : colours::button, colours::border);
         g.setColour (a->mute ? colours::chrome : colours::muted);
         g.setFont (uiFont (9.5f, true));
         g.drawText ("M", s.mute, ui::Align::centred);
-        g.setColour (a->solo ? colours::accentLight : colours::button);
-        g.fillRoundedRect (s.solo, 3);
-        g.setColour (colours::border);
-        g.drawRoundedRect (s.solo.reduced (0.5f), 3, 1);
+        ui::drawRaised (g, s.solo, 3, a->solo ? colours::accentLight : colours::button, colours::border);
         g.setColour (a->solo ? colours::chrome : colours::muted);
         g.drawText ("S", s.solo, ui::Align::centred);
         g.setColour (colours::muted);

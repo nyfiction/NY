@@ -38,7 +38,7 @@ public:
 private:
     App& app;
     LookPicker& picker;
-    ui::TextButton onOff { "OFF" };
+    ui::SwitchButton onOff { "OFF" };
     eacp::Graphics::Image thumb;
     std::string thumbFor;
     ui::Box presetBox() const;

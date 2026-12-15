@@ -9,10 +9,19 @@ constexpr float rowH = 52, pad = 10, headingH = 22;
 
 void drawPower (ui::Painter& g, ui::Box b, bool on, bool hover)
 {
-    g.setColour (on ? colours::buttonOn : (hover ? colours::buttonOn : colours::button));
+    if (on)
+    {
+        // lit: a soft glow around it
+        g.setColour (colours::power.withAlpha (0.10f));
+        g.fillEllipse (b.expanded (4));
+        g.setColour (colours::power.withAlpha (0.20f));
+        g.fillEllipse (b.expanded (2));
+    }
+    const auto face = hover ? ui::shade (colours::button, 1.1f) : colours::button;
+    g.setGradient ({ b.x, b.y }, ui::shade (face, 1.12f), { b.x, b.getBottom() }, ui::shade (face, 0.85f));
     g.fillEllipse (b);
-    g.setColour (on ? colours::accent : colours::border);
-    g.drawEllipse (b.reduced (0.5f), 1.0f);
+    g.setColour (on ? colours::power : colours::border);
+    g.drawEllipse (b.reduced (0.5f), on ? 1.5f : 1.0f);
     // the power symbol: an open circle and a bar
     const auto c = b.getCentre();
     const float r = b.w * 0.22f;
@@ -24,7 +33,7 @@ void drawPower (ui::Painter& g, ui::Box b, bool on, bool hover)
         const ui::Point p { c.x + r * std::cos (a), c.y + r * std::sin (a) };
         if (i == 0) arc.moveTo (p); else arc.lineTo (p);
     }
-    g.setColour (on ? colours::accentLight : colours::muted);
+    g.setColour (on ? ui::shade (colours::power, 1.15f) : colours::muted);
     g.strokePath (arc, 1.8f);
     g.drawLine (c.x, c.y - r - 1.5f, c.x, c.y - 0.5f, 1.8f);
 }
@@ -108,14 +117,10 @@ void ShotList::paint (ui::Painter& g)
             drawHeading (g, "INACTIVE", { pad + 6, hy + 10, 200, 14 });
         }
         const bool selected = current != nullptr && current->id == r.id && ! gallery;
-        if (selected || hover == (int) i)
-        {
-            g.setColour (selected ? colours::buttonOn : colours::button.withAlpha (0.5f));
-            g.fillRoundedRect (r.box, 8);
-        }
-        const ui::Box thumb { r.box.x + 8, r.box.y + 8, 64, 36 };
-        g.setColour (colours::lane);
-        g.fillRoundedRect (thumb, 3);
+        ui::drawCard (g, r.box.withTrimmedBottom (2), 8, selected ? ui::shade (colours::cardTop, 1.10f) : (hover == (int) i ? ui::shade (colours::cardTop, 1.12f) : colours::cardTop),
+                      selected ? ui::shade (colours::cardBottom, 1.10f) : colours::cardBottom, selected ? colours::accent.withAlpha (0.7f) : colours::cardBorder);
+        const ui::Box thumb { r.box.x + 8, r.box.y + 7, 64, 36 };
+        ui::drawWell (g, thumb.expanded (1), 3, colours::lane, colours::line);
         drawShotThumbnail (g, app.preview (s->id), *s, thumb.reduced (1), s->active ? 1.0f : 0.5f);
         const float tx = thumb.getRight() + 10, tw = r.power.x - tx - 6;
         g.setColour (s->active ? colours::text : colours::textSoft);

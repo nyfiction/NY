@@ -39,10 +39,7 @@ void LookPicker::paint (ui::Painter& g)
     const auto b = getLocalBox();
     g.setColour (ui::Color::black().withAlpha (0.35f));
     g.fillRoundedRect (b.translated (0, 4).reduced (2), 10);
-    g.setColour (colours::window);
-    g.fillRoundedRect (b.withHeight (b.h - 4), 9);
-    g.setColour (colours::border);
-    g.drawRoundedRect (b.withHeight (b.h - 4).reduced (0.5f), 9, 1.0f);
+    ui::drawCard (g, b.withHeight (b.h - 4), 9, colours::cardTop, colours::cardBottom, colours::border);
     drawHeading (g, "LOOK PRESETS", { 14, 13, 200, 14 });
     g.setColour (colours::faint);
     g.setFont (uiFont (11));
@@ -121,10 +118,7 @@ ui::Box LookPanel::presetBox() const { return { 12, 72, getWidth() - 24, 76 }; }
 
 void LookPanel::paint (ui::Painter& g)
 {
-    g.setColour (colours::panel);
-    g.fillRoundedRect (getLocalBox(), 8);
-    g.setColour (colours::line);
-    g.drawRoundedRect (getLocalBox().reduced (0.5f), 8, 1.0f);
+    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
     drawHeading (g, "LOOK", { 14, 13, 60, 14 });
     g.setColour (colours::faint);
     g.setFont (uiFont (11));
@@ -133,10 +127,7 @@ void LookPanel::paint (ui::Painter& g)
     const auto b = presetBox();
     auto* shot = app.currentShot();
     const bool on = shot != nullptr && shot->lookOn && hasCamera();
-    g.setColour (colours::button);
-    g.fillRoundedRect (b, 6);
-    g.setColour (colours::border);
-    g.drawRoundedRect (b.reduced (0.5f), 6, 1);
+    ui::drawRaised (g, b, 6, ui::shade (colours::button, 0.85f), colours::border);
     const ui::Box t { b.x + 8, b.y + 11, 88, 50 };
     if (thumb.isValid()) g.drawImage (thumb, t, on ? 1.f : 0.45f);
     std::string name = "Natural";

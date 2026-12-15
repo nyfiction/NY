@@ -8,6 +8,7 @@
 #import <CoreMedia/CoreMedia.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <CoreImage/CoreImage.h>
+#import <QuartzCore/QuartzCore.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -22,8 +23,12 @@ using namespace wuvi;
 namespace
 {
 struct Hole { double x = 0, y = 0, w = 0, h = 0; std::uint64_t generation = 0; bool set = false; };
+// Wuvi's layer dialog over the window (the owner, 2026-12-15: "as if it's invisible"): that part of every frame is
+// taken from the last frame captured before the dialog showed (window-frame fractions, as the hole)
+struct Cover { double x = 0, y = 0, w = 0, h = 0; bool on = false; double offAt = 0; };
 std::mutex holeLock;
 Hole hole;
+Cover cover;
 
 class OwnPatch
 {
@@ -38,24 +43,54 @@ public:
     {
         if (pool != nullptr) CVPixelBufferPoolRelease (pool);
         if (still != nullptr) CGImageRelease (still);
+        if (clean != nullptr) CVPixelBufferRelease (clean);
     }
     Frame apply (CVPixelBufferRef pb)
     {
         Hole h;
-        { std::lock_guard l (holeLock); h = hole; }
+        Cover c;
+        { std::lock_guard l (holeLock); h = hole; c = cover; }
         const int w = (int) CVPixelBufferGetWidth (pb), ht = (int) CVPixelBufferGetHeight (pb);
-        if (! h.set || h.w <= 0 || h.h <= 0) return Frame::retain (pb);
+        // (the window draws the dialog a moment after it's told, and the capture lags behind the screen: covered from
+        // the telling until a third of a second after it's gone)
+        const bool covered = c.w > 0 && c.h > 0 && (c.on || CACurrentMediaTime() - c.offAt < 0.33);
+        if (! covered)
+        {
+            // the newest frame without the dialog
+            CVPixelBufferRetain (pb);
+            if (clean != nullptr) CVPixelBufferRelease (clean);
+            clean = pb;
+        }
+        const bool cleanOk = clean != nullptr && (int) CVPixelBufferGetWidth (clean) == w && (int) CVPixelBufferGetHeight (clean) == ht;
+        const bool holeOn = h.set && h.w > 0 && h.h > 0, coverOn = covered && cleanOk;
+        if (! holeOn && ! coverOn) return Frame::retain (pb);
         @autoreleasepool
         {
-            CIImage* src = [CIImage imageWithCVPixelBuffer: pb options: @{ kCIImageColorSpace: [NSNull null] }];
-            // the hole in Core Image's bottom-left pixels
-            const CGRect r = CGRectIntegral (CGRectMake (h.x * w, (1 - h.y - h.h) * ht, h.w * w, h.h * ht));
-            if (still == nullptr || h.generation != generation || w != width || ht != height)
+            NSDictionary* asIs = @{ kCIImageColorSpace: [NSNull null] };
+            CIImage* src = [CIImage imageWithCVPixelBuffer: pb options: asIs];
+            CIImage* before = coverOn ? [CIImage imageWithCVPixelBuffer: clean options: asIs] : nil;
+            CIImage* picture = src;
+            if (coverOn)
             {
-                if (still != nullptr) CGImageRelease (still);
-                still = [context createCGImage: src fromRect: r format: kCIFormatBGRA8 colorSpace: nil];
-                stillAt = r;
-                generation = h.generation;
+                const CGRect r = CGRectIntegral (CGRectMake (c.x * w, (1 - c.y - c.h) * ht, c.w * w, c.h * ht));
+                picture = [[before imageByCroppingToRect: r] imageByCompositingOverImage: src];
+            }
+            if (holeOn)
+            {
+                // the hole in Core Image's bottom-left pixels
+                const CGRect r = CGRectIntegral (CGRectMake (h.x * w, (1 - h.y - h.h) * ht, h.w * w, h.h * ht));
+                if (still == nullptr || h.generation != generation || w != width || ht != height)
+                {
+                    if (still != nullptr) CGImageRelease (still);
+                    // (taken without the dialog when it's open)
+                    still = [context createCGImage: coverOn ? before : src fromRect: r format: kCIFormatBGRA8 colorSpace: nil];
+                    stillAt = r;
+                    generation = h.generation;
+                }
+                if (still != nullptr)
+                    picture = [[[CIImage imageWithCGImage: still options: asIs]
+                                imageByApplyingTransform: CGAffineTransformMakeTranslation (stillAt.origin.x, stillAt.origin.y)]
+                               imageByCompositingOverImage: picture];
             }
             if (w != width || ht != height || pool == nullptr)
             {
@@ -68,10 +103,8 @@ public:
                 height = ht;
             }
             CVPixelBufferRef out = nullptr;
-            if (pool == nullptr || still == nullptr || CVPixelBufferPoolCreatePixelBuffer (nullptr, pool, &out) != kCVReturnSuccess) return Frame::retain (pb);
-            CIImage* patch = [[CIImage imageWithCGImage: still options: @{ kCIImageColorSpace: [NSNull null] }]
-                              imageByApplyingTransform: CGAffineTransformMakeTranslation (stillAt.origin.x, stillAt.origin.y)];
-            [context render: [patch imageByCompositingOverImage: src] toCVPixelBuffer: out bounds: CGRectMake (0, 0, w, ht) colorSpace: nil];
+            if (pool == nullptr || CVPixelBufferPoolCreatePixelBuffer (nullptr, pool, &out) != kCVReturnSuccess) return Frame::retain (pb);
+            [context render: picture toCVPixelBuffer: out bounds: CGRectMake (0, 0, w, ht) colorSpace: nil];
             return Frame::adopt (out);
         }
     }
@@ -79,6 +112,7 @@ private:
     CIContext* context = nil;
     CVPixelBufferPoolRef pool = nullptr;
     CGImageRef still = nullptr;
+    CVPixelBufferRef clean = nullptr;   // the newest frame without the dialog
     CGRect stillAt {};
     std::uint64_t generation = ~0ull;
     int width = 0, height = 0;
@@ -258,16 +292,14 @@ public:
         }
         else if (kind == VideoKind::window && device == "self")
         {
-            // Wuvi's own (main) window: found again at every start (its number changes with each launch)
-            SCShareableContent* all = fetchContent (false);
-            if (SCWindow* win = ownMainWindow (all != nil ? all : content))
+            // Wuvi's own (main) window: found again at every start (its number changes with each launch); at Wuvi's
+            // start it may not be listed yet: looked for again every second until it is
+            if (! startOwnWindow (fps, showCursor))
             {
-                filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow: win];
-                const double scale = displayScale (CGMainDisplayID());
-                w = (int) std::lround (win.frame.size.width * scale);
-                h = (int) std::lround (win.frame.size.height * scale);
-                output.patch = std::make_shared<OwnPatch>();
+                output.problem = @"Waiting for Wuvi's window";
+                ownWindowLater (fps, showCursor);
             }
+            return;
         }
         else if (kind == VideoKind::window)
         {
@@ -307,6 +339,12 @@ public:
                            : kind == VideoKind::app ? @"That app isn't running" : @"That display isn't connected";
             return;
         }
+        begin (filter, w, h, fps, showCursor);
+        if (selfMissing && stream != nil) excludeSelfLater();
+    }
+
+    void begin (SCContentFilter* filter, int w, int h, int fps, bool showCursor)
+    {
         std::tie (w, h) = capSize (w, h);
         SCStreamConfiguration* config = [SCStreamConfiguration new];
         config.width = (size_t) w;
@@ -318,7 +356,33 @@ public:
         config.scalesToFit = YES;
         started = hostNow();
         start (filter, config, false);
-        if (selfMissing && stream != nil) excludeSelfLater();
+    }
+
+    bool startOwnWindow (int fps, bool showCursor)
+    {
+        SCShareableContent* all = fetchContent (false);
+        SCWindow* win = all != nil ? ownMainWindow (all) : nil;
+        if (win == nil) return false;
+        const double scale = displayScale (CGMainDisplayID());
+        const int w = (int) std::lround (win.frame.size.width * scale), h = (int) std::lround (win.frame.size.height * scale);
+        if (w <= 0 || h <= 0) return false;
+        output.patch = std::make_shared<OwnPatch>();
+        output.problem = nil;
+        begin ([[SCContentFilter alloc] initWithDesktopIndependentWindow: win], w, h, fps, showCursor);
+        return true;
+    }
+
+    // (on the main queue, as the capture is made and stopped there)
+    void ownWindowLater (int fps, bool showCursor)
+    {
+        retry = dispatch_source_create (DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer (retry, dispatch_time (DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), NSEC_PER_SEC, NSEC_PER_SEC / 10);
+        dispatch_source_t timer = retry;
+        dispatch_source_set_event_handler (retry, ^{
+            if (stream != nil || ! startOwnWindow (fps, showCursor)) return;
+            dispatch_source_cancel (timer);
+        });
+        dispatch_resume (retry);
     }
 
     ~ScreenVideo() override { stop(); }
@@ -568,22 +632,47 @@ std::vector<Choice> windows()
     return out;
 }
 
-void setOwnHole (double x, double y, double w, double h, double contentW, double contentH)
+namespace
 {
-    // the window's frame (its title bar above the content), found from Wuvi's biggest window
+// content points (from the top-left) to fractions of Wuvi's window's frame (its title bar above the content), found
+// from Wuvi's biggest window
+bool toWindowFractions (double x, double y, double w, double h, double contentW, double contentH, double out[4])
+{
     NSWindow* win = nil;
     for (NSWindow* n in NSApp.windows)
         if (n.isVisible && (win == nil || n.frame.size.width * n.frame.size.height > win.frame.size.width * win.frame.size.height)) win = n;
-    if (win == nil || contentW <= 0 || contentH <= 0) return;
+    if (win == nil || contentW <= 0 || contentH <= 0) return false;
     const double fw = win.frame.size.width, fh = win.frame.size.height;
     const double k = [win contentRectForFrameRect: win.frame].size.width / contentW;   // (content points to window points)
     const double title = fh - [win contentRectForFrameRect: win.frame].size.height;
-    Hole n { x * k / fw, (title + y * k) / fh, w * k / fw, h * k / fh, 0, w > 0 && h > 0 };
+    out[0] = x * k / fw;
+    out[1] = (title + y * k) / fh;
+    out[2] = w * k / fw;
+    out[3] = h * k / fh;
+    return true;
+}
+} // namespace
+
+void setOwnHole (double x, double y, double w, double h, double contentW, double contentH)
+{
+    double f[4];
+    if (! toWindowFractions (x, y, w, h, contentW, contentH, f)) return;
+    Hole n { f[0], f[1], f[2], f[3], 0, w > 0 && h > 0 };
     std::lock_guard l (holeLock);
     if (hole.set == n.set && std::abs (hole.x - n.x) < 1e-4 && std::abs (hole.y - n.y) < 1e-4 && std::abs (hole.w - n.w) < 1e-4
         && std::abs (hole.h - n.h) < 1e-4) return;
     n.generation = hole.generation + 1;
     hole = n;
+}
+
+void setOwnCover (double x, double y, double w, double h, double contentW, double contentH)
+{
+    const bool on = w > 0 && h > 0;
+    double f[4] {};
+    if (on && ! toWindowFractions (x, y, w, h, contentW, contentH, f)) return;
+    std::lock_guard l (holeLock);
+    if (on) cover = { f[0], f[1], f[2], f[3], true, 0 };
+    else if (cover.on) { cover.on = false; cover.offAt = CACurrentMediaTime(); }   // (its place kept a moment: the capture lags)
 }
 
 std::unique_ptr<VideoCapture> makeVideo (VideoKind kind, const std::string& device, int fps, bool showCursor)

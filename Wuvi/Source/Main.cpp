@@ -333,9 +333,10 @@ struct WuviApp
             if (has ("--portrait")) std::swap (first.width, first.height);
             if (has ("--mix")) demo.settings.mixdown = true;
             // --look <preset>: the first shot's camera look on (its thumbnails in the Look panel)
-            if (const auto l = value ("--look"); ! l.empty()) { first.lookOn = true; first.look = l; }
-            if (has ("--match")) first.matchOn = true;   // (Match: needs two cameras)
-            if (const auto b = value ("--beat"); ! b.empty()) first.beat = b;   // (disco / jazz)
+            auto& cl = demo.settings.cameraLook;   // (global: every shot)
+            if (const auto l = value ("--look"); ! l.empty()) { cl.lookOn = true; cl.look = l; }
+            if (has ("--match")) cl.matchOn = true;   // (Match: needs two cameras)
+            if (const auto b = value ("--beat"); ! b.empty()) cl.beat = b;   // (disco / jazz)
             if (has ("--text") || has ("--edit-text"))
             {
                 // a title on the first shot, at its natural size, in the lower middle (Auto Arrange's place)

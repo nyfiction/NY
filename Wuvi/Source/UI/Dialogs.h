@@ -1,6 +1,7 @@
 #pragma once
 // The window's dialogs, drawn over it (the rest dimmed): a source's details (its Edit button) and a shot's name and
-// size (+ New shot, or a shot's menu). Escape cancels, Return confirms.
+// size (+ New shot, or a shot's menu). Escape cancels, Return confirms. The card is dragged by its background, to
+// see what it covers (the owner, 2026-12-15); each opening starts in the middle.
 #include "App.h"
 
 namespace wuvi
@@ -12,7 +13,9 @@ public:
     void paint (ui::Painter&) override;
     void resized() override;
     bool keyPressed (const ui::Key&) override;
-    void mouseDown (const ui::Mouse&) override {}   // (clicks outside the card do nothing)
+    void mouseDown (const ui::Mouse&) override;   // (clicks outside the card do nothing)
+    void mouseDrag (const ui::Mouse&) override;
+    void mouseUp (const ui::Mouse&) override { grabbing = false; }
 protected:
     virtual float cardHeight() const = 0;
     virtual void layoutCard (ui::Box card) = 0;
@@ -22,6 +25,10 @@ protected:
     static constexpr float cardW = 440;
     ui::TextButton cancelButton { "Cancel" }, okButton { "Done" };
     void setUpButtons();
+    void centreCard() { moved = {}; }   // (each open)
+private:
+    ui::Point moved, movedAtGrab;   // the card's offset from the middle
+    bool grabbing = false;
 };
 
 class SourceDialog : public Overlay

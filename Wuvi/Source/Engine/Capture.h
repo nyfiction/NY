@@ -96,6 +96,8 @@ std::vector<Choice> windows();
 std::unique_ptr<VideoCapture> makeVideo (VideoKind, const std::string& device, int fps, bool showCursor);
 // Wuvi's own window as a source (device "self"): the part of it (content points, from the top-left) shown as a still
 void setOwnHole (double x, double y, double w, double h, double contentW, double contentH);
+// ...and Wuvi's layer dialog over it (w, h 0: closed), left out: that part taken from the frame before it showed
+void setOwnCover (double x, double y, double w, double h, double contentW, double contentH);
 // The system's sound (bundleId empty) or one app's, into a stereo ring at `sampleRate`
 class AudioCapture
 {

@@ -5,7 +5,6 @@ namespace wuvi
 {
 ShotView::ShotView (App& a) : app (a), dialog (a)
 {
-    addChildComponent (dialog);
     dialog.setVisible (false);
     dialog.onClose = [this] { repaint(); };
 }
@@ -65,21 +64,13 @@ void ShotView::openLayer (const std::string& id)
 {
     selected = id;
     dialog.show (id);
-    resized();   // (placed away from the layer)
+    if (onPlaceDialog) onPlaceDialog();
     repaint();
 }
 
 void ShotView::resized()
 {
-    // the dialog sits on the side away from its layer, so the layer stays in view
-    const auto b = pictureBox();
-    bool layerOnRight = false;
-    if (auto* v = find (dialog.sourceId().empty() ? selected : dialog.sourceId()))
-        layerOnRight = toView (v->layer).getCentreX() > b.getCentreX();
-    const float right = std::min (getWidth() - LayerDialog::width - 12, std::max (b.getRight() - LayerDialog::width - 12, 12.f));
-    const float left = std::max (12.f, std::min (b.x + 12, getWidth() - LayerDialog::width - 12));
-    dialog.setBounds (layerOnRight ? left : right, std::max (12.f, b.y + 12), LayerDialog::width,
-                      std::min (LayerDialog::height, getHeight() - 24));
+    if (dialog.isVisible() && onPlaceDialog) onPlaceDialog();
 }
 
 void ShotView::paint (ui::Painter& g)
@@ -226,7 +217,7 @@ void ShotView::mouseDown (const ui::Mouse& m)
         return;
     }
     selected = shot->video[(size_t) i].id;
-    if (dialog.isVisible() && dialog.sourceId() != selected) { dialog.show (selected); resized(); }
+    if (dialog.isVisible() && dialog.sourceId() != selected) dialog.show (selected);
     drag = Drag::move;
     startLayer = shot->video[(size_t) i].layer;
     startPoint = toShot (m.position);

@@ -23,13 +23,13 @@ LookPanel::LookPanel (App& a) : app (a)
 {
     onOff.setClickingTogglesState (false);
     onOff.setFont (uiFont (11.5f, true));
-    onOff.setTooltip ("Camera colour for this shot: the cameras matched to each other, lightly corrected, then the look. "
+    onOff.setTooltip ("Camera colour, for every shot: the cameras matched to each other, lightly corrected, then the look. "
                       "The displays, apps, windows and texts keep their colours.");
     onOff.onClick = [this]
     {
         auto* shot = app.currentShot();
         if (shot == nullptr || ! hasCamera()) return;
-        shot->lookOn = ! shot->lookOn;
+        cl().lookOn = ! cl().lookOn;
         app.changed (false);
         refresh();
     };
@@ -42,8 +42,8 @@ LookPanel::LookPanel (App& a) : app (a)
     match.onClick = [this]
     {
         auto* shot = app.currentShot();
-        if (shot == nullptr || cameraCount() < 2 || shot->lookOn) return;   // (Look on: Match on, always)
-        shot->matchOn = ! shot->matchOn;
+        if (shot == nullptr || cameraCount() < 2 || cl().lookOn) return;   // (Look on: Match on, always)
+        cl().matchOn = ! cl().matchOn;
         app.changed (false);
         refresh();
     };
@@ -57,28 +57,28 @@ LookPanel::LookPanel (App& a) : app (a)
         {
             auto* shot = app.currentShot();
             if (shot == nullptr || ! hasCamera()) return;
-            shot->beat = shot->beat == mode ? "off" : mode;
+            cl().beat = cl().beat == mode ? "off" : mode;
             app.changed (false);
             refresh();
         };
         addAndMakeVisible (*button);
     }
-    disco.setTooltip ("The cameras' brightness, contrast, hue and saturation jump to the shot's sound, at "
-                      "every attack (at least 200 ms apart).");
+    disco.setTooltip ("The cameras' brightness, contrast, hue and saturation jump to each shot's sound, at "
+                      "every attack (at least 120 ms apart). For every shot.");
     jazz.setTooltip ("As Disco, at half the tempo (every second attack), gliding more smoothly.");
     // the knobs: the shot's own adjustments after the look (with Look on)
-    struct K { ui::Knob* knob; double Shot::* field; const char* tip; };
-    for (const auto& k : { K { &brightness, &Shot::lookBrightness, "Brightness (black and white stay). Double-click: none." },
-                           K { &contrast, &Shot::lookContrast, "Contrast (black and white stay). Double-click: none." },
-                           K { &hue, &Shot::lookHue, "Hue: the colours turned around (up to half a turn either way). Double-click: none." },
-                           K { &saturation, &Shot::lookSaturation, "Saturation: from grey to twice as colourful. Double-click: none." } })
+    struct K { ui::Knob* knob; double CameraLook::* field; const char* tip; };
+    for (const auto& k : { K { &brightness, &CameraLook::lookBrightness, "Brightness (black and white stay). Double-click: none." },
+                           K { &contrast, &CameraLook::lookContrast, "Contrast (black and white stay). Double-click: none." },
+                           K { &hue, &CameraLook::lookHue, "Hue: the colours turned around (up to half a turn either way). Double-click: none." },
+                           K { &saturation, &CameraLook::lookSaturation, "Saturation: from grey to twice as colourful. Double-click: none." } })
     {
         k.knob->setTooltip (k.tip);
         k.knob->onValueChange = [this, knob = k.knob, field = k.field]
         {
             auto* shot = app.currentShot();
             if (shot == nullptr) return;
-            shot->*field = knob->getValue();
+            cl().*field = knob->getValue();
             app.changed (false);
             makeThumbs();
         };
@@ -108,24 +108,24 @@ bool LookPanel::hasCamera() const { return cameraCount() > 0; }
 void LookPanel::refresh()
 {
     auto* shot = app.currentShot();
-    const bool on = shot != nullptr && shot->lookOn && hasCamera();
+    const bool on = shot != nullptr && cl().lookOn && hasCamera();
     onOff.setButtonText (on ? "ON" : "OFF");
     onOff.setToggleState (on);
     onOff.setEnabled (hasCamera());
     // Match: on by itself, or always while Look is on (the owner, 2026-12-14: then it can't be turned off)
-    const bool lookOn = shot != nullptr && shot->lookOn;
-    const bool matching = shot != nullptr && (shot->matchOn || lookOn) && cameraCount() >= 2;
+    const bool lookOn = shot != nullptr && cl().lookOn;
+    const bool matching = shot != nullptr && (cl().matchOn || lookOn) && cameraCount() >= 2;
     match.setButtonText (matching ? "ON" : "OFF");
     match.setToggleState (matching);
     match.setEnabled (cameraCount() >= 2 && ! lookOn);
-    brightness.setValue (shot != nullptr ? shot->lookBrightness : 0);
-    contrast.setValue (shot != nullptr ? shot->lookContrast : 0);
-    hue.setValue (shot != nullptr ? shot->lookHue : 0);
-    saturation.setValue (shot != nullptr ? shot->lookSaturation : 0);
+    brightness.setValue (shot != nullptr ? cl().lookBrightness : 0);
+    contrast.setValue (shot != nullptr ? cl().lookContrast : 0);
+    hue.setValue (shot != nullptr ? cl().lookHue : 0);
+    saturation.setValue (shot != nullptr ? cl().lookSaturation : 0);
     for (auto* k : { &brightness, &contrast, &hue, &saturation }) k->setEnabled (on);
     for (auto [button, mode] : { std::pair { &disco, "disco" }, std::pair { &jazz, "jazz" } })
     {
-        const bool lit = shot != nullptr && hasCamera() && shot->beat == mode;
+        const bool lit = shot != nullptr && hasCamera() && cl().beat == mode;
         button->setButtonText (lit ? "ON" : "OFF");
         button->setToggleState (lit);
         button->setEnabled (hasCamera());
@@ -150,7 +150,7 @@ void LookPanel::makeThumbs()
     if (shot == nullptr || source.width <= 0 || shot->id != sourceShot) return;
     // each look on the camera's picture: Natural's light correction, then the preset, then the knobs (as the engine
     // draws it)
-    const look::Adjust adj { shot->lookBrightness, shot->lookContrast, shot->lookHue, shot->lookSaturation };
+    const look::Adjust adj { cl().lookBrightness, cl().lookContrast, cl().lookHue, cl().lookSaturation };
     const auto& list = look::presets();
     std::vector<look::Rgb> corrected;   // (the light correction once, then each preset)
     corrected.reserve (source.pixels.size());
@@ -214,8 +214,8 @@ void LookPanel::paint (ui::Painter& g)
     g.setColour (colours::line);
     g.fillRect (contentRight() + 6, 12, 1, getHeight() - 26);
     // every look, live; the chosen one framed (bright while Look is on)
-    const bool on = shot != nullptr && shot->lookOn && hasCamera();
-    const auto current = shot != nullptr ? shot->look : std::string ("natural");
+    const bool on = shot != nullptr && cl().lookOn && hasCamera();
+    const auto current = shot != nullptr ? cl().look : std::string ("natural");
     const auto& list = look::presets();
     for (int i = 0; i < (int) list.size() && i < (int) thumbs.size(); ++i)
     {
@@ -254,8 +254,8 @@ void LookPanel::mouseUp (const ui::Mouse& m)
     for (int i = 0; i < (int) list.size(); ++i)
         if (cell (i).expanded (3, 3).withHeight (cell (i).h + labelH + 6).contains (m.position))
         {
-            shot->look = list[(size_t) i].id;
-            shot->lookOn = true;   // (choosing a look turns it on)
+            cl().look = list[(size_t) i].id;
+            cl().lookOn = true;   // (choosing a look turns it on)
             app.changed (false);
             refresh();
             return;

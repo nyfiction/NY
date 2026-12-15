@@ -19,6 +19,7 @@ std::string whole (double v) { return std::to_string ((long long) std::lround (v
 LayerDialog::LayerDialog (App& a) : app (a)
 {
     setVisible (false);
+    setTooltip ("Drag it by its background to move it");
     close.onClick = [this] { hide(); if (onClose) onClose(); };
     close.setTooltip ("Close");
     addAndMakeVisible (close);
@@ -116,16 +117,49 @@ VideoSource* LayerDialog::source()
 
 void LayerDialog::show (const std::string& sourceId)
 {
+    if (! isVisible()) dragged = false;   // (a new opening starts at its usual place)
     id = sourceId;
     setVisible (true);
     toFront();
     refresh();
+    if (onMoved) onMoved();
 }
 
 void LayerDialog::hide()
 {
     id.clear();
+    grabbing = false;
+    const bool was = isVisible();
     setVisible (false);
+    if (was && onMoved) onMoved();
+}
+
+// dragged by its background (the fields and buttons keep their own clicks)
+void LayerDialog::mouseDown (const ui::Mouse& m)
+{
+    grabbing = true;
+    grab = m.position;   // (the point held, inside the dialog)
+}
+
+void LayerDialog::mouseDrag (const ui::Mouse& m)
+{
+    if (! grabbing) return;
+    // the pointer in the parent's coordinates, less the point held
+    float nx = m.x() + getX() - grab.x, ny = m.y() + getY() - grab.y;
+    if (limits.w > 0)
+    {
+        nx = std::clamp (nx, limits.x, std::max (limits.x, limits.getRight() - getWidth()));
+        ny = std::clamp (ny, limits.y, std::max (limits.y, limits.getBottom() - getHeight()));
+    }
+    if (std::abs (nx - getX()) < 0.5f && std::abs (ny - getY()) < 0.5f) return;
+    dragged = true;
+    setTopLeftPosition (std::round (nx), std::round (ny));
+    if (onMoved) onMoved();
+}
+
+void LayerDialog::mouseUp (const ui::Mouse&)
+{
+    grabbing = false;
 }
 
 void LayerDialog::refresh()

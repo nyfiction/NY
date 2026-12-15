@@ -98,15 +98,6 @@ struct Shot
     std::vector<VideoSource> video;   // bottom first
     std::vector<AudioSource> audio;   // track order
     int arrangement = -1;             // the Auto Arrange layout last applied (not saved; -1: none)
-    // Camera colour (the owner, 2026-12-13; Core/Look): automatic fixes, cameras matched, a look preset; cameras only
-    bool lookOn = false;
-    bool matchOn = false;
-    // the Look panel's knobs (the owner, 2026-12-14), each -1..1, 0 = none; with Look on, after the preset
-    double lookBrightness = 0, lookContrast = 0, lookHue = 0, lookSaturation = 0;
-    // Disco / Jazz (the owner, 2026-12-14; with Look on): the cameras' brightness, contrast, hue and saturation jump
-    // to the shot's sound - at each attack (Disco) or every second one (Jazz), attacks at least 200 ms apart
-    std::string beat = "off";   // "off", "disco", "jazz"   // Match (the owner, 2026-12-14): its cameras brought to the best-looking one (2+ cameras)
-    std::string look = "natural";
 
     VideoSource* findVideo (const std::string& id);
     AudioSource* findAudio (const std::string& id);
@@ -114,6 +105,20 @@ struct Shot
 };
 
 // The app's general settings, for every shot
+// The Look panel (the owner, 2026-12-15: global, every shot the same; was per shot until then). Camera colour
+// (2026-12-13; Core/Look): automatic fixes, cameras matched, a look preset; cameras only
+struct CameraLook
+{
+    bool lookOn = false;
+    bool matchOn = false;   // Match (2026-12-14): a shot's cameras brought to its best-looking one (2+ cameras)
+    // the knobs (2026-12-14), each -1..1, 0 = none; with Look on, after the preset
+    double lookBrightness = 0, lookContrast = 0, lookHue = 0, lookSaturation = 0;
+    // Disco / Jazz (2026-12-14): the cameras' brightness, contrast, hue and saturation jump to each shot's sound - at
+    // each attack (Disco) or every second one (Jazz), attacks at least 120 ms apart
+    std::string beat = "off";   // "off", "disco", "jazz"
+    std::string look = "natural";
+};
+
 struct GeneralSettings
 {
     Container container = Container::mov;
@@ -135,6 +140,7 @@ struct GeneralSettings
     // The bottom bar's panels (the owner, 2026-12-15: the gaps between them are dragged): the Sources and Look
     // panels' widths (points); the mixer takes the rest
     double sourcesWidth = 330, lookWidth = 400;
+    CameraLook cameraLook;
 };
 
 struct Project

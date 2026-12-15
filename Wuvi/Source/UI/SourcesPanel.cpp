@@ -29,6 +29,7 @@ SourcesPanel::SourcesPanel (App& a) : app (a)
     plusAudio.onClick = [this] { addAudio(); };
     plusVideo.setTooltip ("Add a display, an app, a window or a camera to this shot");
     plusAudio.setTooltip ("Add an audio input, the Mac's sound or one app's sound: each is its own track in the file");
+    setTooltip ("Drag a picture's row up or down: the top one is in front in the shot");
     plusText.onClick = [this] { addText(); };
     plusText.setTooltip ("Add a text (a title): double-click it in the picture to write it");
     for (auto* b : { &plusVideo, &plusAudio, &plusText })
@@ -65,7 +66,8 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
         out.push_back (r);
         y += rowH;
     };
-    for (const auto& v : shot->video) add (v.id, true, v.name, v.kind == VideoKind::text, ! v.layer.visible);
+    // (the list's top is the front: the shot's last video source)
+    for (auto v = shot->video.rbegin(); v != shot->video.rend(); ++v) add (v->id, true, v->name, v->kind == VideoKind::text, ! v->layer.visible);
     for (const auto& a : shot->audio) add (a.id, false, a.name, false, a.mute);
     return out;
 }
@@ -85,6 +87,11 @@ void SourcesPanel::paint (ui::Painter& g)
     }
     for (const auto& r : list)
     {
+        if (dragging && r.id == dragId)
+        {
+            g.setColour (colours::accent.withAlpha (0.14f));
+            g.fillRoundedRect (r.box.reduced (0, 1), 4);
+        }
         g.setColour (colours::line);
         g.fillRect (r.box.x, r.box.y, r.box.w, 1);
         // Mute (as the mixer's M: amber when on)
@@ -126,6 +133,13 @@ void SourcesPanel::paint (ui::Painter& g)
         g.drawLine (c.x - 4, c.y - 4, c.x + 4, c.y + 4, 1.6f);
         g.drawLine (c.x + 4, c.y - 4, c.x - 4, c.y + 4, 1.6f);
     }
+    if (dragging)
+    {
+        // where it would go
+        const float y = top - scroll + dropAt * rowH;
+        g.setColour (colours::accentLight);
+        g.fillRoundedRect ({ 12, y - 1.5f, getWidth() - 24, 3 }, 1.5f);
+    }
     g.restore();
 }
 
@@ -154,8 +168,50 @@ void SourcesPanel::mouseDown (const ui::Mouse& m)
         if (r.text && (r.edit.contains (m.position) || m.clicks == 2)) app.editText (r.id);
         else if (r.edit.contains (m.position) || m.clicks == 2 || (problem && ! r.remove.contains (m.position))) app.editSource (r.id);
         else if (r.remove.contains (m.position)) remove (r.id);
+        else if (r.video && m.clicks == 1) { dragId = r.id; dropAt = 0; }   // (may be dragged)
         return;
     }
+}
+
+int SourcesPanel::dropPlace (float y) const
+{
+    auto* shot = const_cast<App&> (app).currentShot();
+    const int n = shot != nullptr ? (int) shot->video.size() : 0;
+    return std::clamp ((int) std::lround ((y - (top - scroll)) / rowH), 0, n);
+}
+
+void SourcesPanel::mouseDrag (const ui::Mouse& m)
+{
+    if (dragId.empty()) return;
+    if (! dragging && std::abs (m.distanceFromDragStartY()) < 4) return;
+    dragging = true;
+    dropAt = dropPlace (m.y());
+    repaint();
+}
+
+void SourcesPanel::mouseUp (const ui::Mouse& m)
+{
+    if (dragging) moveVideo (dragId, dropPlace (m.y()));
+    dragging = false;
+    dragId.clear();
+    repaint();
+}
+
+// `place`: among the picture rows as listed (0 = above the top one, the front; n = below the last, the back)
+void SourcesPanel::moveVideo (const std::string& id, int place)
+{
+    auto* shot = app.currentShot();
+    if (shot == nullptr) return;
+    std::vector<VideoSource> listed (shot->video.rbegin(), shot->video.rend());
+    const auto it = std::find_if (listed.begin(), listed.end(), [&] (const VideoSource& v) { return v.id == id; });
+    if (it == listed.end()) return;
+    const int from = (int) (it - listed.begin());
+    if (place == from || place == from + 1) return;   // (where it is)
+    VideoSource moving = *it;
+    listed.erase (it);
+    listed.insert (listed.begin() + (place > from ? place - 1 : place), std::move (moving));
+    shot->video.assign (listed.rbegin(), listed.rend());
+    app.changed (true);
 }
 
 void SourcesPanel::toggleMute (const std::string& id)

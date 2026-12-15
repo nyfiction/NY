@@ -1,6 +1,7 @@
 #include "Dialogs.h"
 #include "Core/Arrange.h"
 #include "Core/Geometry.h"
+#include <algorithm>
 #include <cmath>
 
 namespace wuvi
@@ -45,7 +46,23 @@ std::string sizeText (int w, int h) { return std::to_string (w) + " \xC3\x97 " +
 ui::Box Overlay::card() const
 {
     const float h = cardHeight();
-    return { std::round ((getWidth() - cardW) / 2), std::round ((getHeight() - h) / 2.4f), cardW, h };
+    const float x = std::round ((getWidth() - cardW) / 2 + moved.x), y = std::round ((getHeight() - h) / 2.4f + moved.y);
+    // (kept inside the window)
+    return { std::clamp (x, 4.f, std::max (4.f, getWidth() - cardW - 4)), std::clamp (y, 4.f, std::max (4.f, getHeight() - h - 4)), cardW, h };
+}
+
+void Overlay::mouseDown (const ui::Mouse& m)
+{
+    grabbing = card().contains (m.position);
+    movedAtGrab = moved;
+}
+
+void Overlay::mouseDrag (const ui::Mouse& m)
+{
+    if (! grabbing) return;
+    moved = { movedAtGrab.x + m.distanceFromDragStartX(), movedAtGrab.y + m.distanceFromDragStartY() };
+    resized();
+    repaint();
 }
 
 void Overlay::paint (ui::Painter& g)
@@ -171,6 +188,7 @@ void SourceDialog::open (const std::string& sourceId)
 {
     auto* shot = app.currentShot();
     if (shot == nullptr) return;
+    centreCard();
     id = sourceId;
     auto& engine = app.engine();
     capture.clear();
@@ -651,6 +669,7 @@ void ShotDialog::presetChosen()
 
 void ShotDialog::open (const std::string& shotId)
 {
+    centreCard();
     id = shotId;
     const Shot* s = id.empty() ? nullptr : app.project().findShot (id);
     if (s == nullptr) id.clear();

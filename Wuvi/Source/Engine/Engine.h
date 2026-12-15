@@ -127,6 +127,8 @@ public:
     // Wuvi's own window as a Window source ("self"; the owner, 2026-12-15): the part of the window (content points,
     // from its top-left; the window's content size) that its picture shows as a still, else it would show itself
     virtual void setOwnWindowHole (float x, float y, float w, float h, float contentW, float contentH) = 0;
+    // ...and where Wuvi's layer dialog is over the window (w, h 0: closed): that window's recording leaves it out
+    virtual void setOwnWindowCover (float x, float y, float w, float h, float contentW, float contentH) = 0;
 
     // ---- text elements ----
     // A text's natural size (shot pixels at its own font sizes): its layer's shape

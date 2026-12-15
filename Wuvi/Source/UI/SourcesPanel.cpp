@@ -50,21 +50,23 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
     auto* shot = const_cast<App&> (app).currentShot();
     if (shot == nullptr) return out;
     float y = top - scroll;
-    auto add = [&] (const std::string& id, bool video, const std::string& name, bool text = false)
+    auto add = [&] (const std::string& id, bool video, const std::string& name, bool text, bool muted)
     {
         Row r;
         r.id = id;
         r.video = video;
         r.text = text;
+        r.muted = muted;
         r.name = name;
         r.box = { 12, y, getWidth() - 24, rowH };
+        r.mute = { r.box.x + 2, y + 5, 22, 22 };
         r.remove = { r.box.getRight() - 22, y + 5, 22, 22 };
         r.edit = { r.remove.x - 6 - 44, y + 5, 44, 22 };
         out.push_back (r);
         y += rowH;
     };
-    for (const auto& v : shot->video) add (v.id, true, v.name, v.kind == VideoKind::text);
-    for (const auto& a : shot->audio) add (a.id, false, a.name);
+    for (const auto& v : shot->video) add (v.id, true, v.name, v.kind == VideoKind::text, ! v.layer.visible);
+    for (const auto& a : shot->audio) add (a.id, false, a.name, false, a.mute);
     return out;
 }
 
@@ -85,10 +87,15 @@ void SourcesPanel::paint (ui::Painter& g)
     {
         g.setColour (colours::line);
         g.fillRect (r.box.x, r.box.y, r.box.w, 1);
+        // Mute (as the mixer's M: amber when on)
+        ui::drawRaised (g, r.mute, 4, r.muted ? colours::amber : colours::button, colours::border);
+        g.setColour (r.muted ? colours::chrome : colours::muted);
+        g.setFont (uiFont (10, true));
+        g.drawText ("M", r.mute, ui::Align::centred);
         {
             // the kind: an outlined tag in its colour
             const auto kc = r.text ? colours::textSource : r.video ? colours::accentLight : colours::amber;
-            const ui::Box tag { r.box.x + 2, r.box.y + rowH / 2 - 9, 44, 18 };
+            const ui::Box tag { r.mute.getRight() + 6, r.box.y + rowH / 2 - 9, 44, 18 };
             g.setColour (kc.withAlpha (0.12f));
             g.fillRoundedRect (tag, 4);
             g.setColour (kc.withAlpha (0.55f));
@@ -98,14 +105,14 @@ void SourcesPanel::paint (ui::Painter& g)
             g.drawText (r.text ? "TEXT" : r.video ? "VIDEO" : "AUDIO", tag, ui::Align::centred);
         }
         const bool problem = ! app.engine().problem (r.id).empty();
-        float nx = r.box.x + 52;
+        float nx = r.mute.getRight() + 6 + 50;
         if (problem)
         {
             g.setColour (colours::danger);
             g.fillEllipse ({ nx, r.box.y + rowH / 2 - 3.5f, 7, 7 });
             nx += 13;
         }
-        g.setColour (colours::text);
+        g.setColour (r.muted ? colours::faint : colours::text);
         g.setFont (uiFont (13, true));
         g.drawText (r.name, { nx, r.box.y, r.edit.x - nx - 8, rowH });
         // Edit, remove
@@ -142,12 +149,24 @@ void SourcesPanel::mouseDown (const ui::Mouse& m)
     {
         if (r.box.y < top - 1 || ! r.box.contains (m.position)) continue;
         // (a source that can't run: one click opens its dialog, which says why and can open System Settings)
+        if (r.mute.contains (m.position)) { toggleMute (r.id); return; }
         const bool problem = ! app.engine().problem (r.id).empty();
         if (r.text && (r.edit.contains (m.position) || m.clicks == 2)) app.editText (r.id);
         else if (r.edit.contains (m.position) || m.clicks == 2 || (problem && ! r.remove.contains (m.position))) app.editSource (r.id);
         else if (r.remove.contains (m.position)) remove (r.id);
         return;
     }
+}
+
+void SourcesPanel::toggleMute (const std::string& id)
+{
+    auto* shot = app.currentShot();
+    if (shot == nullptr) return;
+    if (auto* v = shot->findVideo (id)) v->layer.visible = ! v->layer.visible;   // (the layer dialog's Hide)
+    else if (auto* a = shot->findAudio (id)) a->mute = ! a->mute;                // (the mixer's M)
+    else return;
+    app.changed (true);
+    repaint();
 }
 
 void SourcesPanel::remove (const std::string& id)

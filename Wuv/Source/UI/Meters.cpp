@@ -141,11 +141,11 @@ void Meters::paint (ui::Painter& g)
     auto levelColours = [&] (float alpha)
     {
         auto a = [alpha] (ui::Color c) { return ui::withMultipliedAlpha (c, alpha); };
-        // 1.1.0 (the owner's new look): amber LEDs, deeper at the bottom, red from -2
-        auto grad = eacp::UI::Gradient::linear ({ 0.0f, sampleInner.getBottom() }, a (ui::argb (0xffc26a1c)),
+        // 1.1.0 (the owner's new look): LEDs, dim cream at the bottom to bright cream (1.1.1; amber in 1.1.0), red from -2
+        auto grad = eacp::UI::Gradient::linear ({ 0.0f, sampleInner.getBottom() }, a (colours::ledLow),
                                                 { 0.0f, sampleInner.getY() }, a (colours::ledRed));
-        grad.addStop (dbToFrac (-24.0f), a (colours::ledAmber));
-        grad.addStop (dbToFrac (-4.0f), a (ui::argb (0xffffc36a)));
+        grad.addStop (dbToFrac (-24.0f), a (colours::ledMid));
+        grad.addStop (dbToFrac (-4.0f), a (colours::ledHigh));
         grad.addStop (dbToFrac (-2.0f), a (colours::ledRed));
         return grad;
     };

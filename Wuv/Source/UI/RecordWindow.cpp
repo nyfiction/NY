@@ -34,7 +34,7 @@ RecordWindow::RecordWindow (Settings& s) : settings (s)
     }
     hint.setColour (colours::muted);
     hint.setFont (uiFont (12.0f));
-    hint.setText ("For voice: peaks around -12 dB (yellow) leave room; red means too loud. Speak at a steady distance.");
+    hint.setText ("For voice: peaks around -12 dB leave room; the red end means too loud. Speak at a steady distance.");
     formatLine.setColour (colours::muted);
     folderLine.setColour (colours::muted);
     for (auto* c : std::initializer_list<ui::Component*> { &device, &channels, &mono, &stereo, &detect, &changeFolder, &record, &close })
@@ -498,7 +498,7 @@ void RecordWindow::paint (ui::Painter& g)
 
     if (const auto w = levelWarning(); w != LevelWatch::Warning::none) paintLevelWarning (g, w);
 
-    // meters: a bar per channel, -60..0 dB, green / yellow over -12 / red over -3, with a peak-hold line
+    // meters: a bar per channel, -60..0 dB (cream LEDs, red over -3), with a peak-hold line
     const int n = std::max (1, recorder.numChannels());
     auto m = meterArea;
     const float barH = std::floor ((m.getHeight() - 22 - (float) (n - 1) * 6) / (float) n);
@@ -509,13 +509,13 @@ void RecordWindow::paint (ui::Painter& g)
         g.setColour (colours::field);
         g.fillRoundedRect (bar, 3.0f);
         const float x = xOf (meter[(size_t) c]);
-        // 1.1.0 (the owner: not green): amber LED segments as the main window's meters, deeper on the left, red from -3
+        // 1.1.0 (the owner: not green): LED segments as the main window's meters, dim cream on the left to bright cream (1.1.1), red from -3
         auto leds = [&] (float alpha)
         {
-            auto grad = eacp::UI::Gradient::linear ({ bar.getX(), 0.0f }, ui::argb (0xffc26a1c).withAlpha (alpha),
+            auto grad = eacp::UI::Gradient::linear ({ bar.getX(), 0.0f }, colours::ledLow.withAlpha (alpha),
                                                     { bar.getRight(), 0.0f }, colours::ledRed.withAlpha (alpha));
-            grad.addStop ((xOf (fromDbLin (-36.0f)) - bar.getX()) / bar.getWidth(), colours::ledAmber.withAlpha (alpha));
-            grad.addStop ((xOf (fromDbLin (-6.0f)) - bar.getX()) / bar.getWidth(), ui::argb (0xffffc36a).withAlpha (alpha));
+            grad.addStop ((xOf (fromDbLin (-36.0f)) - bar.getX()) / bar.getWidth(), colours::ledMid.withAlpha (alpha));
+            grad.addStop ((xOf (fromDbLin (-6.0f)) - bar.getX()) / bar.getWidth(), colours::ledHigh.withAlpha (alpha));
             grad.addStop ((xOf (fromDbLin (-3.0f)) - bar.getX()) / bar.getWidth(), colours::ledRed.withAlpha (alpha));
             return grad;
         };

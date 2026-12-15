@@ -2293,14 +2293,14 @@ static void testLevelWatch()
     {   // measured during a take (the input opened just before Record): the noisy room shows from then, for 5 s
         LevelWatch w; double t = 0;
         w.measureRoom(); w.startTake();
-        CHECK (feed (w, 0.05, -35.0f, -35.0f, t) == W::none);
+        CHECK (feed (w, 0.05, -29.0f, -29.0f, t) == W::none);
         CHECK (! w.roomMeasured());
-        CHECK (feed (w, 0.4, -35.0f, -35.0f, t) == W::none);   // 1.0.2: a noisy first reading is checked for 1.5 s more
+        CHECK (feed (w, 0.4, -29.0f, -29.0f, t) == W::none);   // 1.0.2: a noisy first reading is checked for 1.5 s more
         CHECK (! w.roomMeasured());
-        CHECK (feed (w, 1.6, -35.0f, -35.0f, t) == W::noisyRoom);
-        CHECK (std::abs (w.roomDb() + 35.0f) < 0.5f);
-        CHECK (feed (w, 4.0, -12.0f, -35.0f, t) == W::noisyRoom);
-        CHECK (feed (w, 1.0, -12.0f, -35.0f, t) == W::none);
+        CHECK (feed (w, 1.6, -29.0f, -29.0f, t) == W::noisyRoom);
+        CHECK (std::abs (w.roomDb() + 29.0f) < 0.5f);
+        CHECK (feed (w, 4.0, -12.0f, -29.0f, t) == W::noisyRoom);
+        CHECK (feed (w, 1.0, -12.0f, -29.0f, t) == W::none);
     }
     {   // 1.0.2: a device still settling (hum at -30 dB for 0.6 s, then a quiet room): not a noisy room
         LevelWatch w; double t = 0;
@@ -2388,20 +2388,23 @@ static void testLevelWatch()
         CHECK (w.warning() == W::tooQuiet);
         CHECK (feed (w, 4.5, -65.0f, -65.0f, t) == W::none);
     }
-    {   // noisy room: the room measured over -37 dB: shown for the first 5 s of each take; it wins over too quiet
+    {   // noisy room: the room measured over -31 dB (1.1.3; -37 before): shown for the first 5 s of each take; it wins over too quiet
         LevelWatch w; double t = 0;
-        listen (w, -12.0f, -35.0f, t);
-        CHECK (feed (w, 2.0, -12.0f, -35.0f, t) == W::noisyRoom);
-        CHECK (feed (w, 3.5, -12.0f, -35.0f, t) == W::none);
+        listen (w, -12.0f, -29.0f, t);
+        CHECK (feed (w, 2.0, -12.0f, -29.0f, t) == W::noisyRoom);
+        CHECK (feed (w, 3.5, -12.0f, -29.0f, t) == W::none);
         w.startTake(); t = 0;
-        CHECK (feed (w, 1.0, -12.0f, -35.0f, t) == W::noisyRoom);
+        CHECK (feed (w, 1.0, -12.0f, -29.0f, t) == W::noisyRoom);
         LevelWatch q; double tq = 0;
-        listen (q, -22.0f, -34.0f, tq);
-        CHECK (feed (q, 4.5, -22.0f, -34.0f, tq) == W::noisyRoom);   // too close to the room too: the room is the cause
-        CHECK (feed (q, 6.0, -22.0f, -34.0f, tq) == W::none);
+        listen (q, -22.0f, -28.0f, tq);
+        CHECK (feed (q, 4.5, -22.0f, -28.0f, tq) == W::noisyRoom);   // too close to the room too: the room is the cause
+        CHECK (feed (q, 6.0, -22.0f, -28.0f, tq) == W::none);
         LevelWatch ok; double tok = 0;
         listen (ok, -12.0f, -46.0f, tok);
         CHECK (feed (ok, 12.0, -12.0f, -46.0f, tok) == W::none);    // -46: not noisy, 34 dB under the voice
+        LevelWatch mid; double tm = 0;
+        listen (mid, -12.0f, -34.0f, tm);
+        CHECK (feed (mid, 12.0, -12.0f, -34.0f, tm) == W::none);    // 1.1.3: a -34 dB room (noisy until 1.1.2) is fine
     }
     {   // clipping: at once, held 3 s after the last clip, then gone; it wins over the others
         LevelWatch w; double t = 0;

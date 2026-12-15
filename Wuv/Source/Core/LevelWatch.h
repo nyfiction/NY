@@ -30,7 +30,7 @@ class LevelWatch
 public:
     enum class Warning { none, tooLoud, noisyRoom, tooQuiet };
     static constexpr float clipDb = -0.01f;
-    static constexpr float roomTooLoudDb = -37.0f;
+    static constexpr float roomTooLoudDb = -31.0f;   // 1.1.3 (the owner): 6 dB more room noise before "Noisy room" (was -37)
     static constexpr float quietMarginDb = 20.0f, quietClearMarginDb = 24.0f;
     static constexpr float quietBelowDb = -36.0f, quietClearDb = -30.0f;   // gated pauses only
     static constexpr float soundOverRoomDb = 12.0f, soundFloorDb = -70.0f, digitalSilenceDb = -100.0f;

@@ -99,6 +99,7 @@ void reset (VideoSource& s, int shotW, int shotH)
 {
     s.layer.rotation = 0;
     s.layer.crop = {};
+    s.layer.zoom = 1;
     fit (s, shotW, shotH);
 }
 
@@ -239,6 +240,16 @@ FrameCrop cropInFrame (const VideoSource& s, int frameW, int frameH)
     r.y = c.top * sy;
     r.w = std::max (1.0, frameW - (c.left + c.right) * sx);
     r.h = std::max (1.0, frameH - (c.top + c.bottom) * sy);
+    // the zoom: the crop's middle 1/zoom (same shape, so the layer's aspect stays)
+    const double z = std::clamp (s.layer.zoom, 1.0, 2.0);
+    if (z > 1)
+    {
+        const double w = r.w / z, h = r.h / z;
+        r.x += (r.w - w) / 2;
+        r.y += (r.h - h) / 2;
+        r.w = w;
+        r.h = h;
+    }
     return r;
 }
 } // namespace wuvi::geometry

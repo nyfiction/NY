@@ -1,4 +1,5 @@
 #include "Widgets.h"
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 
@@ -14,6 +15,82 @@ namespace
 {
 Color dimmed (Color c, bool enabled) { return enabled ? c : withMultipliedAlpha (c, 0.45f); }
 } // namespace
+
+void paintRaised (Painter& g, Box r, Color face, float radius, bool over, bool down, bool enabled)
+{
+    auto c = face;
+    if (! enabled) c = widgetColours().keyOff;   // unavailable: a dark grey key, whatever its colour (its text light grey)
+    else if (down) c = c.darker (0.1f);
+    else if (over) c = c.brighter (0.06f);
+    // (the owner: halfway between that and flat) a 1 pt lip, a gentle top light, a faint top edge
+    g.setColour (Color::black().withAlpha (enabled ? 0.45f : 0.25f));   // the lip (and the frame)
+    g.fillRoundedRect (r, radius);
+    auto faceBox = r.reduced (0.5f);
+    if (! down) faceBox = faceBox.withHeight (faceBox.getHeight() - 1.0f);   // pressed: the face sinks onto the lip
+    g.setGradient ({ 0.0f, faceBox.getY() }, c.brighter (0.03f), { 0.0f, faceBox.getBottom() }, c.darker (0.06f));
+    g.fillRoundedRect (faceBox, radius - 0.5f);
+    g.setColour (Color::white().withAlpha (enabled ? 0.3f : 0.12f));   // light catching the top edge
+    g.fillRect (faceBox.getX() + radius, faceBox.getY() + 0.5f, faceBox.getWidth() - 2 * radius, 1.0f);
+}
+
+Box paintChassis (Painter& g, Box r, float footerHeight)
+{
+    g.setGradient ({ 0.0f, r.getY() }, argb (0xff3a3c41), { 0.0f, r.getBottom() }, argb (0xff2a2c30));
+    g.fillRect (r);
+    const auto inner = Box (r.getX() + 8.0f, r.getY() + 6.0f, r.getWidth() - 16.0f, r.getHeight() - 6.0f - (footerHeight > 0.0f ? footerHeight : 6.0f));
+    g.setColour (argb (0xff1c1f24));   // (ends the gradient)
+    g.fillRoundedRect (inner, 12.0f);
+    g.setColour (Color::black().withAlpha (0.5f));
+    g.raw().drawShadow (eacp::UI::ShadowShape (inner, 12.0f, { 0.0f, 1.0f }, 6.0f, 0.0f, true));
+    g.setColour (Color::white().withAlpha (0.07f));   // light on the chassis' rim around it
+    g.drawRoundedRect (inner.expanded (0.5f), 12.5f, 1.0f);
+    return inner;
+}
+
+void paintScreen (Painter& g, Box r, Color middle, Color edge, float radius)
+{
+    // an old picture tube: a dark frame, the glass inset in it with big rounded corners, fading into the frame at its
+    // edge, brighter towards the middle
+    g.setColour (edge.darker (0.25f));   // the frame (a very dark brown)
+    g.fillRoundedRect (r, radius);
+    const float inset = std::round (std::clamp (std::min (r.getWidth(), r.getHeight()) * 0.03f, 6.0f, 20.0f));
+    const auto glass = r.reduced (inset);
+    const float corner = std::clamp (std::min (glass.getWidth(), glass.getHeight()) * 0.07f, 10.0f, 40.0f);
+    // (the owner) each side a gentle arc, as an old picture tube: the corners sit on a box inside the glass, and each
+    // side bulges out until its middle is 1 pt from the frame's outer edge (a quadratic curve peaks halfway to its
+    // control point, so the control point lies twice as far out)
+    const float bow = std::min (inset * 0.6f, 12.0f);
+    const auto in = glass.reduced (bow);
+    const auto peak = r.reduced (1.0f);
+    const float cx = glass.getCentreX(), cy = glass.getCentreY(), c = std::min (corner, std::min (in.getWidth(), in.getHeight()) * 0.5f);
+    auto beyond = [] (float peakAt, float from) { return 2.0f * peakAt - from; };
+    PathBuilder tube;
+    tube.moveTo ({ in.getX() + c, in.getY() });
+    tube.quadTo (cx, beyond (peak.getY(), in.getY()), in.getRight() - c, in.getY());
+    tube.quadTo (in.getRight(), in.getY(), in.getRight(), in.getY() + c);
+    tube.quadTo (beyond (peak.getRight(), in.getRight()), cy, in.getRight(), in.getBottom() - c);
+    tube.quadTo (in.getRight(), in.getBottom(), in.getRight() - c, in.getBottom());
+    tube.quadTo (cx, beyond (peak.getBottom(), in.getBottom()), in.getX() + c, in.getBottom());
+    tube.quadTo (in.getX(), in.getBottom(), in.getX(), in.getBottom() - c);
+    tube.quadTo (beyond (peak.getX(), in.getX()), cy, in.getX(), in.getY() + c);
+    tube.quadTo (in.getX(), in.getY(), in.getX() + c, in.getY());
+    tube.close();
+    const auto centre = glass.getCentre();
+    g.raw().setGradient (eacp::UI::Gradient::radial (centre, middle, { centre.x + glass.getWidth() * 0.62f, centre.y }, edge));
+    g.fillPath (tube);
+    // (the owner: no outline) the glass fades into the frame over a few points: the outline stroked in the frame's own
+    // colour, faint and wide to strong and narrow (outside the line it lands on the frame, where it can't be seen)
+    const auto frame = edge.darker (0.25f);
+    const float fade = std::min (4.0f, inset);
+    g.save();
+    g.clipTo (r);   // (near the arcs' middles the outer half of the strokes would reach past the frame)
+    for (const auto& [width, alpha] : { std::pair { 2.0f, 0.3f }, std::pair { 1.3f, 0.35f }, std::pair { 0.6f, 0.5f } })
+    {
+        g.setColour (frame.withAlpha (alpha));   // (ends the gradient)
+        g.strokePath (tube, fade * width);
+    }
+    g.restore();
+}
 
 // ------------------------------------------------------------------------------------------ Label
 Label::Label (std::string t) : text (std::move (t)), font (uiFont (13.f)) { setInterceptsMouseClicks (false); }
@@ -40,8 +117,16 @@ void TextButton::paint (Painter& g)
 {
     const auto& wc = widgetColours();
     const auto r = getLocalBox().reduced (0.5f);
+    if (! toggled && (! bg || raised) && connected == 0)   // 1.1.0: a plain labelled button is a raised cream key
+    {
+        paintRaised (g, getLocalBox(), raised ? *bg : wc.cream, 6.0f, over, down, isEnabled());
+        g.setFont (font.value_or (uiFont (std::min (13.f, getHeight() * 0.45f), true)));
+        g.setColour (isEnabled() ? fg.value_or (wc.creamText) : wc.keyOffText);
+        g.drawText (text, getLocalBox().reduced (4.f, 0.f).withHeight (getHeight() - (down ? 0.0f : 1.5f)), Align::centred);
+        return;
+    }
     auto c = toggled ? bgOn.value_or (wc.buttonOn) : bg.value_or (wc.button);
-    if (! isEnabled()) c = withMultipliedAlpha (c, 0.5f);
+    if (! isEnabled()) c = toggled && bgOn ? wc.keyOff : withMultipliedAlpha (c, 0.5f);   // (a chosen cream key: dark grey)
     else if (down) c = c.brighter (0.2f);
     else if (over) c = c.brighter (0.1f);
     const float radius = 6.f;
@@ -49,10 +134,10 @@ void TextButton::paint (Painter& g)
     g.fillRoundedRect (r, radius);
     if (connected & left) g.fillRect (r.withWidth (radius));           // squared where it joins another button
     if (connected & right) g.fillRect (r.withLeft (r.getRight() - radius));
-    g.setColour (toggled ? withMultipliedAlpha (wc.accent, 0.6f) : wc.border);
+    g.setColour (toggled ? (bgOn ? bgOn->darker (0.35f) : withMultipliedAlpha (wc.accent, 0.6f)) : wc.border);
     g.drawRoundedRect (r, radius, 1.f);
     g.setFont (font.value_or (uiFont (std::min (13.f, getHeight() * 0.45f), true)));
-    g.setColour (dimmed (toggled ? fgOn.value_or (wc.accentLight) : fg.value_or (wc.textSoft), isEnabled()));
+    g.setColour (! isEnabled() && toggled && bgOn ? wc.keyOffText : dimmed (toggled ? fgOn.value_or (wc.accentLight) : fg.value_or (wc.textSoft), isEnabled()));
     g.drawText (text, getLocalBox().reduced (4.f, 0.f), Align::centred);
 }
 
@@ -329,7 +414,53 @@ void Slider::setValue (double v, bool notify)
 }
 
 Box Slider::track() const { return getLocalBox().withTrimmedRight (textW + 8.f).reduced (6.f, 0.f); }
-Box Slider::textArea() const { return getLocalBox().removeFromRight (textW); }
+Box Slider::textArea() const
+{
+    if (knob) return getLocalBox().removeFromBottom (22.f).withSizeKeepingCentre (std::min (getWidth(), 84.f), 22.f);
+    return getLocalBox().removeFromRight (textW);
+}
+Box Slider::knobArea() const
+{
+    const auto r = getLocalBox().withTrimmedBottom (26.f);
+    const float s = std::min (r.w, r.h);
+    return r.withSizeKeepingCentre (s, s);
+}
+
+void Slider::paintKnob (Painter& g)
+{
+    // a 1970s knob: a ring of ticks (lit up to the value), a dark ribbed skirt, a cap, a cream line for the pointer.
+    // Its travel is 270 degrees, from 7:30 to 4:30 as on a clock.
+    const auto& wc = widgetColours();
+    const bool on = isEnabled();
+    const auto k = knobArea();
+    const float R = k.w * 0.5f, cx = k.getCentreX(), cy = k.getCentreY();
+    const float p = (float) proportionOf (value);
+    auto at = [&] (float frac, float radius) {
+        const float th = (-135.f + 270.f * frac) * 3.14159265f / 180.f;
+        return Point { cx + radius * std::sin (th), cy - radius * std::cos (th) };
+    };
+    for (int i = 0; i <= 10; ++i)
+    {
+        const float f = (float) i / 10.f;
+        const bool major = i == 0 || i == 5 || i == 10;
+        g.setColour (wc.cream.withAlpha (! on ? 0.2f : f <= p + 0.001f ? 0.9f : 0.28f));
+        const auto a = at (f, R * (major ? 0.80f : 0.84f)), b = at (f, R * 0.97f);
+        g.drawLine (a.x, a.y, b.x, b.y, major ? 2.f : 1.5f);
+    }
+    const auto skirt = k.withSizeKeepingCentre (R * 1.44f, R * 1.44f);
+    g.setColour (Color::black().withAlpha (0.6f));
+    g.raw().drawShadow (eacp::UI::ShadowShape (skirt, skirt.w * 0.5f, { 0.f, 2.f }, 5.f));
+    g.setGradient ({ 0.f, skirt.y }, argb (0xff3a3b3f), { 0.f, skirt.getBottom() }, argb (0xff111214));
+    g.fillEllipse (skirt);
+    const auto cap = k.withSizeKeepingCentre (R * 1.08f, R * 1.08f);
+    g.setGradient ({ 0.f, cap.y }, argb (0xff2e2f33), { 0.f, cap.getBottom() }, argb (0xff1a1b1e));
+    g.fillEllipse (cap);
+    g.setColour (Color::white().withAlpha (0.08f));   // (ends the gradient) the cap's rim catching the light
+    g.drawEllipse (cap.reduced (0.5f), 1.f);
+    const auto a = at (p, R * 0.18f), b = at (p, R * 0.70f);
+    g.setColour (on ? wc.cream : wc.cream.withAlpha (0.35f));
+    g.drawLine (a.x, a.y, b.x, b.y, 2.5f);
+}
 
 std::string Slider::shownText() const
 {
@@ -342,6 +473,22 @@ std::string Slider::shownText() const
 void Slider::paint (Painter& g)
 {
     const auto& wc = widgetColours();
+    if (knob)
+    {
+        paintKnob (g);
+        if (typing == nullptr)
+        {
+            const auto box = textArea().reduced (0.f, 1.f);
+            g.setColour (wc.field);
+            g.fillRoundedRect (box, 4.f);
+            g.setColour (wc.border);
+            g.drawRoundedRect (box.reduced (0.5f), 4.f, 1.f);
+            g.setFont (uiFont (12.f));
+            g.setColour (dimmed (wc.text, isEnabled()));
+            g.drawText (shownText(), box.reduced (3.f, 0.f), Align::centred);
+        }
+        return;
+    }
     const auto t = track();
     const float cy = t.getCentreY();
     const float px = t.x + (float) proportionOf (value) * t.w;
@@ -366,7 +513,7 @@ void Slider::paint (Painter& g)
 
 void Slider::resized()
 {
-    if (typing != nullptr) typing->field.setBounds (textArea().reduced (0.f, 3.f));
+    if (typing != nullptr) typing->field.setBounds (textArea().reduced (0.f, knob ? 1.f : 3.f));
 }
 
 void Slider::mouseDown (const Mouse& m)
@@ -374,12 +521,14 @@ void Slider::mouseDown (const Mouse& m)
     if (textArea().contains (m.position)) { startTyping(); return; }
     dragging = true;
     if (onDragStart) onDragStart();
+    if (knob) { dragFrom = proportionOf (value); dragY = m.position.y; return; }   // (a knob never jumps to the click)
     mouseDrag (m);
 }
 
 void Slider::mouseDrag (const Mouse& m)
 {
     if (! dragging) return;
+    if (knob) { setValue (valueOf (dragFrom + (dragY - m.position.y) / 200.0), true); return; }   // 200 pt = the whole way
     const auto t = track();
     setValue (valueOf ((m.position.x - t.x) / std::max (1.f, t.w)), true);
 }

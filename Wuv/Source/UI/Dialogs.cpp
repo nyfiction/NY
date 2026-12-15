@@ -199,7 +199,7 @@ public:
 
     void paint (ui::Painter& g) override
     {
-        g.fillAll (colours::window);
+        ui::paintChassis (g, getLocalBox(), 0.0f);   // 1.1.0: the owner's window frame
         const float inner = getWidth() - 2 * pad;
         g.setColour (colours::text);
         g.setFont (uiFont (15.0f, true));
@@ -753,7 +753,7 @@ public:
         output.onChange = nullptr;
         output.save();
     }
-    void paint (ui::Painter& g) override { g.fillAll (colours::window); }
+    void paint (ui::Painter& g) override { ui::paintChassis (g, getLocalBox(), 0.0f); }   // 1.1.0: the owner's frame
     void resized() override
     {
         auto r = getLocalBox().reduced (14, 10);

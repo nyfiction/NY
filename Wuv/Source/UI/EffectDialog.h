@@ -42,6 +42,11 @@ private:
     Player& player;
     struct Row { ui::Label label; std::unique_ptr<ui::Slider> slider; std::unique_ptr<ui::ComboBox> box; };
     std::vector<std::unique_ptr<Row>> rows;
+    // 1.1.0 (the owner): the settings as knobs, in columns grouped by what they do (knobLayout in the .cpp); a choice
+    // stays a menu, above them
+    std::vector<std::vector<int>> knobColumns;
+    std::vector<std::vector<std::vector<int>>> knobLines() const;   // the columns, wrapped to the window's width
+    float knobsHeight() const;
     ui::TextButton preview { "Preview" }, bypass { "Bypass" }, reset { "Reset" }, cancel { "Cancel" }, apply { "Apply" };
     ui::TextButton markThem { "Mark Them" };   // (Breath Reduction, 1.0.9: regions where it would act)
     void markBreaths();

@@ -51,6 +51,7 @@ TransportBar::TransportBar (ui::Commands& cm, AppState& s) : commands (cm), stat
         addAndMakeVisible (*l);
     }
     addAndMakeVisible (unitToggle);
+    unitToggle.setColours (colours::button);   // 1.1.0: a switch, dark (the action keys are cream)
     unitToggle.setTooltip ("Times as minutes:seconds or as sample numbers: click to switch");
     unitToggle.onClick = [this]
     {

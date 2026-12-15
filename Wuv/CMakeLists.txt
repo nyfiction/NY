@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.0.28 LANGUAGES C CXX)
+project(Wuv VERSION 1.1.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -90,7 +90,7 @@ endforeach()
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
 # AudioInputsMS (DEV/Libs/AudioInputsMS; 0.36.0): recording and Auto Detect on makeasound - the makeasound version of
-# AudioInputs (DEV/Libs/AudioInputs), which Chop keeps using.
+# AudioInputs (the JUCE version, retired 2026-12-13).
 set(AUDIOINPUTSMS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/AudioInputsMS")
 if(NOT EXISTS "${AUDIOINPUTSMS_DIR}/include/AudioInputsMS/AudioInputs.h")
     message(FATAL_ERROR "AudioInputsMS not found at ${AUDIOINPUTSMS_DIR} (expected in DEV/Libs, next to this project)")

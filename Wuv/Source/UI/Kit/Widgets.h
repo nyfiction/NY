@@ -11,8 +11,22 @@ struct WidgetColours
     Color field = argb (0xff15171b), border = argb (0xff2c3037), button = argb (0xff24272d), buttonOn = argb (0xff2b3a3f),
           text = argb (0xffe8ebef), textSoft = argb (0xffc9ced6), muted = argb (0xff9aa1ab), faint = argb (0xff6b727c),
           accent = argb (0xff2fbfa5), accentLight = argb (0xff7fe3d0), menu = argb (0xff20232a), menuHighlightText = argb (0xff0d1013);
+    Color cream = argb (0xffcdc6b6), creamText = argb (0xff1d1e22);   // 1.1.0: raised (hardware-style) buttons
+    // (the owner: a greyed-out key looked too like Record's red) an unavailable key: dark grey, its text light grey
+    Color keyOff = argb (0xff34353a), keyOffText = argb (0xffa3a6ad);
 };
 WidgetColours& widgetColours();
+
+// 1.1.0 (the owner's new look). A raised hardware-style button: a dark lip under a top-lit face, a bright top edge.
+// The lip sits inside the box (a shadow outside it would be cut off by the component's edge).
+void paintRaised (Painter&, Box, Color face, float radius, bool over, bool down, bool enabled);
+// A warm glass screen (behind the waveform, the Record window's graph): brighter in the middle, dark towards the
+// corners, sunk into its frame by an inner shadow
+void paintScreen (Painter&, Box, Color middle, Color edge, float radius);
+// A window's frame (the owner's Record window design): a grey chassis, a dark panel set into it above the footer
+// (where the window's keys sit, on the chassis); footerHeight 0 = the panel fills the window inside a thin rim.
+// Returns the panel.
+Box paintChassis (Painter&, Box, float footerHeight);
 
 class Label : public Component
 {
@@ -47,6 +61,8 @@ public:
     void setColours (std::optional<Color> background, std::optional<Color> backgroundOn = {},
                      std::optional<Color> textColour = {}, std::optional<Color> textOn = {});
     void setFont (const Font& f) { font = f; repaint(); }
+    // 1.1.0: a raised key in its own colour (as the cream ones; the Record button is red)
+    void setRaised (Color face, Color textColour) { bg = face; fg = textColour; raised = true; repaint(); }
     enum Edge { left = 1, right = 2 };
     void setConnectedEdges (int edges) { connected = edges; repaint(); }   // flat sides where two buttons touch
     std::function<void()> onClick;
@@ -63,6 +79,7 @@ protected:
     std::optional<Color> bg, bgOn, fg, fgOn;
     std::optional<Font> font;
     int connected = 0;
+    bool raised = false;
 };
 
 class ToggleButton : public Component
@@ -124,6 +141,8 @@ public:
     double getValue() const { return value; }
     void setDefault (double v) { def = v; }   // a double-click goes back to it
     void setTextBoxWidth (float w) { textW = w; resized(); }
+    // 1.1.0 (the owner): a 1970s-style knob instead of a bar - the value under it, drag up / down to turn it
+    void setKnobStyle (bool k) { knob = k; resized(); repaint(); }
     std::function<std::string (double)> textFromValue;   // default: the number
     std::function<double (const std::string&)> valueFromText;
     std::function<void()> onValueChange, onDragStart, onDragEnd;
@@ -139,8 +158,12 @@ private:
     double min = 0, max = 1, interval = 0, value = 0, skew = 1;
     std::optional<double> def;
     float textW = 64;
-    bool dragging = false;
+    bool dragging = false, knob = false;
+    double dragFrom = 0;   // (a knob turns by how far the mouse moves, from where it was)
+    float dragY = 0;
     Box track() const;
+    Box knobArea() const;
+    void paintKnob (Painter&);
     Box textArea() const;
     std::string shownText() const;
     struct Typing;

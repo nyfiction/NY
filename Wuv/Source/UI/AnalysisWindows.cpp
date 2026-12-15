@@ -99,7 +99,7 @@ void SpectrumView::resized()
 
 void SpectrumView::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
+    ui::paintChassis (g, getLocalBox(), 0.0f);   // 1.1.0: the owner's window frame
     g.setColour (colours::lane);
     g.fillRect (graph);
     g.setFont (monoFont (10.0f));
@@ -225,7 +225,7 @@ void LoudnessView::resized() { measure.setBounds (getLocalBox().withSizeKeepingC
 
 void LoudnessView::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
+    ui::paintChassis (g, getLocalBox(), 0.0f);   // 1.1.0: the owner's window frame
     auto r = getLocalBox().reduced (16, 12);
     g.setColour (colours::muted);
     g.setFont (uiFont (12.5f));

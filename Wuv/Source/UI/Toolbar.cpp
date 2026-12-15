@@ -159,7 +159,9 @@ Toolbar::Toolbar (ui::Commands& cm) : commands (cm)
     tips.push_back ({ items.back().button.get(), cmd::silence, "Silence the selection", "; needs a selection", "Cmd-L" });
     add (std::make_unique<FadeButton> (true, *this), cmd::fadeIn, 6);
     add (std::make_unique<FadeButton> (false, *this), cmd::fadeOut, 6);
-    add (pill ("Effects", "Built-in effects with live preview"), cmd::effectsMenu, 6);
+    auto effects = pill ("Effects", "Built-in effects with live preview");
+    static_cast<ui::TextButton&> (*effects).setColours (colours::button);   // 1.1.0: a menu stays dark (the keys are cream)
+    add (std::move (effects), cmd::effectsMenu, 6);
     fileGroup = std::make_unique<FileGroup> (*this);
     for (auto& it : items)
     {
@@ -193,7 +195,6 @@ Toolbar::Toolbar (ui::Commands& cm) : commands (cm)
     applyChain->setTooltip ("Run the chosen chain on the selection, or the whole file (Shift-Cmd-A)");
     tips.push_back ({ applyChain.get(), cmd::applyToolbarChain, "Run the chosen chain on the selection, or the whole file", {}, "Shift-Cmd-A" });
     applyChain->onClick = [this] { commands.invoke (cmd::applyToolbarChain); };
-    applyChain->setColours (colours::accent, {}, ui::argb (0xff0d1013));
     editChain = std::make_unique<IconButton> (Icon::chainEdit, "Open the chain in the Effect Chain window: see or change its steps, presets, save your own");
     editChain->onClick = [this] { if (onEditChain) onEditChain (chosenChain); };
     editChain->setFramed (true);

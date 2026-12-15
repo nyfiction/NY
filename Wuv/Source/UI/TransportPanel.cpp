@@ -1,4 +1,5 @@
 #include "TransportPanel.h"
+#include "Kit/Widgets.h"
 #include "Theme.h"
 #include <algorithm>
 #include <cmath>
@@ -17,17 +18,16 @@ void TransportPanel::Button::mouseUp (const ui::Mouse& m)
 
 void TransportPanel::Button::paint (ui::Painter& g)
 {
+    // 1.1.0 (the owner's new look): hardware keys - cream, Record red; a toggle that's on (Loop) lights its icon
     auto r = getLocalBox().reduced (0.5f);
-    const bool coloured = fill.a != 0;
+    const bool isRecord = icon == Icon::record;
     const bool on = toggled, enabled = isEnabled();
-    auto f = ! enabled ? colours::button : coloured ? fill : on ? colours::buttonOn : colours::button;
-    if (enabled && (over || down)) f = f.brighter (down ? 0.25f : 0.12f);
-    g.setColour (f);
-    g.fillRoundedRect (r, 7.0f);
-    g.setColour (! enabled ? colours::border : coloured ? f.brighter (0.3f) : on ? colours::accent.withAlpha (0.7f) : colours::border);
-    g.drawRoundedRect (r, 7.0f, 1.0f);
-    ui::Color c = ! enabled ? colours::faint : coloured ? glyph : on ? colours::accentLight : colours::textSoft;
+    ui::paintRaised (g, getLocalBox(), isRecord ? recordRed() : colours::cream, 7.0f, over, down, enabled);
+    if (! down) r = r.withHeight (r.getHeight() - 1.5f);   // the face (above its lip)
+    ui::Color c = isRecord ? colours::white : on ? colours::accent.darker (0.35f) : colours::creamText;
+    if (! enabled) c = ui::widgetColours().keyOffText;   // (on the dark grey of an unavailable key)
     g.setColour (c);
+    const bool coloured = isRecord;
     const float s = std::min (r.getWidth(), r.getHeight());
     if (icon == Icon::record)   // a white dot in the red: the universal record sign
         g.fillEllipse (r.withSizeKeepingCentre (s * 0.42f, s * 0.42f));
@@ -81,13 +81,15 @@ void TransportPanel::paint (ui::Painter& g)
     ny.family = "Georgia";
     ny.pointSize = 22;
     ny.style = eacp::UI::FontStyle::Bold;
-    g.setColour (colours::text);
+    // 1.1.0 (the owner's new look): NY on a small cream plate (it takes the divider's place), WUV in white
+    const float nyW = std::ceil (ui::textWidth ("NY", ny));
+    g.setColour (colours::cream);
+    g.fillRoundedRect ({ x - 4, std::round (h / 2) - 14, nyW + 8, 28 }, 3.0f);
+    g.setColour (colours::creamText);
     g.setFont (ny);
     g.drawText ("NY", { x, 0, 36, h }, ui::Align::left, false);
-    g.setColour (colours::faint);
-    g.fillRect (x + 41, 14, 1, h - 28);
     const auto name = uiFont (26.0f, true);
-    g.setColour (colours::accent);
+    g.setColour (colours::text);
     g.setFont (name);
     g.drawText ("WUV", { x + 48, -0.5f, 90, h }, ui::Align::left, false);
     const float nameW = std::ceil (ui::textWidth ("WUV", name));

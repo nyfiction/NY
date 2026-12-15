@@ -266,7 +266,7 @@ ChainDialog::ChainDialog (std::shared_ptr<EffectChain> c, AudioDocument& d, Play
     bypassAll.onClick = [this] { chain->bypassAll = bypassAll.getToggleState(); };
     cancel.onClick = [this] { if (onClose) onClose (false); };
     apply.onClick = [this] { if (onClose) onClose (true); };
-    apply.setColours (colours::accent, std::nullopt, ui::argb (0xff0d1013));
+
     preview.setColours (std::nullopt, ui::argb (0xff3a2f1c), std::nullopt, ui::argb (0xffffcf80));
     tail.setToggleState (tailDefault);
     for (auto* comp : std::initializer_list<ui::Component*> { &chainLabel, &chainBox, &saveChain, &deleteChain, &addStep, &flowTitle,
@@ -585,11 +585,7 @@ int ChainDialog::preferredHeight() const
 
 void ChainDialog::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - footerHeight, 0.0f, getWidth());
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBox().removeFromBottom (footerHeight - 1));
+    ui::paintChassis (g, getLocalBox(), footerHeight - 1.0f);   // 1.1.0: the owner's window frame
     // the dashed outline of "+ Add effect"
     g.setColour (ui::argb (0xff3d424b));
     ui::PathBuilder outline;

@@ -317,11 +317,7 @@ void MarkerListDialog::goToRow (int row)
 
 void MarkerListDialog::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - footer, 0.0f, getWidth());
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBox().removeFromBottom (footer - 1));
+    ui::paintChassis (g, getLocalBox(), (float) footer - 1.0f);   // 1.1.0: the owner's window frame
     // (with no markers yet, the table itself says how to add them)
 }
 

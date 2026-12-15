@@ -1,5 +1,6 @@
 #include "EffectDialog.h"
 #include "PluginView.h"
+#include <map>
 #include "Kit/Window.h"
 #include "Core/AudioUnits.h"
 #include "Core/Text.h"
@@ -15,6 +16,26 @@ namespace wuv
 namespace
 {
 constexpr int rowHeight = 34, curveHeight = 170, footerHeight = 58, width = 600, noteHeight = 26, presetHeight = 46;
+// 1.1.0 (the owner): knobs. A cell = its name, the knob, its value; columns sit side by side, wrapping to more lines
+constexpr float knobW = 96, knobH = 120, knobLabelH = 18, columnGap = 18, lineGap = 10;
+
+// The knobs' order where the effect's own order isn't the clearest: columns of settings that belong together (a
+// band's frequency over its gain over its Q; a compressor's threshold and ratio, then its timing, then its makeup).
+// Names not listed here follow in the effect's own order, each in a column of its own; any effect not listed: one
+// column per setting, in the effect's order (already sound-shaping first, levels last).
+const std::map<std::string, std::vector<std::vector<std::string>>>& knobLayout()
+{
+    static const std::map<std::string, std::vector<std::vector<std::string>>> table {
+        { "Parametric EQ", { { "Low shelf", "Low gain" }, { "Mid 1", "Mid 1 gain", "Mid 1 Q" }, { "Mid 2", "Mid 2 gain", "Mid 2 Q" },
+                             { "High shelf", "High gain" }, { "Output" } } },
+        { "Compressor", { { "Threshold", "Ratio" }, { "Attack", "Release" }, { "Makeup" } } },
+        { "Noise Gate", { { "Threshold", "Ratio" }, { "Attack", "Release" } } },
+        { "Brickwall", { { "Gain", "Ceiling" }, { "Release", "Look-ahead" } } },
+        { "Reverb", { { "Room size", "Damping" }, { "Width" }, { "Wet", "Dry" } } },
+        { "Phaser", { { "Rate", "Depth" }, { "Centre", "Feedback" }, { "Mix" } } },
+    };
+    return table;
+}
 
 // A dialog's content and its window, kept alive together; close() hides the window and lets both go soon after
 // (never from inside the callback that is running)
@@ -79,7 +100,7 @@ public:
         text.setJustification (ui::Align::topLeft);
         nameLabel.setFont (uiFont (12.0f));
         nameLabel.setColour (colours::muted);
-        save.setColours (colours::accent, std::nullopt, ui::argb (0xff0d1013));
+
         save.onClick = [this] { finish (true); };
         cancel.onClick = [this] { finish (false); };
         field.onReturnKey = [this] { finish (true); };
@@ -204,7 +225,30 @@ EffectDialog::EffectDialog (std::shared_ptr<Effect> fx, AudioDocument& d, Player
             };
             addAndMakeVisible (*sl);
         }
+        if (row->slider)
+        {
+            row->slider->setKnobStyle (true);
+            row->label.setJustification (ui::Align::centred);
+            row->label.setFont (uiFont (12.0f));
+        }
         rows.push_back (std::move (row));
+    }
+    {   // the knobs' columns: the table's groups first, then every other knob in a column of its own
+        std::vector<bool> placed (rows.size(), false);
+        auto indexOf = [&] (const std::string& name) {
+            for (size_t i = 0; i < specs.size(); ++i) if (specs[i].name == name && rows[i]->slider && ! placed[i]) return (int) i;
+            return -1;
+        };
+        if (auto it = knobLayout().find (effect->name()); it != knobLayout().end())
+            for (const auto& group : it->second)
+            {
+                std::vector<int> column;
+                for (const auto& name : group)
+                    if (const int i = indexOf (name); i >= 0) { column.push_back (i); placed[(size_t) i] = true; }
+                if (! column.empty()) knobColumns.push_back (column);
+            }
+        for (size_t i = 0; i < rows.size(); ++i)
+            if (rows[i]->slider && ! placed[i]) knobColumns.push_back ({ (int) i });
     }
     preview.setClickingTogglesState (true);
     bypass.setClickingTogglesState (true);
@@ -215,7 +259,7 @@ EffectDialog::EffectDialog (std::shared_ptr<Effect> fx, AudioDocument& d, Player
     reset.onClick = [this] { effect->resetParams(); syncFromEffect(); presetBox.setSelectedId (1, false); };
     cancel.onClick = [this] { if (onClose) onClose (false); };
     apply.onClick = [this] { if (onClose) onClose (true); };
-    apply.setColours (colours::accent, std::nullopt, ui::argb (0xff0d1013));
+
     tail.setToggleState (tailDefault);
     tail.setVisible (effect->tailSeconds() > 0.0);   // only effects that ring on (echo, reverb...) offer it
     for (auto* c : std::initializer_list<ui::Component*> { &preview, &bypass, &reset, &cancel, &apply, &info })
@@ -259,10 +303,38 @@ EffectDialog::~EffectDialog()
     if (editor != nullptr) editor->onSizeChanged = nullptr;
 }
 
+std::vector<std::vector<std::vector<int>>> EffectDialog::knobLines() const
+{
+    const float inner = std::max ((float) width, getWidth()) - 32;
+    const int perLine = std::max (1, (int) ((inner + columnGap) / (knobW + columnGap)));
+    std::vector<std::vector<std::vector<int>>> lines;
+    for (const auto& column : knobColumns)
+    {
+        if (lines.empty() || (int) lines.back().size() >= perLine) lines.emplace_back();
+        lines.back().push_back (column);
+    }
+    return lines;
+}
+
+float EffectDialog::knobsHeight() const
+{
+    float h = 0;
+    for (const auto& line : knobLines())
+    {
+        size_t tallest = 0;
+        for (const auto& column : line) tallest = std::max (tallest, column.size());
+        h += (float) tallest * knobH + lineGap;
+    }
+    return h;
+}
+
 void EffectDialog::updateSize()
 {
     const float w = editor != nullptr ? std::max ((float) width, editor->getWidth() + 32) : (float) width;
-    setSize (w, (float) (20 + presetHeight + (hasCurve ? curveHeight + 14 : 0) + (int) rows.size() * rowHeight)
+    int menus = 0;
+    for (const auto& row : rows) if (row->box) ++menus;
+    setSize (w, (float) (20 + presetHeight + (hasCurve ? curveHeight + 14 : 0) + menus * rowHeight) + knobsHeight()
+                    + (menus > 0 && ! knobColumns.empty() ? 10.0f : 0.0f)
                     + (editor != nullptr ? editor->getHeight() + 14 : 0.0f) + 30 + (note.isVisible() ? noteHeight : 0) + footerHeight);
 }
 
@@ -456,7 +528,7 @@ void EffectDialog::timerCallback()
 
 void EffectDialog::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
+    ui::paintChassis (g, getLocalBox(), footerHeight - 1.0f);   // 1.1.0: the owner's window frame
     if (hasCurve)
     {
         const auto r = curveArea;
@@ -499,10 +571,6 @@ void EffectDialog::paint (ui::Painter& g)
         g.strokePath (curve, 2.2f);
         g.restore();
     }
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - footerHeight, 0.0f, getWidth());
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBox().removeFromBottom (footerHeight - 1));
 }
 
 void EffectDialog::resized()
@@ -528,12 +596,33 @@ void EffectDialog::resized()
         editor->setTopLeftPosition (r.getX() + (float) (int) ((r.getWidth() - editor->getWidth()) / 2), r.getY());
         r.removeFromTop (editor->getHeight() + 14);
     }
-    for (auto& row : rows)
+    for (auto& row : rows)   // the menus first
+        if (row->box)
+        {
+            auto line = r.removeFromTop (rowHeight).reduced (0, 4);
+            row->label.setBounds (line.removeFromLeft (130));
+            row->box->setBounds (line.removeFromLeft (220));
+        }
+    if (r.getY() > 0 && ! knobColumns.empty() && std::any_of (rows.begin(), rows.end(), [] (const auto& row) { return row->box != nullptr; }))
+        r.removeFromTop (10);   // a little room between the menus and the knobs' names
+    for (const auto& line : knobLines())   // then the knobs, each line of columns centred
     {
-        auto line = r.removeFromTop (rowHeight).reduced (0, 4);
-        row->label.setBounds (line.removeFromLeft (130));
-        if (row->slider) row->slider->setBounds (line);
-        if (row->box) row->box->setBounds (line.removeFromLeft (220));
+        const float lineW = (float) line.size() * knobW + (float) (line.size() - 1) * columnGap;
+        float x = r.getX() + std::floor ((r.getWidth() - lineW) / 2);
+        size_t tallest = 0;
+        for (const auto& column : line)
+        {
+            float y = r.getY();
+            for (int i : column)
+            {
+                rows[(size_t) i]->label.setBounds (x, y, knobW, knobLabelH);
+                rows[(size_t) i]->slider->setBounds (x, y + knobLabelH, knobW, knobH - knobLabelH - 6);
+                y += knobH;
+            }
+            tallest = std::max (tallest, column.size());
+            x += knobW + columnGap;
+        }
+        r.removeFromTop ((float) tallest * knobH + lineGap);
     }
     if (note.isVisible()) note.setBounds (r.removeFromTop (noteHeight));
     auto lower = r.removeFromTop (30);

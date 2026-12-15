@@ -131,7 +131,7 @@ BatchWindow::BatchWindow (Settings& s, UserPresets& up) : settings (s), userPres
     for (auto* c : std::initializer_list<ui::Component*> { list.get(), &chain, &normalize, &format, &chainLabel, &normalizeLabel, &formatLabel,
                                                            &folderLine, &suffixLabel, &summary, &suffix, &add, &remove, &clear, &changeFolder, &go, &close })
         addAndMakeVisible (*c);
-    go.setColours (colours::accent, {}, ui::argb (0xff0d1013));
+
     add.onClick = [this]
     {
         ui::OpenSpec spec;
@@ -261,11 +261,7 @@ void BatchWindow::refresh()
 
 void BatchWindow::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - 58, 0.0f, getWidth());
-    g.setColour (colours::panel);
-    g.fillRect (getLocalBox().removeFromBottom (57));
+    ui::paintChassis (g, getLocalBox(), 57.0f);   // 1.1.0: the owner's window frame
 }
 
 void BatchWindow::resized()

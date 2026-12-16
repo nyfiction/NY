@@ -8,6 +8,7 @@
 #include "GalleryView.h"
 #include "Kit/Menus.h"
 #include "MixerPanel.h"
+#include "BigMixer.h"
 #include "ShotList.h"
 #include "ShotView.h"
 #include "SourcesPanel.h"
@@ -63,6 +64,8 @@ public:
     bool recording() const override { return eng->isRecording(); }
     void editSource (const std::string&) override;
     void sourceChanged (const std::string&) override;
+    void openMixer (const std::string& channelId) override;
+    float meterLevel (const std::string& channelId) override { return mixer.level (channelId); }
     void shotDialog (const std::string&) override;
     void editText (const std::string& sourceId) override;
     void endTextEditing() override;
@@ -121,7 +124,8 @@ private:
     RecordButton record;
     ui::Label time, count;
     ShotView shotView;
-    SourcesPanel sources;
+    SourcesPanel sources;   // the project's sound (the bottom bar)
+    SourcesPanel pictures;  // the shot's pictures (under the shot list)
     MixerPanel mixer;
     PanelDivider leftDivider, rightDivider;   // (between sources and mixer, mixer and look)
     double widthAtDrag = 0;
@@ -154,11 +158,13 @@ private:
     void updatePreviewSizes();
     void checkFrameSizes();
     void save();
+    void keepPluginStates();
     ui::Box mainArea() const;
     bool editOpening = false;
     std::map<std::string, double> lineUpPending;   // source id -> until when its real size still lines it up   // (an Edit dialog waiting for the window's still)
     void placeLayerDialog();   // at the picture's left (or where it was dragged, kept in the window)
     void updateOwnCover();     // tells the engine where the layer dialog is: a recording of this window leaves it out
+    BigMixerWindow bigMixer { *this };
     ui::Watch alive;           // (last: gone first)
 };
 } // namespace wuvi

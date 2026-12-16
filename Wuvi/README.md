@@ -17,16 +17,25 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   too). A new picture comes in lined up with the small ones there, and so does a small one
   whose source you change. The small icon on a layer opens
   its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
-  it closes it. In the Sources list the top picture is in front; drag a row to change the order.
+  it closes it. The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
+  change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
   in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
   or column line up.
 - **Titles**: double-click a title to write in it: bold, italic and size per letter, one font, alignment, right to
   left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
-- **Sound**: + Audio adds an input (a microphone, an interface's channel or pair), the Mac's sound or one app's
-  sound. Each sound is its own track in the file (Tracks: Separate), or all are mixed into one stereo track
-  (Tracks: Mix). The mixer sets each one's level, mute and solo, and shows the mix's waveform. Drag the gaps
-  between the bottom panels to resize them.
+- **Sound**: the whole project's, the same in every shot (the bottom bar, under WHOLE PROJECT). + Audio adds an
+  input (a microphone, an interface's channel or pair), the Mac's sound or one app's sound. Each sound is its own
+  track in the file (Tracks: Separate), or all are mixed into one stereo track (Tracks: Mix). The mixer sets each
+  one's level, mute and solo, has a Master (the Mix track and listening), and shows the mix's waveform. Drag the
+  gaps between the bottom panels to resize them.
+- **The big mixer**: click a channel's name in the mixer. Each channel has Mono / Stereo, Audio Unit effects
+  (plug-in slots; a click opens the plug-in's own window), an EQ (high-pass, low shelf, three bells, high shelf,
+  low-pass), a compressor and a limiter, the pan and the fader; the chosen channel's EQ (over its spectrum),
+  compressor and waveform are shown large on the right. Click a channel to choose it; Shift- or Cmd-click to choose
+  several (the Master only alone): a control moved on one of them moves them all
+  by the same amount, and + Add plug-in adds the plug-in to each. The Master shapes the Mix track and what you
+  hear, never the separate tracks.
 - **In step**: Wuvi lines the audio inputs up with each other before recording (they hear the same sound), and a
   camera's Edit dialog can measure how late its picture is (Measure: clap a few times).
 - **Look**: at the right of the bottom bar. ON fixes each camera's brightness and colour, matches the cameras to

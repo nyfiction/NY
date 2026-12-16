@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+namespace fx { class Effect; }
+
 namespace wuvi
 {
 // The Look panel's thumbnails (the owner, 2026-12-14): a small picture of a shot's main camera (the largest shown),
@@ -112,12 +114,26 @@ public:
     virtual bool takeLookSource (const std::string& shotId, LookSource& out, std::uint64_t& sequence) = 0;
     // A video source's picture size as it really arrives (for its layer's aspect), once known
     virtual std::optional<std::pair<int, int>> frameSize (const VideoSource&) = 0;
-    // An audio source's peak (0..1, after its gain) since the last call
+    // An audio source's peak (0..1, after its channel and its fader) since the last call
     virtual float takePeak (const AudioSource&) = 0;
-    // The shot's mix over the last `seconds` (the owner, 2026-12-15: the mixer's waveform): its audio sources at their
-    // faders, muted ones left out, as the file's Mix track; each of `columns` columns' lowest and highest sample
+    // The Master's peak (0..1, after its chain and fader) since the last call: while monitoring, or recording a Mix
+    virtual float takeMasterPeak() = 0;
+    // A channel's compressor / limiter gain reduction since the last call (dB, <= 0); "master": the Master's
+    virtual float takeReductionDb (const std::string& channelId) = 0;
+    // What a channel's compressor hears now (dBFS; -120: off or silent); "master": the Master's
+    virtual float compressorInputDb (const std::string& channelId) = 0;
+    // The project's mix over the last `seconds` (the owner, 2026-12-15: the mixer's waveform): its audio sources after
+    // their channels, at their faders, muted ones left out; each of `columns` columns' lowest and highest sample
     // (-1..1, oldest first). False: no sound running
-    virtual bool mixWave (const Shot&, double seconds, int columns, std::vector<float>& low, std::vector<float>& high) = 0;
+    virtual bool mixWave (double seconds, int columns, std::vector<float>& low, std::vector<float>& high) = 0;
+    // ---- the mixer's plug-ins (0.3.0) ----
+    // A plug-in slot's loaded Audio Unit (null: not loaded, or it couldn't load: problem (slotId) says why); its
+    // settings now (to keep in the project)
+    virtual fx::Effect* plugin (const std::string& slotId) = 0;
+    virtual std::string pluginState (const std::string& slotId) = 0;
+    // A channel's newest `count` samples (its two sides averaged), after its chain; "master": what monitoring plays
+    // (after the Master, before the volume), or with monitoring off the mix before the Master. False: no sound.
+    virtual bool channelSamples (const std::string& channelId, int count, std::vector<float>& out, double& rate) = 0;
     // A source that can't run (no permission, unplugged ...): why. Empty when fine.
     virtual std::string problem (const std::string& sourceId) = 0;
     // A window or app source: seconds since its last new picture (macOS sends one only when it changes on screen; an

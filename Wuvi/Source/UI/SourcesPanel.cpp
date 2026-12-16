@@ -7,7 +7,7 @@ namespace wuvi
 {
 namespace
 {
-constexpr float rowH = 31, top = 38;
+constexpr float rowH = 31;
 
 std::string stemFor (VideoKind k)
 {
@@ -24,7 +24,7 @@ std::string stemFor (VideoKind k)
 }
 } // namespace
 
-SourcesPanel::SourcesPanel (App& a) : app (a)
+SourcesPanel::SourcesPanel (App& a, Kind k) : app (a), kind (k)
 {
     plusVideo.onClick = [this] { addVideo(); };
     plusAudio.onClick = [this] { addAudio(); };
@@ -38,6 +38,11 @@ SourcesPanel::SourcesPanel (App& a) : app (a)
         b->setFont (uiFont (11.5f));
         addAndMakeVisible (*b);
     }
+    plusAudio.setVisible (kind == Kind::sounds);
+    plusVideo.setVisible (kind == Kind::pictures);
+    plusText.setVisible (kind == Kind::pictures);
+    plusAudio.setTooltip ("Add an audio input, the Mac's sound or one app's sound: every shot records it, each its own track");
+    if (kind == Kind::sounds) setTooltip ("The project's sound: the same in every shot. Click a name in the mixer for the big mixer");
 }
 
 void SourcesPanel::refresh()
@@ -50,7 +55,7 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
 {
     std::vector<Row> out;
     auto* shot = const_cast<App&> (app).currentShot();
-    if (shot == nullptr) return out;
+    const float top = listTop();
     float y = top - scroll;
     auto add = [&] (const std::string& id, bool video, const std::string& name, bool text, bool muted)
     {
@@ -68,15 +73,34 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
         y += rowH;
     };
     // (the list's top is the front: the shot's last video source)
-    for (auto v = shot->video.rbegin(); v != shot->video.rend(); ++v) add (v->id, true, v->name, v->kind == VideoKind::text, ! v->layer.visible);
-    for (const auto& a : shot->audio) add (a.id, false, a.name, false, a.mute);
+    if (kind == Kind::pictures && shot != nullptr)
+        for (auto v = shot->video.rbegin(); v != shot->video.rend(); ++v) add (v->id, true, v->name, v->kind == VideoKind::text, ! v->layer.visible);
+    if (kind == Kind::sounds)
+        for (const auto& a : app.project().audio) add (a.id, false, a.name, false, a.mute);
     return out;
 }
 
 void SourcesPanel::paint (ui::Painter& g)
 {
-    drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
-    drawHeading (g, "SOURCES", { 14, 13, 120, 14 });
+    const float top = listTop();
+    if (kind == Kind::pictures)
+    {
+        // the shot's own: edged in the accent, as the shot chosen in the list above
+        ui::drawCard (g, getLocalBox().withTrimmedBottom (2), 8, colours::cardTop, colours::cardBottom, colours::accent.withAlpha (0.7f));
+        // its title: the shot's name (the owner, 2026-12-15)
+        auto* shot = app.currentShot();
+        g.setColour (colours::text);
+        g.setFont (uiFont (14, true));
+        g.drawText (shot != nullptr ? shot->name : "No shot", { 14, 9, getWidth() - 28, 18 });
+        g.setColour (colours::accentLight);
+        g.setFont (uiFont (11.5f));
+        g.drawText ("Its pictures (this shot only)", { 14, 30, getWidth() - 28, 16 });
+    }
+    else
+    {
+        drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
+        drawHeading (g, "SOUND SOURCES", { 14, 13, 160, 14 });
+    }
     g.save();
     g.clipTo ({ 0, top - 1, getWidth(), getHeight() - top - 4 });
     const auto list = rows();
@@ -84,7 +108,7 @@ void SourcesPanel::paint (ui::Painter& g)
     {
         g.setColour (colours::faint);
         g.setFont (uiFont (12));
-        g.drawText ("No sources yet", { 14, top + 6, 200, 20 });
+        g.drawText (kind == Kind::pictures ? "No pictures yet" : "No sound yet", { 14, top + 6, 200, 20 });
     }
     for (const auto& r : list)
     {
@@ -137,7 +161,7 @@ void SourcesPanel::paint (ui::Painter& g)
     if (dragging)
     {
         // where it would go
-        const float y = top - scroll + dropAt * rowH;
+        const float y = listTop() - scroll + dropAt * rowH;
         g.setColour (colours::accentLight);
         g.fillRoundedRect ({ 12, y - 1.5f, getWidth() - 24, 3 }, 1.5f);
     }
@@ -146,13 +170,14 @@ void SourcesPanel::paint (ui::Painter& g)
 
 void SourcesPanel::resized()
 {
-    plusText.setBounds (getWidth() - 12 - 60, 8, 60, 24);
-    plusAudio.setBounds (getWidth() - 12 - 60 - 6 - 66, 8, 66, 24);
-    plusVideo.setBounds (getWidth() - 12 - 60 - 6 - 66 - 6 - 66, 8, 66, 24);
+    plusAudio.setBounds (getWidth() - 12 - 66, 8, 66, 24);
+    plusVideo.setBounds (12, 52, 70, 24);
+    plusText.setBounds (12 + 70 + 6, 52, 62, 24);
 }
 
 void SourcesPanel::mouseWheelMove (const ui::Mouse& m)
 {
+    const float top = listTop();
     const float content = (float) rows().size() * rowH, view = getHeight() - top - 6;
     scroll = std::clamp (scroll - m.wheelY, 0.f, std::max (0.f, content - view));
     repaint();
@@ -162,7 +187,7 @@ void SourcesPanel::mouseDown (const ui::Mouse& m)
 {
     for (const auto& r : rows())
     {
-        if (r.box.y < top - 1 || ! r.box.contains (m.position)) continue;
+        if (r.box.y < listTop() - 1 || ! r.box.contains (m.position)) continue;
         // (a source that can't run: one click opens its dialog, which says why and can open System Settings)
         if (r.mute.contains (m.position)) { toggleMute (r.id); return; }
         const bool problem = ! app.engine().problem (r.id).empty();
@@ -178,7 +203,7 @@ int SourcesPanel::dropPlace (float y) const
 {
     auto* shot = const_cast<App&> (app).currentShot();
     const int n = shot != nullptr ? (int) shot->video.size() : 0;
-    return std::clamp ((int) std::lround ((y - (top - scroll)) / rowH), 0, n);
+    return std::clamp ((int) std::lround ((y - (listTop() - scroll)) / rowH), 0, n);
 }
 
 void SourcesPanel::mouseDrag (const ui::Mouse& m)
@@ -218,9 +243,8 @@ void SourcesPanel::moveVideo (const std::string& id, int place)
 void SourcesPanel::toggleMute (const std::string& id)
 {
     auto* shot = app.currentShot();
-    if (shot == nullptr) return;
-    if (auto* v = shot->findVideo (id)) v->layer.visible = ! v->layer.visible;   // (the layer dialog's Hide)
-    else if (auto* a = shot->findAudio (id)) a->mute = ! a->mute;                // (the mixer's M)
+    if (auto* v = shot != nullptr ? shot->findVideo (id) : nullptr) v->layer.visible = ! v->layer.visible;   // (the layer dialog's Hide)
+    else if (auto* a = app.project().findAudio (id)) a->mute = ! a->mute;                                    // (the mixer's M)
     else return;
     app.changed (true);
     repaint();
@@ -228,12 +252,10 @@ void SourcesPanel::toggleMute (const std::string& id)
 
 void SourcesPanel::remove (const std::string& id)
 {
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
-    const bool audio = shot->findAudio (id) != nullptr;
+    const bool audio = app.project().findAudio (id) != nullptr;
     if (audio && app.recording()) { app.message ("Audio sources can't be removed while recording (the file's tracks are set)"); return; }
-    std::erase_if (shot->video, [&] (const VideoSource& v) { return v.id == id; });
-    std::erase_if (shot->audio, [&] (const AudioSource& a) { return a.id == id; });
+    if (auto* shot = app.currentShot()) std::erase_if (shot->video, [&] (const VideoSource& v) { return v.id == id; });
+    std::erase_if (app.project().audio, [&] (const AudioSource& a) { return a.id == id; });
     app.changed (true);
 }
 
@@ -258,10 +280,8 @@ void SourcesPanel::addVideoSource (VideoKind kind, const Choice& c)
 
 void SourcesPanel::addAudioSource (AudioSource a)
 {
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
     a.id = app.project().newId ('a');
-    shot->audio.push_back (a);
+    app.project().audio.push_back (a);
     app.changed (true);
 }
 
@@ -346,8 +366,6 @@ void SourcesPanel::addAudio()
 {
     auto& engine = app.engine();
     ui::PopupMenu m;
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
     m.addSectionHeader ("Audio inputs");
     const auto inputs = engine.audioInputs();
     for (const auto& d : inputs)
@@ -364,7 +382,7 @@ void SourcesPanel::addAudio()
                 a.deviceName = d.name;
                 a.firstChannel = c;
                 a.channels = 1;
-                a.name = Project::freeName (*app.currentShot(), "Mic");
+                a.name = app.project().freeAudioName ("Mic");
                 addAudioSource (a);
             });
         }
@@ -380,7 +398,7 @@ void SourcesPanel::addAudio()
                     a.deviceName = d.name;
                     a.firstChannel = c;
                     a.channels = 2;
-                    a.name = Project::freeName (*app.currentShot(), "Input");
+                    a.name = app.project().freeAudioName ("Input");
                     addAudioSource (a);
                 });
         }

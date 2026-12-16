@@ -1,7 +1,7 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
@@ -9,6 +9,7 @@
 #include "Kit/FileDialogs.h"
 #include "Kit/Window.h"
 #include "UI/MainComponent.h"
+#include "UI/BigMixer.h"
 #include "Core/Arrange.h"
 #include "UI/MacWindow.h"
 #include "Engine/Capture.h"
@@ -145,7 +146,7 @@ Project demoProject (const fs::path& samples = {})
         sys.gainDb = -6;
         auto app = tone ("App", 2, "880");
         app.gainDb = -9;
-        s.audio = { mic, sys, app };
+        p.audio = { mic, sys, app };
     }
     {
         auto& s = p.addShot ("Camera close-up", 1080, 1920);
@@ -157,7 +158,6 @@ Project demoProject (const fs::path& samples = {})
             geometry::fit (c, s.width, s.height);
         }
         s.video = { c };
-        s.audio = { tone ("Mic", 1, "440") };
     }
     {
         auto& s = p.addShot ("Slides only", 1920, 1080);
@@ -166,7 +166,6 @@ Project demoProject (const fs::path& samples = {})
         if (withSamples) s.name = "Synth only";
         geometry::fit (w, s.width, s.height);
         s.video = { w };
-        s.audio = { tone ("Mic", 1, "440") };
     }
     {
         auto& s = p.addShot ("Overhead desk", 3840, 2160);
@@ -381,7 +380,7 @@ struct WuviApp
             main->pumpPreviews();
             auto* shot = main->currentShot();
             if (has ("--layer") && shot != nullptr && shot->video.size() > 1) main->openLayerDialog (shot->video[1].id);
-            if (has ("--source-dialog") && shot != nullptr && ! shot->audio.empty()) main->editSource (shot->audio.front().id);
+            if (has ("--source-dialog") && shot != nullptr && ! main->project().audio.empty()) main->editSource (main->project().audio.front().id);
             if (has ("--video-dialog") && shot != nullptr && shot->video.size() > 1) main->editSource (shot->video[1].id);
             if (has ("--shot-dialog")) main->shotDialog ({});
             if (has ("--edit-text") && shot != nullptr && ! shot->video.empty())
@@ -392,15 +391,16 @@ struct WuviApp
             }
             if (has ("--screen-dialog") && shot != nullptr) main->editSource (shot->video.front().id);
             // --system-dialog: the second audio source as the Mac's sound; --input-dialog: the first as the input with the most channels
-            if (has ("--system-dialog") && shot != nullptr && shot->audio.size() > 1)
+            auto& sounds = main->project().audio;
+            if (has ("--system-dialog") && sounds.size() > 1)
             {
-                shot->audio[1].kind = AudioKind::system;
-                shot->audio[1].name = "System audio";
-                main->editSource (shot->audio[1].id);
+                sounds[1].kind = AudioKind::system;
+                sounds[1].name = "System audio";
+                main->editSource (sounds[1].id);
             }
-            if (has ("--input-dialog") && shot != nullptr && ! shot->audio.empty())
+            if (has ("--input-dialog") && ! sounds.empty())
             {
-                auto& a = shot->audio[0];
+                auto& a = sounds[0];
                 a.kind = AudioKind::input;
                 // the input with the most channels (to show the channel menu)
                 size_t most = 0;
@@ -415,7 +415,30 @@ struct WuviApp
             {
                 main->pumpPreviews();
                 main->resized();
-                const bool ok = ui::snapshot (*main, png, 2.0f);
+                bool ok = false;
+                if (has ("--big-mixer"))
+                {
+                    // the big mixer (0.3.0): the first two channels chosen, the first with its EQ and compressor, the Master's
+                    // limiter on
+                    auto& pr = main->project();
+                    if (! pr.audio.empty())
+                    {
+                        auto& st = pr.audio[0].strip;
+                        st.eqOn = st.hpfOn = true;
+                        st.bands[0] = { -3, 250, 1.2 };
+                        st.bands[2] = { 2.5, 3000, 1 };
+                        st.high = { 2, 10000, 0.71 };
+                        st.compOn = true;
+                    }
+                    pr.master.strip.limitOn = true;
+                    main->changed (true);
+                    BigMixer big (*main);
+                    big.setSize (1400, 860);
+                    if (pr.audio.size() > 1) { big.choose (pr.audio[0].id); }
+                    big.meters();   // (its sound: the waveform, the spectrum)
+                    ok = ui::snapshot (big, png, 2.0f);
+                }
+                else ok = ui::snapshot (*main, png, 2.0f);
                 std::cout << (ok ? "wrote " : "failed: ") << png.string() << std::endl;
                 if (main->recording())
                 {

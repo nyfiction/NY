@@ -100,12 +100,13 @@ video for one place and a vertical one for another, from the same take.</p>
     <span class="ctl">Tracks</span> (section 5).</li>
   <li><b>The shot</b>: what will be recorded, live. Drag a picture to move it; drag a corner to resize it.</li>
   <li><b>A picture's icon</b>: opens its layer dialog (section 3).</li>
-  <li><b>Sources</b>: the shot's pictures and sounds; <span class="ctl">Edit</span> changes what each one captures;
-    <span class="ctl">M</span> (at the left) mutes it: a picture leaves the shot, a sound goes silent. The pictures
-    come first, the top one in front; drag a picture's row up or down to change the order. Sounds are listed below
-    them.</li>
-  <li><b>The mixer</b>: each sound's level, mute (M) and solo (S), <span class="ctl">Monitor</span> to listen, and
-    the mix's waveform (its last 3 seconds). Drag the gaps between the bottom panels to make one wider.</li>
+  <li><b>The shot's pictures</b>, under the shots, titled with the shot's name: <span class="ctl">Edit</span> changes
+    what each one captures; <span class="ctl">M</span> (at the left) takes it out of the shot. The top one is in
+    front; drag a row up or down to change the order.</li>
+  <li><b>Whole project</b>: the bottom bar is the same in every shot. <b>Sound sources</b>: every shot records them.
+    <b>The mixer</b>: each sound's level, mute (M) and solo (S), the <b>Master</b>, <span class="ctl">Monitor</span>
+    to listen, and the mix's waveform (its last 3 seconds). Click a sound's name for the big mixer (section 5). Drag
+    the gaps between the bottom panels to make one wider.</li>
   <li><b>Look</b>: the cameras' colour (section 6).</li>
   <li><b>&bull;&bull;&bull;</b>: more settings (the video bitrate, the sample rate, lining up the inputs, where to
     listen, the recordings folder).</li>
@@ -116,7 +117,8 @@ video for one place and a vertical one for another, from the same take.</p>
   <div class="crop"><img src="images/newshot.png" alt="The New shot dialog"></div>
   <figcaption>+ New shot: start from a preset or empty, name it and choose its size.</figcaption>
 </figure>
-<p><b>Shots.</b> Each shot has its own size, its own pictures and its own sounds, and records its own file. Make
+<p><b>Shots.</b> Each shot has its own size and its own pictures, and records its own file; the sound is the
+project's, the same in every shot. New shots are named Shot 1, Shot 2 and so on. Make
 one shot per version you need: a landscape video and a vertical one, a close-up of your hands, slides alone.
 <span class="ctl">Start from</span> offers <i>Empty</i>, <i>Desktop</i>, <i>Desktop and Cam</i> and their vertical
 versions (1080 &times; 1920).</p>
@@ -127,7 +129,7 @@ versions (1080 &times; 1920).</p>
   <li><b>Camera</b>: any camera the Mac sees.</li>
   <li><b>Text</b> (<span class="ctl">+ Text</span>): a title (section 4).</li>
 </ul>
-<p><b>Sounds</b> (<span class="ctl">+ Audio</span>): an <i>input</i> (a microphone, or one channel or a stereo pair
+<p><b>Sounds</b> (<span class="ctl">+ Audio</span>, in the bottom bar): an <i>input</i> (a microphone, or one channel or a stereo pair
 of an audio interface), the <i>Mac's sound</i> (everything you hear) or <i>one app's sound</i>. A source's
 <span class="ctl">Edit</span> dialog switches it to another device, app or window at any time.</p>
 <div class="tip amber">A window or app picture that shows no new picture for a few seconds gets an amber note: macOS
@@ -174,8 +176,18 @@ font in its own letters). The second row sets the <b>alignment</b> (left, centre
 click elsewhere ends it. <kbd>Cmd-A</kbd>, <kbd>Cmd-C</kbd>, <kbd>Cmd-V</kbd> and <kbd>Cmd-Z</kbd> work while you
 write.</p>
 
-<h2>5. Sound and sync</h2>
+<h2>5. Sound, the big mixer and sync</h2>
+<figure>
+  <div class="crop"><img src="images/mixer.png" alt="The big mixer"></div>
+  <figcaption>The big mixer: a click on a sound's name in the mixer opens it.</figcaption>
+</figure>
 <ul>
+  <li><b>The big mixer</b>: each sound, in the order its sound goes through: Mono / Stereo, Audio Unit effects (a
+    click on one opens its own window), an EQ (high-pass, low shelf, three bells, high shelf, low-pass), a compressor
+    and a limiter, the pan and the fader. Click a channel to see its EQ over its spectrum, its compressor and its
+    waveform large on the right. Shift- or Cmd-click to choose several: a control moved on one moves them all by
+    the same amount, and <span class="ctl">+ Add plug-in</span> adds the plug-in to each. The <b>Master</b> (chosen
+    alone) shapes the Mix track and what you hear, never the separate tracks.</li>
   <li><b>Tracks: Separate</b> (the default) writes each sound as its own track in the file, so you can mix them
     later in your editor. <b>Tracks: Mix</b> writes one stereo track, mixed by the faders and mutes.</li>
   <li><b>Monitor</b> plays the shot's mix to the output chosen in <b>&bull;&bull;&bull;</b>. It is off at first:

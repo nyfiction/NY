@@ -4,6 +4,9 @@
 // then the Monitor strip: on / off, its volume, its meter (the shot shown, to the output chosen under the ••• menu);
 // then the mix's waveform, moving (the owner, 2026-12-15: the last 3 s of the shot's mix, as the file's Mix track),
 // filling the rest. Wider than the panel: a scrollbar at the bottom (drag it, or the wheel / trackpad).
+// Since 0.3.0 (the owner, 2026-12-15): the project's sound (the same in every shot), a Master strip before Monitor
+// (the Mix track and monitoring; its fader, mute and meter), and each channel's name is a button: a click opens the
+// big mixer with that channel chosen.
 #include "App.h"
 #include <map>
 
@@ -14,17 +17,28 @@ class MixerPanel : public ui::Component
 public:
     explicit MixerPanel (App&);
     void refresh() { repaint(); }
+    float level (const std::string& channelId) const
+    {
+        if (channelId == "master") return masterLevel;
+        const auto it = levels.find (channelId);
+        return it != levels.end() ? it->second : 0.f;
+    }
     void meters();   // the latest peaks (the window's timer)
     void paint (ui::Painter&) override;
     void mouseDown (const ui::Mouse&) override;
     void mouseDrag (const ui::Mouse&) override;
     void mouseUp (const ui::Mouse&) override;
     void mouseDoubleClick (const ui::Mouse&) override;
+    void mouseMove (const ui::Mouse&) override;
+    void mouseExit (const ui::Mouse&) override;
     void mouseWheelMove (const ui::Mouse&) override;
     bool wantsWheel() const override { return overflow() > 0; }
 private:
     // (the monitor's strip has the id "monitor": its fader is the monitoring volume, its button turns it on)
-    struct Strip { std::string id; ui::Box box, fader, mute, solo, meter; int track; };
+    // ("master": the Master)
+    struct Strip { std::string id; ui::Box box, title, fader, mute, solo, meter; int track; };
+    std::string hoverTitle;   // the channel whose name is pointed at
+    float masterLevel = 0;
     std::vector<Strip> strips() const;
     // the strips' and the wave's total width, unscrolled; past the panel's width: how much (the scrollbar shows)
     float contentWidth() const;

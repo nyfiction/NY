@@ -11,6 +11,9 @@
 #include "Core/ProjectFile.h"
 #include "Engine/Engine.h"
 #include "Engine/AudioSources.h"
+#include "Engine/Channels.h"
+#include "Engine/AudioUnits.h"
+#include <EffectsCore/Effect.h>
 #import <AVFoundation/AVFoundation.h>
 #include <array>
 #include <cmath>
@@ -278,20 +281,21 @@ static void testArrange()
         dev.micDevice = "Mic device";
         auto& s = p.addShot ("Desktop and Cam", 1920, 1080);
         arrange::applyPreset (p, s, arrange::Preset::desktopCam, dev);
-        CHECK (s.video.size() == 2 && s.audio.size() == 2 && s.arrangement == 0 && layoutOk (s));
+        // (0.3.0: the sound is the project's: the preset adds the input and the Mac's sound to it, once)
+        CHECK (s.video.size() == 2 && p.audio.size() == 2 && s.arrangement == 0 && layoutOk (s));
         CHECK (s.video[0].kind == VideoKind::display && s.video[1].kind == VideoKind::camera && s.video[1].device == "cam");
-        CHECK (s.audio[0].kind == AudioKind::input && s.audio[0].device == "Mic device" && s.audio[1].kind == AudioKind::system);
+        CHECK (p.audio[0].kind == AudioKind::input && p.audio[0].device == "Mic device" && p.audio[1].kind == AudioKind::system);
         auto& v = p.addShot ("Vertical Desktop", 1080, 1920);
         dev.micDevice.clear();
         arrange::applyPreset (p, v, arrange::Preset::verticalDesktop, dev);
-        CHECK (v.video.size() == 1 && v.audio.size() == 1 && arrange::count (v) == 1 && layoutOk (v));
+        CHECK (v.video.size() == 1 && p.audio.size() == 2 && arrange::count (v) == 1 && layoutOk (v));
         CHECK (near (v.video[0].layer.w, 1080) && near (v.video[0].layer.h, 1080));   // its middle, square
         auto& vc = p.addShot ("Vertical Desktop and Cam", 1080, 1920);
         arrange::applyPreset (p, vc, arrange::Preset::verticalDesktopCam, dev);
         CHECK (vc.video.size() == 2 && layoutOk (vc));
         auto& e = p.addShot ("Empty", 1920, 1080);
         arrange::applyPreset (p, e, arrange::Preset::empty, dev);
-        CHECK (e.video.empty() && e.audio.empty());
+        CHECK (e.video.empty() && p.audio.size() == 2);
     }
 }
 
@@ -319,7 +323,17 @@ static void testProjectFile (const fs::path& out)
     a.gainDb = -6.5;
     a.channels = 2;
     a.firstChannel = 2;
-    s2.audio.push_back (a);
+    a.strip.eqOn = true;
+    a.strip.bands[1] = { 4.5, 1200, 2 };
+    a.strip.compOn = true;
+    a.strip.threshold = -24;
+    a.strip.pan = -0.4;
+    a.strip.plugins.push_back ({ p.newId ('p'), "AudioUnit:Effects/aufx,dely,appl", "A delay", "c3RhdGU=", false });
+    p.audio.push_back (a);
+    p.master.gainDb = -3;
+    p.master.mono = true;
+    p.master.strip.limitOn = true;
+    p.master.strip.ceilingDb = -2;
     p.settings.container = Container::mp4;
     p.settings.codec = VideoCodec::hevc;
     p.settings.fps = 25;
@@ -331,7 +345,24 @@ static void testProjectFile (const fs::path& out)
     CHECK (q.shots.size() == 2);
     CHECK (q.shots[1].name == s2.name && ! q.shots[1].active && q.shots[1].width == 1080);
     CHECK (q.shots[1].video.size() == 1 && q.shots[1].video[0].layer == v.layer && q.shots[1].video[0].nativeW == 1280);
-    CHECK (q.shots[1].audio.size() == 1 && near (q.shots[1].audio[0].gainDb, -6.5, 1e-9) && q.shots[1].audio[0].firstChannel == 2);
+    CHECK (q.audio.size() == 1 && near (q.audio[0].gainDb, -6.5, 1e-9) && q.audio[0].firstChannel == 2);
+    CHECK (q.audio.size() == 1 && q.audio[0].strip == a.strip);   // the channel: EQ, compressor, pan, plug-ins
+    CHECK (q.master == p.master);
+    // a file from 0.2 (the sound per shot): every shot's sources become the project's, the same source once
+    {
+        const std::string old = R"({"wuvi":1,"nextId":9,"settings":{},"shots":[
+            {"id":"s1","name":"A","video":[],"audio":[{"id":"a2","name":"Mic","kind":"input","device":"Interface","firstChannel":0,"channels":1,"gainDb":-3},
+                                                    {"id":"a3","name":"System audio","kind":"system","channels":2}]},
+            {"id":"s4","name":"B","video":[],"audio":[{"id":"a5","name":"Mic again","kind":"input","device":"Interface","firstChannel":0,"channels":1},
+                                                    {"id":"a6","name":"Guitar","kind":"input","device":"Interface","firstChannel":1,"channels":1}]}]})";
+        json::Value j;
+        std::string e;
+        CHECK (json::read (old, j, e));
+        const auto m = projectfile::fromJson (j);
+        CHECK (m.audio.size() == 3);
+        if (m.audio.size() == 3)
+            CHECK (m.audio[0].id == "a2" && near (m.audio[0].gainDb, -3, 1e-9) && m.audio[1].kind == AudioKind::system && m.audio[2].name == "Guitar");
+    }
     CHECK (q.settings.container == Container::mp4 && q.settings.codec == VideoCodec::hevc && q.settings.fps == 25);
     CHECK (q.nextId == p.nextId);
     CHECK (q.newId ('v') != v.id);
@@ -689,7 +720,7 @@ static std::array<int, 3> pixelOfFirstFrame (const fs::path& f, double x, double
 }
 
 // One audio track of a file, as float samples (mono: the first channel)
-static std::vector<float> readTrack (const fs::path& f, int index)
+static std::vector<float> readTrack (const fs::path& f, int index, int channel = 0)
 {
     std::vector<float> out;
     AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
@@ -710,7 +741,7 @@ static std::vector<float> readTrack (const fs::path& f, int index)
         const auto* fmt = CMAudioFormatDescriptionGetStreamBasicDescription (CMSampleBufferGetFormatDescription (sb));
         const int ch = (int) std::max<UInt32> (1, fmt->mChannelsPerFrame);
         const auto* p = (const float*) data;
-        for (size_t i = 0; i < len / sizeof (float); i += (size_t) ch) out.push_back (p[i]);
+        for (size_t i = 0; i < len / sizeof (float); i += (size_t) ch) out.push_back (p[i + (size_t) std::min (channel, ch - 1)]);
         CFRelease (sb);
     }
     return out;
@@ -726,10 +757,10 @@ static void testAlignment (const fs::path& out, bool alignOn)
     auto v = pattern (p, "320x180");
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "noise:0", "Interface"));
-    s.audio.push_back (tone (p, "noise:40", "Webcam mic"));
-    s.audio.push_back (tone (p, "440", "Not an input"));
-    const auto aId = s.audio[0].id, bId = s.audio[1].id, cId = s.audio[2].id;
+    p.audio.push_back (tone (p, "noise:0", "Interface"));
+    p.audio.push_back (tone (p, "noise:40", "Webcam mic"));
+    p.audio.push_back (tone (p, "440", "Not an input"));
+    const auto aId = p.audio[0].id, bId = p.audio[1].id, cId = p.audio[2].id;
     auto engine = Engine::create();
     engine->sync (p, {});
     runFor (3.4);   // (the measure takes the last 3 s)
@@ -816,7 +847,7 @@ static void testSync (const fs::path& out, int lateMs)
     v.device = "flash:" + std::to_string (lateMs);
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "click", "Clap"));
+    p.audio.push_back (tone (p, "click", "Clap"));
     auto engine = Engine::create();
     engine->sync (p, {});
     runFor (0.5);
@@ -878,7 +909,7 @@ static void testDiscoTiming (const fs::path& out)
     v.device = "grey:" + std::to_string (lateMs);
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "kick", "Kick"));
+    p.audio.push_back (tone (p, "kick", "Kick"));
     p.settings.cameraLook.beat = "disco";
     auto engine = Engine::create();
     engine->sync (p, {});
@@ -934,7 +965,7 @@ static void testPictureDelay (int lateMs)
     v.device = "lag:" + std::to_string (lateMs);
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "click", "Clap"));
+    p.audio.push_back (tone (p, "click", "Clap"));
     auto engine = Engine::create();
     engine->sync (p, { s.id });
     runFor (0.5);
@@ -960,7 +991,7 @@ static void testJitterCamera (const fs::path& out)
     v.device = "jitter:70";
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "click", "Clap"));
+    p.audio.push_back (tone (p, "click", "Clap"));
     auto engine = Engine::create();
     engine->sync (p, { s.id });
     runFor (0.5);
@@ -1051,9 +1082,9 @@ static void testCameraChain (const fs::path& out)
     v.device = "jitter:110";
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "noiseclick:40", "Camera mic"));   // (the camera's own: the first test tone)
-    s.audio.push_back (tone (p, "noiseclick:0", "Interface"));
-    const auto camMic = s.audio[0].id;
+    p.audio.push_back (tone (p, "noiseclick:40", "Camera mic"));   // (the camera's own: the first test tone)
+    p.audio.push_back (tone (p, "noiseclick:0", "Interface"));
+    const auto camMic = p.audio[0].id;
     auto engine = Engine::create();
     engine->sync (p, { s.id });
     runFor (0.5);
@@ -1110,9 +1141,9 @@ static void testLearnDuringTake (const fs::path& out)
     auto v = pattern (p, "320x180");
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "noise:0", "Interface"));
-    s.audio.push_back (tone (p, "noise:40", "Webcam mic"));
-    const auto bId = s.audio[1].id;
+    p.audio.push_back (tone (p, "noise:0", "Interface"));
+    p.audio.push_back (tone (p, "noise:40", "Webcam mic"));
+    const auto bId = p.audio[1].id;
     auto engine = Engine::create();
     engine->sync (p, {});
     runFor (0.5);
@@ -1144,9 +1175,9 @@ static void testSynthAlignment()
     auto v = pattern (p, "320x180");
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "synth:0", "Interface"));
-    s.audio.push_back (tone (p, "synth:40", "Webcam mic"));
-    const auto bId = s.audio[1].id;
+    p.audio.push_back (tone (p, "synth:0", "Interface"));
+    p.audio.push_back (tone (p, "synth:40", "Webcam mic"));
+    const auto bId = p.audio[1].id;
     auto engine = Engine::create();
     engine->sync (p, {});
     for (int i = 0; i < 80 && engine->learnedAlignment().count (bId) == 0; ++i) runFor (0.1);
@@ -1166,11 +1197,11 @@ static void testMixdown (const fs::path& out)
     auto v = pattern (p, "320x180");
     geometry::fit (v, s.width, s.height);
     s.video.push_back (v);
-    s.audio.push_back (tone (p, "440", "A"));
-    s.audio.push_back (tone (p, "660", "B"));
-    s.audio.push_back (tone (p, "880", "C"));
-    s.audio[1].gainDb = -6.0206;
-    s.audio[2].mute = true;
+    p.audio.push_back (tone (p, "440", "A"));
+    p.audio.push_back (tone (p, "660", "B"));
+    p.audio.push_back (tone (p, "880", "C"));
+    p.audio[1].gainDb = -6.0206;
+    p.audio[2].mute = true;
     auto engine = Engine::create();
     engine->sync (p, {});
     runFor (0.4);
@@ -1236,6 +1267,153 @@ static void testMixdown (const fs::path& out)
     const double l440 = level (440), l660 = level (660), l880 = level (880);
     std::cout << "  440 Hz " << l440 << ", 660 Hz " << l660 << ", 880 Hz " << l880 << " (a tone alone: 0.251)" << std::endl;
     CHECK (near (l440, 0.251, 0.03) && near (l660, 0.126, 0.02) && l880 < 0.005);
+}
+
+// A tone's amplitude in the middle of a recording (its second quarter onwards, a second at most)
+static double toneLevel (const std::vector<float>& a, double hz, double rate = 48000)
+{
+    double re = 0, im = 0;
+    const size_t from = a.size() / 4, n = std::min<size_t> ((size_t) rate, a.size() / 2);
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double ph = 2 * M_PI * hz * (double) i / rate;
+        re += a[from + i] * std::cos (ph);
+        im += a[from + i] * std::sin (ph);
+    }
+    return n > 0 ? 2 * std::sqrt (re * re + im * im) / (double) n : 0.0;
+}
+
+// The mixer's channels (the owner, 2026-12-15: the big mixer): EQ, compressor, limiter and pan, on their own
+static void testChannels()
+{
+    std::cout << "== the mixer's channels ==" << std::endl;
+    const double rate = 48000;
+    auto run = [&] (const ChannelStrip& st, double hz, float amp, bool peak = false)
+    {
+        ChannelChain chain;
+        chain.prepare (rate, 1, 512);
+        chain.set (st);
+        std::vector<float> x (48000);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = amp * (float) std::sin (2 * M_PI * hz * (double) i / rate);
+        float* ptrs[1] = { x.data() };
+        chain.process (ptrs, 1, (int) x.size());
+        if (peak)
+        {
+            float p = 0;
+            for (size_t i = x.size() / 2; i < x.size(); ++i) p = std::max (p, std::abs (x[i]));
+            return (double) p;
+        }
+        return toneLevel (x, hz, rate);
+    };
+    ChannelStrip flat;
+    CHECK (near (run (flat, 1000, 0.25f), 0.25, 0.005));   // all off: as it was
+    ChannelStrip eq;
+    eq.eqOn = true;
+    eq.bands[1] = { 12, 1000, 1 };
+    const double boosted = run (eq, 1000, 0.1f);
+    std::cout << "  bell 2 +12 dB at 1 kHz: 0.1 -> " << boosted << " (+12 dB: 0.398); its curve " << eqResponseDb (eq, 1000) << " dB" << std::endl;
+    CHECK (near (boosted, 0.398, 0.03));
+    CHECK (near (eqResponseDb (eq, 1000), 12, 0.5) && std::abs (eqResponseDb (eq, 40)) < 0.5);
+    ChannelStrip hp;
+    hp.eqOn = hp.hpfOn = true;
+    hp.hpfHz = 400;
+    CHECK (run (hp, 50, 0.25f) < 0.025);   // three octaves under a 12 dB high-pass
+    ChannelStrip comp;
+    comp.compOn = true;
+    comp.threshold = -30;
+    comp.ratio = 4;
+    const double squeezed = run (comp, 1000, 0.5f);
+    std::cout << "  compressor -30 dB 4:1 on -6 dBFS: " << squeezed << std::endl;
+    CHECK (squeezed < 0.15 && squeezed > 0.02);
+    ChannelStrip lim;
+    lim.limitOn = true;
+    lim.ceilingDb = -6;
+    CHECK (run (lim, 1000, 0.9f, true) < 0.53);
+    CHECK (panGains (-1) == std::make_pair (1.0f, 0.0f) && panGains (0.5) == std::make_pair (0.5f, 1.0f) && panGains (0) == std::make_pair (1.0f, 1.0f));
+}
+
+// An Audio Unit in a channel (0.3.0): the delay built into macOS loads, runs in a chain, and the engine loads a
+// slot's plug-in by itself
+static void testPluginSlot()
+{
+    std::cout << "== the mixer's plug-ins ==" << std::endl;
+    setUserSkipListFile (fs::temp_directory_path() / "wuvi-tests-skiplist.txt");
+    const std::string delay = "AudioUnit:Effects/aufx,dely,appl";
+    const auto& catalog = audioUnitCatalog();
+    const bool listed = std::any_of (catalog.usable.begin(), catalog.usable.end(), [&] (const PluginInfo& i) { return i.identifier == delay; });
+    std::cout << "  " << catalog.usable.size() << " effects listed, " << catalog.skipped.size() << " skipped; the built-in delay " << (listed ? "listed" : "NOT listed") << std::endl;
+    CHECK (listed);
+    std::string why;
+    std::shared_ptr<fx::Effect> e (createAudioUnitEffect (delay, why));
+    CHECK (e != nullptr);
+    if (e == nullptr) { std::cerr << "  " << why << std::endl; return; }
+    ChannelChain chain;
+    chain.prepare (48000, 1, 512);
+    chain.setPlugins ({ e }, { true });
+    std::vector<float> x (96000, 0.0f);
+    x[0] = 1.0f;   // a click: the delay repeats it later (its default: 1 s)
+    float* ptrs[1] = { x.data() };
+    chain.process (ptrs, 1, (int) x.size());
+    float late = 0.0f;
+    for (size_t i = 24000; i < x.size(); ++i) late = std::max (late, std::abs (x[i]));
+    std::cout << "  the click heard again (after 0.5 s): " << late << std::endl;
+    CHECK (late > 0.05f && std::isfinite (late));
+    CHECK (! e->getState().empty());
+    // the engine: a slot on a source is loaded at sync
+    Project p;
+    p.addShot ("Shot", 320, 180);
+    auto a = tone (p, "440", "A");
+    a.strip.plugins.push_back ({ p.newId ('p'), delay, "A delay", "", true });
+    p.audio.push_back (a);
+    auto engine = Engine::create();
+    engine->sync (p, {});
+    CHECK (engine->plugin (p.audio[0].strip.plugins[0].id) != nullptr && ! engine->pluginState (p.audio[0].strip.plugins[0].id).empty());
+}
+
+// The channels in the files: a separate track carries its channel's EQ; the Mix track its pan and the Master
+static void testChannelsInFiles (const fs::path& out)
+{
+    for (const bool mix : { false, true })
+    {
+        std::cout << "== engine: channels in the file (" << (mix ? "Mix" : "separate tracks") << ") ==" << std::endl;
+        Project p;
+        p.settings.mixdown = mix;
+        auto& s = p.addShot ("Channels", 320, 180);
+        auto v = pattern (p, "320x180");
+        geometry::fit (v, s.width, s.height);
+        s.video.push_back (v);
+        auto a = tone (p, "440", "A");   // (-12 dBFS: 0.251)
+        if (! mix)
+        {
+            a.strip.eqOn = true;
+            a.strip.bands[0] = { 6.0206, 440, 1 };   // twice as loud
+        }
+        else
+        {
+            a.strip.pan = -1;                         // the left side only
+            p.master.gainDb = -6.0206;                // half
+        }
+        p.audio.push_back (a);
+        auto engine = Engine::create();
+        engine->sync (p, {});
+        runFor (0.4);
+        std::string error;
+        const auto take = out / (mix ? "take-channels-mix" : "take-channels");
+        std::error_code ec;
+        fs::remove_all (take, ec);
+        CHECK (engine->startRecording (take, error));
+        runFor (1.6);
+        bool done = false;
+        RecordResult result;
+        engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+        for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+        CHECK (done && result.error.empty() && result.files.size() == 1);
+        if (result.files.size() != 1) continue;
+        const double left = toneLevel (readTrack (result.files[0], 0, 0), 440), right = toneLevel (readTrack (result.files[0], 0, 1), 440);
+        std::cout << "  440 Hz: left " << left << ", right " << right << (mix ? " (panned left, Master -6 dB: 0.126 / 0)" : " (EQ +6 dB: 0.502)") << std::endl;
+        if (mix) CHECK (near (left, 0.126, 0.02) && right < 0.005);
+        else CHECK (near (left, 0.502, 0.04));
+    }
 }
 
 // Text elements (the owner, 2026-12-13): drawn into the file where their layer is (white letters, the picture around
@@ -1367,17 +1545,16 @@ static void testEngine (const fs::path& out, GeneralSettings settings, const std
     auto v = pattern (p, "1280x720");
     geometry::fit (v, wide.width, wide.height);
     wide.video.push_back (v);
-    wide.audio.push_back (tone (p, "440", "Tone A"));
+    p.audio.push_back (tone (p, "440", "Tone A"));
     auto stereo = tone (p, "660", "Tone B");
     stereo.channels = 2;
-    wide.audio.push_back (stereo);
+    p.audio.push_back (stereo);
     auto& tall = p.addShot ("Tall", 360, 640);
     auto r = pattern (p, "1280x720");
     geometry::fit (r, tall.width, tall.height);
     geometry::setRotation (r, 90);
     geometry::fit (r, tall.width, tall.height);
     tall.video.push_back (r);
-    tall.audio.push_back (tone (p, "440", "Tone A"));
     p.addShot ("Off", 320, 240).active = false;
     // (addShot may move the shots: look them up again)
     const Shot& wideShot = p.shots[0];
@@ -1402,7 +1579,7 @@ static void testEngine (const fs::path& out, GeneralSettings settings, const std
     }
     CHECK (! engine->takePreview (wideShot.id, preview, seq) || seq > 0);
     CHECK (engine->frameSize (v).has_value() && engine->frameSize (v)->first == 1280);
-    CHECK (engine->takePeak (wideShot.audio[0]) > 0.2f);   // -12 dBFS = 0.25
+    CHECK (engine->takePeak (p.audio[0]) > 0.2f);   // -12 dBFS = 0.25
 
     std::string error;
     const auto take = out / ("take-" + label);
@@ -1426,7 +1603,7 @@ static void testEngine (const fs::path& out, GeneralSettings settings, const std
               << b.height << ", " << b.audioTracks << " audio tracks, " << b.seconds << " s; dropped " << result.droppedFrames << std::endl;
     CHECK (a.videoTracks == 1 && a.width == 640 && a.height == 360);
     CHECK (a.audioTracks == 2);   // one per source, no mix track (the owner's rule)
-    CHECK (b.videoTracks == 1 && b.width == 360 && b.height == 640 && b.audioTracks == 1);
+    CHECK (b.videoTracks == 1 && b.width == 360 && b.height == 640 && b.audioTracks == 2);   // (the project's sound, in every shot)
     CHECK (a.seconds > 1.2 && a.seconds < 2.5);
     CHECK (result.files[0].extension() == "." + extensionOf (settings.container));
     const auto vcodec = effectiveVideo (settings);
@@ -1520,6 +1697,9 @@ int main (int argc, char** argv)
         testLearnDuringTake (out);
         testSynthAlignment();
         testMixdown (out);
+        testChannels();
+        testPluginSlot();
+        testChannelsInFiles (out);
         testText (out);
         testAlignment (out, true);
         testAlignment (out, false);

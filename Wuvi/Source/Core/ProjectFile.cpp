@@ -29,14 +29,74 @@ Layer layerFrom (const json::Value& j)
                std::max (0, c["left"].integer()), std::max (0, c["right"].integer()) };
     return l;
 }
+json::Value bandJson (const EqBand& b) { return json::Object { { "db", b.db }, { "hz", b.hz }, { "q", b.q } }; }
+
+EqBand bandFrom (const json::Value& j, EqBand def, double loHz, double hiHz, double loQ, double hiQ)
+{
+    if (! j.isObject()) return def;
+    return { std::clamp (j["db"].num (def.db), -18.0, 18.0), std::clamp (j["hz"].num (def.hz), loHz, hiHz),
+             std::clamp (j["q"].num (def.q), loQ, hiQ) };
+}
+
+json::Value stripJson (const ChannelStrip& c)
+{
+    json::Array plugins;
+    for (const auto& x : c.plugins)
+        plugins.push_back (json::Object { { "id", x.id }, { "identifier", x.identifier }, { "name", x.name },
+                                          { "state", x.state }, { "on", x.on } });
+    return json::Object {
+        { "eqOn", c.eqOn }, { "hpfOn", c.hpfOn }, { "hpfHz", c.hpfHz }, { "lpfOn", c.lpfOn }, { "lpfHz", c.lpfHz },
+        { "low", bandJson (c.low) }, { "band1", bandJson (c.bands[0]) }, { "band2", bandJson (c.bands[1]) },
+        { "band3", bandJson (c.bands[2]) }, { "high", bandJson (c.high) },
+        { "compOn", c.compOn }, { "threshold", c.threshold }, { "ratio", c.ratio }, { "attackMs", c.attackMs },
+        { "releaseMs", c.releaseMs }, { "makeupDb", c.makeupDb }, { "limitOn", c.limitOn }, { "ceilingDb", c.ceilingDb },
+        { "pan", c.pan }, { "plugins", std::move (plugins) } };
+}
 } // namespace
+
+ChannelStrip stripFrom (const json::Value& j)
+{
+    ChannelStrip c;
+    if (! j.isObject()) return c;
+    const ChannelStrip d;
+    c.eqOn = j["eqOn"].flag (false);
+    c.hpfOn = j["hpfOn"].flag (false);
+    c.hpfHz = std::clamp (j["hpfHz"].num (d.hpfHz), 16.0, 2000.0);
+    c.lpfOn = j["lpfOn"].flag (false);
+    c.lpfHz = std::clamp (j["lpfHz"].num (d.lpfHz), 500.0, 20000.0);
+    c.low = bandFrom (j["low"], d.low, 20, 800, 0.3, 4);
+    c.bands[0] = bandFrom (j["band1"], d.bands[0], 40, 4000, 0.3, 8);
+    c.bands[1] = bandFrom (j["band2"], d.bands[1], 40, 4000, 0.3, 8);
+    c.bands[2] = bandFrom (j["band3"], d.bands[2], 400, 18000, 0.3, 8);
+    c.high = bandFrom (j["high"], d.high, 1000, 20000, 0.3, 4);
+    c.compOn = j["compOn"].flag (false);
+    c.threshold = std::clamp (j["threshold"].num (d.threshold), -60.0, 0.0);
+    c.ratio = std::clamp (j["ratio"].num (d.ratio), 1.0, 20.0);
+    c.attackMs = std::clamp (j["attackMs"].num (d.attackMs), 0.05, 100.0);
+    c.releaseMs = std::clamp (j["releaseMs"].num (d.releaseMs), 20.0, 2000.0);
+    c.makeupDb = std::clamp (j["makeupDb"].num (d.makeupDb), 0.0, 24.0);
+    c.limitOn = j["limitOn"].flag (false);
+    c.ceilingDb = std::clamp (j["ceilingDb"].num (d.ceilingDb), -12.0, 0.0);
+    c.pan = std::clamp (j["pan"].num (0.0), -1.0, 1.0);
+    for (const auto& pj : j["plugins"].items())
+    {
+        PluginSlot x;
+        x.id = pj["id"].str();
+        x.identifier = pj["identifier"].str();
+        x.name = pj["name"].str ("Plug-in");
+        x.state = pj["state"].str();
+        x.on = pj["on"].flag (true);
+        if (! x.identifier.empty()) c.plugins.push_back (std::move (x));
+    }
+    return c;
+}
 
 json::Value toJson (const Project& p)
 {
     json::Array shots;
     for (const auto& s : p.shots)
     {
-        json::Array video, audio;
+        json::Array video;
         for (const auto& v : s.video)
             video.push_back (json::Object { { "id", v.id }, { "name", v.name }, { "kind", toString (v.kind) },
                                             { "device", v.device }, { "deviceName", v.deviceName },
@@ -45,16 +105,18 @@ json::Value toJson (const Project& p)
                                             { "richText", v.richText }, { "font", v.font },
                                             { "textBackground", v.textBackground },
                                             { "layer", layerJson (v.layer) } });
-        for (const auto& a : s.audio)
-            audio.push_back (json::Object { { "id", a.id }, { "name", a.name }, { "kind", toString (a.kind) },
-                                            { "device", a.device }, { "deviceName", a.deviceName },
-                                            { "firstChannel", a.firstChannel }, { "channels", a.channels },
-                                            { "gainDb", a.gainDb }, { "mute", a.mute }, { "solo", a.solo },
-                                            { "alignMs", a.alignMs } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
                                         { "active", s.active },
-                                        { "video", std::move (video) }, { "audio", std::move (audio) } });
+                                        { "video", std::move (video) } });
     }
+    json::Array audio;
+    for (const auto& a : p.audio)
+        audio.push_back (json::Object { { "id", a.id }, { "name", a.name }, { "kind", toString (a.kind) },
+                                        { "device", a.device }, { "deviceName", a.deviceName },
+                                        { "firstChannel", a.firstChannel }, { "channels", a.channels },
+                                        { "gainDb", a.gainDb }, { "mute", a.mute }, { "solo", a.solo },
+                                        { "alignMs", a.alignMs }, { "strip", stripJson (a.strip) } });
+    const auto& m = p.master;
     const auto& g = p.settings;
     const auto& l = g.cameraLook;
     return json::Object {
@@ -70,6 +132,8 @@ json::Value toJson (const Project& p)
                                                                     { "lookBrightness", l.lookBrightness }, { "lookContrast", l.lookContrast },
                                                                     { "lookHue", l.lookHue }, { "lookSaturation", l.lookSaturation },
                                                                     { "beat", l.beat } } } } },
+        { "audio", std::move (audio) },
+        { "master", json::Object { { "gainDb", m.gainDb }, { "mute", m.mute }, { "mono", m.mono }, { "strip", stripJson (m.strip) } } },
         { "shots", std::move (shots) } };
 }
 
@@ -114,6 +178,42 @@ Project fromJson (const json::Value& j)
     if (hasLook) p.settings.cameraLook = lookFrom (g["cameraLook"]);
     int highest = 0;
     auto note = [&] (const std::string& id) { if (id.size() > 1) highest = std::max (highest, std::atoi (id.c_str() + 1)); };
+    auto readAudio = [&] (const json::Value& aj)
+    {
+        AudioSource a;
+        a.id = aj["id"].str();
+        a.name = aj["name"].str ("Audio");
+        a.kind = audioKindFrom (aj["kind"].str()).value_or (AudioKind::input);
+        a.device = aj["device"].str();
+        a.deviceName = aj["deviceName"].str();
+        a.firstChannel = std::max (0, aj["firstChannel"].integer());
+        a.channels = aj["channels"].integer (1) == 2 ? 2 : 1;
+        a.gainDb = std::clamp (aj["gainDb"].num(), -96.0, 12.0);
+        a.mute = aj["mute"].flag();
+        a.solo = aj["solo"].flag();
+        a.alignMs = aj["alignMs"].num();
+        a.strip = stripFrom (aj["strip"]);
+        note (a.id);
+        for (const auto& x : a.strip.plugins) note (x.id);
+        return a;
+    };
+    // (the same source: the same thing heard, on the same channels)
+    auto same = [] (const AudioSource& a, const AudioSource& b)
+    {
+        return a.kind == b.kind && a.device == b.device && a.channels == b.channels
+            && (a.kind != AudioKind::input || a.firstChannel == b.firstChannel);
+    };
+    const bool projectAudio = j["audio"].isArray();
+    if (projectAudio)
+        for (const auto& aj : j["audio"].items()) p.audio.push_back (readAudio (aj));
+    if (const auto& mj = j["master"]; mj.isObject())
+    {
+        p.master.gainDb = std::clamp (mj["gainDb"].num(), -96.0, 12.0);
+        p.master.mute = mj["mute"].flag();
+        p.master.mono = mj["mono"].flag();
+        p.master.strip = stripFrom (mj["strip"]);
+        for (const auto& x : p.master.strip.plugins) note (x.id);
+    }
     for (const auto& sj : j["shots"].items())
     {
         Shot s;
@@ -147,23 +247,15 @@ Project fromJson (const json::Value& j)
             note (v.id);
             s.video.push_back (std::move (v));
         }
-        for (const auto& aj : sj["audio"].items())
-        {
-            AudioSource a;
-            a.id = aj["id"].str();
-            a.name = aj["name"].str ("Audio");
-            a.kind = audioKindFrom (aj["kind"].str()).value_or (AudioKind::input);
-            a.device = aj["device"].str();
-            a.deviceName = aj["deviceName"].str();
-            a.firstChannel = std::max (0, aj["firstChannel"].integer());
-            a.channels = aj["channels"].integer (1) == 2 ? 2 : 1;
-            a.gainDb = std::clamp (aj["gainDb"].num(), -96.0, 12.0);
-            a.mute = aj["mute"].flag();
-            a.solo = aj["solo"].flag();
-            a.alignMs = aj["alignMs"].num();
-            note (a.id);
-            s.audio.push_back (std::move (a));
-        }
+        // a file from before the sound was the project's (0.2.x): each shot's sources join the project's, a source
+        // already there (the same input channels, the system's sound, the same app) once, with the first shot's settings
+        if (! projectAudio)
+            for (const auto& aj : sj["audio"].items())
+            {
+                auto a = readAudio (aj);
+                if (std::none_of (p.audio.begin(), p.audio.end(), [&] (const AudioSource& x) { return same (x, a) || (! a.id.empty() && x.id == a.id); }))
+                    p.audio.push_back (std::move (a));
+            }
         note (s.id);
         p.shots.push_back (std::move (s));
     }
@@ -173,8 +265,13 @@ Project fromJson (const json::Value& j)
     {
         if (s.id.empty()) s.id = p.newId ('s');
         for (auto& v : s.video) if (v.id.empty()) v.id = p.newId ('v');
-        for (auto& a : s.audio) if (a.id.empty()) a.id = p.newId ('a');
     }
+    for (auto& a : p.audio)
+    {
+        if (a.id.empty()) a.id = p.newId ('a');
+        for (auto& x : a.strip.plugins) if (x.id.empty()) x.id = p.newId ('p');
+    }
+    for (auto& x : p.master.strip.plugins) if (x.id.empty()) x.id = p.newId ('p');
     if (p.shots.empty()) p.addShot();
     return p;
 }

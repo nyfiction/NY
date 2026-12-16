@@ -4,9 +4,13 @@
 //   render    a timer at the frame rate: each shot's picture (Compositor) into its file while recording, and the
 //             previews of the shots on screen (smaller, at most every other tick for the gallery).
 //   drain     every 20 ms while recording: the new samples of each audio source into its track.
+//   channels  every 5 ms: each audio source through its mixer channel (plug-ins, EQ, compressor, limiter) into its
+//             channel's ring (0.3.0), which the files, monitoring and the meters read.
 //   captures  each capture's own thread or queue: frames into a FrameSlot, sound into an AudioRing.
 #include "AudioSources.h"
+#include "AudioUnits.h"
 #include "Capture.h"
+#include "Channels.h"
 #include "Compositor.h"
 #include "Engine.h"
 #include "ShotWriter.h"
@@ -48,9 +52,9 @@ std::string videoKey (const VideoSource& v, int fps)
 // A camera's own microphone among its shot's audio sources (the same device's name; a test pattern's: a test tone),
 // or null. The owner's logic (2026-12-13): a camera's picture is synced to ITS OWN sound (Measure: claps), and its
 // sound to the other inputs (the alignment at Record); never the picture straight to another device's sound.
-const AudioSource* ownMicrophone (const Shot& shot, const VideoSource& v)
+const AudioSource* ownMicrophone (const std::vector<AudioSource>& audio, const VideoSource& v)
 {
-    for (const auto& a : shot.audio)
+    for (const auto& a : audio)
     {
         if (v.kind == VideoKind::camera && a.kind == AudioKind::input && ! v.deviceName.empty() && a.device == v.deviceName) return &a;
         if (v.kind == VideoKind::testPattern && a.kind == AudioKind::testTone) return &a;
@@ -72,9 +76,12 @@ struct TrackFeed
     int channels = 1;
     std::atomic<double> gain { 1.0 };   // (changed while recording, read by the drain)
     std::atomic<bool> mute { false };
+    std::atomic<float> left { 1.0f }, right { 1.0f };   // the pan (the Mix track)
+    std::shared_ptr<AudioRing> out;     // its channel's output (0.3.0): what's written; null: the source as it is
+    int latency = 0;                    // its channel's latency when the take began (samples): read that much later
     TrackFeed() = default;
     TrackFeed (const TrackFeed& o) : audioId (o.audioId), feed (o.feed), channels (o.channels), gain (o.gain.load()),
-        mute (o.mute.load()), alignable (o.alignable), skip (o.skip), ringStart (o.ringStart), written (o.written),
+        mute (o.mute.load()), left (o.left.load()), right (o.right.load()), out (o.out), latency (o.latency), alignable (o.alignable), skip (o.skip), ringStart (o.ringStart), written (o.written),
         started (o.started) {}
     bool alignable = false;       // a microphone-like input (its delay against the others is measured)
     std::int64_t skip = 0;        // ring samples left out at the start: the measured delay taken out
@@ -86,6 +93,7 @@ struct TrackFeed
 struct RenderShot
 {
     Shot shot;
+    std::vector<AudioSource> audio;                         // (the project's sound: every shot records it)
     CameraLook look;                                        // (the project's: the Look panel is global)
     std::vector<std::shared_ptr<VideoCapture>> captures;   // per video source (null: none)
     bool preview = false;
@@ -110,6 +118,13 @@ struct Recording
     double mixRate = 48000;
     std::vector<std::int64_t> mixWritten;                    // per writer: mix samples written
     std::map<std::string, std::string> names;                // an input: its name (for the note at Stop)
+    // the Mix track's Master (0.3.0): a chain of its own (the live one is monitoring's), its plug-ins copied from the
+    // live ones (their settings followed at every drain), its fader, mute and mono
+    std::unique_ptr<ChannelChain> master;
+    std::vector<std::pair<std::shared_ptr<fx::Effect>, std::shared_ptr<fx::Effect>>> masterPlugins;   // live, copy
+    std::atomic<double> masterGain { 1.0 };
+    std::atomic<bool> masterMono { false };
+    std::atomic<float> masterPeak { 0.0f };
 };
 } // namespace
 
@@ -121,6 +136,13 @@ public:
         renderQueue = dispatch_queue_create ("wuvi.render", DISPATCH_QUEUE_SERIAL);
         drainQueue = dispatch_queue_create ("wuvi.drain", DISPATCH_QUEUE_SERIAL);
         startTimer (30);
+        // the mixer's channels: every 5 ms, each source through its chain
+        channelQueue = dispatch_queue_create ("wuvi.channels", dispatch_queue_attr_make_with_qos_class (DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+        channelTimer = dispatch_source_create (DISPATCH_SOURCE_TYPE_TIMER, 0, 0, channelQueue);
+        dispatch_source_set_timer (channelTimer, dispatch_time (DISPATCH_TIME_NOW, 0), 5 * NSEC_PER_MSEC, NSEC_PER_MSEC);
+        dispatch_source_set_event_handler (channelTimer, ^{ runChannels(); });
+        dispatch_resume (channelTimer);
+        masterLive = std::make_shared<ChannelChain>();
         // the inputs' delays, learned while not recording (main thread; the measuring on its own queue)
         learnTimer = dispatch_source_create (DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
         dispatch_source_set_timer (learnTimer, dispatch_time (DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), 2 * NSEC_PER_SEC, NSEC_PER_SEC / 4);
@@ -146,6 +168,8 @@ public:
     ~MacEngine() override
     {
         monitor.stop();
+        if (channelTimer != nullptr) { dispatch_source_cancel (channelTimer); channelTimer = nullptr; }
+        dispatch_sync (channelQueue, ^{});
         if (timer != nullptr) { dispatch_source_cancel (timer); timer = nullptr; }
         if (drainTimer != nullptr) { dispatch_source_cancel (drainTimer); drainTimer = nullptr; }
         alive->store (false);
@@ -210,6 +234,7 @@ public:
             if (! needed) continue;
             RenderShot rs;
             rs.shot = shot;
+            rs.audio = p.audio;
             rs.look = p.settings.cameraLook;
             rs.preview = shown.count (shot.id) > 0;
             if (auto it = previewSides.find (shot.id); it != previewSides.end()) rs.previewSide = it->second;
@@ -237,7 +262,10 @@ public:
                 problems[v.id] = cap != nullptr ? cap->problem() : "Can't capture this";
                 sourceKeys[v.id] = key;
             }
-            for (const auto& a : shot.audio)
+            next.push_back (std::move (rs));
+        }
+        if (! next.empty())   // (the sound is the project's: running while any shot is)
+            for (const auto& a : p.audio)
             {
                 if (a.kind == AudioKind::input)
                 {
@@ -247,8 +275,6 @@ public:
                 else if (a.kind == AudioKind::testTone) keepTones.insert (a.device);
                 else keepScreenAudio.insert (a.kind == AudioKind::system ? std::string() : a.device);
             }
-            next.push_back (std::move (rs));
-        }
         // ---- audio: open what's new, close what's gone ----
         inputs.closeAllBut (keepDevices);
         for (auto it = screenAudio.begin(); it != screenAudio.end();)
@@ -288,8 +314,7 @@ public:
             if (tones.count (t) == 0)
                 tones[t] = std::make_unique<testsources::Tone> (t, rate);
         feeds.clear();
-        for (const auto& shot : p.shots)
-            for (const auto& a : shot.audio)
+        for (const auto& a : p.audio)
             {
                 Feed f;
                 f.first = a.kind == AudioKind::input ? a.firstChannel : 0;
@@ -315,9 +340,54 @@ public:
                 problems[a.id] = why;
             }
 
+        // ---- the mixer's channels: each source through its chain (a stage kept while its source stays the same) ----
+        {
+            std::map<std::string, std::shared_ptr<ChannelStage>> next;
+            std::map<std::string, std::shared_ptr<ChannelStage>> old;
+            bool fresh = false;
+            {
+                std::lock_guard l (stageLock);
+                old = stages;
+            }
+            for (const auto& a : p.audio)
+            {
+                const auto f = feeds.find (a.id);
+                if (f == feeds.end() || f->second.ring == nullptr) continue;
+                std::shared_ptr<ChannelStage> st;
+                if (auto it = old.find (a.id); it != old.end() && it->second->in == f->second.ring && it->second->first == f->second.first
+                    && it->second->count == f->second.count && it->second->channels == a.channels)
+                    st = it->second;
+                else
+                {
+                    st = std::make_shared<ChannelStage>();
+                    st->id = a.id;
+                    st->in = f->second.ring;
+                    st->first = f->second.first;
+                    st->count = f->second.count;
+                    st->channels = a.channels;
+                    st->out = std::make_shared<AudioRing> (a.channels, f->second.ring->rate());
+                    st->chain.prepare (f->second.ring->rate(), a.channels, ChannelStage::block);
+                    stagePlugins.erase (a.id);
+                    fresh = true;
+                }
+                st->chain.set (a.strip);
+                next[a.id] = st;
+            }
+            {
+                std::lock_guard l (stageLock);
+                stages = next;
+            }
+            // (a plug-in moving to a new stage: the old one finishes first, so it's never in two at once)
+            if (fresh) dispatch_sync (channelQueue, ^{});
+            for (const auto& a : p.audio)
+                if (auto it = next.find (a.id); it != next.end()) setPluginsOf (it->second->chain, stagePlugins[a.id], a.strip);
+            masterLive->set (p.master.strip);
+            setPluginsOf (*masterLive, stagePlugins["master"], p.master.strip);
+            keepOnlyUsedPlugins (p);
+        }
         // (each shot's sounds, for Disco / Jazz)
         for (auto& rs : next)
-            for (const auto& a : rs.shot.audio)
+            for (const auto& a : p.audio)
                 if (auto it = feeds.find (a.id); it != feeds.end() && ! a.mute)
                     rs.sounds.push_back ({ it->second, std::pow (10.0, a.gainDb / 20.0), a.id, a.alignMs });
         // ---- the render thread's copy ----
@@ -331,12 +401,21 @@ public:
                 for (const auto& shot : p.shots)
                     if (auto it = recording->writerOfShot.find (shot.id); it != recording->writerOfShot.end())
                         for (auto& t : recording->tracks[(size_t) it->second])
-                            for (const auto& a : shot.audio)
+                            for (const auto& a : p.audio)
                                 if (a.id == t.audioId)
                                 {
                                     t.gain.store (std::pow (10.0, a.gainDb / 20.0));
                                     t.mute.store (a.mute);
+                                    const auto [l, r] = panGains (a.strip.pan);
+                                    t.left.store (l);
+                                    t.right.store (r);
                                 }
+                if (recording->master != nullptr)
+                {
+                    recording->master->set (p.master.strip);
+                    recording->masterGain.store (p.master.mute ? 0.0 : std::pow (10.0, p.master.gainDb / 20.0));
+                    recording->masterMono.store (p.master.mono);
+                }
             }
             renderShots = std::move (next);
         }
@@ -385,6 +464,12 @@ public:
 
     float takePeak (const AudioSource& a) override
     {
+        if (auto st = stageOf (a.id); st != nullptr)
+        {
+            float p = 0.0f;
+            for (int c = 0; c < st->out->channels(); ++c) p = std::max (p, st->out->takePeak (c));
+            return a.mute ? 0.0f : p * (float) std::pow (10.0, a.gainDb / 20.0);
+        }
         const auto it = feeds.find (a.id);
         if (it == feeds.end() || it->second.ring == nullptr) return 0.0f;
         const auto& f = it->second;
@@ -393,7 +478,7 @@ public:
         return a.mute ? 0.0f : p * (float) std::pow (10.0, a.gainDb / 20.0);
     }
 
-    bool mixWave (const Shot& shot, double seconds, int columns, std::vector<float>& low, std::vector<float>& high) override
+    bool mixWave (double seconds, int columns, std::vector<float>& low, std::vector<float>& high) override
     {
         columns = std::max (1, columns);
         low.assign ((size_t) columns, 0.f);
@@ -403,12 +488,13 @@ public:
         const int n = std::max (columns, (int) (seconds * rate));
         waveMix.assign ((size_t) n, 0.f);
         bool any = false;
-        for (const auto& a : shot.audio)
+        for (const auto& a : project.audio)
         {
             if (a.mute) continue;
             const auto it = feeds.find (a.id);
             if (it == feeds.end() || it->second.ring == nullptr) continue;
-            const auto& f = it->second;
+            auto f = it->second;
+            if (auto st = stageOf (a.id); st != nullptr) f = { st->out, 0, st->channels };   // (after its channel)
             const double r = f.ring->rate();
             const std::int64_t end = f.ring->written(), from = std::max (f.ring->oldest(), end - (std::int64_t) std::ceil (seconds * r) - 1);
             const int m = (int) std::max<std::int64_t> (0, end - from);
@@ -460,7 +546,7 @@ public:
         // and the picture follows it (see startRecording).
         struct Ref { std::string name; Feed feed; bool own; double lateMs; bool source; };
         std::vector<Ref> refs;
-        const auto* mic = ownMicrophone (*shot, *v);
+        const auto* mic = ownMicrophone (project.audio, *v);
         if (mic == nullptr)
             return fail ("the shot has no microphone of this camera's own. Add it (+ Audio > " + v->deviceName + "): the picture "
                          "is measured against its own sound, then follows that sound when it's lined up with the other inputs");
@@ -651,7 +737,7 @@ public:
             const Shot& shot = *active[i];
             std::vector<TrackSpec> specs;
             std::vector<TrackFeed> feedsOfShot;
-            for (const auto& a : shot.audio)
+            for (const auto& a : project.audio)
             {
                 TrackFeed t;
                 t.audioId = a.id;
@@ -660,6 +746,14 @@ public:
                 t.channels = a.channels;
                 t.gain.store (std::pow (10.0, a.gainDb / 20.0));
                 t.mute.store (a.mute);
+                const auto [pl, pr] = panGains (a.strip.pan);
+                t.left.store (pl);
+                t.right.store (pr);
+                if (auto st = stageOf (a.id); st != nullptr)
+                {
+                    t.out = st->out;
+                    t.latency = st->chain.latency();
+                }
                 TrackSpec spec;
                 spec.channels = a.channels;
                 spec.sampleRate = t.feed.ring != nullptr ? t.feed.ring->rate() : project.settings.sampleRate;
@@ -698,6 +792,30 @@ public:
         rec->mix = project.settings.mixdown;
         rec->mixRate = project.settings.sampleRate;
         rec->mixWritten.assign (rec->writers.size(), 0);
+        if (rec->mix)
+        {
+            // the Master for the file: a chain of its own, with copies of the live plug-ins
+            rec->master = std::make_unique<ChannelChain>();
+            rec->master->prepare (rec->mixRate, 2, 4096);
+            rec->master->set (project.master.strip);
+            std::vector<std::shared_ptr<fx::Effect>> copies;
+            std::vector<bool> on;
+            for (const auto& slot : project.master.strip.plugins)
+            {
+                const auto it = plugins.find (slot.id);
+                if (it == plugins.end()) continue;
+                std::string why;
+                std::shared_ptr<fx::Effect> copy (createAudioUnitEffect (slot.identifier, why));
+                if (copy == nullptr) continue;
+                copy->setState (it->second->getState());
+                rec->masterPlugins.push_back ({ it->second, copy });
+                copies.push_back (copy);
+                on.push_back (slot.on);
+            }
+            rec->master->setPlugins (std::move (copies), std::move (on));
+            rec->masterGain.store (project.master.mute ? 0.0 : std::pow (10.0, project.master.gainDb / 20.0));
+            rec->masterMono.store (project.master.mono);
+        }
         std::map<AudioRing*, std::int64_t> now;
         for (auto& shotTracks : rec->tracks)
             for (auto& t : shotTracks)
@@ -705,7 +823,7 @@ public:
                     now[t.feed.ring.get()] = ring->hasClock() ? std::min (ring->indexAt (rec->startHost), ring->written())
                                                               : ring->written();
         rec->start = Clock::now();
-        for (const auto& shot : active) for (const auto& a : shot->audio) lastAlignment.erase (a.id);
+        for (const auto& a : project.audio) lastAlignment.erase (a.id);
         if (project.settings.alignAudio)
             for (size_t i = 0; i < rec->tracks.size(); ++i) align (rec->tracks[i], now);
         // a shot whose inputs couldn't be measured now (nothing heard in common): their last measured delays
@@ -717,7 +835,7 @@ public:
                 const bool fresh = std::any_of (tracks.begin(), tracks.end(), [&] (const TrackFeed& t) { return lastAlignment.count (t.audioId) > 0; });
                 if (fresh) continue;
                 for (auto& t : tracks)
-                    for (const auto& a : active[i]->audio)
+                    for (const auto& a : project.audio)
                         if (a.id == t.audioId && t.alignable && t.feed.ring != nullptr && a.alignMs >= 0.5)
                             t.skip = (std::int64_t) std::llround (a.alignMs / 1000.0 * t.feed.ring->rate());
             }
@@ -728,7 +846,7 @@ public:
         // or at the last Record that could measure it), on top of its Picture delay (picture against its own sound)
         for (const auto* shot : active)
             for (const auto& v : shot->video)
-                if (const auto* mic = ownMicrophone (*shot, v))
+                if (const auto* mic = ownMicrophone (project.audio, v))
                 {
                     const auto it = lastAlignment.find (mic->id);
                     rec->pictureLead[v.id] = (it != lastAlignment.end() ? it->second : mic->alignMs) / 1000.0;
@@ -738,7 +856,7 @@ public:
                 if (t.alignable && t.feed.ring != nullptr)
                 {
                     rec->usedMs[t.audioId] = t.skip * 1000.0 / t.feed.ring->rate();
-                    for (const auto& a : active[i]->audio) if (a.id == t.audioId) rec->names[t.audioId] = a.name;
+                    for (const auto& a : project.audio) if (a.id == t.audioId) rec->names[t.audioId] = a.name;
                 }
         {
             std::lock_guard l (lock);
@@ -834,6 +952,150 @@ public:
     std::pair<int, int> textSize (const std::string& rtf, const std::string& font) override { return text::measure (rtf, font); }
     bool textIsEmpty (const std::string& rtf) override { return text::isEmpty (rtf); }
 
+    // ---------------------------------------------------------------- the mixer's channels
+    std::shared_ptr<ChannelStage> stageOf (const std::string& id)
+    {
+        std::lock_guard l (stageLock);
+        const auto it = stages.find (id);
+        return it != stages.end() ? it->second : nullptr;
+    }
+
+    void runChannels()
+    {
+        std::vector<std::shared_ptr<ChannelStage>> list;
+        {
+            std::lock_guard l (stageLock);
+            for (auto& [id, st] : stages) list.push_back (st);
+        }
+        for (auto& st : list)
+        {
+            st->out->setRunning (st->in->running());
+            st->run();
+        }
+    }
+
+    // A chain's plug-ins as its strip lists them (loaded the first time; one that can't load is left out and says
+    // why as its slot's problem). `applied`: what it has now (a key), so nothing changes when nothing did.
+    void setPluginsOf (ChannelChain& chain, std::string& applied, const ChannelStrip& strip)
+    {
+        std::string key;
+        std::vector<std::shared_ptr<fx::Effect>> list;
+        std::vector<bool> on;
+        for (const auto& slot : strip.plugins)
+        {
+            auto it = plugins.find (slot.id);
+            if (it == plugins.end() || pluginIds[slot.id] != slot.identifier)
+            {
+                std::string why;
+                std::shared_ptr<fx::Effect> e (createAudioUnitEffect (slot.identifier, why));
+                problems[slot.id] = e != nullptr ? std::string() : why;
+                pluginIds[slot.id] = slot.identifier;
+                if (e == nullptr) { plugins.erase (slot.id); continue; }
+                if (! slot.state.empty()) e->setState (slot.state);
+                it = plugins.insert_or_assign (slot.id, e).first;
+            }
+            key += slot.id + (slot.on ? "+" : "-") + "|";
+            list.push_back (it->second);
+            on.push_back (slot.on);
+        }
+        if (key == applied) return;
+        applied = key;
+        chain.setPlugins (std::move (list), std::move (on));
+    }
+
+    // Plug-ins no slot has any more are let go of
+    void keepOnlyUsedPlugins (const Project& p)
+    {
+        std::set<std::string> used;
+        for (const auto& x : p.master.strip.plugins) used.insert (x.id);
+        for (const auto& a : p.audio) for (const auto& x : a.strip.plugins) used.insert (x.id);
+        for (auto it = plugins.begin(); it != plugins.end();)
+            it = used.count (it->first) == 0 ? plugins.erase (it) : std::next (it);
+    }
+
+    float takeReductionDb (const std::string& channelId) override
+    {
+        if (channelId == "master") return masterLive->takeReductionDb();
+        auto st = stageOf (channelId);
+        return st != nullptr ? st->chain.takeReductionDb() : 0.0f;
+    }
+
+    float compressorInputDb (const std::string& channelId) override
+    {
+        if (channelId == "master") return masterLive->compressorInputDb();
+        auto st = stageOf (channelId);
+        return st != nullptr ? st->chain.compressorInputDb() : -120.0f;
+    }
+
+    float takeMasterPeak() override
+    {
+        float p = monitor.takeMasterPeak();
+        std::lock_guard l (lock);
+        if (recording != nullptr) p = std::max (p, recording->masterPeak.exchange (0.0f));
+        return p;
+    }
+
+    fx::Effect* plugin (const std::string& slotId) override
+    {
+        const auto it = plugins.find (slotId);
+        return it != plugins.end() ? it->second.get() : nullptr;
+    }
+
+    std::string pluginState (const std::string& slotId) override
+    {
+        auto* e = plugin (slotId);
+        return e != nullptr ? e->getState() : std::string();
+    }
+
+    bool channelSamples (const std::string& id, int count, std::vector<float>& out, double& rate) override
+    {
+        count = std::max (1, count);
+        out.assign ((size_t) count, 0.0f);
+        auto readNewest = [&] (const AudioRing& ring, float gain, double toRate, bool add)
+        {
+            // nearest samples at `toRate`, ending at the ring's newest
+            const double r = ring.rate();
+            const int span = (int) std::ceil (count * r / toRate) + 2;
+            const auto end = ring.written();
+            waveChannel.resize ((size_t) span);
+            waveSource.assign ((size_t) span, 0.0f);
+            for (int c = 0; c < ring.channels(); ++c)
+            {
+                ring.read (c, end - span, span, waveChannel.data());
+                for (int i = 0; i < span; ++i) waveSource[(size_t) i] += waveChannel[(size_t) i] / (float) ring.channels();
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                const auto k = span - 1 - (int) ((count - 1 - i) * r / toRate);
+                const float v = k >= 0 ? waveSource[(size_t) k] * gain : 0.0f;
+                out[(size_t) i] = add ? out[(size_t) i] + v : v;
+            }
+        };
+        if (id == "master")
+        {
+            if (auto tap = monitor.masterTap(); tap != nullptr && tap->written() > count)
+            {
+                rate = tap->rate();
+                readNewest (*tap, 1.0f, rate, false);
+                return true;
+            }
+            rate = project.settings.sampleRate;
+            bool any = false;
+            for (const auto& a : project.audio)
+                if (auto st = stageOf (a.id); st != nullptr && ! a.mute && st->in->running())
+                {
+                    readNewest (*st->out, (float) std::pow (10.0, a.gainDb / 20.0), rate, true);
+                    any = true;
+                }
+            return any;
+        }
+        auto st = stageOf (id);
+        if (st == nullptr || ! st->in->running()) return false;
+        rate = st->out->rate();
+        readNewest (*st->out, 1.0f, rate, false);
+        return true;
+    }
+
     // ---------------------------------------------------------------- monitoring
     void setMonitorShot (const std::string& id) override
     {
@@ -858,22 +1120,34 @@ public:
         }
         monitorError.clear();
         if (! monitor.start (s.monitorDevice, monitorError)) return;
-        const bool anySolo = std::any_of (shot->audio.begin(), shot->audio.end(), [] (const AudioSource& a) { return a.solo; });
+        const bool anySolo = std::any_of (project.audio.begin(), project.audio.end(), [] (const AudioSource& a) { return a.solo; });
         std::vector<Monitor::Input> ins;
-        for (const auto& a : shot->audio)
+        for (const auto& a : project.audio)
         {
             if (a.mute || (anySolo && ! a.solo)) continue;
             const auto it = feeds.find (a.id);
             if (it == feeds.end() || it->second.ring == nullptr) continue;
             Monitor::Input in;
-            in.ring = it->second.ring;
-            in.first = it->second.first;
-            in.count = a.channels == 1 ? 1 : std::min (2, it->second.count);
-            if (a.channels == 1 && it->second.count == 2) in.count = 2;   // (a stereo source heard as it is)
+            if (auto st = stageOf (a.id); st != nullptr)
+            {
+                in.ring = st->out;   // (after its channel)
+                in.first = 0;
+                in.count = st->channels;
+            }
+            else
+            {
+                in.ring = it->second.ring;
+                in.first = it->second.first;
+                in.count = a.channels == 1 ? 1 : std::min (2, it->second.count);
+                if (a.channels == 1 && it->second.count == 2) in.count = 2;   // (a stereo source heard as it is)
+            }
             in.gain = (float) std::pow (10.0, a.gainDb / 20.0);
+            std::tie (in.left, in.right) = panGains (a.strip.pan);
             ins.push_back (in);
         }
         monitor.setInputs (std::move (ins), (float) std::pow (10.0, s.monitorDb / 20.0));
+        const auto& m = project.master;
+        monitor.setMaster (masterLive, m.mute ? 0.0f : (float) std::pow (10.0, m.gainDb / 20.0), m.mono);
     }
 
 private:
@@ -973,11 +1247,10 @@ private:
         std::vector<std::vector<TrackFeed>> shots;
         std::map<AudioRing*, std::int64_t> now;
         const double host = hostNow();
-        for (const auto& shot : project.shots)
+        if (std::any_of (project.shots.begin(), project.shots.end(), [&] (const Shot& x) { return x.active || shown.count (x.id) > 0; }))
         {
-            if (! shot.active && shown.count (shot.id) == 0) continue;
             std::vector<TrackFeed> tracks;
-            for (const auto& a : shot.audio)
+            for (const auto& a : project.audio)
             {
                 TrackFeed t;
                 t.audioId = a.id;
@@ -1046,7 +1319,7 @@ private:
             const auto it = rec->pictureLead.find (v.id);
             if (it != rec->pictureLead.end()) lead = it->second;
         }
-        else if (const auto* mic = ownMicrophone (rs.shot, v)) lead = mic->alignMs / 1000.0;
+        else if (const auto* mic = ownMicrophone (rs.audio, v)) lead = mic->alignMs / 1000.0;
         return shown - v.delayMs / 1000.0 - lead;
     }
 
@@ -1162,23 +1435,29 @@ private:
         drainInto (*rec, std::chrono::duration<double> (Clock::now() - rec->start).count());
     }
 
-    // Mix: every source of a writer (from its lined-up start, at its fader, unless muted) summed into one stereo
-    // track at the project's rate (a source at another rate is resampled, linearly); mono goes to both sides. As
-    // much as every running source can give; with none running, silence to keep time.
-    void drainMix (Recording& rec, size_t w, double upTo)
+    // Where a track reads: its channel's output (its latency later), else the source itself
+    static const AudioRing* readRing (const TrackFeed& t) { return t.out != nullptr ? t.out.get() : t.feed.ring.get(); }
+    static std::int64_t readStart (const TrackFeed& t) { return t.ringStart + (t.out != nullptr ? t.latency : 0); }
+
+    // Mix: every source (from its lined-up start, after its channel, at its fader and pan, unless muted) summed into
+    // one stereo track at the project's rate (a source at another rate is resampled, linearly), then the Master (its
+    // chain, mono switch, fader); the same mix into every writer (the sound is the project's). As much as every
+    // running source can give; with none running, silence to keep time.
+    void drainMix (Recording& rec, double upTo)
     {
-        auto& tracks = rec.tracks[w];
+        if (rec.writers.empty()) return;
+        auto& tracks = rec.tracks[0];
         const double R = rec.mixRate;
-        auto& done = rec.mixWritten[w];
+        const auto done = rec.mixWritten[0];
         std::int64_t can = std::numeric_limits<std::int64_t>::max();
         bool anyRunning = false;
         for (const auto& t : tracks)
         {
-            const auto& ring = t.feed.ring;
-            if (ring == nullptr || ! ring->running()) continue;
+            const auto* ring = readRing (t);
+            if (ring == nullptr || t.feed.ring == nullptr || ! t.feed.ring->running()) continue;
             anyRunning = true;
             const double ratio = ring->rate() / R;
-            const auto held = ring->written() - t.ringStart;   // ring samples since the take began
+            const auto held = ring->written() - readStart (t);   // ring samples since the take began
             can = std::min (can, (std::int64_t) std::floor ((held - 2) / ratio) - done);
         }
         if (! anyRunning) can = (std::int64_t) (upTo * R) - done;
@@ -1188,16 +1467,22 @@ private:
         std::vector<float> left ((size_t) n, 0.0f), right ((size_t) n, 0.0f), a, b;
         for (auto& t : tracks)
         {
-            const auto& ring = t.feed.ring;
-            if (ring == nullptr || ! ring->running() || t.mute) continue;
+            const auto* ring = readRing (t);
+            if (ring == nullptr || t.feed.ring == nullptr || ! t.feed.ring->running() || t.mute) continue;
             const double ratio = ring->rate() / R, gain = t.gain.load();
+            const double gl = gain * t.left.load(), gr = gain * t.right.load();
             const auto first = (std::int64_t) std::floor (done * ratio);
             const int count = (int) ((std::int64_t) std::floor ((done + n - 1) * ratio) - first + 2);
             a.assign ((size_t) count, 0.0f);
             b.assign ((size_t) count, 0.0f);
-            ring->read (t.feed.first, t.ringStart + first, count, a.data());
-            const bool two = t.feed.count >= 2;
-            if (two) ring->read (t.feed.first + 1, t.ringStart + first, count, b.data());
+            const auto from = readStart (t) + first;
+            const bool fromChannel = t.out != nullptr;
+            // (a channel's output has the source's own channels; the source itself: its feed's)
+            const int have = fromChannel ? ring->channels() : t.feed.count;
+            const int base = fromChannel ? 0 : t.feed.first;
+            ring->read (base, from, count, a.data());
+            const bool two = have >= 2;
+            if (two) ring->read (base + 1, from, count, b.data());
             auto at = [&] (const std::vector<float>& x, int j)
             {
                 const double p = (done + j) * ratio - (double) first;
@@ -1209,36 +1494,58 @@ private:
             {
                 if (t.channels == 2 && two)
                 {
-                    left[(size_t) j] += (float) (at (a, j) * gain);
-                    right[(size_t) j] += (float) (at (b, j) * gain);
+                    left[(size_t) j] += (float) (at (a, j) * gl);
+                    right[(size_t) j] += (float) (at (b, j) * gr);
                 }
                 else
                 {
-                    const double v = (two ? 0.5 * (at (a, j) + at (b, j)) : at (a, j)) * gain;
-                    left[(size_t) j] += (float) v;
-                    right[(size_t) j] += (float) v;
+                    const double v = two ? 0.5 * (at (a, j) + at (b, j)) : at (a, j);
+                    left[(size_t) j] += (float) (v * gl);
+                    right[(size_t) j] += (float) (v * gr);
                 }
             }
             t.written = (std::int64_t) std::floor ((done + n) * ratio);
         }
+        // the Master
+        if (rec.master != nullptr)
+        {
+            for (auto& [live, copy] : rec.masterPlugins) copyPluginParameters (*live, *copy);
+            float* both[2] = { left.data(), right.data() };
+            std::lock_guard l (rec.master->lock);
+            rec.master->process (both, 2, n);
+        }
+        const float mg = (float) rec.masterGain.load();
+        const bool mono = rec.masterMono.load();
+        float peak = 0.0f;
+        for (int j = 0; j < n; ++j)
+        {
+            if (mono) left[(size_t) j] = right[(size_t) j] = 0.5f * (left[(size_t) j] + right[(size_t) j]);
+            left[(size_t) j] *= mg;
+            right[(size_t) j] *= mg;
+            peak = std::max (peak, std::max (std::abs (left[(size_t) j]), std::abs (right[(size_t) j])));
+        }
+        if (peak > rec.masterPeak.load()) rec.masterPeak.store (peak);
         const float* ptrs[2] = { left.data(), right.data() };
-        rec.writers[w]->appendAudio (0, ptrs, 2, n, done);
-        done += n;
+        for (size_t w = 0; w < rec.writers.size(); ++w)
+        {
+            rec.writers[w]->appendAudio (0, ptrs, 2, n, rec.mixWritten[w]);
+            rec.mixWritten[w] += n;
+        }
     }
 
     void drainInto (Recording& rec, double upTo)
     {
-        for (size_t w = 0; w < rec.writers.size(); ++w)
-            if (rec.mix) drainMix (rec, w, upTo);
-        if (rec.mix) return;
+        if (rec.mix) { drainMix (rec, upTo); return; }
         for (size_t w = 0; w < rec.writers.size(); ++w)
             for (size_t k = 0; k < rec.tracks[w].size(); ++k)
             {
                 auto& t = rec.tracks[w][k];
                 const auto& ring = t.feed.ring;
+                const auto* src = readRing (t);
                 const double rate = ring != nullptr ? ring->rate() : 48000.0;
+                const bool live = ring != nullptr && ring->running() && src != nullptr;
                 std::int64_t available;
-                if (ring != nullptr && ring->running()) available = ring->written() - t.ringStart - t.written;
+                if (live) available = src->written() - readStart (t) - t.written;
                 else available = (std::int64_t) (upTo * rate) - t.written;   // nothing arriving: silence, to keep time
                 available = std::min<std::int64_t> (available, (std::int64_t) rate * 2);
                 if (available <= 0) continue;
@@ -1249,10 +1556,12 @@ private:
                 {
                     auto& buf = scratch[(size_t) c];
                     buf.assign ((size_t) n, 0.0f);
-                    if (ring != nullptr && ring->running() && ! t.mute)
+                    if (live && ! t.mute)
                     {
-                        const auto from = t.ringStart + t.written;
-                        if (t.channels == 1 && t.feed.count == 2)
+                        const auto from = readStart (t) + t.written;
+                        if (t.out != nullptr)
+                            src->read (std::min (c, src->channels() - 1), from, n, buf.data());   // (its channel's output)
+                        else if (t.channels == 1 && t.feed.count == 2)
                         {
                             // mono from a stereo source: both sides together
                             tmp.resize ((size_t) n);
@@ -1271,6 +1580,16 @@ private:
                 t.written += n;
             }
     }
+
+    // the mixer's channels (stages: the channel thread reads them under stageLock); the plug-ins (main thread)
+    std::map<std::string, std::shared_ptr<ChannelStage>> stages;
+    std::mutex stageLock;
+    std::shared_ptr<ChannelChain> masterLive;                       // monitoring's Master
+    std::map<std::string, std::shared_ptr<fx::Effect>> plugins;    // slot id -> its plug-in
+    std::map<std::string, std::string> pluginIds;                   // slot id -> the identifier loaded (or tried)
+    std::map<std::string, std::string> stagePlugins;                // channel id -> the plug-ins its chain has (a key)
+    dispatch_queue_t channelQueue = nullptr;
+    dispatch_source_t channelTimer = nullptr;
 
     // main thread
     Project project;

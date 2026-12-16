@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.2.1 LANGUAGES C CXX)
+project(Wuvi VERSION 0.3.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -44,10 +44,13 @@ if(NOT CPM_SOURCE_CACHE)
     endif()
 endif()
 foreach(opt BUILD_ALL BUILD_APPS BUILD_TESTS BUILD_VALIDATOR BUILD_STRESSOR BUILD_VST3_VALIDATOR
-            BUILD_EXAMPLES BUILD_MSAMPLER BUILD_OGG_VORBIS INSTALL_PLUGINS BUILD_AAX BUILD_CLAP BUILD_PLUGIN BUILD_HOSTING)
-    set(MAKEASOUND_${opt} OFF CACHE BOOL "Wuvi: makeasound devices only" FORCE)
+            BUILD_EXAMPLES BUILD_MSAMPLER BUILD_OGG_VORBIS INSTALL_PLUGINS BUILD_AAX BUILD_CLAP)
+    set(MAKEASOUND_${opt} OFF CACHE BOOL "Wuvi: makeasound devices and hosting only" FORCE)
 endforeach()
-set(MAKEASOUND_BUILD_DEVICES ON CACHE BOOL "Wuvi: makeasound devices only" FORCE)
+# devices and (0.3.0: the mixer's plug-in slots) hosting, for Audio Units, as Wuv does; hosting needs the plug-in core
+foreach(opt BUILD_DEVICES BUILD_PLUGIN BUILD_HOSTING)
+    set(MAKEASOUND_${opt} ON CACHE BOOL "Wuvi: makeasound devices and hosting only" FORCE)
+endforeach()
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
 # AudioInputsMS (DEV/Libs/AudioInputsMS): the input devices' list, channel names, which can be opened
@@ -56,6 +59,13 @@ if(NOT EXISTS "${AUDIOINPUTSMS_DIR}/include/AudioInputsMS/AudioInputs.h")
     message(FATAL_ERROR "AudioInputsMS not found at ${AUDIOINPUTSMS_DIR} (expected in DEV/Libs, next to this project)")
 endif()
 add_subdirectory("${AUDIOINPUTSMS_DIR}" "${CMAKE_BINARY_DIR}/AudioInputsMS")
+
+# EffectsCore (DEV/Libs/EffectsCore): the mixer's EQ, compressor and limiter (0.3.0; its channel strip, as Ox uses)
+set(EFFECTSCORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/EffectsCore")
+if(NOT EXISTS "${EFFECTSCORE_DIR}/include/EffectsCore/EffectsCore.h")
+    message(FATAL_ERROR "EffectsCore not found at ${EFFECTSCORE_DIR} (expected in DEV/Libs, next to this project)")
+endif()
+add_subdirectory("${EFFECTSCORE_DIR}" "${CMAKE_BINARY_DIR}/EffectsCore")
 
 set(WUVI_DEFINITIONS WUVI_VERSION="${PROJECT_VERSION}")
 set(WUVI_OPTIMISE -O2)
@@ -87,13 +97,16 @@ add_library(WuviEngine STATIC
     Source/Engine/TextSources.mm
     Source/Engine/Compositor.mm
     Source/Engine/ShotWriter.mm
-    Source/Engine/AudioSources.cpp)
+    Source/Engine/AudioSources.cpp
+    Source/Engine/Channels.cpp
+    Source/Engine/AudioUnits.cpp)
 target_include_directories(WuviEngine PUBLIC Source)
 target_link_libraries(WuviEngine
-    PUBLIC WuviCore eacp-core eacp-graphics
+    PUBLIC WuviCore eacp-core eacp-graphics EffectsCore::EffectsCore MakeASoundHosting MakeASoundHostedEditor
     PRIVATE eacp-camera MakeASound::Devices AudioInputsMS::AudioInputs
             "-framework ScreenCaptureKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
-            "-framework CoreImage" "-framework Metal" "-framework AppKit" "-framework CoreAudio" "-framework Accelerate")
+            "-framework CoreImage" "-framework Metal" "-framework AppKit" "-framework CoreAudio" "-framework Accelerate"
+            "-framework AudioToolbox")
 target_compile_options(WuviEngine PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> ${WUVI_OPTIMISE})
 
 # Wuvi's UI kit: a copy of Wuv's (Source/Kit), on eacp's component UI
@@ -129,6 +142,8 @@ add_executable(Wuvi MACOSX_BUNDLE
     Source/UI/LayerDialog.cpp
     Source/UI/SourcesPanel.cpp
     Source/UI/MixerPanel.cpp
+    Source/UI/BigMixer.cpp
+    Source/UI/PluginView.cpp
     Source/UI/GalleryView.cpp
     Source/UI/Dialogs.cpp
     Source/UI/TextPanel.cpp

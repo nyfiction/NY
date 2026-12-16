@@ -257,6 +257,13 @@ bool isOwnApp (SCRunningApplication* a)
     return a.processID == NSProcessInfo.processInfo.processIdentifier;
 }
 
+// One app, as ScreenCaptureKit gives it twice: a window's owner is NOT the same object as the app in the content's
+// list (comparing the objects never matched: the App menu was empty, the owner 2026-12-16), so by process id
+bool sameApp (SCRunningApplication* a, SCRunningApplication* b)
+{
+    return a != nil && b != nil && a.processID == b.processID;
+}
+
 // Wuvi itself, to leave out of a display's picture and the Mac's sound (else the preview shows itself, over and over)
 NSArray<SCRunningApplication*>* ownApps (SCShareableContent* content)
 {
@@ -343,7 +350,7 @@ public:
             {
                 int n = 0;
                 for (SCWindow* win in content.windows)
-                    if (win.owningApplication == app && CGRectIntersectsRect (win.frame, d.frame)) ++n;
+                    if (sameApp (win.owningApplication, app) && CGRectIntersectsRect (win.frame, d.frame)) ++n;
                 if (n > bestCount) { bestCount = n; best = d; }
             }
             if (app != nil && best != nil)
@@ -612,7 +619,7 @@ std::vector<Choice> apps()
         if (isOwnApp (a) || a.bundleIdentifier.length == 0 || a.applicationName.length == 0) continue;
         bool hasWindow = false;
         for (SCWindow* w in content.windows)
-            if (w.owningApplication == a && w.windowLayer == 0 && w.frame.size.width > 40) { hasWindow = true; break; }
+            if (sameApp (w.owningApplication, a) && w.windowLayer == 0 && w.frame.size.width > 40) { hasWindow = true; break; }
         if (! hasWindow) continue;
         out.push_back ({ str (a.bundleIdentifier), str (a.applicationName), {}, 0, 0 });
     }

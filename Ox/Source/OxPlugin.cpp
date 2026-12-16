@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <MakeASound/Plugin/Realtime/MessageThread.h>
 
 namespace ox::plugin
 {
@@ -274,6 +275,21 @@ void OxPlugin::setCurrentProgram (int index)
         if (auto it = targets.find (std::string (id)); it != targets.end()) p.setValue (it->second);
     });
     program = index;
+    if (isMessageThread()) notePresetSource ({ false, programName (index) });   // (the host's preset menu)
+}
+
+bool OxPlugin::equalsProgram (int index, const std::map<std::string, Parameter*>& byId) const
+{
+    const auto targets = targetsOfFactory (index);
+    if (targets.empty()) return false;
+    for (const auto& [id, target] : targets)
+    {
+        auto it = byId.find (id);
+        if (it == byId.end()) continue;
+        const float span = std::max (1.0e-6f, it->second->maxValue() - it->second->minValue());
+        if (std::abs (it->second->getValue() - target) > 1.0e-4f * span) return false;
+    }
+    return true;
 }
 
 int OxPlugin::matchingProgram()
@@ -281,31 +297,54 @@ int OxPlugin::matchingProgram()
     std::map<std::string, Parameter*> byId;
     params.forEach ([&byId] (Parameter& p, std::string_view id, std::string_view, bool, bool, auto) { byId[std::string (id)] = &p; });
     for (int i = 0; i < (int) presetList().size(); ++i)
-    {
-        const auto targets = targetsOfFactory (i);
-        bool same = ! targets.empty();
-        for (const auto& [id, target] : targets)
-        {
-            auto it = byId.find (id);
-            if (it == byId.end()) continue;
-            const float span = std::max (1.0e-6f, it->second->maxValue() - it->second->minValue());
-            if (std::abs (it->second->getValue() - target) > 1.0e-4f * span) { same = false; break; }
-        }
-        if (same) return i;
-    }
+        if (equalsProgram (i, byId)) return i;
     return -1;
+}
+
+int OxPlugin::programNamed (std::string_view presetName) const
+{
+    if (presetName.empty()) return -1;
+    const auto& list = presetList();
+    for (int i = 0; i < (int) list.size(); ++i)
+        if (list[(size_t) i].name == presetName) return i;
+    return -1;
+}
+
+void OxPlugin::notePresetSource (const PresetSource& source)
+{
+    if (source.user == state.presetIsUser && source.name == state.presetName) return;
+    state.presetIsUser = source.user;
+    state.presetName = source.name;
+    state.markChanged();
+}
+
+void OxPlugin::programFromState()
+{
+    std::map<std::string, Parameter*> byId;
+    params.forEach ([&byId] (Parameter& p, std::string_view id, std::string_view, bool, bool, auto) { byId[std::string (id)] = &p; });
+    const int kept = state.presetIsUser ? -1 : programNamed (state.presetName);
+    program = kept >= 0 && equalsProgram (kept, byId) ? kept : matchingProgram();
 }
 
 void OxPlugin::loadState (std::string_view data, StateContext context)
 {
     StatePlugin::loadState (data, context);
-    program = matchingProgram();
+    programFromState();
+    ++loads;
 }
 
+// (any thread: the parameters only; the preset's name comes with loadStateExceptParameters)
 void OxPlugin::loadParameters (std::string_view data, StateContext context)
 {
     StatePlugin::loadParameters (data, context);
     program = matchingProgram();
+}
+
+void OxPlugin::loadStateExceptParameters (std::string_view data, StateContext context)
+{
+    StatePlugin::loadStateExceptParameters (data, context);
+    programFromState();
+    ++loads;
 }
 
 bool OxPlugin::takeLatencyChanged() noexcept

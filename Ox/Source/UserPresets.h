@@ -43,10 +43,10 @@ public:
     bool remove (const std::string& name) const;     // to the Trash (Windows: the Recycle Bin) where it can, else deleted
 
     const std::filesystem::path& folder() const { return dir; }
+    std::filesystem::path fileFor (const std::string& name) const;   // where the preset of this name is (or would be)
     std::filesystem::path trash;   // where remove() moves a preset: ~/.Trash (tests: a folder of their own)
 
 private:
     std::filesystem::path dir;
-    std::filesystem::path fileFor (const std::string& name) const;
 };
 } // namespace ox

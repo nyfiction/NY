@@ -9,6 +9,7 @@
 #include "Strip.h"
 #include "Quick.h"
 #include "Presets.h"
+#include <atomic>
 #include <map>
 #include <string>
 #include <utility>
@@ -123,7 +124,21 @@ struct OxParams : ParameterGroup
     PanelGroup panel;
 };
 
-class OxPlugin : public StatePlugin<State<OxParams>>
+// What a song keeps beside the parameters: the preset its settings came from (0.14.1, the owner: a reopened song shows
+// "<preset> *" once changed, not "Custom settings"). A factory preset's or a user preset's name; "" none.
+struct OxState : State<OxParams>
+{
+    bool presetIsUser = false;
+    std::string presetName;
+    void reflect (Miro::Reflector& ref) override
+    {
+        State::reflect (ref);
+        ref["presetIsUser"](presetIsUser);
+        ref["presetName"](presetName);
+    }
+};
+
+class OxPlugin : public StatePlugin<OxState>
 {
 public:
     // liteEdition: OxLite (0.9.0): the same sound and parameters (presets move between the two), Quick always on,
@@ -154,10 +169,17 @@ public:
     std::map<std::string, float> targetsOf (const std::vector<std::pair<std::string, float>>& values) const;
     std::map<std::string, float> targetsOfFactory (int index) const;
     void noteProgram (int index) { program = index; }   // the panel chose a factory preset (-1: a user preset)
+    // The preset the settings came from, as the song keeps it (message thread; the host is told the song changed)
+    struct PresetSource { bool user = false; std::string name; };
+    PresetSource presetSource() const { return { state.presetIsUser, state.presetName }; }
+    void notePresetSource (const PresetSource& source);
+    int programNamed (std::string_view presetName) const;   // a factory preset's index by name, else -1
+    int loadCount() const noexcept { return loads.load(); }   // a restore happened (the panel takes its preset again)
     // A state the host restores (a song, undo, a VST3 host's state round trip) brings back the factory preset its
     // values equal, as the program (0.11.0; the VST3 validator checks the program parameter survives a restore)
     void loadState (std::string_view data, StateContext context) override;
     void loadParameters (std::string_view data, StateContext context) override;
+    void loadStateExceptParameters (std::string_view data, StateContext context) override;
     int matchingProgram();   // the first factory preset the parameters equal now, else -1
     static bool inPresets (std::string_view path) { return ! path.starts_with ("Panel/") && path != "Bypass"; }
 
@@ -181,5 +203,8 @@ private:
     int reportedLatency = 0;
     int program = -1;
     bool lite = false;
+    std::atomic<int> loads { 0 };
+    bool equalsProgram (int index, const std::map<std::string, Parameter*>& byId) const;
+    void programFromState();   // after a restore: the kept factory preset if the values still equal it, else a match
 };
 } // namespace ox::plugin

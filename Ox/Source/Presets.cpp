@@ -257,6 +257,11 @@ std::vector<Preset> make()
     preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
             Recipe {}.hpf (35).lpf (2600, 3).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-5, 1600)
                      .comp (-27, 3, 30, 250, 12, true, true).level (0.7f));
+    // 0.14.1 (the owner): overheads fitted to a reference preset on the owner's overheads (Tools/Tuning/fit_overheads.py):
+    // a steep high-pass, nothing else; response within 0.6 dB from 63 Hz up, each drum's hits within 0.5 dB.
+    // Match keeps the loudness; Lift gives the reference's +3.6 LU
+    preset ("Overheads - Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
+            Recipe {}.hpf (164, 4).noDrive().level (1.6f).lift (3.6f));
     return p;
 }
 } // namespace
@@ -360,6 +365,11 @@ std::vector<Preset> makeLite()
     preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
             Recipe {}.hpf (35).lpf (2400).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-6, 1600)
                      .quick (3, 10, -80, -0.3f).speed (2));
+    // 0.14.1 (the owner): Ox's Overheads - Lean with OxLite's controls: its standard high-pass, steepened by TONE's
+    // low shelf and a small bump at the corner (OxLite shows no slope); within 1.7 dB of the reference from 79 Hz up.
+    // Quick's compressor and gate off
+    preset ("Drums - Overheads Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
+            Recipe {}.hpf (207).low (-13.5f, 101).lowMid (3.9f, 169, 2.1f).noDrive().quick (2, 0, -80, 1.9f).lift (3.6f));
     return p;
 }
 } // namespace

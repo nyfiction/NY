@@ -1160,7 +1160,7 @@ struct OxEditor::Page final : ui::ComponentHost
     // the preset in use: a factory one (index), a user one (its file), or none known; what it set everything to
     UserPresets userPresets;
     std::vector<UserPreset> userList;
-    int chosenFactory = -1, seenProgram = -1;
+    int chosenFactory = -1, seenProgram = -1, seenLoads = -1;
     std::filesystem::path chosenUser;
     std::map<std::string, float> chosenTargets;
     std::string presetCategory, presetTitle = "Custom settings";
@@ -1746,6 +1746,33 @@ struct OxEditor::Page final : ui::ComponentHost
         chosenFactory = factory;
         chosenUser = user;
         chosenTargets = factory >= 0 ? plugin.targetsOfFactory (factory) : plugin.targetsOf (UserPresets::load (user));
+        // the song keeps it (0.14.1): reopened, the bar shows the preset again, with a * once changed
+        if (! user.empty()) plugin.notePresetSource ({ true, utf8Name (user) });
+        else plugin.notePresetSource ({ false, factory >= 0 ? plugin.programName (factory) : std::string() });
+        updatePresetLabel();
+    }
+    // the preset the song kept (a new panel, or a song / undo restored): a user preset only while its file is there
+    void takeKeptPreset()
+    {
+        seenLoads = plugin.loadCount();
+        seenProgram = plugin.currentProgram();
+        chosenFactory = -1; chosenUser.clear(); chosenTargets.clear();
+        const auto kept = plugin.presetSource();
+        if (kept.user)
+        {
+            std::error_code ec;
+            const auto file = userPresets.fileFor (kept.name);
+            if (! kept.name.empty() && std::filesystem::exists (file, ec))
+            {
+                chosenUser = file;
+                chosenTargets = plugin.targetsOf (UserPresets::load (file));
+            }
+        }
+        else if (const int i = plugin.programNamed (kept.name); i >= 0)
+        {
+            chosenFactory = i;
+            chosenTargets = plugin.targetsOfFactory (i);
+        }
         updatePresetLabel();
     }
     void chooseFactory (int index)
@@ -1798,7 +1825,7 @@ struct OxEditor::Page final : ui::ComponentHost
         const bool wasChosen = userList[(size_t) u].file == chosenUser;
         userPresets.remove (userList[(size_t) u].name);
         userList = userPresets.list();
-        if (wasChosen) { chosenUser.clear(); chosenTargets.clear(); }
+        if (wasChosen) { chosenUser.clear(); chosenTargets.clear(); plugin.notePresetSource ({}); }
         updatePresetLabel();
         if (browser.isVisible()) browser.rebuild();
     }
@@ -2046,6 +2073,7 @@ struct OxEditor::Page final : ui::ComponentHost
         if (quickPanelSwitch) quickPanelSwitch->sync();
         for (auto& c : controls) c->sync();
         const double f = fingerprint();
+        if (plugin.loadCount() != seenLoads) { takeKeptPreset(); force = true; }
         if (plugin.currentProgram() != seenProgram)   // the host's preset menu chose one
         {
             seenProgram = plugin.currentProgram();
@@ -2318,6 +2346,7 @@ void OxEditor::useUserPresetFolder (const std::string& folder)
     auto& p = ensurePage();
     p.userPresets = ox::UserPresets (folder);
     p.userList = p.userPresets.list();
+    p.seenLoads = -1;   // (a kept user preset is looked for in this folder)
 }
 std::pair<int, int> OxEditor::size() const { return { (int) ensurePage().width, (int) ensurePage().height }; }
 bool OxEditor::showsParameter (const std::string& path) const

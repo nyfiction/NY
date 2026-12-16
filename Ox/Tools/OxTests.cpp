@@ -691,6 +691,51 @@ int main()
             e2.tick();
             CHECK (e2.presetLabel() == "VOCAL Clean Lead");
         }
+        // the song keeps the preset (0.14.1, the owner): reopened, a changed preset reads "<preset> *", an unchanged one
+        // its name (and the host's program); a song restored with the panel open; songs from before keep the old way
+        {
+            Host h3;
+            OxEditor e3 (h3.plugin);
+            e3.choosePreset (lead);
+            const auto same = h3.plugin.saveState (MakeASound::StateContext::Session);
+            h3.set ("EQ/High", 6);
+            e3.tick();
+            const auto changed = h3.plugin.saveState (MakeASound::StateContext::Session);
+            CHECK (changed.find ("\"presetName\":\"Vocal - Clean Lead\"") != std::string::npos);
+            Host h4;
+            h4.plugin.loadState (changed, MakeASound::StateContext::Session);
+            CHECK (h4.plugin.currentProgram() == -1);
+            OxEditor e4 (h4.plugin);
+            e4.tick();
+            CHECK (e4.presetLabel() == "VOCAL Clean Lead *");
+            h4.plugin.loadState (same, MakeASound::StateContext::Session);   // (undo, or the song again, panel open)
+            CHECK (h4.plugin.currentProgram() == lead);
+            e4.tick();
+            CHECK (e4.presetLabel() == "VOCAL Clean Lead");
+            h3.plugin.notePresetSource ({});   // a song saved before 0.14.1
+            Host h5;
+            h5.plugin.loadState (h3.plugin.saveState (MakeASound::StateContext::Session), MakeASound::StateContext::Session);
+            OxEditor e5 (h5.plugin);
+            e5.tick();
+            CHECK (e5.presetLabel() == "Custom settings");
+            // a user preset, changed: "USER <name> *" in a new plug-in; gone from the folder: as before
+            const auto kept = dir / "user-presets-kept";
+            std::filesystem::remove_all (kept);
+            CHECK (e3.saveUserPreset ("Kept Vox", kept.string()));
+            h3.set ("EQ/Low", 2);
+            e3.tick();
+            Host h6;
+            h6.plugin.loadState (h3.plugin.saveState (MakeASound::StateContext::Session), MakeASound::StateContext::Session);
+            OxEditor e6 (h6.plugin);
+            e6.useUserPresetFolder (kept.string());
+            e6.tick();
+            CHECK (e6.presetLabel() == "USER Kept Vox *");
+            std::filesystem::remove_all (kept);
+            OxEditor e7 (h6.plugin);
+            e7.useUserPresetFolder (kept.string());
+            e7.tick();
+            CHECK (e7.presetLabel() == "Custom settings");
+        }
         // user presets
         const auto folder = dir / "user-presets", trash = dir / "user-trash";
         std::filesystem::remove_all (folder);

@@ -39,18 +39,16 @@ double MixerPanel::posToDb (float pos)
 
 float MixerPanel::contentWidth() const
 {
-    auto* shot = const_cast<App&> (app).currentShot();
-    const float n = shot != nullptr ? (float) shot->audio.size() : 0.f;
-    return 12 + n * (stripW + gap) + 8 + stripW + 8 + 12 + minWaveW + 12;
+    const float n = (float) app.project().audio.size();
+    return 12 + n * (stripW + gap) + 8 + stripW + 8 + stripW + 8 + 12 + minWaveW + 12;
 }
 
 float MixerPanel::stripsBottom() const { return getHeight() - 12 - (overflow() > 0 ? barH + 4 : 0); }
 
 ui::Box MixerPanel::waveBox() const
 {
-    auto* shot = const_cast<App&> (app).currentShot();
-    const float n = shot != nullptr ? (float) shot->audio.size() : 0.f;
-    const float x = 12 + n * (stripW + gap) + 8 + stripW + 8 + 12;   // (after the monitor)
+    const float n = (float) app.project().audio.size();
+    const float x = 12 + n * (stripW + gap) + 8 + stripW + 8 + stripW + 8 + 12;   // (after the Master and the monitor)
     return { x - scrollX, top, std::max (minWaveW, getWidth() - 12 - x), stripsBottom() - top };
 }
 
@@ -80,17 +78,20 @@ void MixerPanel::mouseWheelMove (const ui::Mouse& m)
 std::vector<MixerPanel::Strip> MixerPanel::strips() const
 {
     std::vector<Strip> out;
-    auto* shot = const_cast<App&> (app).currentShot();
-    if (shot == nullptr) return out;
     const float boxH = stripsBottom() - top;
     float x = 12 - std::min (scrollX, overflow());
     int track = 1;
-    for (const auto& a : shot->audio)
+    auto ids = std::vector<std::string>();
+    for (const auto& a : app.project().audio) ids.push_back (a.id);
+    ids.push_back ("master");
+    for (const auto& id : ids)
     {
         Strip s;
-        s.id = a.id;
-        s.track = track++;
+        s.id = id;
+        s.track = id == "master" ? 0 : track++;
+        if (id == "master") x += 8;   // (a little apart from the sources)
         s.box = { x, top, stripW, boxH };
+        s.title = { s.box.x + 3, s.box.y + 3, s.box.w - 6, 16 };
         const float inner = s.box.y + 22, bottom = s.box.getBottom() - 52;
         s.meter = { s.box.x + 9, inner, 10, bottom - inner };
         s.fader = { s.box.x + 31, inner, 14, bottom - inner };
@@ -117,24 +118,28 @@ double& MixerPanel::gainOf (const std::string& id, bool& ok)
     static double none = 0;
     ok = true;
     if (id == "monitor") return app.project().settings.monitorDb;
-    if (auto* shot = app.currentShot())
-        if (auto* a = shot->findAudio (id)) return a->gainDb;
+    if (id == "master") return app.project().master.gainDb;
+    if (auto* a = app.project().findAudio (id)) return a->gainDb;
     ok = false;
     return none;
 }
 
 void MixerPanel::meters()
 {
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
     bool any = false;
+    {
+        const float peak = app.engine().takeMasterPeak();
+        const float next = std::max (peak, masterLevel * 0.82f);
+        if (std::abs (next - masterLevel) > 0.002f) any = true;
+        masterLevel = next < 0.001f ? 0.0f : next;
+    }
     {
         const float peak = app.engine().takeMonitorPeak();
         const float next = std::max (peak, monitorLevel * 0.82f);
         if (std::abs (next - monitorLevel) > 0.002f) any = true;
         monitorLevel = next < 0.001f ? 0.0f : next;
     }
-    for (const auto& a : shot->audio)
+    for (const auto& a : app.project().audio)
     {
         const float peak = app.engine().takePeak (a);
         auto& l = levels[a.id];
@@ -143,7 +148,7 @@ void MixerPanel::meters()
         l = next < 0.001f ? 0.0f : next;
     }
     // the mix's waveform: one column a point
-    const bool live = app.engine().mixWave (*shot, waveSeconds, std::max (1, (int) waveBox().w - 8), waveLow, waveHigh);
+    const bool live = app.engine().mixWave (waveSeconds, std::max (1, (int) waveBox().w - 8), waveLow, waveHigh);
     if (live || waveLive) any = true;
     waveLive = live;
     if (scrollX > overflow()) scrollTo (overflow());   // (a source taken away)
@@ -175,10 +180,30 @@ void MixerPanel::paint (ui::Painter& g)
     g.setFont (uiFont (11));
     g.drawText (app.project().settings.mixdown ? "Mixed into one stereo track in the file (faders, mutes)"
                                                : "Each source is its own track in the file", { 108, 12, getWidth() - 120, 16 });
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
+    const auto& sounds = app.project().audio;
     const auto list = strips();
-    const bool anySolo = std::any_of (shot->audio.begin(), shot->audio.end(), [] (const AudioSource& a) { return a.solo; });
+    const bool anySolo = std::any_of (sounds.begin(), sounds.end(), [] (const AudioSource& a) { return a.solo; });
+    // a channel's name: a small button (it opens the big mixer); lighter when pointed at
+    auto drawTitle = [&] (const Strip& s, const std::string& name, bool master)
+    {
+        const bool hot = hoverTitle == s.id;
+        ui::drawRaised (g, s.title, 4, hot ? ui::shade (colours::button, 1.25f) : colours::button,
+                        hot ? colours::accentLight : colours::border);
+        g.setColour (hot ? colours::text : master ? colours::accentLight : colours::textSoft);
+        g.setFont (uiFont (10, true));
+        const float tw = std::min (g.textWidth (name), s.title.w - 16);
+        const float x0 = s.title.getCentreX() - (tw + 9) / 2;
+        g.drawText (name, { x0, s.title.y, tw + 1, s.title.h }, ui::Align::left);
+        // the window mark: a small box with an arrow out of its corner
+        const float bx = x0 + tw + 3, by = s.title.getCentreY() - 3;
+        g.setColour (hot ? colours::accentLight : colours::muted);
+        g.drawLine (bx, by + 1, bx, by + 6, 1);
+        g.drawLine (bx, by + 6, bx + 5, by + 6, 1);
+        g.drawLine (bx + 5, by + 6, bx + 5, by + 4, 1);
+        g.drawLine (bx + 2, by + 4, bx + 6, by, 1);
+        g.drawLine (bx + 3.5f, by, bx + 6, by, 1);
+        g.drawLine (bx + 6, by, bx + 6, by + 2.5f, 1);
+    };
     g.save();
     g.clipTo ({ 4, top - 2, getWidth() - 8, stripsBottom() - top + 4 });
     // the mix's waveform (centre line; each column from its lowest to its highest sample)
@@ -211,7 +236,7 @@ void MixerPanel::paint (ui::Painter& g)
         {
             g.setColour (colours::faint);
             g.setFont (uiFont (10.5f));
-            g.drawText (shot->audio.empty() ? "No audio sources: + Audio adds one" : "No sound", well, ui::Align::centred);
+            g.drawText (sounds.empty() ? "No audio sources: + Audio adds one" : "No sound", well, ui::Align::centred);
         }
     }
     for (const auto& s : list)
@@ -245,12 +270,37 @@ void MixerPanel::paint (ui::Painter& g)
             g.drawText (anySolo ? "Solo" : "Listen", { s.box.x, s.box.getBottom() - 13, s.box.w, 10 }, ui::Align::centred);
             continue;
         }
-        const auto* a = shot->findAudio (s.id);
+        if (s.id == "master")
+        {
+            const auto& m = app.project().master;
+            ui::drawRaised (g, s.box, 6, colours::mixStrip, colours::accent.withAlpha (0.45f));
+            drawTitle (s, "Master", true);
+            const float db = masterLevel > 0 ? 20 * std::log10 (masterLevel) : -100;
+            const float frac = std::clamp ((db + 60) / 60, 0.f, 1.f);
+            for (int b = 0; b < 2; ++b) drawMeter (g, { s.meter.x + b * 6, s.meter.y, 4, s.meter.h }, frac);
+            g.setColour (colours::lane);
+            g.fillRoundedRect ({ s.fader.getCentreX() - 1, s.fader.y, 2, s.fader.h }, 1);
+            g.setColour (colours::faint);
+            g.fillRect (s.fader.x - 1, s.fader.getBottom() - s.fader.h * dbToPos (0), 3, 1);
+            const float capY = s.fader.getBottom() - s.fader.h * dbToPos (m.gainDb);
+            ui::drawRaised (g, { s.fader.x - 2, capY - 5, s.fader.w + 4, 10 }, 2, dragging == s.id ? colours::accentLight : ui::argb (0xffb9bdc3), ui::argb (0xff2a2c30));
+            const ui::Box mute { s.box.x + 5, s.mute.y, s.box.w - 10, s.mute.h };
+            ui::drawRaised (g, mute, 3, m.mute ? colours::amber : colours::button, colours::border);
+            g.setColour (m.mute ? colours::chrome : colours::muted);
+            g.setFont (uiFont (9.5f, true));
+            g.drawText ("M", mute, ui::Align::centred);
+            g.setColour (colours::muted);
+            g.setFont (ui::monoFont (9.5f));
+            g.drawText (dbText (m.gainDb), { s.box.x, s.box.getBottom() - 24, s.box.w, 11 }, ui::Align::centred);
+            g.setColour (colours::faint);
+            g.setFont (uiFont (9));
+            g.drawText ("Mix", { s.box.x, s.box.getBottom() - 13, s.box.w, 10 }, ui::Align::centred);
+            continue;
+        }
+        const auto* a = app.project().findAudio (s.id);
         if (a == nullptr) continue;
         ui::drawRaised (g, s.box, 6, ui::argb (0xff393f45), colours::line);
-        g.setColour (colours::text);
-        g.setFont (uiFont (10, true));
-        g.drawText (a->name, { s.box.x + 3, s.box.y + 5, s.box.w - 6, 13 }, ui::Align::centred);
+        drawTitle (s, a->name, false);
         // the meter: one bar per channel, from the peak in dB (-60 .. 0)
         const float level = levels.count (s.id) > 0 ? levels.at (s.id) : 0.f;
         const float db = level > 0 ? 20 * std::log10 (level) : -100;
@@ -299,10 +349,30 @@ void MixerPanel::paint (ui::Painter& g)
     }
 }
 
+void MixerPanel::mouseMove (const ui::Mouse& m)
+{
+    std::string hot;
+    if (m.y() <= stripsBottom())
+        for (const auto& s : strips())
+            if (s.id != "monitor" && s.title.contains (m.position)) hot = s.id;
+    if (hot != hoverTitle)
+    {
+        hoverTitle = hot;
+        setMouseCursor (hot.empty() ? eacp::Graphics::MouseCursor::Default : eacp::Graphics::MouseCursor::PointingHand);
+        repaint();
+    }
+}
+
+void MixerPanel::mouseExit (const ui::Mouse&)
+{
+    if (hoverTitle.empty()) return;
+    hoverTitle.clear();
+    setMouseCursor (eacp::Graphics::MouseCursor::Default);
+    repaint();
+}
+
 void MixerPanel::mouseDown (const ui::Mouse& m)
 {
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
     if (overflow() > 0 && scrollTrack().expanded (0, 3).contains (m.position))
     {
         // the thumb: held where it was taken; the track: the thumb jumps there
@@ -318,7 +388,8 @@ void MixerPanel::mouseDown (const ui::Mouse& m)
         bool ok = false;
         double& gain = gainOf (s.id, ok);
         if (! ok) continue;
-        if (s.mute.contains (m.position))
+        if (s.id != "monitor" && s.title.contains (m.position)) { app.openMixer (s.id); return; }
+        if (s.mute.contains (m.position) || (s.id == "master" && ui::Box { s.box.x + 5, s.mute.y, s.box.w - 10, s.mute.h }.contains (m.position)))
         {
             if (s.id == "monitor")
             {
@@ -326,14 +397,15 @@ void MixerPanel::mouseDown (const ui::Mouse& m)
                 st.monitorOn = ! st.monitorOn;
                 if (st.monitorOn) app.message ("Monitoring the shot shown. Use headphones near microphones (or they feed back).");
             }
-            else if (auto* a = shot->findAudio (s.id)) a->mute = ! a->mute;
+            else if (s.id == "master") app.project().master.mute = ! app.project().master.mute;
+            else if (auto* a = app.project().findAudio (s.id)) a->mute = ! a->mute;
             app.changed (true);
             repaint();
             return;
         }
-        if (s.id != "monitor" && s.solo.contains (m.position))
+        if (s.id != "monitor" && s.id != "master" && s.solo.contains (m.position))
         {
-            if (auto* a = shot->findAudio (s.id)) a->solo = ! a->solo;
+            if (auto* a = app.project().findAudio (s.id)) a->solo = ! a->solo;
             app.changed (true);
             repaint();
             return;
@@ -366,8 +438,7 @@ void MixerPanel::mouseDrag (const ui::Mouse& m)
         scrollTo ((m.x() - scrollGrab - t.x) / std::max (1.f, t.w - thumbW) * overflow());
         return;
     }
-    auto* shot = app.currentShot();
-    if (shot == nullptr || dragging.empty()) return;
+    if (dragging.empty()) return;
     for (const auto& s : strips())
         if (s.id == dragging)
         {
@@ -392,8 +463,6 @@ void MixerPanel::mouseUp (const ui::Mouse&)
 
 void MixerPanel::mouseDoubleClick (const ui::Mouse& m)
 {
-    auto* shot = app.currentShot();
-    if (shot == nullptr) return;
     for (const auto& s : strips())
         if (s.fader.expanded (8, 6).contains (m.position))
         {

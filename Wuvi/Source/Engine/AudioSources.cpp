@@ -156,7 +156,12 @@ struct Monitor::Device
 };
 
 // (the audio thread's scratch: big enough for any block at any rate ratio, set up front)
-Monitor::Monitor() { scratch.resize (32768); }
+Monitor::Monitor()
+{
+    scratch.resize (32768);
+    tapLeft.resize (16384);
+    tapRight.resize (16384);
+}
 Monitor::~Monitor() { stop(); }
 
 std::vector<std::string> Monitor::outputs()
@@ -180,11 +185,13 @@ bool Monitor::start (const std::string& name, std::string& error)
     if (! info.isValid()) { error = name.empty() ? "No audio output" : name + " isn't connected"; return false; }
     MS::StreamConfig config;
     config.output = MS::StreamParameters { info, false, std::min (2, info.outputChannels), 0 };
+    tap.reset();
     int rate = 48000;
     if (! info.sampleRates.empty() && std::find (info.sampleRates.begin(), info.sampleRates.end(), rate) == info.sampleRates.end())
         if (info.currentSampleRate > 0) rate = info.currentSampleRate;
     config.sampleRate = rate;
     config.maxBlockSize = 512;
+    tap = std::make_shared<AudioRing> (2, rate, 4.0);   // (made before the callback runs: it only writes to it)
     const auto result = device->devices.start (config, [this] (MS::AudioCallbackInfo& cb)
                                                { process (cb.outputChannels, cb.numOutputs, cb.numSamples, cb.sampleRate); });
     if (result != MS::Error::NoError)
@@ -195,7 +202,12 @@ bool Monitor::start (const std::string& name, std::string& error)
         return false;
     }
     openName = name;
+    openRate = rate;
     isRunning = true;
+    {
+        std::lock_guard l (lock);
+        if (masterChain != nullptr) masterChain->prepare (rate, 2, 4096);
+    }
     return true;
 }
 
@@ -222,6 +234,15 @@ void Monitor::setInputs (std::vector<Input> inputs, float masterGain)
     }
     live = std::move (next);
     master = masterGain;
+}
+
+void Monitor::setMaster (std::shared_ptr<ChannelChain> chain, float gain, bool mono)
+{
+    if (chain != nullptr && chain != masterChain) chain->prepare (openRate, 2, 4096);
+    std::lock_guard l (lock);
+    masterChain = std::move (chain);
+    busGain = gain;
+    busMono = mono;
 }
 
 void Monitor::process (float* const* out, int numOut, int n, int rate)
@@ -254,12 +275,41 @@ void Monitor::process (float* const* out, int numOut, int n, int rate)
                 const double p = v.pos + i * step - (double) from;
                 const int k = (int) p;
                 const float f = (float) (p - k);
-                const float s = (scratch[(size_t) k] + (scratch[(size_t) k + 1] - scratch[(size_t) k]) * f) * v.in.gain * master;
-                if (dst != nullptr) dst[i] += s;
-                else { left[i] += s * 0.7071f; if (right != left) right[i] += s * 0.7071f; }
+                const float s = (scratch[(size_t) k] + (scratch[(size_t) k + 1] - scratch[(size_t) k]) * f) * v.in.gain;
+                if (dst != nullptr) dst[i] += s * (c == 0 ? v.in.left : v.in.right);
+                else { left[i] += s * 0.7071f * v.in.left; if (right != left) right[i] += s * 0.7071f * v.in.right; }
             }
         }
         v.pos += n * step;
+    }
+    // the Master: its chain (stereo outputs; it was prepared for this rate), mono, its fader; then the volume
+    if (masterChain != nullptr && right != left && rate == openRate)
+    {
+        std::unique_lock ml (masterChain->lock, std::try_to_lock);
+        if (ml.owns_lock())
+        {
+            float* both[2] = { left, right };
+            masterChain->process (both, 2, n);
+        }
+    }
+    float mp = 0.0f;
+    for (int i = 0; i < n; ++i)
+    {
+        if (busMono && right != left) left[i] = right[i] = 0.5f * (left[i] + right[i]);
+        left[i] *= busGain;
+        if (right != left) right[i] *= busGain;
+        mp = std::max (mp, std::max (std::abs (left[i]), std::abs (right[i])));
+        left[i] *= master;
+        if (right != left) right[i] *= master;
+    }
+    if (mp > masterPeak.load (std::memory_order_relaxed)) masterPeak.store (mp, std::memory_order_relaxed);
+    if (tap != nullptr && right != left && n <= (int) tapLeft.size())
+    {
+        // (before the volume: as the Master puts it out)
+        const float g = master > 1.0e-6f ? 1.0f / master : 0.0f;
+        for (int i = 0; i < n; ++i) { tapLeft[(size_t) i] = left[i] * g; tapRight[(size_t) i] = right[i] * g; }
+        const float* both[2] = { tapLeft.data(), tapRight.data() };
+        tap->push (both, 2, n);
     }
     float p = 0.0f;
     for (int c = 0; c < std::min (numOut, 2); ++c)

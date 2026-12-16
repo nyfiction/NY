@@ -548,7 +548,9 @@ void applyPreset (Project& p, Shot& s, Preset preset, const PresetDevices& d)
         v.layer = { 0, 0, (double) v.nativeW, (double) v.nativeH };
         s.video.push_back (v);
     }
-    if (! d.micDevice.empty())
+    // the sound is the project's (0.3.0): the default input and the Mac's sound, unless the project has them already
+    if (! d.micDevice.empty()
+        && std::none_of (p.audio.begin(), p.audio.end(), [&] (const AudioSource& x) { return x.kind == AudioKind::input && x.device == d.micDevice; }))
     {
         AudioSource a;
         a.id = p.newId ('a');
@@ -556,16 +558,17 @@ void applyPreset (Project& p, Shot& s, Preset preset, const PresetDevices& d)
         a.device = a.deviceName = d.micDevice;
         a.firstChannel = 0;
         a.channels = 1;
-        a.name = Project::freeName (s, "Mic");
-        s.audio.push_back (a);
+        a.name = p.freeAudioName ("Mic");
+        p.audio.push_back (a);
     }
+    if (std::none_of (p.audio.begin(), p.audio.end(), [] (const AudioSource& x) { return x.kind == AudioKind::system; }))
     {
         AudioSource a;
         a.id = p.newId ('a');
         a.kind = AudioKind::system;
         a.name = "System audio";
         a.channels = 2;
-        s.audio.push_back (a);
+        p.audio.push_back (a);
     }
     apply (s, 0);
 }

@@ -64,7 +64,7 @@ void GalleryView::paint (ui::Painter& g)
         g.setColour (colours::muted);
         g.setFont (uiFont (11));
         g.drawText (sizeText (s->width, s->height) + "  \xC2\xB7  " + std::to_string (s->video.size()) + " video, "
-                    + std::to_string (s->audio.size()) + " audio", { c.box.x + 12, y + 17, c.box.w - 100, 14 });
+                    + std::to_string (app.project().audio.size()) + " audio", { c.box.x + 12, y + 17, c.box.w - 100, 14 });
         if (app.recording())
         {
             g.setColour (colours::danger);

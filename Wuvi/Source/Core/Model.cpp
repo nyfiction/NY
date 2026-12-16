@@ -13,10 +13,33 @@ VideoSource* Shot::findVideo (const std::string& vid)
     return nullptr;
 }
 
-AudioSource* Shot::findAudio (const std::string& aid)
+AudioSource* Project::findAudio (const std::string& aid)
 {
     for (auto& a : audio) if (a.id == aid) return &a;
     return nullptr;
+}
+
+const AudioSource* Project::findAudio (const std::string& aid) const
+{
+    for (auto& a : audio) if (a.id == aid) return &a;
+    return nullptr;
+}
+
+PluginSlot* Project::findPlugin (const std::string& pid)
+{
+    for (auto& p : master.strip.plugins) if (p.id == pid) return &p;
+    for (auto& a : audio)
+        for (auto& p : a.strip.plugins) if (p.id == pid) return &p;
+    return nullptr;
+}
+
+std::string Project::freeAudioName (const std::string& stem) const
+{
+    for (int n = 1;; ++n)
+    {
+        const auto name = stem + " " + std::to_string (n);
+        if (std::none_of (audio.begin(), audio.end(), [&] (const auto& a) { return a.name == name; })) return name;
+    }
 }
 
 std::string Project::newId (char prefix)
@@ -75,8 +98,7 @@ std::string Project::freeName (const Shot& shot, const std::string& stem)
     for (int n = 1;; ++n)
     {
         const auto name = stem + " " + std::to_string (n);
-        const bool taken = std::any_of (shot.video.begin(), shot.video.end(), [&] (const auto& v) { return v.name == name; })
-                        || std::any_of (shot.audio.begin(), shot.audio.end(), [&] (const auto& a) { return a.name == name; });
+        const bool taken = std::any_of (shot.video.begin(), shot.video.end(), [&] (const auto& v) { return v.name == name; });
         if (! taken) return name;
     }
 }

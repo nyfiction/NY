@@ -1,5 +1,7 @@
 #pragma once
-// Wuvi's project: shots, and in each shot its video sources (each a layer in the shot's picture) and audio sources.
+// Wuvi's project: shots, each with its video sources (each a layer in the shot's picture), and the project's audio
+// sources with their mixer channels and the Master (since 0.3.0 the sound is the whole project's, the same in every
+// shot; the owner, 2026-12-15).
 // Plain data, no platform: the engine and the window read and change it.
 //
 // A project is one or more shots. Each shot has its own size (pixels) and is active or not; when recording, every
@@ -74,6 +76,57 @@ std::string toHex (const Rgba&);   // "#RRGGBB" (opaque) or "#RRGGBBAA"
 std::string defaultTitleRtf();
 inline const char* defaultTitleFont() { return "Helvetica Neue"; }
 
+// A mixer channel's processing (the big mixer; the owner, 2026-12-15), in the order the sound goes through it:
+// the plug-ins, the EQ, the compressor, the limiter, then the pan (where the channel goes into a stereo mix: the Mix
+// track and monitoring). The fader and mute stay on the source (gainDb, mute).
+// One plug-in in a channel: an Audio Unit effect (instruments are never listed)
+struct PluginSlot
+{
+    std::string id;             // unique in the project ("p9")
+    std::string identifier;     // "AudioUnit:Effects/aufx,dely,appl"
+    std::string name;           // as shown (its maker and name)
+    std::string state;          // its own settings (base64 of the Audio Unit's ClassInfo), as last saved
+    bool on = true;             // off: bypassed
+    bool operator== (const PluginSlot&) const = default;
+};
+
+struct EqBand
+{
+    double db = 0, hz = 1000, q = 1;
+    bool operator== (const EqBand&) const = default;
+};
+
+struct ChannelStrip
+{
+    // EQ: high-pass, low shelf, three bells, high shelf, low-pass
+    bool eqOn = false;
+    bool hpfOn = false, lpfOn = false;
+    double hpfHz = 80, lpfHz = 16000;     // 16-2000 / 500-20000 Hz; 12 dB an octave
+    EqBand low { 0, 100, 0.71 };          // shelf, 20-800 Hz
+    EqBand bands[3] { { 0, 250, 1 }, { 0, 1000, 1 }, { 0, 4000, 1 } };   // 40-4000, 40-4000, 400-18000 Hz; Q 0.3-8
+    EqBand high { 0, 8000, 0.71 };        // shelf, 1-20 kHz
+    // compressor (soft knee, peak) and limiter (no delay)
+    bool compOn = false;
+    double threshold = -18, ratio = 3, attackMs = 10, releaseMs = 150, makeupDb = 0;
+    bool limitOn = false;
+    double ceilingDb = -1;                // -12..0
+    double pan = 0;                       // -1 (left) .. 1 (right); a stereo channel: its balance
+    std::vector<PluginSlot> plugins;
+    bool operator== (const ChannelStrip&) const = default;
+    bool flat() const { return ! eqOn && ! compOn && ! limitOn && plugins.empty(); }
+};
+
+// The Master (the owner, 2026-12-15): shapes the Mix track ("Tracks: Mix") and what monitoring plays, never the
+// separate tracks
+struct MasterBus
+{
+    ChannelStrip strip;
+    double gainDb = 0.0;
+    bool mute = false;
+    bool mono = false;          // both sides summed (a mono check)
+    bool operator== (const MasterBus&) const = default;
+};
+
 struct AudioSource
 {
     std::string id;             // unique in the project ("a7")
@@ -87,6 +140,7 @@ struct AudioSource
     bool mute = false;          // silent in its track
     bool solo = false;          // monitoring: only the soloed sources are heard
     double alignMs = 0.0;       // the delay last measured and taken out (0: none), for the source dialog
+    ChannelStrip strip;         // its mixer channel's processing
 };
 
 struct Shot
@@ -96,11 +150,9 @@ struct Shot
     int width = 1920, height = 1080;
     bool active = true;
     std::vector<VideoSource> video;   // bottom first
-    std::vector<AudioSource> audio;   // track order
     int arrangement = -1;             // the Auto Arrange layout last applied (not saved; -1: none)
 
     VideoSource* findVideo (const std::string& id);
-    AudioSource* findAudio (const std::string& id);
     bool portrait() const { return height > width; }
 };
 
@@ -146,6 +198,8 @@ struct GeneralSettings
 struct Project
 {
     std::vector<Shot> shots;
+    std::vector<AudioSource> audio;   // every shot records these, one track each (track order)
+    MasterBus master;
     GeneralSettings settings;
     int nextId = 1;
 
@@ -157,8 +211,14 @@ struct Project
     // a shot named "Shot 3" (the first free number), 1920 x 1080, active
     Shot& addShot (std::string name = {}, int width = 1920, int height = 1080);
     void removeShot (const std::string& id);
+    AudioSource* findAudio (const std::string& id);
+    const AudioSource* findAudio (const std::string& id) const;
+    // a plug-in slot anywhere (a channel's or the Master's)
+    PluginSlot* findPlugin (const std::string& id);
     // the next free name with this stem in the shot: "Camera 1", "Camera 2" ...
     static std::string freeName (const Shot&, const std::string& stem);
+    // the same among the project's audio sources: "Mic 1", "Mic 2" ...
+    std::string freeAudioName (const std::string& stem) const;
 };
 
 // ---- names (for menus, the project file) ----

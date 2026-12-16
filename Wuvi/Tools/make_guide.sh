@@ -6,7 +6,8 @@
 # The pictures are real snapshots of the built Wuvi (its --snapshot mode: a demo project of test patterns and test
 # tones, no device names, no permissions needed), taken now, so they always match the app:
 #   main.png (the window, a title on the shot), layer.png (a layer's dialog), text.png (writing a title),
-#   look.png (the Look panel), gallery.png (the Gallery), newshot.png (the New shot dialog).
+#   look.png (the Look panel), gallery.png (the Gallery), newshot.png (the New shot dialog), mixer.png (the big
+#   mixer).
 # main.png is also the release screenshot (screenshot.png next to the guide's page). The page and pictures go to
 # <build>/guide/page, @VERSION@ is replaced, and headless Google Chrome prints it. Nothing temporary goes into Drive.
 # Default output: <build>/guide/Wuvi - Getting Started.pdf
@@ -37,6 +38,7 @@ snap look --look orangeTeal
 # (the Look panel alone: the bottom bar's right end, at 2x - LookPanel::width 400 pt, the bottom bar 210 pt)
 /usr/bin/sips -c 448 840 --cropOffset 1340 2012 "$WORK/page/images/look.png" --out "$WORK/page/images/look.png" >/dev/null || exit 1
 snap gallery --gallery
+snap mixer --big-mixer
 snap newshot --shot-dialog
 cp "$WORK/page/images/main.png" "$WORK/screenshot.png"
 

@@ -49,13 +49,13 @@ using ui::uiFont;
 // A card (a panel of the bottom bar, a gallery card, a shot in the list): the graphite look's raised gradient
 void drawPanelCard (ui::Painter&, ui::Box, float radius = 8);
 // A small heading ("SOURCES", "AUDIO MIXER"): 11 pt, bold, spaced, muted
-void drawHeading (ui::Painter&, std::string_view, ui::Box);
+void drawHeading (ui::Painter&, std::string_view, ui::Box, ui::Color colour = colours::textSoft);
 // The layer-settings icon (three sliders), drawn in a box
 void drawSlidersIcon (ui::Painter&, ui::Box, ui::Color);
 // "1920 × 1080"
 std::string sizeText (int w, int h);
 // The macOS permission a source is missing, if that's why it can't run
-std::optional<PrivacyPane> permissionNeeded (Engine&, const Shot&, const std::string& sourceId);
+std::optional<PrivacyPane> permissionNeeded (Engine&, const Project&, const Shot&, const std::string& sourceId);
 
 class App
 {
@@ -77,6 +77,10 @@ public:
     // A picture source now captures something else: lined up again with the shot's small pictures, now and once more
     // when its real picture size arrives (the owner, 2026-12-15)
     virtual void sourceChanged (const std::string& sourceId) = 0;
+    // The big mixer, with this channel chosen (an audio source's id, or "master")
+    virtual void openMixer (const std::string& channelId) = 0;
+    // A channel's meter as the small mixer shows it (0..1, falling); "master": the Master's
+    virtual float meterLevel (const std::string& channelId) = 0;
     // The shot dialog: a new shot (empty id) or that shot's name and size
     virtual void shotDialog (const std::string& shotId) = 0;
     // A text element: edited in place (rich text, the floating text panel); ended by Done, Escape or a click elsewhere

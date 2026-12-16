@@ -13,6 +13,8 @@ namespace wuvi
 namespace
 {
 constexpr float bottomH = 210, headerH = 48, gapY = 12;
+// the line above the bottom bar: WHOLE PROJECT (0.3.0: the sound, the mixer and Look are the same in every shot)
+constexpr float projectLabelH = 22;
 constexpr float recordW = 150, recordH = 42, timeW = 118, countW = 70;
 
 std::string clock (double s)
@@ -27,7 +29,7 @@ double now() { return ui::milliseconds() / 1000.0; }
 
 MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile, bool save)
     : commands (c), eng (Engine::create()), file (std::move (projectFile)), autosave (save),
-      top (*this), list (*this), shotView (*this), sources (*this), mixer (*this), galleryView (*this),
+      top (*this), list (*this), shotView (*this), sources (*this, SourcesPanel::Kind::sounds), pictures (*this, SourcesPanel::Kind::pictures), mixer (*this), galleryView (*this),
       sourceDialog (*this), shotDialogView (*this)
 {
     proj = projectfile::starter();
@@ -67,6 +69,7 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     tabGallery.setTooltip ("Every active shot at once (Cmd-2)");
     addAndMakeVisible (shotView);
     addAndMakeVisible (sources);
+    addAndMakeVisible (pictures);
     addAndMakeVisible (mixer);
     addAndMakeVisible (leftDivider);
     addAndMakeVisible (rightDivider);
@@ -281,6 +284,7 @@ void MainComponent::showGallery (bool g)
     if (g && shotView.layerDialog().isVisible()) shotView.layerDialog().hide();
     shotView.setVisible (! g);
     sources.setVisible (! g);
+    pictures.setVisible (! g);
     mixer.setVisible (! g);
     leftDivider.setVisible (! g);
     rightDivider.setVisible (! g);
@@ -303,6 +307,7 @@ void MainComponent::changed (bool structural)
     {
         shotView.repaint();
         mixer.repaint();
+        bigMixer.content().repaint();
     }
     saveAt = now() + (structural ? 0.0 : 0.5);
     if (onTitleChanged) onTitleChanged();
@@ -421,7 +426,9 @@ void MainComponent::refreshAll()
     list.refresh();
     shotView.refresh();
     sources.refresh();
+    pictures.refresh();
     mixer.refresh();
+    bigMixer.content().repaint();
     lookPanel.refresh();
     galleryView.repaint();
     tabShot.setToggleState (! gallery);
@@ -491,12 +498,13 @@ void MainComponent::timerCallback()
     }
     if (anyNew && gallery) galleryView.repaint();
     if (anyNew && ticks % 6 == 0) list.repaint();
-    if (! gallery) mixer.meters();
+    if (! gallery || bigMixer.isOpen()) mixer.meters();
+    if (bigMixer.isOpen()) bigMixer.content().meters();
     if (recording()) time.setText (clock (eng->recordedSeconds()));
     if (ticks % 15 == 0)
     {
         checkFrameSizes();
-        if (! gallery) sources.repaint();   // (problems come and go)
+        if (! gallery) { sources.repaint(); pictures.repaint(); }   // (problems come and go)
     }
     // the inputs' delays the engine learned while not recording: kept in the project (alignMs), so a Record with
     // nothing to hear just before it still lines them up, and a camera's picture follows its microphone
@@ -505,8 +513,7 @@ void MainComponent::timerCallback()
         const auto learned = eng->learnedAlignment();
         bool any = false;
         std::string told;
-        for (auto& s : proj.shots)
-            for (auto& a : s.audio)
+        for (auto& a : proj.audio)
                 if (auto it = learned.find (a.id); it != learned.end() && std::abs (it->second - a.alignMs) > 1.0)
                 {
                     if (std::abs (it->second - a.alignMs) > 5.0 && it->second >= 0.5)
@@ -525,8 +532,21 @@ void MainComponent::save()
 {
     saveAt = 0;
     if (! autosave || file.empty()) return;
+    keepPluginStates();
     std::string error;
     if (! projectfile::save (proj, file, error)) message ("The project couldn't be saved: " + error);
+}
+
+// The plug-ins' own settings (changed in their windows, which tell nobody) into the project, to be saved with it
+void MainComponent::keepPluginStates()
+{
+    auto keep = [this] (ChannelStrip& strip)
+    {
+        for (auto& slot : strip.plugins)
+            if (auto state = eng->pluginState (slot.id); ! state.empty()) slot.state = std::move (state);
+    };
+    keep (proj.master.strip);
+    for (auto& a : proj.audio) keep (a.strip);
 }
 
 // ------------------------------------------------------------------------------------------ recording
@@ -558,10 +578,8 @@ void MainComponent::toggleRecord()
     // the delays measured between each shot's audio inputs (and taken out)
     const auto measured = eng->alignment();
     std::string lined;
-    for (auto& s : proj.shots)
     {
-        if (! s.active) continue;
-        for (auto& a : s.audio)
+        for (auto& a : proj.audio)
         {
             const auto it = measured.find (a.id);
             if (it != measured.end()) a.alignMs = it->second;   // (not measured this time: the last measure stays)
@@ -693,8 +711,25 @@ void MainComponent::paint (ui::Painter& g)
     g.fillAll (colours::window);
     g.setGradient ({ 0, (float) TopBar::height }, colours::windowTop, { 0, getHeight() }, colours::window);
     g.fillRect (getLocalBox());
+    // the left column (the shots and the shot's pictures)
+    g.setColour (colours::panel);
+    g.fillRect (0, TopBar::height, ShotList::width, getHeight() - TopBar::height);
+    g.setColour (colours::line);
+    g.fillRect (ShotList::width - 1, TopBar::height, 1, getHeight() - TopBar::height);
     g.setColour (colours::window);
     const auto a = mainArea();
+    if (! gallery)
+    {
+        // the bottom bar is the whole project's: said above it, and framed (amber: the sound's colour)
+        const float by = sources.getY();
+        const float ly = by - projectLabelH - 4;
+        drawHeading (g, "WHOLE PROJECT", { a.x + 2, ly + 3, 130, 14 }, colours::amber);
+        g.setColour (colours::textSoft);
+        g.setFont (uiFont (12));
+        g.drawText ("Sound, mixer and look are the same in every shot", { a.x + 122, ly + 2, 400, 16 });
+        g.setColour (colours::amber.withAlpha (0.35f));
+        g.fillRect (a.x + 430, ly + 10, std::max (0.f, a.w - 430), 1);
+    }
     // the time: red digits in a dark well
     ui::drawWell (g, time.getBox().expanded (0, 4), 6, ui::argb (0xff121314), colours::line);
     auto* shot = const_cast<MainComponent*> (this)->currentShot();
@@ -741,7 +776,13 @@ void MainComponent::resized()
     if ((getWidth() != lastSize.first || getHeight() != lastSize.second) && ! keepWritingOnResize) endTextEditing();
     lastSize = { getWidth(), getHeight() };
     top.setBounds (0, 0, getWidth(), TopBar::height);
-    list.setBounds (0, TopBar::height, ShotList::width, getHeight() - TopBar::height);
+    // the left column: the shots, then the shot's pictures (the shots scroll when they need more than their part)
+    {
+        const float colH = getHeight() - TopBar::height;
+        const float listH = gallery ? colH : std::min (list.contentHeight(), std::max (colH * 0.45f, colH - 300));
+        list.setBounds (0, TopBar::height, ShotList::width, listH);
+        pictures.setBounds (10, TopBar::height + listH, ShotList::width - 20, std::max (0.f, colH - listH - 12));
+    }
     const auto a = mainArea();
     tabShot.setBounds (a.x, a.y + 10, 70, 28);
     tabGallery.setBounds (a.x + 70, a.y + 10, 76, 28);
@@ -753,7 +794,7 @@ void MainComponent::resized()
     rx -= timeW + 10;
     count.setBounds (rx - countW, a.y + (headerH - 20) / 2, countW, 20);
     const float bodyY = a.y + headerH + gapY;
-    const float viewH = a.getBottom() - bodyY - gapY - bottomH;
+    const float viewH = a.getBottom() - bodyY - gapY - bottomH - projectLabelH;
     shotView.setBounds (a.x, bodyY, a.w, viewH);
     // the bottom bar: sources, the mixer, and the shot's camera look at the right; their widths dragged (kept within
     // what each needs, the mixer at least minMixer; it scrolls); the values kept as they are, so a wider window gives
@@ -815,5 +856,13 @@ void MainComponent::updateOwnCover()
     const auto& d = shotView.layerDialog();
     if (d.isVisible()) eng->setOwnWindowCover (d.getX(), d.getY(), d.getWidth(), d.getHeight(), getWidth(), getHeight());
     else eng->setOwnWindowCover (0, 0, 0, 0, getWidth(), getHeight());
+}
+} // namespace wuvi
+
+namespace wuvi
+{
+void MainComponent::openMixer (const std::string& channelId)
+{
+    bigMixer.open (channelId);
 }
 } // namespace wuvi

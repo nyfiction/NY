@@ -12,9 +12,9 @@ void drawPanelCard (ui::Painter& g, ui::Box b, float radius)
     ui::drawCard (g, b, radius, colours::cardTop, colours::cardBottom, colours::cardBorder);
 }
 
-void drawHeading (ui::Painter& g, std::string_view text, ui::Box b)
+void drawHeading (ui::Painter& g, std::string_view text, ui::Box b, ui::Color colour)
 {
-    g.setColour (colours::textSoft);
+    g.setColour (colour);
     g.setFont (uiFont (10.5f, true));
     // (letter-spaced by hand: eacp has no tracking)
     float x = b.x;
@@ -90,7 +90,7 @@ void Overlay::setUpButtons()
     addAndMakeVisible (okButton);
 }
 
-std::optional<PrivacyPane> permissionNeeded (Engine& e, const Shot& shot, const std::string& sourceId)
+std::optional<PrivacyPane> permissionNeeded (Engine& e, const Project& project, const Shot& shot, const std::string& sourceId)
 {
     auto& s = const_cast<Shot&> (shot);
     if (const auto* v = s.findVideo (sourceId))
@@ -100,7 +100,7 @@ std::optional<PrivacyPane> permissionNeeded (Engine& e, const Shot& shot, const 
         if (v->kind == VideoKind::testPattern || v->kind == VideoKind::text) return std::nullopt;
         return e.screenPermission() == Permission::granted ? std::nullopt : std::optional { PrivacyPane::screen };
     }
-    if (const auto* a = s.findAudio (sourceId))
+    if (const auto* a = project.findAudio (sourceId))
     {
         if (a->kind == AudioKind::input)
             return e.microphonePermission() == Permission::granted ? std::nullopt : std::optional { PrivacyPane::microphone };
@@ -172,7 +172,7 @@ SourceDialog::SourceDialog (App& a) : app (a)
     {
         auto* shot = app.currentShot();
         if (shot == nullptr) return;
-        if (const auto pane = permissionNeeded (app.engine(), *shot, id))
+        if (const auto pane = permissionNeeded (app.engine(), app.project(), *shot, id))
         {
             if (*pane == PrivacyPane::screen) app.engine().requestScreenPermission();
             else app.engine().openPrivacySettings (*pane);
@@ -222,7 +222,7 @@ void SourceDialog::open (const std::string& sourceId)
         else text += ". Its place, size, crop and rotation: the icon on the layer in the picture.";
         info.setText (text);
     }
-    else if (auto* a = shot->findAudio (id))
+    else if (auto* a = app.project().findAudio (id))
     {
         video = false;
         akind = a->kind;
@@ -232,7 +232,7 @@ void SourceDialog::open (const std::string& sourceId)
         mode.setVisible (false);
         modeLabel.setVisible (false);
         int track = 1;
-        for (const auto& x : shot->audio) { if (x.id == id) break; ++track; }
+        for (const auto& x : app.project().audio) { if (x.id == id) break; ++track; }
         std::string text = "Track " + std::to_string (track) + " in the file";
         // one menu for every kind of sound: a source can become any other (an input, the Mac's sound, an app's)
         captureLabel.setText ("Device");
@@ -288,7 +288,7 @@ void SourceDialog::open (const std::string& sourceId)
         info.setText (text);
     }
     else return;
-    settingsButton.setVisible (permissionNeeded (engine, *shot, id).has_value());
+    settingsButton.setVisible (permissionNeeded (engine, app.project(), *shot, id).has_value());
     setVisible (true);
     toFront();
     resized();
@@ -404,7 +404,7 @@ void SourceDialog::fillChannels()
 {
     if (video) return;
     auto* shot = app.currentShot();
-    const auto* a = shot != nullptr ? shot->findAudio (id) : nullptr;
+    const auto* a = app.project().findAudio (id);
     const auto* d = selectedAudio();
     const bool show = d != nullptr && d->kind == AudioKind::input && d->channels.size() > 1;
     for (auto* c : std::initializer_list<ui::Component*> { &channels, &channelsLabel, &stereo, &widthLabel }) c->setVisible (show);
@@ -541,7 +541,7 @@ void SourceDialog::confirm()
         v->showCursor = cursor.getToggleState();
         try { v->delayMs = std::clamp (std::stod (delay.getText()), -1000.0, 2000.0); } catch (...) {}
     }
-    else if (auto* a = shot->findAudio (id))
+    else if (auto* a = app.project().findAudio (id))
     {
         const bool typed = ! n.empty() && n != a->name;
         if (const auto* d = selectedAudio(); d != nullptr && d->available)
@@ -657,7 +657,7 @@ void ShotDialog::presetChosen()
     const auto& p = arrange::presets()[(size_t) k];
     if (name.getText() == autoName)
     {
-        autoName = freeShotName (p.preset == arrange::Preset::empty ? "Shot" : p.name);
+        autoName = freeShotName ("Shot");   // (the owner, 2026-12-15: a new shot is "Shot N", whatever it starts from)
         name.setText (autoName);
     }
     if (p.preset == arrange::Preset::empty) return;

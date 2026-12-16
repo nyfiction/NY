@@ -68,6 +68,9 @@ public:
         }
         count.store (start + n, std::memory_order_release);
     }
+    // The writer: the next sample written will be `index` (a channel stage keeping its ring in step with its
+    // source's; what's in between is old)
+    void moveTo (std::int64_t index) { count.store (index, std::memory_order_release); }
     // Interleaved (ScreenCaptureKit's packed audio)
     void pushInterleaved (const float* in, int numIn, int n, double captured = 0)
     {

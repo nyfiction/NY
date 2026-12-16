@@ -66,7 +66,7 @@ std::vector<ShotList::Row> ShotList::layout() const
 {
     std::vector<Row> rows;
     auto& p = const_cast<App&> (app).project();
-    float y = 14 + headingH;
+    float y = 14 + headingH - scroll;
     for (int pass = 0; pass < 2; ++pass)
     {
         if (pass == 1) y += 21 + headingH;
@@ -94,7 +94,7 @@ void ShotList::paint (ui::Painter& g)
     auto* current = app.currentShot();
     const bool gallery = app.galleryShown();
 
-    float y = 14;
+    float y = 14 - scroll;
     drawHeading (g, "ACTIVE", { pad + 6, y, 200, 14 });
     bool inactiveDrawn = false;
     if (std::none_of (rows.begin(), rows.end(), [] (const Row& r) { return r.active; }))
@@ -142,16 +142,33 @@ void ShotList::paint (ui::Painter& g)
     }
     if (! inactiveDrawn)
     {
-        const float hy = (rows.empty() ? 14 + headingH : rows.back().box.getBottom()) + 14;
+        const float hy = (rows.empty() ? 14 + headingH - scroll : rows.back().box.getBottom()) + 14;
         g.setColour (colours::line);
         g.fillRect (pad + 6, hy, width - 2 * pad - 12, 1);
         drawHeading (g, "INACTIVE", { pad + 6, hy + 10, 200, 14 });
     }
 }
 
+float ShotList::contentHeight() const
+{
+    const auto rows = layout();
+    const bool anyInactive = std::any_of (rows.begin(), rows.end(), [] (const Row& r) { return ! r.active; });
+    float end = rows.empty() ? 14 + headingH - scroll + 20 : rows.back().box.getBottom();
+    if (! anyInactive) end += 14 + 10 + headingH;   // (the INACTIVE heading, with nothing under it)
+    return end + scroll + 10 + 36 + 12;
+}
+
+void ShotList::mouseWheelMove (const ui::Mouse& m)
+{
+    scroll = std::clamp (scroll - m.wheelY, 0.f, std::max (0.f, contentHeight() - getHeight()));
+    resized();
+    repaint();
+}
+
 void ShotList::resized()
 {
-    add.setBounds (pad, getHeight() - 46, width - 2 * pad, 36);
+    scroll = std::clamp (scroll, 0.f, std::max (0.f, contentHeight() - getHeight()));
+    add.setBounds (pad, contentHeight() - scroll - 48, width - 2 * pad, 36);
 }
 
 void ShotList::mouseMove (const ui::Mouse& m)
@@ -219,7 +236,6 @@ void ShotList::showMenu (const std::string& id, const ui::Mouse& mouse)
         copy.name = src->name + " copy";
         copy.active = false;
         for (auto& v : copy.video) v.id = p.newId ('v');
-        for (auto& a : copy.audio) a.id = p.newId ('a');
         p.shots.push_back (copy);
         app.changed (true);
     }, ! rec);

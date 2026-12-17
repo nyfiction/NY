@@ -721,6 +721,26 @@ int main()
             CHECK (view->standOutDb (0) > 12.0f);
             CHECK_NEAR (20 * std::log10 (view->liveMagnitudeAt (700, rate)), view->cutNowDb (0), 0.05);
         }
+        // (1.11.2, the owner: "after CLEAR the graph's line still shows the bands lowered") what a band cuts now follows
+        // the settings with no sound running (a host stops calling process() while stopped): Static at its whole cut
+        // or boost, off nothing, a Dynamic one never past its whole cut; bands 9-12 are drawn too (they were not)
+        {
+            auto e = createEffect ("Resonance EQ");
+            auto* view = dynamic_cast<ResonanceView*> (e.get());
+            e->prepare (rate, 1, 512);
+            bandAt (*e, 0, 700, -12, 8, true);   // (Dynamic: it cuts when its frequency stands out)
+            Buffer b = sine (1, 48000, 700, rate, 0.25f);
+            runBlocks (*e, b, 512);
+            CHECK (view->cutNowDb (0) < -6.0f);
+            bandAt (*e, 0, 700, -4, 8, true);    // (no sound since: never past its whole cut)
+            CHECK_NEAR (view->cutNowDb (0), -4.0f, 0.01);
+            e->set (bandParam (0, BandParam::on), 0);   // (CLEAR: off, with no sound since)
+            CHECK (view->cutNowDb (0) == 0.0f && std::abs (view->liveMagnitudeAt (700, rate) - 1.0) < 1.0e-9);
+            bandAt (*e, 10, 3000, 6, 4, false);  // band 11, Static, a boost
+            CHECK_NEAR (view->cutNowDb (10), 6.0f, 0.01);
+            CHECK_NEAR (20 * std::log10 (view->liveMagnitudeAt (3000, rate)), 6.0, 0.05);
+            CHECK_NEAR (20 * std::log10 (e->magnitudeAt (3000, rate)), 6.0, 0.05);
+        }
         // Listen: the band alone - its own frequency passes, two octaves away is far down
         {
             auto e = createEffect ("Resonance EQ");

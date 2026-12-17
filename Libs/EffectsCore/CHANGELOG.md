@@ -1,5 +1,12 @@
 # EffectsCore changelog
 
+## 1.11.2 (2026-12-17)
+`Resonance EQ`'s live view (`ResonanceView::cutNowDb`, `liveMagnitudeAt`) follows the settings with no sound running
+(a host stops calling process() while its transport is stopped; the owner, for Eeq: "after CLEAR the graph's line
+keeps showing bands lowered"): a band that is off cuts nothing, a Static band its whole cut, a Dynamic band never
+more than its whole cut. Boosts are drawn in the live curve too, and bands 9-12 now show in the views (an
+8-band leftover). The sound is unchanged. Tests: 575.
+
 ## 1.11.1 (2026-12-17)
 `Resonance EQ`: a band's cut starts at 0 dB (was -6), so a cleared band neither cuts nor boosts (the owner, for Eeq's
 CLEAR). Bands start off, so nothing sounds different. Tests: 569.

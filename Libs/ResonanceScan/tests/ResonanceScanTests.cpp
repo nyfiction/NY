@@ -293,6 +293,31 @@ int main()
             if (x) CHECK (x->kind == rs::Kind::ring && x->cutDb <= -10.0f && ! x->dynamic);
             CHECK (near (f, 55, 0.1) == nullptr);   // (its thump left alone)
         }
+        // (1.8.0, the owner's kick in a song: "failed finding the low ringing") a kick ringing at 210 Hz only 6-8 dB over
+        // its neighbours, with rings at 315 and 630 Hz too (a series of 105 Hz, like a held note's 2nd, 3rd and 6th):
+        // a kick plays no notes, its ring is found (before: taken for a note's harmonic and dropped)
+        {
+            // (a noise tail 0.5, rings 0.004: the 210 Hz ring 6-8 dB out; with 8 dB as the kick's mark too it was dropped)
+            const double amp = 0.004, tailN = 0.5;
+            std::vector<float> s ((size_t) n);
+            std::mt19937 rng (12);
+            std::normal_distribution<float> g (0, 0.05f);
+            const int every = (int) (0.5 * rate);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (i % every) / rate;
+                double v = g (rng) * std::exp (-t / 0.01) + 1.5 * std::sin (2 * pi * 55 * t) * std::exp (-t / 0.04) + tailN * g (rng) * std::exp (-t / 0.25);
+                for (double hz : { 210.0, 315.0, 420.0, 630.0 }) v += amp * std::sin (2 * pi * hz * t) * std::exp (-t / 0.25);
+                s[(size_t) i] = (float) v + 0.0005f * g (rng);
+            }
+            rs::Scanner sc;
+            sc.start (rate, rs::settingsFor (rs::Source::kick));
+            for (size_t p = 0; p < s.size(); p += 300) sc.add (s.data() + p, (int) std::min<size_t> (300, s.size() - p));
+            const auto f = sc.findings();
+            show ("kick, rings at 210, 315, 420, 630 Hz (a series of 105)", f);
+            const auto* x = near (f, 210, 0.03);
+            CHECK (x != nullptr);
+        }
         // under General the sound says what it is: the drum above is a snare / tom; the same hits with their energy
         // low and falling fast (a 55 Hz thump, gone in ~40 ms) a kick; and a held, sung note (below) and plain noise stay General
         {

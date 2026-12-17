@@ -6,7 +6,7 @@
 # Tests (synthetic sounds): built when this folder is the top-level project.
 
 cmake_minimum_required(VERSION 3.24)
-project(ResonanceScan VERSION 1.7.1 LANGUAGES CXX)
+project(ResonanceScan VERSION 1.8.0 LANGUAGES CXX)
 
 if(NOT TARGET signalsmith-linear)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../signalsmith/linear/CMakeLists.txt")

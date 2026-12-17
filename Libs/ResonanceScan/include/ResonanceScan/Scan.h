@@ -1,5 +1,5 @@
 #pragma once
-// ResonanceScan (1.7.1, 2026-12-16; made for Eeq): finds the narrow resonances in a sound that an engineer would find by
+// ResonanceScan (1.8.0, 2026-12-17; made for Eeq): finds the narrow resonances in a sound that an engineer would find by
 // EQ sweeping (boost a narrow band, sweep, listen for what jumps out), and proposes a narrow cut for each: ringing,
 // whistling, boxiness, muddy or boomy resonances. Pure analysis: no threads, no files, no allocation after start().
 //

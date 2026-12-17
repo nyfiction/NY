@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.1.3 LANGUAGES C CXX)
+project(Wuv VERSION 1.2.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -122,7 +122,7 @@ set(WUV_CORE_SOURCES
     Source/Core/PeakCache.cpp
     Source/Core/FileIO.cpp
     Source/Core/SavePresets.cpp
-    Source/Core/Breaths.cpp Source/Core/EdgeClicks.cpp
+    Source/Core/Breaths.cpp Source/Core/EdgeClicks.cpp Source/Core/TwoMics.cpp
     Source/Core/AudioFiles.cpp
     Source/Core/FlacFiles.cpp
     Source/Core/SystemDecode.cpp

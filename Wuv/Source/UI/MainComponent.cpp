@@ -1863,12 +1863,57 @@ void MainComponent::applyChain (const EffectChain& c, bool withTail)
     });
 }
 
+const char* const MainComponent::twoMicTitle = "Two microphones, one per side";
+std::string MainComponent::twoMicQuestion (bool mono)
+{
+    return std::string ("This sounds like two people, each on their own microphone: one on the left, one on the right. Each "
+           "side was treated as its own recording - cleaning, levels and limiting - so both voices are now equally loud and "
+           "clean, and each microphone is turned down while only the other person talks.\n\n"
+           "With one voice fully in each ear, a conversation is tiring to listen to. ")
+         + (mono ? "Mono puts both voices in the centre - the left and right channels the same, as podcasts usually are"
+                 : "Narrow places the two voices a little left and right of the centre")
+         + " (its own step: Undo takes back only that). Keep Apart leaves them where they were recorded.";
+}
+
+bool MainComponent::podcastChain (const std::string& chainName)
+{
+    return text::containsIgnoringCase (chainName, "podcast");
+}
+
+void MainComponent::askNarrowVoices (const TwoMicResult& r, const std::string& chainName)
+{
+    auto* v = activeView();
+    if (v == nullptr) return;
+    const float ceiling = r.ceilingDb;
+    const bool mono = podcastChain (chainName);   // (the owner: podcasts end up mono)
+    auto narrow = [this, v, ceiling, mono]
+    {
+        if (activeView() != v || working) return;
+        auto fx = createNarrowVoicesEffect (mono ? TwoMicSpread::centre : TwoMicSpread::narrow, ceiling);
+        applyEffect (*fx, false);
+    };
+    if (synchronousWork)   // --snapshot: no window; the setting twoMicSpread (1 = yes, the default; 0 = keep apart)
+    {
+        const bool yes = settings.getIntValue ("twoMicSpread", 1) == 1;
+        std::cerr << "two microphones: asked " << (mono ? "Mono" : "Narrow") << " / Keep Apart -> " << (yes ? (mono ? "Mono" : "Narrow") : "Keep Apart") << std::endl;
+        if (yes) narrow();
+        return;
+    }
+    dialogs::askThree (twoMicTitle, twoMicQuestion (mono), mono ? "Mono" : "Narrow", "Keep Apart",
+                       [narrow, alive = watch.handle()] (int answer)
+    {
+        if (auto t = alive.lock(); ! t || ! *t) return;
+        if (answer == 1) narrow();
+    });
+}
+
 void MainComponent::applyChainNow (const EffectChain& c, bool withTail, std::function<void()> then)
 {
     std::vector<std::pair<std::shared_ptr<Effect>, int>> rooms;   // each analysis step, and its count before
     for (const auto& s : c.steps())
         if (s.on && s.effect->name() == "Room Tone Analysis") rooms.push_back ({ s.effect, roomReportOf (*s.effect).generation });
-    applyEffect (c, withTail, [this, rooms, then, chainName = c.chainName]
+    auto twoMic = c.twoMicResult;   // (shared with the copy that renders)
+    applyEffect (c, withTail, [this, rooms, then, twoMic, chainName = c.chainName]
     {
     if (chainName == acxChainName)   // 1.0.7 (the owner): the ACX chain chooses the ACX MP3 for Save
         if (auto* v = activeView())
@@ -1878,6 +1923,15 @@ void MainComponent::applyChainNow (const EffectChain& c, bool withTail, std::fun
             if (state.saveChoiceChosen) state.saveChoiceChosen (v->saveChoice(), d);
             transport.showSaveChoice();
         }
+    if (twoMic && twoMic->used)   // (1.2.0) both sides' reports in one note, then the question (once the card has gone)
+    {
+        showStatus ("Two microphones: each side treated as its own recording");
+        if (onRoomReport) onRoomReport (twoMic->text());
+        postNote ("Two microphones - what it did", twoMic->text() + "\nUndo (Cmd-Z) and Redo to hear the difference.");
+        if (twoMic->spread == TwoMicSpread::keep)
+            whenIdle.push_back ([this, result = *twoMic, chainName] { askNarrowVoices (result, chainName); });
+    }
+    else
     for (const auto& [fx, before] : rooms)
     {
         const auto report = roomReportOf (*fx);
@@ -2002,10 +2056,17 @@ void MainComponent::applyEffect (const Effect& fx, bool withTail, std::function<
         if (then) then();
         timing ("follow-up done");
         // 1.0.6 (the owner): the card stays - modal - until the new waveform has been drawn
-        if (sync) { working = false; return; }   // (--snapshot: nothing is drawn until the picture)
-        progressCard.finishWhen ([v] { return v->showsLatest(); }, [this]
+        auto idle = [this]
         {
             working = false;
+            auto next = std::move (whenIdle);
+            whenIdle.clear();
+            for (auto& f : next) f();
+        };
+        if (sync) { idle(); return; }   // (--snapshot: nothing is drawn until the picture)
+        progressCard.finishWhen ([v] { return v->showsLatest(); }, [this, idle]
+        {
+            idle();
             timing ("card gone: the new waveform is drawn");
         });
     };

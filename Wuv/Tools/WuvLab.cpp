@@ -387,6 +387,14 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (args[0] == "twomics")   // twomics <file>: is it two microphones, one per side? (1.2.0)
+    {
+        const auto f = findTwoMics (in, rate);
+        std::cout << f.text() << std::endl;
+        for (int c = 0; c < 2 && f.found; ++c)
+            std::cout << (c == 0 ? "left" : "right") << " turns: " << f.turns[(size_t) c].size() << std::endl;
+        return 0;
+    }
     if (args[0] == "edges")   // edges <file> [out.wav]: the start / stop clicks it would cut (1.0.17)
     {
         const auto t = findEdgeClicks (in, rate);
@@ -482,7 +490,10 @@ int main (int argc, char** argv)
         for (const auto& st : chain.steps())
             if (st.effect->name() == "Noise Reduction") setNoiseProfile (*st.effect, profile != nullptr ? profile
                 : captureNoiseProfile (in, rate, -1, true));
+        if (const char* e = std::getenv ("WUV_TWOMICS"); e != nullptr && std::string (e) == "0") chain.twoMics = std::make_shared<TwoMicFinding>();   // as before 1.2.0
+        if (const char* e = std::getenv ("WUV_SPREAD")) chain.twoMicSpread = (TwoMicSpread) std::stoi (e);   // 1.2.0: 0 keep, 1 narrow, 2 centre
         result = renderEffect (chain, in, rate, true);
+        if (chain.twoMicResult->used) std::cout << "TWO MICROPHONES\n" << chain.twoMicResult->text() << std::endl;
         std::cout << "integrated loudness after: " << integratedLufs (result, rate, 0, result.numFrames()) << " LUFS" << std::endl;
     }
     else if (args[0] == "stages")   // stages <file> <out.wav> <chain name>: a ready chain step by step (1.0.16): level in /

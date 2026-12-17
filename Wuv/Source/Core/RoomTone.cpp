@@ -1,4 +1,5 @@
 #include "RoomTone.h"
+#include "TwoMics.h"
 #include "Text.h"
 #include "Effects.h"
 #include <EffectsCore/Dsp.h>
@@ -65,8 +66,10 @@ std::vector<float> localMedian (const std::vector<float>& db, double binHz, doub
 namespace { std::string arrow() { return std::string (" \xe2\x86\x92 "); } }
 namespace { float sliceLevel (const Buffer&, const std::vector<int>& slices, double rate, double hz); }
 
-RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions& opt)
+RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions& options)
 {
+    RoomToneOptions opt = options;
+    if (currentVoiceSpans() != nullptr) opt.levelTargetDb += twoMicLevelOffsetDb;   // (1.2.0: one side is raised 3 dB more)
     RoomTuning t;
     const int n = in.numFrames(), chans = in.numChannels();
     if (n < fftSize * 2 || chans == 0) { t.summary = "Too short to analyse"; return t; }
@@ -103,12 +106,30 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
     if (sorted.size() < 8) { t.summary = "No sound to analyse"; return t; }
     std::sort (sorted.begin(), sorted.end());
     auto pct = [&] (double p) { return sorted[(size_t) std::clamp (p * (double) (sorted.size() - 1), 0.0, (double) sorted.size() - 1)]; };
-    const float voiceFrom = pct (0.70), quietUpTo = pct (0.10) + 3.0f;
+    const float quietUpTo = pct (0.10) + 3.0f;
+    float voiceFrom = pct (0.70);
     t.voiceDb = pct (0.85);
     {   // the whole selection's RMS (slices overlap evenly, so their mean power is the file's)
         double power = 0.0;
         for (auto& l : levels) power += std::pow (10.0, l.first / 10.0);
         t.fileDb = (float) toDb (power / (double) levels.size());
+    }
+    // (1.2.0) one side of a two-microphone recording: the voice is this person's own turns (the other voice's spill
+    // between them isn't), and so is what a Normalize step measures
+    if (const auto* spans = currentVoiceSpans())
+    {
+        std::vector<float> mine;
+        double power = 0.0;
+        for (auto& l : levels)
+            if (l.first > -100.0f && overlapsSpans (*spans, l.pos, fftSize)) { mine.push_back (l.first); power += std::pow (10.0, l.first / 10.0); }
+        if (mine.size() >= 8)
+        {
+            std::sort (mine.begin(), mine.end());
+            auto at = [&] (double p) { return mine[(size_t) std::clamp (p * (double) (mine.size() - 1), 0.0, (double) mine.size() - 1)]; };
+            voiceFrom = at (0.5);
+            t.voiceDb = at (0.75);
+            t.fileDb = (float) toDb (power / (double) mine.size());
+        }
     }
 
     // 2. average spectra of the room tone (quietest slices, well under the voice) and the voice (loudest 30 %)
@@ -127,7 +148,7 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
     for (auto& [db, pos, continuous] : levels)
     {
         const bool room = continuous && db <= quietUpTo && db < voiceFrom - 15.0f;
-        const bool voice = db >= voiceFrom;
+        const bool voice = db >= voiceFrom && (currentVoiceSpans() == nullptr || overlapsSpans (*currentVoiceSpans(), pos, fftSize));
         if (! room && ! voice) continue;
         mono (pos, work.data());
         magnitudes (fft, window, work.data());

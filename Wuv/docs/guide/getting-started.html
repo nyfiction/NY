@@ -143,7 +143,8 @@ as one undo step; <kbd>R</kbd> makes a region of each.</p>
 
 <h2>2 &middot; Playing and editing</h2>
 <p><kbd>Space</kbd> plays from the cursor (or the selection) and pauses; <kbd>Shift-Space</kbd> plays the selection;
-<kbd>L</kbd> turns looping on and off; <kbd>Home</kbd> and <kbd>End</kbd> jump. Click the meters to reset their peak and clip lights.</p>
+<kbd>L</kbd> turns looping on and off; <kbd>Home</kbd> and <kbd>End</kbd> jump. Click the meters to reset their peak and clip lights.
+For a stereo file, the small <span class="ctl">Solo</span> keys under L and R play one side alone, in both ears; click again for both.</p>
 <p><b>Edit menu</b>: Cut, Copy, Paste, Paste to New Tab, Paste Mix (the clipboard mixed in at the cursor, each at its
 own level: a voice over music), Delete, Crop, Silence, Insert Silence. Undo and Redo have no limit.</p>
 <p><b>Process menu</b> (the selection, or the whole file): Gain; Normalize to a peak, a loudness (LUFS) or an RMS level,
@@ -221,6 +222,12 @@ work in chains too.</p>
     <span class="ctl">Analyse</span> button does it at once, and so does <span class="ctl">Preview</span> before it
     plays; the Notes section says what it found and what it changed. The Podcast, Voice-over and Audiobook chains start with it;
     running one of them again right after another asks first, since it would process the recording twice.</td></tr>
+  <tr><td>Two microphones</td><td>A conversation recorded in stereo with one person on each side (each on their own
+    microphone) is recognised by the voice chains' Room Tone Analysis. Each side is then treated as its own recording -
+    its own room, noise reduction, compressor, level and limiter - so both people end up equally loud, and each
+    microphone is turned down while only the other person talks. When the chain is done, Wuv asks whether to bring the
+    voices together: <span class="ctl">Mono</span> for the Podcast chain, <span class="ctl">Narrow</span> (a little
+    left and right of the centre) for the others; it keeps the chain's loudness and peak limits, as its own undo step.</td></tr>
 </table>
 
 <h2>6 &middot; Effect chains</h2>

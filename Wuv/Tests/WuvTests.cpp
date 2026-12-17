@@ -2199,6 +2199,131 @@ static void testEdgeClicks()
     }
 }
 
+// 1.2.0 (the owner): a conversation on two microphones, one per side. A synthetic one: person A on the left (8 dB
+// quieter than B), person B on the right, each heard in the other microphone 15 dB down and 4 ms late, a room on each
+static Buffer twoMicConversation (double rate, bool aTalksAt (double), bool bTalksAt (double), int seconds)
+{
+    const int n = (int) (seconds * rate);
+    Buffer out (2, n);
+    wuv::Random r (5);
+    auto voice = [&] (double pitch, double formant, double t, int i, double& y1, double& y2)
+    {
+        const double rr = std::exp (-wuv::pi * 120.0 / rate), c = 2.0 * rr * std::cos (2.0 * wuv::pi * formant / rate);
+        const double pulse = (i % (int) (rate / pitch)) == 0 ? 1.0 : 0.0;
+        const double y = pulse + c * y1 - rr * rr * y2;
+        y2 = y1; y1 = y;
+        return y * (0.6 + 0.4 * std::sin (2.0 * wuv::pi * 4.0 * t));
+    };
+    std::vector<float> a ((size_t) n), b ((size_t) n);
+    double a1 = 0, a2 = 0, b1 = 0, b2 = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / rate;
+        const double va = voice (130.0, 700.0, t, i, a1, a2), vb = voice (210.0, 900.0, t, i, b1, b2);
+        a[(size_t) i] = aTalksAt (t) ? (float) (0.016 * va) : 0.0f;
+        b[(size_t) i] = bTalksAt (t) ? (float) (0.04 * vb) : 0.0f;
+    }
+    const int late = (int) (0.004 * rate);
+    const float spill = std::pow (10.0f, -15.0f / 20.0f);
+    for (int i = 0; i < n; ++i)
+    {
+        const float bLate = i >= late ? b[(size_t) (i - late)] : 0.0f, aLate = i >= late ? a[(size_t) (i - late)] : 0.0f;
+        out.setSampleAt (0, i, a[(size_t) i] + spill * bLate + 0.0004f * (r.nextFloat() * 2.0f - 1.0f));
+        out.setSampleAt (1, i, b[(size_t) i] + spill * aLate + 0.0006f * (r.nextFloat() * 2.0f - 1.0f));
+    }
+    return out;
+}
+
+static bool aTurn (double t) { return (t >= 0.5 && t < 4.0) || (t >= 10.0 && t < 13.0) || (t >= 20.0 && t < 22.0); }
+static bool bTurn (double t) { return (t >= 4.3 && t < 9.7) || (t >= 13.4 && t < 19.6) || (t >= 22.4 && t < 28.0); }
+
+static double rmsDbWhere (const Buffer& b, int ch, double rate, bool (*when) (double), bool (*notWhen) (double) = nullptr)
+{
+    double sum = 0; std::int64_t count = 0;
+    for (int i = 0; i < b.numFrames(); ++i)
+    {
+        const double t = i / rate;
+        if (! when (t) || (notWhen != nullptr && notWhen (t))) continue;
+        sum += (double) b.sampleAt (ch, i) * b.sampleAt (ch, i); ++count;
+    }
+    return count > 0 && sum > 0 ? 10.0 * std::log10 (sum / count) : -200.0;
+}
+
+static void testTwoMics()
+{
+    const double rate = 48000.0;
+    const Buffer talk = twoMicConversation (rate, aTurn, bTurn, 30);
+    const auto f = findTwoMics (talk, rate);
+    CHECK (f.found);
+    CHECK_NEAR (f.spillDb[0], -15.0, 3.0);   // B in A's microphone
+    CHECK_NEAR (f.voiceDb[1] - f.voiceDb[0], 8.0, 3.0);
+    {   // A's turns lie in A's talking time
+        double inside = 0, all = 0;
+        for (auto& [s, e] : f.turns[0])
+            for (std::int64_t i = s; i < e; i += 480) { all += 1; inside += aTurn (i / rate) || aTurn ((i - 4800) / rate) || aTurn ((i + 4800) / rate); }
+        CHECK (all > 0 && inside / all > 0.9);
+        CHECK_NEAR (f.talkSeconds[0], 8.5, 2.0);
+        CHECK_NEAR (f.talkSeconds[1], 16.6, 3.0);
+    }
+    // not two microphones: the same sound on both sides, independent noise, one side only
+    {
+        Buffer same (2, talk.numFrames());
+        for (int c = 0; c < 2; ++c) same.copyIn (c, 0, talk, 1, 0, talk.numFrames());
+        CHECK (! findTwoMics (same, rate).found);
+        CHECK (! findTwoMics (noise (2, (int) (20 * rate), 0.2f, 3), rate).found);
+        Buffer oneSide = talk;
+        const Buffer bOnly = twoMicConversation (rate, [] (double) { return false; }, bTurn, 30);
+        CHECK (! findTwoMics (bOnly, rate).found);
+        CHECK (! findTwoMics (sine (1, (int) (10 * rate), 440, rate, 0.3f), rate).found);   // mono
+        (void) oneSide;
+    }
+    // the Podcast chain: each side alone, both voices level, the spill far down, the chain's peak ceiling kept
+    EffectChain chain;
+    for (const auto& c : factoryChains()) if (c.name == "Podcast (peaks -3)") buildChain (chain, c);
+    for (const auto& st : chain.steps())
+        if (st.effect->name() == "Noise Reduction") setNoiseProfile (*st.effect, captureNoiseProfile (talk, rate, -1, true));
+    const Buffer out = renderEffect (chain, talk, rate, false);
+    CHECK (chain.twoMicResult->used);
+    CHECK (chain.twoMicResult->text().find ("LEFT MICROPHONE") != std::string::npos);
+    const double aLevel = rmsDbWhere (out, 0, rate, aTurn), bLevel = rmsDbWhere (out, 1, rate, bTurn);
+    CHECK_NEAR (aLevel - bLevel, 0.0, 2.0);   // they came in 8 dB apart
+    CHECK (rmsDbWhere (out, 0, rate, bTurn) < bLevel - 25.0);   // B's spill in A's microphone: 15 dB, now 25 or more
+    CHECK (rmsDbWhere (out, 1, rate, aTurn) < aLevel - 25.0);
+    CHECK (truePeakDb (out, 0, out.numFrames(), -1) <= -3.4f);
+    // as before 1.2.0 when told it isn't two microphones (a mono-style chain on stereo: linked)
+    {
+        EffectChain plain;
+        plain.copyStateFrom (chain);
+        plain.twoMics = std::make_shared<TwoMicFinding>();
+        plain.twoMicResult = std::make_shared<TwoMicResult>();
+        renderEffect (plain, talk, rate, false);
+        CHECK (! plain.twoMicResult->used);
+    }
+    // Narrow Voices: loudness kept, peaks under the ceiling, A now mostly left of the centre
+    const float ceiling = chain.twoMicResult->ceilingDb;
+    CHECK (ceiling <= -3.4f && ceiling >= -3.6f);
+    const Buffer narrow = renderEffect (*createNarrowVoicesEffect (TwoMicSpread::narrow, ceiling), out, rate, false);
+    // (within 0.5: the synthetic voices are pulse trains, far peakier than speech - the limiter takes a little; the
+    // owner's recording moved by 0.1 LU or less)
+    CHECK_NEAR (integratedLufs (narrow, rate, 0, narrow.numFrames()), integratedLufs (out, rate, 0, out.numFrames()), 0.5);
+    CHECK (truePeakDb (narrow, 0, narrow.numFrames(), -1) <= ceiling + 0.05f);
+    CHECK_NEAR (rmsDbWhere (narrow, 1, rate, aTurn) - rmsDbWhere (narrow, 0, rate, aTurn), -4.3, 1.0);
+    const Buffer centre = renderEffect (*createNarrowVoicesEffect (TwoMicSpread::centre, ceiling), out, rate, false);
+    CHECK (equal (copyRange (centre, 0, centre.numFrames()), [&] { Buffer m (2, centre.numFrames()); m.copyIn (0, 0, centre, 0, 0, centre.numFrames()); m.copyIn (1, 0, centre, 0, 0, centre.numFrames()); return m; }()));   // mono: L = R
+    CHECK_NEAR (integratedLufs (centre, rate, 0, centre.numFrames()), integratedLufs (out, rate, 0, out.numFrames()), 0.5);
+    CHECK (truePeakDb (centre, 0, centre.numFrames(), -1) <= ceiling + 0.05f);
+    CHECK (createEffect (narrowVoicesName) != nullptr);   // found by name (Apply clones it)
+    {   // saving with dither keeps a mono-in-stereo file's sides the same
+        Buffer d = copyRange (centre, 0, 48000);
+        wuv::Random rng (7);
+        ditherInPlace (d, 16, rng);
+        CHECK (std::equal (d.readChannel (0), d.readChannel (0) + d.numFrames(), d.readChannel (1)));
+        Buffer s2 = copyRange (out, 0, 48000);
+        ditherInPlace (s2, 16, rng);
+        CHECK (! std::equal (s2.readChannel (0), s2.readChannel (0) + s2.numFrames(), s2.readChannel (1)));
+    }
+}
+
 static void testSavePresets()
 {
     const AudioTraits rec { 48000, 24, false }, cd { 44100, 16, false }, flt { 96000, 32, true };
@@ -2621,6 +2746,7 @@ int main (int argc, char** argv)
     testLevelWatch();
     testSavePresets();
     testEdgeClicks();
+    testTwoMics();
     testBreaths();
     testDeviceNames();
     testLetterKeys();

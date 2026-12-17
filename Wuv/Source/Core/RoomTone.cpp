@@ -636,6 +636,18 @@ private:
 
 std::unique_ptr<Effect> createVoiceToneEffect() { return std::make_unique<VoiceToneStep>(); }
 
+std::array<std::string, 2> voiceToneParts (const Effect& fx)
+{
+    auto db = [] (float v) { return (v > 0 ? "+" : "") + text::fixed (v, 1) + " dB"; };
+    auto hz = [] (float v) { return v >= 1000 ? text::fixed (v / 1000.0f, 1) + " kHz" : std::to_string ((int) std::lround (v)) + " Hz"; };
+    std::vector<std::string> low, high;
+    if (std::abs (fx.get (1)) >= 0.05f) low.push_back ("low shelf " + hz (fx.get (0)) + " " + db (fx.get (1)));
+    if (std::abs (fx.get (3)) >= 0.05f) low.push_back (hz (fx.get (2)) + " " + db (fx.get (3)) + " (Q " + text::fixed (fx.get (4), 1) + ")");
+    if (std::abs (fx.get (6)) >= 0.05f) high.push_back (hz (fx.get (5)) + " " + db (fx.get (6)) + " (Q " + text::fixed (fx.get (7), 1) + ")");
+    if (std::abs (fx.get (9)) >= 0.05f) high.push_back ("high shelf " + hz (fx.get (8)) + " " + db (fx.get (9)));
+    return { low.empty() ? std::string ("none") : text::join (low, ", "), high.empty() ? std::string ("none") : text::join (high, ", ") };
+}
+
 std::unique_ptr<Effect> createRoomToneEffect() { return std::make_unique<RoomToneStep>(); }
 
 RoomToneOptions roomToneOptionsOf (const Effect& fx)

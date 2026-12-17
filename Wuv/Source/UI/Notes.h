@@ -4,6 +4,7 @@
 // and a title. Read-only text; Clear empties it. 0.45.0: on Wuv's UI kit - the text is drawn here (wrapped, scrolled
 // with the wheel or the scroll bar); Cmd-C or a right click copies all of it.
 #include "Kit/Widgets.h"
+#include "Icons.h"
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ public:
 private:
     std::string all;   // every note, as text
     ui::TextButton clear { "Clear" };
+    IconButton copy { Icon::copy, "Copy all the notes (Cmd-C)" };   // (1.2.2, the owner)
     float flash = 0.0f;   // the caption lights up when a note arrives
     void timerCallback() override;
 

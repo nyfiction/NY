@@ -37,7 +37,7 @@ std::vector<ParamSpec> makeParams()
         p.push_back (options (b, { "Off", "On" }, 0));
         p.push_back (spec (b + " frequency", "Hz", 20, 20000, spread[k], 0, 632.5f));
         // (its gain, cut or boost: 0 dB in the middle; the owner, 2026-12-16. The name stays: songs keep it)
-        p.push_back (spec (b + " cut", "dB", -24, 24, -6, 1));
+        p.push_back (spec (b + " cut", "dB", -24, 24, 0, 1));   // (1.11.1: 0 dB, was -6; the owner: CLEAR puts every cut at 0)
         p.push_back (spec (b + " Q", "", 1, 40, 8, 1, 8));
         p.push_back (options (b + " mode", { "Static", "Dynamic" }, 0));
         p.push_back (spec (b + " threshold", "dB", 0, 24, 6, 1));

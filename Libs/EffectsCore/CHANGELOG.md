@@ -1,5 +1,9 @@
 # EffectsCore changelog
 
+## 1.11.1 (2026-12-17)
+`Resonance EQ`: a band's cut starts at 0 dB (was -6), so a cleared band neither cuts nor boosts (the owner, for Eeq's
+CLEAR). Bands start off, so nothing sounds different. Tests: 569.
+
 ## 1.11.0 (2026-12-16)
 `Resonance EQ` (group "Resonance", made for Eeq, the owner's resonance-taming plug-in; `EffectsCore/ResonanceEq.h`,
 kept out of builtInEffects() like the channel strip), additive: twelve narrow bands (eight at first; twelve the same day, the owner) (20 Hz-20 kHz, Q 1-40, cut

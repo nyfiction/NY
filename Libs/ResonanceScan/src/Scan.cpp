@@ -18,6 +18,7 @@ constexpr float excitedDb = 3.0f;
 constexpr int recogniseFalls = 4;
 constexpr double drumPeakDb = 9.0;   // (1.5.0) a drum peak this strong is no note either
 constexpr double drumRingDb = 8.0;   // (1.2.0; 1.5.0: 8, was 12) a drum ring this strong is no note
+constexpr double kickRingDb = 6.0;   // (1.8.0) on a kick: 6
 constexpr double struckScoreFor = 14.8, kickLowShare = 0.5, kickFallDb = -11.0;    // a frequency counts for a hit only if the hit raised it this much (not a held note or bleed)
 constexpr double floorPower = 1.0e-9;   // -90 dB: "no sound around"
 
@@ -548,8 +549,13 @@ struct Scanner::Impl
                 for (int h = 2; h <= 3; ++h) if (ringAt (a, f.hz / h) >= drumRingDb) return true;
                 return false;
             };
+            // (1.8.0, the owner: "Eeq on the kick failed finding the low ringing") a kick plays no notes: its rings 6 dB
+            // over their neighbours are the drum's (the owner's kick, 20 s stretches of a song: its ~210 Hz ring stood
+            // 6.5-7 dB out in 4 of 14, under the 8, and with the kick's other rings near 320 and 640 Hz it was taken
+            // for a held note's second harmonic and dropped)
+            const double drumRingBar = use.source == Source::kick ? kickRingDb : drumRingDb;
             const bool drumNow = (use.source == Source::snareTom || use.source == Source::kick)
-                                 && (f.ringDb >= drumRingDb || f.standOutDb >= drumPeakDb || ringBelow());
+                                 && (f.ringDb >= drumRingBar || f.standOutDb >= drumPeakDb || ringBelow());
             const int at = std::clamp ((int) std::lround (f.hz / longBinHz), 1, longFft.bins - 2);
             const double top = f.widthHz > 0.0f ? topWidthAt (a, at) : 1.0e9;
             const double narrowest = std::max (4.0 * longBinHz, f.hz / 40.0);   // (f / 40: a sung note's vibrato)

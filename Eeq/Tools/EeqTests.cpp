@@ -359,6 +359,8 @@ int main()
         editor.pressClear();
         editor.tick();
         CHECK (notCleared() == 0 && h.get ("Filters/HPF") == 0.0f && ! h.plugin.hasLearned() && h.get ("Learn/Source") == 4.0f);
+        // (0.7.5, the owner: "when I press CLEAR all the cut-boosts get set to -6 dB; it should be zero")
+        for (int k = 1; k <= 12; ++k) CHECK (h.get ("Band " + std::to_string (k) + "/Cut") == 0.0f);
         for (int round = 0; round < 3; ++round)
         {
             h.set ("Band 2/On", 1); h.set ("Band 2/Cut", 9); h.set ("EQ/Depth", 60); h.set ("Filters/LPF", 1);
@@ -458,7 +460,7 @@ int main()
         }
         auto cleared = [] (Host& h)
         {
-            return h.get ("Filters/HPF") == 0.0f && h.get ("Band 5/On") == 0.0f && h.get ("Band 5/Cut") == -6.0f
+            return h.get ("Filters/HPF") == 0.0f && h.get ("Band 5/On") == 0.0f && h.get ("Band 5/Cut") == 0.0f
                    && h.get ("EQ/Depth") == 100.0f && h.get ("EQ/Release") == 150.0f
                    && h.get ("Learn/Source") == 4.0f && h.get ("Learn/Sensitivity") == 150.0f && h.get ("Panel/Analyser") == 2.0f;
         };

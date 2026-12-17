@@ -43,6 +43,11 @@ auto found = scan.findings();                          // any time: up to 8, by 
   and `maxCutDb`. Dynamic when it rings or comes and goes.
 - **Sources** (`settingsFor`): General, Voice, Acoustic guitar, Snare / Tom (rings count 1.5x, up to 2.5 kHz), Kick
   (rings up to 1.5 kHz), Bass, Mix / Room (gentle: 6 dB at most; rings up to 2 kHz).
+- **A kick plays no notes** (1.8.0, 2026-12-17, the owner's kick in a song: "failed finding the low ringing"): on
+  a kick a ring 6 dB over its neighbours (8 on a snare / tom) is the drum's, never a held note's harmonic. The kick's
+  ~210 Hz ring stood only 6.5-7 dB out in 4 of 14 20-second stretches of the song, and with its other rings near 320
+  and 640 Hz it looked like a 105 Hz note's 2nd harmonic and was dropped. Now found in all 14, ~8 dB down in its tail;
+  the owner's other kick takes learn as before.
 - **Kick: its ring as a ring** (1.7.1, 2026-12-16, the owner's kick take, a ring at ~205 Hz): on a kick
   the wider, deeper cuts start at 120 Hz (its body is the thump; a snare / tom keeps 400 Hz); a peak in the average
   and the ring found in the tail beside it make one band, at the peak's (finer) centre with the ring's width; a
@@ -97,7 +102,7 @@ auto found = scan.findings();                          // any time: up to 8, by 
 
 ## Tests
 
-Build this folder on its own (outside Drive) and run `ResonanceScanTests` (49 checks, 48 and 96 kHz): plain and pinkish
+Build this folder on its own (outside Drive) and run `ResonanceScanTests` (77 checks, 48 and 96 kHz): plain and pinkish
 noise (nothing found), a +10 dB Q 15 bell at 450 Hz on noise (found: 450 Hz, Q ~18, cut 6.5-7 dB, Boxy, static), a
 melody of moving notes (nothing), the same melody through a +9 dB Q 12 bell at 1800 Hz (found: ~1800 Hz, Q ~12.6), a
 drum whose 410 Hz overtone rings on (Ring, dynamic; its 180 Hz body left alone), a singer (a held note with vibrato, sung on and off: nothing), a steady whistle 10 dB under noise (Harsh, static); under General a drum is recognised as Snare / Tom (and

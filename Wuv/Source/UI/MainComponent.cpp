@@ -1913,7 +1913,8 @@ void MainComponent::applyChainNow (const EffectChain& c, bool withTail, std::fun
     for (const auto& s : c.steps())
         if (s.on && s.effect->name() == "Room Tone Analysis") rooms.push_back ({ s.effect, roomReportOf (*s.effect).generation });
     auto twoMic = c.twoMicResult;   // (shared with the copy that renders)
-    applyEffect (c, withTail, [this, rooms, then, twoMic, chainName = c.chainName]
+    auto eq = c.eqApplied;          // (1.2.2: the EQ it ran, first in the note)
+    applyEffect (c, withTail, [this, rooms, then, twoMic, eq, chainName = c.chainName]
     {
     if (chainName == acxChainName)   // 1.0.7 (the owner): the ACX chain chooses the ACX MP3 for Save
         if (auto* v = activeView())
@@ -1942,7 +1943,8 @@ void MainComponent::applyChainNow (const EffectChain& c, bool withTail, std::fun
                   + fixed (report.influence.voiceAfter - report.influence.voiceBefore, 1) + " dB";
         showStatus (line);
         if (onRoomReport) onRoomReport (report.text());
-        postNote ("Room Tone Analysis - what it did", report.text() + "\nUndo (Cmd-Z) and Redo to hear the difference.");
+        postNote ("Room Tone Analysis - what it did", (eq ? eqBlock (*eq) + "\n\nDETAILS\n" : std::string()) + report.text()
+                                                      + "\nUndo (Cmd-Z) and Redo to hear the difference.");
     }
     if (then) then();
     });

@@ -74,6 +74,7 @@ struct TwoMicResult
     TwoMicFinding finding;
     TwoMicSpread spread = TwoMicSpread::keep;
     std::array<std::string, 2> roomReports;   // each side's Room Tone Analysis report
+    std::array<std::vector<std::string>, 2> eq;   // (1.2.2) each side's EQ and filters, one line each
     float ceilingDb = 0;                      // where the sides' peaks ended (dBTP): the ceiling for narrowing them
     std::string text() const;
 };

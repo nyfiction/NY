@@ -294,7 +294,17 @@ std::unique_ptr<Effect> createNarrowVoicesEffect (TwoMicSpread spread, float cei
 
 std::string TwoMicResult::text() const
 {
-    std::string s = finding.text();
+    // (1.2.2, the owner) the EQ each side got first, then the details
+    std::string s = finding.why;
+    for (int c = 0; c < 2; ++c)
+    {
+        s += "\n\nEQ APPLIED - " + std::string (c == 0 ? "LEFT" : "RIGHT") + " MICROPHONE";
+        for (const auto& l : eq[(size_t) c]) s += "\n  " + l;
+        if (eq[(size_t) c].empty()) s += "\n  none";
+    }
+    s += "\n\nDETAILS";
+    const auto lines = finding.text();
+    if (const auto nl = lines.find ('\n'); nl != std::string::npos) s += lines.substr (nl);   // (its first line is `why`)
     s += "\nEach side was treated as its own recording, and the other voice's spill turned down while only one person talks";
     s += spread == TwoMicSpread::keep ? "." : std::string (", and the voices placed ") + spreadName (spread) + " (peaks held under "
                                              + text::fixed (ceilingDb, 1) + " dBTP).";

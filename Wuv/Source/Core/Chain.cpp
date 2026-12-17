@@ -267,6 +267,7 @@ double EffectChain::tailSeconds() const
 bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout, bool withTail) const
 {
     if (twoMicResult) *twoMicResult = {};
+    if (eqApplied) eqApplied->clear();
     if (fin.numChannels() == 2 && hasRoomAnalysis())
     {
         const TwoMicFinding found = twoMics ? *twoMics : findTwoMics (fin, r);
@@ -275,7 +276,15 @@ bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout
     const auto all = steps();
     int stepCount = 0;
     for (const auto& s : all) if (s.on) ++stepCount;
-    return renderSteps (fin, r, fout, withTail, all, {}, 0, stepCount);
+    return renderSteps (fin, r, fout, withTail, all, {}, 0, stepCount, eqApplied.get());
+}
+
+std::string eqBlock (const std::vector<std::string>& lines, const std::string& heading)
+{
+    std::string s = heading;
+    for (const auto& l : lines) s += "\n  " + l;
+    if (lines.empty()) s += "\n  none";
+    return s;
 }
 
 // 1.2.0: each side alone through the steps (its own noise estimate, its own room analysis, levels from its own
@@ -306,7 +315,7 @@ bool EffectChain::renderTwoMics (const Buffer& in, double r, Buffer& out, bool w
                 }
         const ScopedVoiceSpans voice (&found.turns[(size_t) c]);
         renderSteps (mono, r, sides[(size_t) c], withTail, mine, c == 0 ? "Left microphone: " : "Right microphone: ",
-                     c * stepCount, total);
+                     c * stepCount, total, &result.eq[(size_t) c]);
         for (const auto& s : mine)
             if (s.on && s.effect->name() == "Room Tone Analysis")
                 result.roomReports[(size_t) c] = roomReportOf (*s.effect).text();
@@ -345,7 +354,7 @@ bool EffectChain::renderTwoMics (const Buffer& in, double r, Buffer& out, bool w
 }
 
 bool EffectChain::renderSteps (const Buffer& fin, double r, Buffer& fout, bool withTail, const std::vector<Step>& all,
-                               const std::string& label, int stepBase, int stepTotal) const
+                               const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq) const
 {
     Buffer out = fin;
     std::optional<RoomTuning> tuning;
@@ -375,14 +384,35 @@ bool EffectChain::renderSteps (const Buffer& fin, double r, Buffer& fout, bool w
             continue;
         }
         if (! filter) measure();   // the filters it tunes are done: what did they do?
+        std::shared_ptr<Effect> used = s.effect;
+        bool changedByAnalysis = false;
         if (tuning && tunedHere[i])
         {
-            auto tuned = cloneEffect (*s.effect);
-            for (int k = 0; k < (int) s.untuned.size(); ++k) tuned->set (k, s.untuned[(size_t) k]);   // from its own values
-            applyRoomTuning (*tuned, *tuning);
-            out = renderEffect (*tuned, out, r, withTail);
+            used = std::shared_ptr<Effect> (cloneEffect (*s.effect));
+            for (int k = 0; k < (int) s.untuned.size(); ++k) used->set (k, s.untuned[(size_t) k]);   // from its own values
+            changedByAnalysis = applyRoomTuning (*used, *tuning);
         }
-        else out = renderEffect (*s.effect, out, r, withTail);
+        out = renderEffect (*used, out, r, withTail);
+        if (eq != nullptr)   // (1.2.2) the EQ and filters it ran, for the note
+        {
+            const auto n = used->name();
+            const bool byAnalysis = tuning && tunedHere[i];
+            if (n == voiceToneName)
+            {
+                const auto parts = voiceToneParts (*used);
+                eq->push_back ("Boom / boxiness (Voice Tone, set by the analysis): " + parts[0]);
+                eq->push_back ("Presence / air (Voice Tone, set by the analysis): " + parts[1]);
+            }
+            else if (n == "High-pass") eq->push_back ("High-pass (rumble" + std::string (changedByAnalysis ? ", raised by the analysis" : "") + "): " + used->summary());
+            else if (n == "Low-pass") eq->push_back ("Low-pass: " + used->summary());
+            else if (n == "Parametric EQ")
+            {
+                const auto sum = used->summary();
+                const bool flat = sum.empty() || text::containsIgnoringCase (sum, "flat");
+                if (byAnalysis) eq->push_back ("Room peaks (EQ, set by the analysis): " + (flat ? std::string ("none") : sum));
+                else eq->push_back ("The chain's own EQ" + (s.preset.empty() ? std::string() : " \"" + s.preset + "\"") + ": " + (flat ? std::string ("flat") : sum));
+            }
+        }
     }
     measure();
     fout = std::move (out);
@@ -430,6 +460,7 @@ void EffectChain::copyStateFrom (const Effect& other)
     twoMics = o->twoMics;
     twoMicSpread = o->twoMicSpread;
     twoMicResult = o->twoMicResult;
+    eqApplied = o->eqApplied;
 }
 
 std::string EffectChain::displayName() const

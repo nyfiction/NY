@@ -36,6 +36,9 @@ NotesPanel::NotesPanel()
     clear.setTooltip ("Empty the notes");
     clear.onClick = [this] { all.clear(); offset = 0.0f; layOut(); repaint(); };
     addAndMakeVisible (clear);
+    copy.setFramed (true);
+    copy.onClick = [this] { copyAll(); };
+    addAndMakeVisible (copy);
 }
 
 NotesPanel::~NotesPanel() { if (current == this) current = nullptr; }
@@ -232,6 +235,8 @@ void NotesPanel::resized()
     auto r = getLocalBox().reduced (12, 0);
     auto top = r.removeFromTop (26).withTrimmedTop (4);
     clear.setBounds (top.removeFromRight (52).withSizeKeepingCentre (52, 20));
+    top.removeFromRight (6);
+    copy.setBounds (top.removeFromRight (26).withSizeKeepingCentre (26, 20));
     r.removeFromTop (4);
     textBox = r.withTrimmedBottom (12);
     layOut();

@@ -12,6 +12,7 @@
 //    is strong.
 // Example: a voice with nothing below 150 Hz and a room hum at 120 Hz -> high-pass at ~150 Hz, 48 dB/oct.
 #include "Effects.h"
+#include <array>
 
 namespace wuv
 {
@@ -109,6 +110,9 @@ bool applyRoomTuning (Effect&, const RoomTuning&);
 // air) that Room Tone Analysis sets; in the voice chains after the noise reduction, before the compressor
 std::unique_ptr<Effect> createVoiceToneEffect();
 inline constexpr const char* voiceToneName = "Voice Tone";
+// A Voice Tone step's two jobs, for people: { boom / boxiness (its low shelf and Mid 1), presence / air (Mid 2, high
+// shelf) }, each "none" when flat
+std::array<std::string, 2> voiceToneParts (const Effect&);
 
 // The chain step (Effects > Effect Chain > + Add: "Room Tone Analysis"); it passes the sound through unchanged
 std::unique_ptr<Effect> createRoomToneEffect();

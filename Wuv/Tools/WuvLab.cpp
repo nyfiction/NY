@@ -496,6 +496,7 @@ int main (int argc, char** argv)
         if (const char* e = std::getenv ("WUV_SPREAD")) chain.twoMicSpread = (TwoMicSpread) std::stoi (e);   // 1.2.0: 0 keep, 1 narrow, 2 centre
         result = renderEffect (chain, in, rate, true);
         if (chain.twoMicResult->used) std::cout << "TWO MICROPHONES\n" << chain.twoMicResult->text() << std::endl;
+        else std::cout << eqBlock (*chain.eqApplied) << std::endl;   // (1.2.2)
         std::cout << "integrated loudness after: " << integratedLufs (result, rate, 0, result.numFrames()) << " LUFS" << std::endl;
     }
     else if (args[0] == "stages")   // stages <file> <out.wav> <chain name>: a ready chain step by step (1.0.16): level in /

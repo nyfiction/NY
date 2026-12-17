@@ -52,6 +52,9 @@ public:
     std::shared_ptr<const TwoMicFinding> twoMics;
     TwoMicSpread twoMicSpread = TwoMicSpread::keep;
     std::shared_ptr<TwoMicResult> twoMicResult = std::make_shared<TwoMicResult>();
+    // (1.2.2, the owner) every EQ and filter the last Apply ran, one line each, for its note (one side: here; two
+    // microphones: in twoMicResult, per side). Shared by the chain's copies.
+    std::shared_ptr<std::vector<std::string>> eqApplied = std::make_shared<std::vector<std::string>>();
     std::atomic<bool> bypassAll { false };   // preview only: hear the selection without the chain
 
     // While previewing, a Normalize step can't measure what's coming: this works out its gain beforehand from (up to
@@ -81,7 +84,7 @@ public:
 
 private:
     bool renderSteps (const Buffer& in, double rate, Buffer& out, bool withTail, const std::vector<Step>& all,
-                      const std::string& label, int stepBase, int stepTotal) const;
+                      const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq) const;
     bool renderTwoMics (const Buffer& in, double rate, Buffer& out, bool withTail, const TwoMicFinding&) const;
     mutable SpinLock lock;
     std::vector<Step> list;
@@ -89,6 +92,9 @@ private:
     int channels = 2, maxBlock = 512;
     bool prepared = false;
 };
+
+// (1.2.2) the EQ lines as a block for a note ("EQ APPLIED" and one indented line each)
+std::string eqBlock (const std::vector<std::string>& lines, const std::string& heading = "EQ APPLIED");
 
 // The factory chains (recipes)
 const std::vector<ChainPreset>& factoryChains();

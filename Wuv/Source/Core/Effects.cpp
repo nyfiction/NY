@@ -3,6 +3,7 @@
 #include "Chain.h"
 #include "AudioUnits.h"
 #include "Breaths.h"
+#include "TwoMics.h"
 
 namespace wuv
 {
@@ -16,6 +17,7 @@ const bool registered = []
         if (n == "Normalize") return createNormalizeEffect();
         if (n == "Room Tone Analysis") return createRoomToneEffect();
         if (n == "Breath Reduction") return createBreathEffect();
+        if (n == narrowVoicesName) return createNarrowVoicesEffect();
         if (n.rfind ("AU:", 0) == 0) { std::string error; return createAudioUnitEffect (n.substr (3), error); }
         if (n == EffectChain::typeName) return std::make_unique<EffectChain>();
         return nullptr;

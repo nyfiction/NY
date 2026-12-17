@@ -33,14 +33,37 @@ Meters::Meters (Player& p) : player (p)
     addAndMakeVisible (outputButton);
     outputButton.setTooltip ("Where Wuv plays the sound: the output device and its channels");
     outputButton.onClick = [this] { if (onOutputDevice) onOutputDevice(); };
+    for (int c = 0; c < 2; ++c)
+    {
+        auto& b = soloButtons[c];
+        addChildComponent (b);
+        b.setColours (colours::button, colours::cream, {}, colours::creamText);   // a switch: dark, cream when on
+        b.setFont (uiFont (9.0f, true));
+        b.setTooltip (c == 0 ? "Solo the left channel: hear it alone, in both ears (click again for both)"
+                             : "Solo the right channel: hear it alone, in both ears (click again for both)");
+        b.onClick = [this, c] { setSolo (player.soloChannel() == c ? -1 : c); };
+    }
     scratch.resize ((size_t) fftSize * 2);
     window = normalisedHann (fftSize);
     spectrum.fill (-90.0f);
     startTimerHz (30);
 }
 
+void Meters::setSolo (int channel)
+{
+    player.setSolo (channel);
+    soloFor = player.document();
+    for (int c = 0; c < 2; ++c) soloButtons[c].setToggleState (channel == c);
+}
+
 void Meters::timerCallback()
 {
+    {   // the Solo keys: only for a stereo file; another tab turns the solo off
+        auto* d = player.document();
+        const bool stereo = d != nullptr && d->numChannels() >= 2;
+        if (d != soloFor && player.soloChannel() >= 0) setSolo (-1);
+        for (auto& b : soloButtons) if (b.isVisible() != stereo) b.setVisible (stereo);
+    }
     if (frozen) return;
     const auto m = player.takeMeter();
     channels = m.channels;
@@ -101,6 +124,12 @@ void Meters::resized()
     r.removeFromTop (16 + 8 + meterHeight() + 10 + 46 + buttonGap);
     const float w = 2 * 46 + 34 + 2 * 6;   // as wide as the readouts above it
     outputButton.setBounds (r.getX() + std::floor ((r.getWidth() - w) / 2), r.getY(), w, buttonH);
+    // the Solo keys: centred under each meter, at the bottom of the L / R row (as paint lays them out)
+    auto all = getLocalBox().reduced (12);
+    const float groupX = all.getX() + std::floor ((all.getWidth() - w) / 2);
+    const float y = all.getY() + 16 + 8 + meterHeight() - soloH;
+    for (int c = 0; c < 2; ++c)
+        soloButtons[c].setBounds (groupX + c * (46 + 34 + 2 * 6) + std::floor ((46 - soloW) / 2), y, soloW, soloH);
 }
 
 void Meters::mouseDown (const ui::Mouse&) { maxPeak = 0.0f; hold[0] = hold[1] = -100.0f; clipped[0] = clipped[1] = false; repaint(); }
@@ -130,7 +159,7 @@ void Meters::paint (ui::Painter& g)
     constexpr float meterW = 46, scaleW = 34, gapW = 6, ledH = 7, inset = 3;
     const float groupX = meters.getX() + std::floor ((meters.getWidth() - (2 * meterW + scaleW + 2 * gapW)) / 2);
     levelsSpan = { groupX, 0, 2 * meterW + scaleW + 2 * gapW, 0 };
-    auto labels = meters.removeFromBottom (18);
+    auto labels = meters.removeFromBottom (labelsH).removeFromTop (18);   // (1.2.0: the Solo keys under it)
     auto leds = meters.removeFromTop (ledH);
     meters.removeFromTop (5);
     // the meter's colour follows the level: deep teal, teal to -12, amber from -9, red from -2 (one gradient fixed to

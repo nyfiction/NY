@@ -22,6 +22,8 @@ public:
     void mouseDown (const ui::Mouse&) override;   // a click resets the peak hold, the Peak readout and the clip LEDs
     // for --snapshot --meters: these levels (peak, RMS, hold in dB per channel; a hold >= 0 lights the clip LED), held
     void showLevels (const float (&l)[3], const float (&r)[3]);
+    bool soloShown() const { return soloButtons[0].isVisible(); }   // for --snapshot
+    void soloChannel (int channel) { setSolo (channel); }           // --snapshot --solo L|R
 private:
     Player& player;
     float bar[2] { -100.0f, -100.0f }, rmsBar[2] { -100.0f, -100.0f }, hold[2] { -100.0f, -100.0f }, maxPeak = 0.0f;
@@ -29,6 +31,11 @@ private:
     bool clipped[2] {};                   // the clip LEDs (0.23.0): lit until a click
     ui::Box levelsSpan;
     ui::TextButton outputButton { "Output Device" };
+    // (1.2.0, the owner) tiny Solo keys under L and R: hear one side alone (in both ears); hidden for a mono file
+    ui::TextButton soloButtons[2] { ui::TextButton { "Solo" }, ui::TextButton { "Solo" } };
+    AudioDocument* soloFor = nullptr;   // the document the solo was set on (another tab: solo off)
+    void setSolo (int channel);
+    static constexpr float labelsH = 34, soloW = 34, soloH = 14;   // the L / R row (18) and the Solo keys under it
     static constexpr int buttonGap = 10, buttonH = 26;
     float meterHeight() const { return std::clamp (std::floor (getHeight()) - 272, 90.0f, 180.0f); }   // 0.23.0: 90-180; the spectrum shrinks first
     bool frozen = false;      // L's left edge to R's right edge: the readouts line up with it

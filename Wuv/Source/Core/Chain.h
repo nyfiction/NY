@@ -7,6 +7,7 @@
 // reaches it, so it belongs after the compressor and before the limiter.
 #include "Presets.h"
 #include "RoomTone.h"
+#include "TwoMics.h"
 
 namespace wuv
 {
@@ -45,6 +46,12 @@ public:
     void setPresetLabel (int index, const std::string&);
     void clear();
     std::string chainName;
+    // 1.2.0: a stereo recording with one microphone per side (TwoMics.h). A chain with a Room Tone Analysis treats
+    // each side as its own recording. `twoMics`: found beforehand (the window asked about the spread); null = look
+    // on Apply. `twoMicResult` (shared by the chain's copies) says what was done.
+    std::shared_ptr<const TwoMicFinding> twoMics;
+    TwoMicSpread twoMicSpread = TwoMicSpread::keep;
+    std::shared_ptr<TwoMicResult> twoMicResult = std::make_shared<TwoMicResult>();
     std::atomic<bool> bypassAll { false };   // preview only: hear the selection without the chain
 
     // While previewing, a Normalize step can't measure what's coming: this works out its gain beforehand from (up to
@@ -73,6 +80,9 @@ public:
     std::string displayName() const override;
 
 private:
+    bool renderSteps (const Buffer& in, double rate, Buffer& out, bool withTail, const std::vector<Step>& all,
+                      const std::string& label, int stepBase, int stepTotal) const;
+    bool renderTwoMics (const Buffer& in, double rate, Buffer& out, bool withTail, const TwoMicFinding&) const;
     mutable SpinLock lock;
     std::vector<Step> list;
     double rate = 48000.0;

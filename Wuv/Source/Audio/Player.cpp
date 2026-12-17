@@ -113,10 +113,11 @@ void Player::render (float* const* outputs, int numOutputs, int numSamples)
                     if (loop && end > start) pos = (double) start + (pos - (double) end);
                     else { playing = false; break; }
                 }
+                const int soloed = docChannels >= 2 ? solo.load() : -1;
                 for (int c = 0; c < std::min (2, numOutputs); ++c)
                 {
                     if (outputs[c] == nullptr) continue;
-                    const int src = std::min (c, docChannels - 1);
+                    const int src = std::min (soloed >= 0 ? soloed : c, docChannels - 1);
                     outputs[c][i] = sampleAt (audio.readChannel (src), n, pos);
                 }
                 pos += step;

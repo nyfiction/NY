@@ -26,6 +26,9 @@ public:
     void stop();
     bool isPlaying() const { return playing.load(); }
     bool isLooping() const { return looping.load(); }
+    // (1.2.0, the owner) Solo: one channel of a stereo file through both outputs (-1: none; mono files ignore it)
+    void setSolo (int channel) { solo = channel; }
+    int soloChannel() const { return solo.load(); }
     void setLooping (bool l) { looping = l; }
     int64 position() const { return (int64) readPos.load(); }
     void setPosition (int64 p) { readPos = (double) p; }   // jump while playing
@@ -51,6 +54,7 @@ public:
 private:
     std::atomic<AudioDocument*> doc { nullptr };
     std::atomic<bool> playing { false }, looping { false };
+    std::atomic<int> solo { -1 };
     std::atomic<double> readPos { 0.0 };
     std::atomic<int64> rangeStart { 0 }, rangeEnd { -1 };
     std::atomic<double> rate { 48000.0 };

@@ -1,4 +1,6 @@
 #include "Process.h"
+#include <algorithm>
+#include <vector>
 #include "Loudness.h"
 #include <cmath>
 
@@ -138,9 +140,16 @@ void ditherInPlace (Buffer& b, int bits, Random& rng)
     if (bits >= 32) return;
     const float lsb = 1.0f / (float) (1 << (bits - 1));
     const float maxV = 1.0f - lsb;
+    // (1.2.0) a channel the same as an earlier one (mono in a stereo file) stays the same: it takes that one's result
+    std::vector<int> sameAs ((size_t) b.numChannels(), -1);
+    for (int c = 1; c < b.numChannels(); ++c)
+        for (int e = 0; e < c && sameAs[(size_t) c] < 0; ++e)
+            if (sameAs[(size_t) e] < 0 && std::equal (b.readChannel (c), b.readChannel (c) + b.numFrames(), b.readChannel (e)))
+                sameAs[(size_t) c] = e;
     for (int c = 0; c < b.numChannels(); ++c)
     {
         float* p = b.writeChannel (c);
+        if (sameAs[(size_t) c] >= 0) { std::copy (b.readChannel (sameAs[(size_t) c]), b.readChannel (sameAs[(size_t) c]) + b.numFrames(), p); continue; }
         for (int i = 0; i < b.numFrames(); ++i)
         {
             const float d = (rng.nextFloat() - rng.nextFloat()) * lsb;   // TPDF, +-1 LSB

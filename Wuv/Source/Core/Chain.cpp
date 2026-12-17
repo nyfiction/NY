@@ -31,9 +31,14 @@ public:
         const int mode = (int) get (0);
         const float target = get (1);
         if (mode == 3) return std::min (0.0f, target - truePeakDb (in, 0, in.numFrames(), -1));
-        return mode == 0 ? loudnessNormalizeGainDb (in, rate, -1, target)
-             : mode == 1 ? rmsNormalizeGainDb (in, -1, target)
-                         : peakNormalizeGainDb (in, -1, target);
+        if (mode == 2) return peakNormalizeGainDb (in, -1, target);
+        // (1.2.0) one side of a two-microphone recording: the level of that person's own turns. RMS is the mean of
+        // the channels' power: a voice on one side (or spread over both at constant power) reads half - 3 dB - of what
+        // it reads on its own, so it aims 3 dB higher; loudness (LUFS) adds the channels' power, so it aims as it is
+        const auto* spans = currentVoiceSpans();
+        const Buffer voice = spanAudio (in, spans);
+        const float oneSide = spans != nullptr && mode == 1 ? twoMicLevelOffsetDb : 0.0f;
+        return oneSide + (mode == 0 ? loudnessNormalizeGainDb (voice, rate, -1, target) : rmsNormalizeGainDb (voice, -1, target));
     }
     bool renderWhole (const fx::Buffer& in, double rate, fx::Buffer& out, bool) const override
     {
@@ -261,6 +266,87 @@ double EffectChain::tailSeconds() const
 
 bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout, bool withTail) const
 {
+    if (twoMicResult) *twoMicResult = {};
+    if (fin.numChannels() == 2 && hasRoomAnalysis())
+    {
+        const TwoMicFinding found = twoMics ? *twoMics : findTwoMics (fin, r);
+        if (found.found) return renderTwoMics (fin, r, fout, withTail, found);
+    }
+    const auto all = steps();
+    int stepCount = 0;
+    for (const auto& s : all) if (s.on) ++stepCount;
+    return renderSteps (fin, r, fout, withTail, all, {}, 0, stepCount);
+}
+
+// 1.2.0: each side alone through the steps (its own noise estimate, its own room analysis, levels from its own
+// turns), then the spill turned down, the voices placed, and a limiter if placing them raised the peaks
+bool EffectChain::renderTwoMics (const Buffer& in, double r, Buffer& out, bool withTail, const TwoMicFinding& found) const
+{
+    const auto all = steps();
+    int stepCount = 0;
+    for (const auto& s : all) if (s.on) ++stepCount;
+    const bool place = twoMicSpread != TwoMicSpread::keep;
+    const int total = 2 * stepCount + (place ? 1 : 0);
+    std::array<Buffer, 2> sides;
+    TwoMicResult result;
+    result.finding = found;
+    result.spread = twoMicSpread;
+    for (int c = 0; c < 2; ++c)
+    {
+        Buffer mono (1, in.numFrames());
+        mono.copyIn (0, 0, in, c, 0, in.numFrames());
+        auto mine = all;
+        for (auto& s : mine)   // an estimated noise profile: this side's own (a captured one stays)
+            if (s.on && s.effect->name() == "Noise Reduction")
+                if (auto p = noiseProfileOf (*s.effect); p == nullptr || p->automatic)
+                {
+                    std::shared_ptr<Effect> copy (cloneEffect (*s.effect));
+                    setNoiseProfile (*copy, captureNoiseProfile (mono, r, -1, true));
+                    s.effect = copy;
+                }
+        const ScopedVoiceSpans voice (&found.turns[(size_t) c]);
+        renderSteps (mono, r, sides[(size_t) c], withTail, mine, c == 0 ? "Left microphone: " : "Right microphone: ",
+                     c * stepCount, total);
+        for (const auto& s : mine)
+            if (s.on && s.effect->name() == "Room Tone Analysis")
+                result.roomReports[(size_t) c] = roomReportOf (*s.effect).text();
+    }
+    const int n = std::max (sides[0].numFrames(), sides[1].numFrames());
+    Buffer stereo (2, n);
+    stereo.clear (0, 0, n);
+    stereo.clear (1, 0, n);
+    for (int c = 0; c < 2; ++c) stereo.copyIn (c, 0, sides[(size_t) c], 0, 0, sides[(size_t) c].numFrames());
+    {   // how much each side's chain raised its person (on their turns): the one raised more gets its spill down further
+        std::array<float, 2> raised {};
+        for (int c = 0; c < 2; ++c)
+        {
+            const Buffer before = spanAudio (in, &found.turns[(size_t) c]);
+            const Buffer after = spanAudio (sides[(size_t) c], &found.turns[(size_t) c]);
+            raised[(size_t) c] = toDb (measure (after, 0, after.numFrames(), -1).rms) - toDb (measure (before, 0, before.numFrames(), 1 << c).rms);
+        }
+        std::array<float, 2> depth {};
+        for (int c = 0; c < 2; ++c)
+            depth[(size_t) c] = std::clamp (15.0f + std::max (0.0f, raised[(size_t) c] - raised[(size_t) (1 - c)]), 15.0f, 30.0f);
+        reduceSpill (stereo, found, depth);
+    }
+    // where the sides' peaks ended up: the chain's own ceiling (narrowing must keep under it), never over -0.1 dBTP
+    float ceiling = -200.0f;
+    for (auto& s : sides) ceiling = std::max (ceiling, truePeakDb (s, 0, s.numFrames(), -1));
+    result.ceilingDb = std::clamp (ceiling, -12.0f, -0.1f);
+    if (place)   // (asked for beforehand: WuvLab, or a chain set up so; the window asks after the chain instead)
+    {
+        reportRenderStep (total, total, "Placing the voices");
+        stereo = renderEffect (*createNarrowVoicesEffect (twoMicSpread, result.ceilingDb), stereo, r, false);
+    }
+    result.used = true;
+    if (twoMicResult) *twoMicResult = result;
+    out = std::move (stereo);
+    return true;
+}
+
+bool EffectChain::renderSteps (const Buffer& fin, double r, Buffer& fout, bool withTail, const std::vector<Step>& all,
+                               const std::string& label, int stepBase, int stepTotal) const
+{
     Buffer out = fin;
     std::optional<RoomTuning> tuning;
     const Effect* analysis = nullptr;
@@ -271,15 +357,13 @@ bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout
             setRoomInfluence (*analysis, measureRoomInfluence (beforeFilters, out, r, *tuning));
         analysis = nullptr;
     };
-    const auto all = steps();
     const auto tunedHere = stepsTunedByRoomTone (all);
-    int stepCount = 0, stepNumber = 0;   // (1.0.2: for the progress window)
-    for (const auto& s : all) if (s.on) ++stepCount;
+    int stepNumber = stepBase;   // (1.0.2: for the progress window)
     for (size_t i = 0; i < all.size(); ++i)
     {
         const auto& s = all[i];
         if (! s.on) continue;
-        reportRenderStep (++stepNumber, stepCount, s.effect->displayName());
+        reportRenderStep (++stepNumber, stepTotal, label + s.effect->displayName());
         const bool filter = s.effect->name() == "High-pass" || s.effect->name() == "Parametric EQ";
         if (s.effect->name() == "Room Tone Analysis")
         {
@@ -343,6 +427,9 @@ void EffectChain::copyStateFrom (const Effect& other)
         list.back().untunedPreset = s.untunedPreset;
     }
     chainName = o->chainName;
+    twoMics = o->twoMics;
+    twoMicSpread = o->twoMicSpread;
+    twoMicResult = o->twoMicResult;
 }
 
 std::string EffectChain::displayName() const

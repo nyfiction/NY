@@ -85,9 +85,14 @@ public:
     // Applies a chain; when a Room Tone Analysis step in it ran, shows what it found and did (0.16.1, the owner)
     void applyChain (const EffectChain&, bool withTail);   // asks first when it would room-match twice in a row (0.32.0)
     void applyChainNow (const EffectChain&, bool withTail, std::function<void()> then = {});
+    // (1.2.0) after a chain treated two microphones, one per side: asks whether to bring the voices closer together
+    // (the owner: after processing) - for a Podcast chain into mono (L = R, the owner), else narrower; the answer
+    // applies "Narrow Voices" as its own undo step
+    void askNarrowVoices (const TwoMicResult&, const std::string& chainName);
     std::function<void (const std::string&)> onRoomReport;   // snapshots: print instead of a window
     bool hideOutputName = false;   // the release screenshot: no audio device names in the status bar
     bool synchronousWork = false;  // --snapshot: effects render on the spot (no thread, no progress window)
+    std::vector<std::function<void()>> whenIdle;   // run once an effect's progress card has gone (1.2.0)
     bool isWorking() const { return working; }   // an effect / chain rendering (1.0.2): commands wait
     // The bottom bar's Save (0.15.0): its format / rate / bits for the active tab; in place when that is the file's
     // own WAV / AIFF / FLAC at its own rate, else asks where (`to` given: writes there, for snapshots)
@@ -100,6 +105,10 @@ public:
     // (1.0.13) Breath Reduction: the first-Apply notice, and the toolbar's button (for --snapshot)
     static const char* const breathNoticeTitle;
     static const char* const breathNoticeText;
+    // (1.2.0) two microphones, one per side: the question before a voice chain runs (for --snapshot too)
+    static const char* const twoMicTitle;
+    static std::string twoMicQuestion (bool mono);
+    static bool podcastChain (const std::string& chainName);
     bool toolbarBreathShown() const { return toolbar.breathButtonShown(); }
     bool toolbarBreathOn() const { return toolbar.breathOn(); }
 private:

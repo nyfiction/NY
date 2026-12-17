@@ -17,7 +17,7 @@
 //       --chain "<name>": also "<png>-chain.png", the Effect Chain window with that chain (with --apply: applied;
 //       with --analyse: after its Room Tone Analysis' Analyse button, the report printed),
 //       --stretch <0 = time stretch, 1 = change speed> <new length %>, --about: the About card over the window,
-//       --breath-notice (the first-Apply notice of Breath Reduction), --toolbar-breath (its button: shown? on?),
+//       --solo L|R (the meters' Solo key, 1.2.0), --two-mic-question ("<png>-twomic.png"), --breath-notice (the first-Apply notice of Breath Reduction), --toolbar-breath (its button: shown? on?),
 //       --progress: also "<png>-progress.png", the progress window shown while an effect or chain applies
 //   Settings in snapshot mode go to a scratch file next to the PNG, never the owner's.
 #include "Core/DevPaths.h"
@@ -461,8 +461,16 @@ struct WuvApp
                 const auto f = sibling ("-breathnotice.png");
                 if (savePng (ui::renderImage (*panel), f)) std::cout << "wrote " << f.string() << std::endl;
             }
+            if (has ("--two-mic-question"))   // --two-mic-question: the question after a two-microphone chain (1.2.0), Podcast's
+            {
+                auto panel = dialogs::makeQuestionPanel (MainComponent::twoMicTitle, MainComponent::twoMicQuestion (true), "Mono", "Keep Apart");
+                const auto f = sibling ("-twomic.png");
+                if (savePng (ui::renderImage (*panel), f)) std::cout << "wrote " << f.string() << std::endl;
+            }
             if (has ("--toolbar-breath"))   // --toolbar-breath: whether the breath button shows, and its state (1.0.13)
                 std::cout << "breath button: " << (mc.toolbarBreathShown() ? "shown" : "hidden") << ", " << (mc.toolbarBreathOn() ? "on" : "off") << std::endl;
+            if (const auto so = value ("--solo"); ! so.empty())   // --solo L|R: the meters' Solo key (1.2.0)
+                mc.levelMeters().soloChannel (so == "R" ? 1 : 0);
             if (const auto pc = value ("--play-check"); ! pc.empty())   // --play-check <seconds> (0.35.0)
                 std::cout << mc.playCheck (number (pc)) << std::endl;
             if (has ("--output-device"))   // --output-device: the Output Device window as "<png>-output.png" (0.29.0)

@@ -472,7 +472,8 @@ void ChainDialog::showAddMenu()
     m.addItem ("Normalize (to LUFS, RMS or peak)", [add] { add ("Normalize"); });
     m.addItem ("Room Tone Analysis (tunes the High-pass and EQ after it)", [add] { add ("Room Tone Analysis"); });
     m.addItem ("Breath Reduction (room tone over breaths and mouth noises)", [add] { add ("Breath Reduction"); });
-    m.addItem ("Voice Tone (less boom and boxiness, more presence: set by Room Tone Analysis)", [add] { add (voiceToneName); });
+    m.addItem ("Voice Tone (less boom and boxiness: set by Room Tone Analysis)", [add] { add (voiceToneName); });
+    m.addItem ("Voice Presence (more presence and air: set by Room Tone Analysis)", [add] { add (voicePresenceName); });
     m.addSeparator();
     m.addSubMenu ("Audio Units", audioUnitMenu ([add] (const std::string& name) { add (name); }));
     m.showUnder (addStep);

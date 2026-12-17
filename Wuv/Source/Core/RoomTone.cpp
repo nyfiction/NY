@@ -333,6 +333,15 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
                 }
                 tn.voiceChangeDb = v0 > 0 ? (float) (10.0 * std::log10 (v1 / v0)) : 0.0f;
                 tn.roomChangeDb = r0 > 0 ? (float) (10.0 * std::log10 (r1 / r0)) : 0.0f;
+                // (1.2.3) the cuts alone: what the compressor, between the two steps, hears
+                double c1 = 0;
+                eq->set (6, 0.0f); eq->set (9, 0.0f);
+                for (size_t b = (size_t) std::ceil (60.0 / binHz); b < bins && b * binHz < std::min (16000.0, rate * 0.45); ++b)
+                {
+                    const double m = eq->magnitudeAt (b * binHz, rate);
+                    c1 += clean[b] * (m > 0 ? m * m : 1.0);
+                }
+                tn.cutsVoiceChangeDb = v0 > 0 ? (float) (10.0 * std::log10 (c1 / v0)) : 0.0f;
             };
             measureChange();
             // the background stays where it was: the noise reduction takes off what the step adds to the room (relative to
@@ -347,8 +356,8 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
             }
             t.roomAfterLevelDb += tn.roomChangeDb - tn.voiceChangeDb;
             t.noiseReductionDb = (float) std::clamp ((double) std::ceil (t.roomAfterLevelDb - opt.floorTargetDb), (double) opt.minReductionDb, (double) opt.maxReductionDb);
-            // the compressor and de-esser come after it: they hear the voice at its new level
-            t.compressorThresholdDb = std::clamp (std::round (t.voiceDb + tn.voiceChangeDb + opt.compressorOverDb), -40.0f, -10.0f);
+            // the compressor comes after the cuts, the de-esser after the boosts too: each hears the voice at its new level
+            t.compressorThresholdDb = std::clamp (std::round (t.voiceDb + tn.cutsVoiceChangeDb + opt.compressorOverDb), -40.0f, -10.0f);
             t.deEsserThresholdDb = std::clamp (std::round (t.voiceDb + tn.voiceChangeDb + opt.deEsserUnderVoiceDb), -50.0f, -10.0f);
         }
     }
@@ -418,8 +427,9 @@ std::string RoomTuning::Tone::text() const
     if (airDb > 0) { found.push_back ("little air (" + sign (airExcessDb) + " dB at 6-10 kHz)"); did.push_back ("air " + sign (airDb) + " dB"); }
     std::string s = "The voice's tone, next to an average voice: low end " + sign (boomExcessDb) + " dB, low mids " + sign (boxExcessDb)
                   + " dB (" + std::to_string ((int) boxHz) + " Hz), presence " + sign (presenceExcessDb) + " dB, air " + sign (airExcessDb) + " dB";
-    if (did.empty()) return s + ": balanced, Voice Tone left flat";
-    s += ": " + text::join (found, ", ") + " \xe2\x86\x92 Voice Tone: " + text::join (did, ", ");
+    if (did.empty()) return s + ": balanced, Voice Tone and Voice Presence left flat";
+    s += ": " + text::join (found, ", ") + " \xe2\x86\x92 " + text::join (did, ", ")
+       + " (cuts in Voice Tone, before the compressor; boosts in Voice Presence, after it)";
     if (boostsLimited) s += " (boosts kept small: the noise reduction couldn't take off what more would add to the background)";
     else if (presenceDb > 0 || airDb > 0) s += " (the noise reduction takes off what the boosts add to the background)";
     return s;
@@ -455,14 +465,18 @@ bool applyRoomTuning (Effect& fx, const RoomTuning& t)
         }
         return next > 0;   // (no cuts: not "tuned")
     }
-    if (fx.name() == voiceToneName && t.tone.measured)
+    if (fx.name() == voiceToneName && t.tone.measured)   // the cuts (1.2.3)
     {
         fx.set (index ("Low gain"), t.tone.boomDb);
         if (t.tone.boxHz > 0) fx.set (index ("Mid 1"), t.tone.boxHz);
         fx.set (index ("Mid 1 gain"), t.tone.boxDb);
+        return t.tone.boomDb != 0 || t.tone.boxDb != 0;
+    }
+    if (fx.name() == voicePresenceName && t.tone.measured)   // the boosts
+    {
         fx.set (index ("Mid 2 gain"), t.tone.presenceDb);
         fx.set (index ("High gain"), t.tone.airDb);
-        return t.tone.boomDb != 0 || t.tone.boxDb != 0 || t.tone.presenceDb != 0 || t.tone.airDb != 0;
+        return t.tone.presenceDb != 0 || t.tone.airDb != 0;
     }
     if (fx.name() == "Compressor" && t.compressorThresholdDb != 0.0f) { fx.set (index ("Threshold"), t.compressorThresholdDb); return true; }
     if (fx.name() == "De-esser" && t.deEsserThresholdDb != 0.0f) { fx.set (index ("Threshold"), t.deEsserThresholdDb); return true; }
@@ -601,7 +615,7 @@ namespace
 class VoiceToneStep : public Effect
 {
 public:
-    VoiceToneStep() : Effect (voiceToneName, specs()) {}
+    explicit VoiceToneStep (const char* name = voiceToneName) : Effect (name, specs()) {}
     static std::vector<fx::ParamSpec> specs()
     {
         auto p = fx::createBuiltIn ("Parametric EQ")->params();
@@ -625,8 +639,11 @@ public:
     }
     std::string note() const override
     {
-        return "Evens out the voice's tone: less boom (low shelf) and boxiness (Mid 1), more presence (Mid 2) and air (high "
-               "shelf). A Room Tone Analysis before it sets it from your recording.";
+        return name() == voicePresenceName
+            ? "Gives a dull voice presence (Mid 2) and air (high shelf), after the compressor. A Room Tone Analysis before it "
+              "sets it from your recording - only as far as the noise reduction can keep the background where it was."
+            : "Takes boom (low shelf) and boxiness (Mid 1) off the voice, before the compressor. A Room Tone Analysis before it "
+              "sets it from your recording.";
     }
 private:
     std::unique_ptr<Effect> eq = fx::createBuiltIn ("Parametric EQ");
@@ -635,6 +652,7 @@ private:
 } // namespace
 
 std::unique_ptr<Effect> createVoiceToneEffect() { return std::make_unique<VoiceToneStep>(); }
+std::unique_ptr<Effect> createVoicePresenceEffect() { return std::make_unique<VoiceToneStep> (voicePresenceName); }
 
 std::array<std::string, 2> voiceToneParts (const Effect& fx)
 {

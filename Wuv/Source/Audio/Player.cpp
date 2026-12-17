@@ -54,12 +54,13 @@ Player::Meter Player::takeMeter()
     return m;
 }
 
-void Player::copyRecent (float* dest, int n) const
+void Player::copyRecent (float* dest, int n, int channel) const
 {
     n = std::min (n, ringSize);
     const int w = ringWrite.load();
+    const auto& from = channel < 0 ? ring : channelRing[(size_t) std::min (channel, 1)];
     for (int i = 0; i < n; ++i)
-        dest[i] = ring[(size_t) ((w - n + i + ringSize) % ringSize)];
+        dest[i] = from[(size_t) ((w - n + i + ringSize) % ringSize)];
 }
 
 void Player::prepare (double deviceRate, int blockSize)
@@ -185,6 +186,8 @@ void Player::render (float* const* outputs, int numOutputs, int numSamples)
         float v = 0.0f;
         for (int c = 0; c < metered; ++c) if (outputs[c] != nullptr) v += outputs[c][i];
         ring[(size_t) w] = v / (float) std::max (1, metered);
+        for (int c = 0; c < 2; ++c)
+            channelRing[(size_t) c][(size_t) w] = c < metered && outputs[c] != nullptr ? outputs[c][i] : (outputs[0] != nullptr ? outputs[0][i] : 0.0f);
         w = (w + 1) % ringSize;
     }
     ringWrite = w;

@@ -17,6 +17,7 @@ const bool registered = []
         if (n == "Normalize") return createNormalizeEffect();
         if (n == "Room Tone Analysis") return createRoomToneEffect();
         if (n == voiceToneName) return createVoiceToneEffect();
+        if (n == voicePresenceName) return createVoicePresenceEffect();
         if (n == "Breath Reduction") return createBreathEffect();
         if (n == narrowVoicesName) return createNarrowVoicesEffect();
         if (n.rfind ("AU:", 0) == 0) { std::string error; return createAudioUnitEffect (n.substr (3), error); }

@@ -30,6 +30,8 @@ const std::map<std::string, std::vector<std::vector<std::string>>>& knobLayout()
                              { "High shelf", "High gain" }, { "Output" } } },
         { "Voice Tone", { { "Low shelf", "Low gain" }, { "Mid 1", "Mid 1 gain", "Mid 1 Q" }, { "Mid 2", "Mid 2 gain", "Mid 2 Q" },
                           { "High shelf", "High gain" }, { "Output" } } },   // (1.2.0: the same bands as the EQ)
+        { "Voice Presence", { { "Low shelf", "Low gain" }, { "Mid 1", "Mid 1 gain", "Mid 1 Q" }, { "Mid 2", "Mid 2 gain", "Mid 2 Q" },
+                              { "High shelf", "High gain" }, { "Output" } } },   // (1.2.3)
         { "Compressor", { { "Threshold", "Ratio" }, { "Attack", "Release" }, { "Makeup" } } },
         { "Noise Gate", { { "Threshold", "Ratio" }, { "Attack", "Release" } } },
         { "Brickwall", { { "Gain", "Ceiling" }, { "Release", "Look-ahead" } } },

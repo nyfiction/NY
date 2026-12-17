@@ -17,6 +17,8 @@ public:
     explicit Meters (Player&);
     static constexpr int preferredHeight = 452, minimumHeight = 342;   // levels shrink first (0.17.0); +36 for the button (0.29.0)
     std::function<void()> onOutputDevice;   // the Output Device button
+    // (2026-12-17, the owner) the active tab's last chain EQ: drawn over the spectrum, before the compressor and after it
+    std::function<std::shared_ptr<const struct EqShapes>()> eqShapesNow;
     void paint (ui::Painter&) override;
     void resized() override;
     void mouseDown (const ui::Mouse&) override;   // a click resets the peak hold, the Peak readout and the clip LEDs
@@ -35,7 +37,7 @@ private:
     ui::TextButton soloButtons[2] { ui::TextButton { "Solo" }, ui::TextButton { "Solo" } };
     AudioDocument* soloFor = nullptr;   // the document the solo was set on (another tab: solo off)
     void setSolo (int channel);
-    static constexpr float labelsH = 34, soloW = 34, soloH = 14;   // the L / R row (18) and the Solo keys under it
+    static constexpr float labelsH = 18, soloW = 34, soloH = 14;   // the L / R row; the Solo keys beside it (2026-12-17)
     static constexpr int buttonGap = 10, buttonH = 26;
     float meterHeight() const { return std::clamp (std::floor (getHeight()) - 272, 90.0f, 180.0f); }   // 0.23.0: 90-180; the spectrum shrinks first
     bool frozen = false;      // L's left edge to R's right edge: the readouts line up with it
@@ -45,6 +47,8 @@ private:
     fx::RealFFT fft { fftOrder };
     std::vector<float> window;   // Hann (symmetric), fftSize points
     std::array<float, bands> spectrum {};
+    std::array<std::array<float, bands>, 2> channelSpectrum {};   // (2026-12-17) L and R, for two microphones
+    void measureSpectrum (int channel, std::array<float, bands>& into);
     std::vector<float> scratch;
     void timerCallback() override;
 };

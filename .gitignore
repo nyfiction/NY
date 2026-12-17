@@ -31,6 +31,7 @@
 !/Libs/InstanceLink/
 !/Libs/PolarityScan/
 !/Libs/ResonanceScan/
+!/Libs/EchoScan/
 !/Libs/HostKeys/
 
 # Never: working notes, system files, builds

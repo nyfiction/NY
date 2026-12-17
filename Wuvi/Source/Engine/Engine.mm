@@ -721,17 +721,20 @@ public:
     }
 
     // ---------------------------------------------------------------- recording
-    bool startNow (const std::filesystem::path& folder, std::string& error)
+    bool startNow (const std::filesystem::path& base, std::string& error)
     {
         if (isRecording()) { error = "Already recording"; return false; }
         std::vector<const Shot*> active;
         for (const auto& s : project.shots) if (s.active) active.push_back (&s);
         if (active.empty()) { error = "No shot is active"; return false; }
+        const auto take = naming::takeFiles (base, std::chrono::system_clock::now(), active, project.settings.container);
+        const auto folder = take.files.front().parent_path();
         std::error_code ec;
         std::filesystem::create_directories (folder, ec);
         if (ec) { error = "Can't create " + folder.string() + ": " + ec.message(); return false; }
         auto rec = std::make_unique<Recording>();
-        rec->files = naming::shotFiles (folder, active, project.settings.container);
+        rec->files = take.files;
+        lastPlace = take.place;
         for (size_t i = 0; i < active.size(); ++i)
         {
             const Shot& shot = *active[i];
@@ -1602,6 +1605,10 @@ private:
     std::map<std::string, std::string> problems, sourceKeys;
     std::map<std::string, int> previewSides;
     std::map<std::string, double> lastAlignment;
+    std::filesystem::path lastPlace;   // the last take's folder, or its lone file
+public:
+    std::filesystem::path lastTake() const override { return lastPlace; }
+private:
     Monitor monitor;
     std::string monitorShot, monitorError;   // audio source id -> ms taken out at the last Record
 

@@ -17,7 +17,8 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   too). A new picture comes in lined up with the small ones there, and so does a small one
   whose source you change. The small icon on a layer opens
   its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
-  it closes it. The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
+  it closes it. A picture made smaller is sharpened a little (its Edit dialog's Sharpness: Auto, or your amount).
+  The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
   change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
   in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
@@ -43,7 +44,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   Black & White), the same for every shot. Screens, apps and titles keep their colours.
 - **Recording**: the format (MOV or MP4; H.264, HEVC or ProRes 422), the frame rate and the sound format are on the
   top bar. Press Record; each active shot becomes a file in the recordings folder (~/Movies/Wuvi unless you choose
-  another). The Gallery tab shows all the shots side by side.
+  another): one shot, its file named with the date and time; several, a folder for the take. The Gallery tab shows all the shots side by side.
 - **Permissions**: macOS asks the first time Wuvi records the screen or the Mac's sound (Screen & System Audio
   Recording), a camera, or a microphone. Allow them; System Settings > Privacy & Security changes them later. A
   source's Edit dialog opens the right page if one is missing.

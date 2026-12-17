@@ -560,8 +560,9 @@ void MainComponent::toggleRecord()
             if (! r.error.empty()) message ("Recording stopped with a problem: " + r.error);
             else
             {
-                std::string text = "Saved " + std::to_string (r.files.size()) + (r.files.size() == 1 ? " file" : " files")
-                                 + " in " + lastTake.filename().string();
+                lastTake = eng->lastTake();
+                std::string text = r.files.size() == 1 ? "Saved " + lastTake.filename().string()
+                                                        : "Saved " + std::to_string (r.files.size()) + " files in " + lastTake.filename().string();
                 if (r.droppedFrames > 0) text += " (" + std::to_string (r.droppedFrames) + " frames dropped: the encoder was busy)";
                 message (text + ". Cmd-Shift-R shows it in Finder." + (r.syncNote.empty() ? std::string() : " " + r.syncNote));
             }
@@ -571,9 +572,9 @@ void MainComponent::toggleRecord()
     }
     if (proj.activeCount() == 0) { message ("No shot is active: turn one on in the list"); return; }
     const auto base = proj.settings.folder.empty() ? naming::defaultFolder() : std::filesystem::path (proj.settings.folder);
-    lastTake = naming::takeFolder (base, std::chrono::system_clock::now());
     std::string error;
-    if (! eng->startRecording (lastTake, error)) { message ("Can't record: " + error); return; }
+    if (! eng->startRecording (base, error)) { message ("Can't record: " + error); return; }
+    lastTake = eng->lastTake();
     note.clear();
     // the delays measured between each shot's audio inputs (and taken out)
     const auto measured = eng->alignment();
@@ -692,7 +693,9 @@ bool MainComponent::perform (int id)
         case cmd::shotView: showGallery (false); return true;
         case cmd::gallery: showGallery (true); return true;
         case cmd::revealTakes:
-            if (! lastTake.empty()) std::system (("open \"" + lastTake.string() + "\"").c_str());
+            // (a lone file: shown selected in its folder; a take's folder: opened)
+            if (! lastTake.empty())
+                std::system (((std::filesystem::is_directory (lastTake) ? "open \"" : "open -R \"") + lastTake.string() + "\"").c_str());
             return true;
         default: return false;
     }

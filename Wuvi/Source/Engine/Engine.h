@@ -168,8 +168,11 @@ public:
     virtual std::string monitorProblem() const = 0;
 
     // ---- recording ----
-    // Every active shot into its own file in `takeFolder` (created). False and `error` if it can't start.
-    virtual bool startRecording (const std::filesystem::path& takeFolder, std::string& error) = 0;
+    // Every active shot into its own file in the recordings folder `base` (created): one shot, its file there with the
+    // date and time in its name; several, a take folder (naming::takeFiles). False and `error` if it can't start.
+    virtual bool startRecording (const std::filesystem::path& base, std::string& error) = 0;
+    // Where the last recording went: its take folder, or its lone file (empty: none yet)
+    virtual std::filesystem::path lastTake() const = 0;
     // Stops; `done` runs on the main thread once every file is complete
     virtual void stopRecording (std::function<void (RecordResult)> done) = 0;
     virtual bool isRecording() const = 0;

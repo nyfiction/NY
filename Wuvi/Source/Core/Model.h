@@ -64,8 +64,19 @@ struct VideoSource
     // its background (the owner, 2026-12-13): "" = none (transparent), else "#RRGGBB" / "#RRGGBBAA": a rounded
     // rectangle filling the text's whole box, behind the letters
     std::string textBackground;
+    // Sharpening after the picture is made smaller (the owner, 2026-12-17: scaling down softens it): 0..1, or -1 =
+    // Auto (by kind: see sharpnessOf). Never on texts, never on a picture shown at its own size or larger.
+    double sharpness = -1;
     Layer layer;
 };
+
+// A picture's sharpness as set (its Auto default when it's Auto): cameras 0.3 (soft detail, noise kept down),
+// screens / apps / windows 0.5 (letters and lines); texts 0
+double sharpnessOf (const VideoSource&);
+double autoSharpness (VideoKind);
+// How strongly to sharpen it when it's drawn at `scale` of its own pixels (0..1 times its sharpness): none at 97 % and
+// up (its own size, or larger), growing to full by 67 % (a third smaller)
+double sharpenStrength (const VideoSource&, double scale);
 
 // Colours as "#RRGGBB" or "#RRGGBBAA" (0..1 each): nothing if it isn't one
 struct Rgba { double r = 1, g = 1, b = 1, a = 1; };

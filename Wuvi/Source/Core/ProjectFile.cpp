@@ -103,7 +103,7 @@ json::Value toJson (const Project& p)
                                             { "nativeW", v.nativeW }, { "nativeH", v.nativeH },
                                             { "showCursor", v.showCursor }, { "delayMs", v.delayMs },
                                             { "richText", v.richText }, { "font", v.font },
-                                            { "textBackground", v.textBackground },
+                                            { "textBackground", v.textBackground }, { "sharpness", v.sharpness },
                                             { "layer", layerJson (v.layer) } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
                                         { "active", s.active },
@@ -243,6 +243,9 @@ Project fromJson (const json::Value& j)
             v.richText = vj["richText"].str();
             v.font = vj["font"].str();
             v.textBackground = vj["textBackground"].str();
+            v.sharpness = vj["sharpness"].num (-1.0);
+            if (v.sharpness >= 0) v.sharpness = std::min (v.sharpness, 1.0);
+            else v.sharpness = -1;
             v.layer = layerFrom (vj["layer"]);
             note (v.id);
             s.video.push_back (std::move (v));

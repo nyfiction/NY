@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.2.3 LANGUAGES C CXX)
+project(Wuv VERSION 1.2.4 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()

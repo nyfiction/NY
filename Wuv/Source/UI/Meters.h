@@ -37,7 +37,7 @@ private:
     ui::TextButton soloButtons[2] { ui::TextButton { "Solo" }, ui::TextButton { "Solo" } };
     AudioDocument* soloFor = nullptr;   // the document the solo was set on (another tab: solo off)
     void setSolo (int channel);
-    static constexpr float labelsH = 18, soloW = 34, soloH = 14;   // the L / R row; the Solo keys beside it (2026-12-17)
+    static constexpr float soloW = 34, soloH = 14;   // the Solo keys, beside the meters (2026-12-17)
     static constexpr int buttonGap = 10, buttonH = 26;
     float meterHeight() const { return std::clamp (std::floor (getHeight()) - 272, 90.0f, 180.0f); }   // 0.23.0: 90-180; the spectrum shrinks first
     bool frozen = false;      // L's left edge to R's right edge: the readouts line up with it

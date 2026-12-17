@@ -12,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "Engine/AudioSources.h"
 #include "Engine/Channels.h"
+#include "Engine/Compositor.h"
 #include "Engine/AudioUnits.h"
 #include <EffectsCore/Effect.h>
 #import <AVFoundation/AVFoundation.h>
@@ -434,6 +435,14 @@ static void testNaming()
     a.name = "Same"; b.name = "Same";
     const auto files = naming::shotFiles ("/x", { &a, &b }, Container::mp4);
     CHECK (files.size() == 2 && files[0].filename() == "Same.mp4" && files[1].filename() == "Same 2.mp4");
+    // one shot alone (2026-12-17): no folder, the date and time in its name; several: a take folder
+    std::tm tm {};
+    tm.tm_year = 126; tm.tm_mon = 11; tm.tm_mday = 17; tm.tm_hour = 14; tm.tm_min = 5; tm.tm_sec = 12; tm.tm_isdst = -1;
+    const auto when = std::chrono::system_clock::from_time_t (std::mktime (&tm));
+    const auto one = naming::takeFiles ("/nowhere", when, { &a }, Container::mov);
+    CHECK (one.files.size() == 1 && one.files[0] == "/nowhere/Same 2026-12-17 14.05.12.mov" && one.place == one.files[0]);
+    const auto two = naming::takeFiles ("/nowhere", when, { &a, &b }, Container::mov);
+    CHECK (two.files.size() == 2 && two.place == "/nowhere/Wuvi 2026-12-17 14.05.12" && two.files[1] == "/nowhere/Wuvi 2026-12-17 14.05.12/Same 2.mov");
 }
 
 // Camera colour (Core/Look): a dark, blue-cast picture is brightened and neutralised; a second camera with a warm
@@ -1218,6 +1227,9 @@ static void testMixdown (const fs::path& out)
     for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
     CHECK (done && result.error.empty() && result.files.size() == 1);
     if (result.files.size() != 1) return;
+    // one shot (2026-12-17): straight in the recordings folder, its name with the date and time
+    std::cout << "  the file: " << result.files[0].filename().string() << std::endl;
+    CHECK (result.files[0].parent_path() == take && result.files[0].filename().string().rfind ("Mixed 20", 0) == 0);
     // (the owner, 2026-12-13: a finished file must be free to delete) nothing in this process holds it open
     {
         std::string cmd = "/usr/sbin/lsof -p " + std::to_string (getpid()) + " 2>/dev/null";
@@ -1281,6 +1293,86 @@ static double toneLevel (const std::vector<float>& a, double hz, double rate = 4
         im += a[from + i] * std::sin (ph);
     }
     return n > 0 ? 2 * std::sqrt (re * re + im * im) / (double) n : 0.0;
+}
+
+// Sharpening after scaling down (the owner, 2026-12-17): its strength, kept in the project, and in the picture
+static void testSharpening (const fs::path& out)
+{
+    std::cout << "== sharpening ==" << std::endl;
+    Project p;
+    auto cam = pattern (p, "1280x720");
+    cam.kind = VideoKind::camera;
+    auto screen = cam;
+    screen.kind = VideoKind::display;
+    CHECK (near (sharpnessOf (cam), 0.3) && near (sharpnessOf (screen), 0.5));
+    CHECK (sharpenStrength (screen, 1.0) == 0 && sharpenStrength (screen, 2.0) == 0 && sharpenStrength (screen, 0.98) == 0);
+    CHECK (near (sharpenStrength (screen, 0.5), 0.5) && near (sharpenStrength (cam, 0.5), 0.3));
+    CHECK (sharpenStrength (screen, 0.9) > 0 && sharpenStrength (screen, 0.9) < sharpenStrength (screen, 0.7));
+    screen.sharpness = 0;
+    CHECK (sharpenStrength (screen, 0.5) == 0);
+    VideoSource text;
+    text.kind = VideoKind::text;
+    text.sharpness = 1;
+    CHECK (sharpenStrength (text, 0.3) == 0);
+    {
+        // kept in the project (Auto: -1)
+        auto& s = p.addShot ("Sharp", 640, 360);
+        screen.sharpness = 0.8;
+        s.video = { screen, cam };
+        std::string e;
+        CHECK (projectfile::save (p, out / "sharp.wuvi", e));
+        Project q;
+        CHECK (projectfile::load (out / "sharp.wuvi", q, e) && q.shots.size() == 1 && q.shots[0].video.size() == 2);
+        if (q.shots.size() == 1 && q.shots[0].video.size() == 2)
+            CHECK (near (q.shots[0].video[0].sharpness, 0.8) && q.shots[0].video[1].sharpness == -1);
+    }
+    // in the picture: stripes 6 px wide (black / white) shown at half their size come out crisper with sharpening;
+    // at their own size nothing changes
+    CVPixelBufferRef pb = nullptr;
+    const int W = 768, H = 96;
+    NSDictionary* attrs = @{ (id) kCVPixelBufferIOSurfacePropertiesKey: @{} };
+    CVPixelBufferCreate (kCFAllocatorDefault, W, H, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef) attrs, &pb);
+    CHECK (pb != nullptr);
+    if (pb == nullptr) return;
+    CVPixelBufferLockBaseAddress (pb, 0);
+    auto* base = (std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
+    const size_t stride = CVPixelBufferGetBytesPerRow (pb);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x)
+        {
+            const std::uint8_t v = (x / 6) % 2 ? 230 : 25;
+            std::uint8_t* px = base + (size_t) y * stride + (size_t) x * 4;
+            px[0] = px[1] = px[2] = v;
+            px[3] = 255;
+        }
+    CVPixelBufferUnlockBaseAddress (pb, 0);
+    const std::vector<Frame> frames { Frame::adopt (pb) };
+    auto edges = [&] (double sharpness, int shotW)
+    {
+        // the shot shows the whole picture, scaled to shotW wide; the stripes' steepness: mean |step| along a row
+        Shot s;
+        s.width = shotW;
+        s.height = shotW * H / W;
+        VideoSource v;
+        v.kind = VideoKind::display;
+        v.sharpness = sharpness;
+        v.nativeW = W;
+        v.nativeH = H;
+        v.layer = { 0, 0, (double) s.width, (double) s.height };
+        s.video = { v };
+        Compositor c;
+        eacp::Graphics::Image img;
+        c.renderPreview (s, frames, s.width, img);
+        double sum = 0;
+        const int y = img.height() / 2;
+        for (int x = 8; x + 1 < img.width() - 8; ++x) sum += std::abs (img.at (x + 1, y).g - img.at (x, y).g);
+        return sum / std::max (1, img.width() - 17);
+    };
+    const double soft = edges (0, W / 2), sharp = edges (0.5, W / 2), fullSoft = edges (0, W), fullSharp = edges (0.5, W);
+    std::cout << "  at half size: steepness " << soft << " plain, " << sharp << " sharpened; at full size " << fullSoft
+              << " / " << fullSharp << std::endl;
+    CHECK (sharp > soft * 1.08);
+    CHECK (std::abs (fullSharp - fullSoft) < 1e-6);
 }
 
 // The mixer's channels (the owner, 2026-12-15: the big mixer): EQ, compressor, limiter and pan, on their own
@@ -1622,7 +1714,8 @@ static void testEngine (const fs::path& out, GeneralSettings settings, const std
     CHECK (tBottom[2] > 150 && tBottom[0] < 60 && tBottom[1] < 60);
     CHECK (std::abs (tLeft[0] - tLeft[1]) < 30 && std::abs (tLeft[1] - tLeft[2]) < 30);
     // (nothing for the inactive shot)
-    CHECK (! fs::exists (take / "Off.mov") && ! fs::exists (take / "Off.mp4"));
+    for (const auto& f : result.files) CHECK (f.filename().string().rfind ("Off", 0) != 0);
+    CHECK (result.files[0].parent_path().parent_path() == take);   // (two shots: a take folder in the recordings folder)
 }
 
 int main (int argc, char** argv)
@@ -1697,6 +1790,7 @@ int main (int argc, char** argv)
         testLearnDuringTake (out);
         testSynthAlignment();
         testMixdown (out);
+        testSharpening (out);
         testChannels();
         testPluginSlot();
         testChannelsInFiles (out);

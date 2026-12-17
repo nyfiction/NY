@@ -20,7 +20,8 @@ protected:
     virtual float cardHeight() const = 0;
     virtual void layoutCard (ui::Box card) = 0;
     virtual void confirm() = 0;
-    void cancel() { setVisible (false); }
+    void cancel() { cancelled(); setVisible (false); }
+    virtual void cancelled() {}   // (Cancel or Escape: a dialog that changed something live puts it back)
     ui::Box card() const;
     static constexpr float cardW = 440;
     ui::TextButton cancelButton { "Cancel" }, okButton { "Done" };
@@ -62,6 +63,14 @@ private:
     void measureDelay();
     bool measuring = false;
     ui::TextButton settingsButton { "Open Privacy Settings\xE2\x80\xA6" };
+    // Sharpness (the owner, 2026-12-17): after the picture is made smaller; seen live, put back by Cancel
+    ui::Label sharpLabel { "Sharpness (when the picture is made smaller)" };
+    ui::Slider sharp;
+    ui::TextButton sharpAuto { "Auto" };
+    double sharpWas = -1;
+    void setSharpness (double value);   // -1: Auto
+    void showSharpness();
+    void cancelled() override;
     std::vector<Choice> choices;
     // An audio source's capture menu: every input device, the Mac's sound, each app's sound (and a test tone)
     struct AudioChoice

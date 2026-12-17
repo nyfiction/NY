@@ -136,6 +136,18 @@ struct Compositor::Impl
             CGAffineTransform t = CGAffineTransformMakeScale (sx, sy);
             t = CGAffineTransformConcat (t, CGAffineTransformMakeTranslation (src.layer.x, shot.height - src.layer.y - src.layer.h));
             img = [img imageByApplyingTransform: t highQualityDownsample: YES];
+            // made smaller: a little sharpening back (the owner, 2026-12-17), an unsharp mask on the shot's pixels -
+            // fine for screens (letters, one-pixel lines), wider and gentler for cameras (their detail is softer, and
+            // their noise shouldn't grow); kept inside the layer's box
+            if (const double k = sharpenStrength (src, std::min (sx, sy)); k > 0.001)
+            {
+                const bool screen = src.kind == VideoKind::display || src.kind == VideoKind::app || src.kind == VideoKind::window;
+                CIFilter* f = [CIFilter filterWithName: @"CIUnsharpMask"];
+                [f setValue: [img imageByClampingToExtent] forKey: kCIInputImageKey];
+                [f setValue: @(screen ? 0.8 : 1.4) forKey: kCIInputRadiusKey];
+                [f setValue: @(k * (screen ? 1.6 : 1.4)) forKey: kCIInputIntensityKey];
+                if (CIImage* sharp = f.outputImage) img = [sharp imageByCroppingToRect: img.extent];
+            }
             out = [img imageByCompositingOverImage: out];
         }
         return [out imageByCroppingToRect: canvas];

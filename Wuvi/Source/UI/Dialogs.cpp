@@ -142,6 +142,18 @@ SourceDialog::SourceDialog (App& a) : app (a)
     addAndMakeVisible (channels);
     addAndMakeVisible (cursor);
     capture.onChange = [this] { fillChannels(); };
+    sharp.setRange (0, 100, 1);
+    sharp.setTextBoxWidth (56);
+    sharp.textFromValue = [] (double v) { return std::to_string ((int) std::lround (v)) + " %"; };
+    sharp.valueFromText = [] (const std::string& t) { try { return std::stod (t); } catch (...) { return 0.0; } };
+    sharp.onValueChange = [this] { setSharpness (sharp.getValue() / 100.0); showSharpness(); };
+    sharp.setTooltip ("Scaling a picture down softens it a little: this sharpens it back. 0 %: none. A picture shown at "
+                      "its own size (or larger) is never sharpened");
+    sharpAuto.setTooltip ("Auto: 30 % for a camera, 50 % for a screen, an app or a window");
+    sharpAuto.onClick = [this] { setSharpness (-1); showSharpness(); };
+    sharpLabel.setColour (colours::muted);
+    sharpLabel.setFont (uiFont (12));
+    for (auto* c : std::initializer_list<ui::Component*> { &sharpLabel, &sharp, &sharpAuto }) addAndMakeVisible (*c);
     stereo.addItem ("Mono", 1);
     stereo.addItem ("Stereo", 2);
     stereo.setTooltip ("Mono records one channel; stereo records a pair, always an odd channel and the next (1 + 2, 3 + 4 ...)");
@@ -216,6 +228,9 @@ void SourceDialog::open (const std::string& sourceId)
                                     "late against the sound, enter how much.");
         cursor.setVisible (v->kind == VideoKind::display || v->kind == VideoKind::app || v->kind == VideoKind::window);
         for (auto* c : std::initializer_list<ui::Component*> { &channels, &channelsLabel, &stereo, &widthLabel }) c->setVisible (false);
+        sharpWas = v->sharpness;
+        for (auto* c : std::initializer_list<ui::Component*> { &sharpLabel, &sharp, &sharpAuto }) c->setVisible (v->kind != VideoKind::text);
+        showSharpness();
         const auto size = engine.frameSize (*v);
         std::string text = size ? "Arrives at " + sizeText (size->first, size->second) : "Not running";
         if (const auto p = engine.problem (v->id); ! p.empty()) text = p;
@@ -226,7 +241,7 @@ void SourceDialog::open (const std::string& sourceId)
     {
         video = false;
         akind = a->kind;
-        for (auto* c : std::initializer_list<ui::Component*> { &delay, &delayLabel, &delayNote, &measureButton }) c->setVisible (false);
+        for (auto* c : std::initializer_list<ui::Component*> { &delay, &delayLabel, &delayNote, &measureButton, &sharpLabel, &sharp, &sharpAuto }) c->setVisible (false);
         name.setText (a->name);
         cursor.setVisible (false);
         mode.setVisible (false);
@@ -444,10 +459,37 @@ void SourceDialog::fillChannelList (int first)
     }
 }
 
+// Sharpness: live in the picture (the dialog's other fields wait for Done); Cancel puts it back
+void SourceDialog::setSharpness (double value)
+{
+    auto* shot = app.currentShot();
+    auto* v = shot != nullptr ? shot->findVideo (id) : nullptr;
+    if (v == nullptr || v->sharpness == value) return;
+    v->sharpness = value;
+    app.changed (false);
+}
+
+void SourceDialog::showSharpness()
+{
+    auto* shot = app.currentShot();
+    const auto* v = shot != nullptr ? shot->findVideo (id) : nullptr;
+    if (v == nullptr) return;
+    sharp.setDefault (autoSharpness (v->kind) * 100);
+    sharp.setValue (sharpnessOf (*v) * 100, false);
+    sharpAuto.setEnabled (v->sharpness >= 0);
+    sharpLabel.setText (v->sharpness < 0 ? "Sharpness (when the picture is made smaller): Auto"
+                                         : "Sharpness (when the picture is made smaller)");
+}
+
+void SourceDialog::cancelled()
+{
+    if (video) setSharpness (sharpWas);
+}
+
 float SourceDialog::cardHeight() const
 {
     return 52 + 60 + (mode.isVisible() ? 60 : 0) + (capture.isVisible() ? 60 : 30) + (channels.isVisible() ? 58 : 0) + (cursor.isVisible() ? 34 : 0)
-         + (delay.isVisible() ? 64 : 0) + (measureButton.isVisible() ? 92 : 56) + 60;   // (a camera: room for a measurement's report)
+         + (delay.isVisible() ? 64 : 0) + (sharp.isVisible() ? 60 : 0) + (measureButton.isVisible() ? 92 : 56) + 60;   // (a camera: room for a measurement's report)
 }
 
 void SourceDialog::layoutCard (ui::Box c)
@@ -493,6 +535,13 @@ void SourceDialog::layoutCard (ui::Box c)
         }
         delayNote.setBounds (nx, y + 12, c.getRight() - m - nx, 44);
         y += 64;
+    }
+    if (sharp.isVisible())
+    {
+        sharpLabel.setBounds (c.x + m, y, w, 14);
+        sharp.setBounds (c.x + m, y + 17, w - 76, 30);
+        sharpAuto.setBounds (c.getRight() - m - 66, y + 17, 66, 30);
+        y += 60;
     }
     info.setBounds (c.x + m, y, w, c.getBottom() - 60 - y);
     settingsButton.setBounds (c.x + m, c.getBottom() - 50, 180, 32);

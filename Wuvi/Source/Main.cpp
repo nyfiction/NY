@@ -1,7 +1,7 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer] [--no-sharpen]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
@@ -383,6 +383,12 @@ struct WuviApp
             if (has ("--source-dialog") && shot != nullptr && ! main->project().audio.empty()) main->editSource (main->project().audio.front().id);
             if (has ("--video-dialog") && shot != nullptr && shot->video.size() > 1) main->editSource (shot->video[1].id);
             if (has ("--shot-dialog")) main->shotDialog ({});
+            // --no-sharpen: every picture's sharpening off (to compare)
+            if (has ("--no-sharpen"))
+            {
+                for (auto& sh : main->project().shots) for (auto& v : sh.video) v.sharpness = 0;
+                main->changed (true);
+            }
             if (has ("--edit-text") && shot != nullptr && ! shot->video.empty())
             {
                 main->keepWritingOnResize = true;

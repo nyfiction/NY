@@ -42,6 +42,30 @@ std::string Project::freeAudioName (const std::string& stem) const
     }
 }
 
+double autoSharpness (VideoKind k)
+{
+    switch (k)
+    {
+        case VideoKind::camera: case VideoKind::testPattern: return 0.3;
+        case VideoKind::display: case VideoKind::app: case VideoKind::window: return 0.5;
+        case VideoKind::text: return 0.0;
+    }
+    return 0.0;
+}
+
+double sharpnessOf (const VideoSource& v)
+{
+    if (v.kind == VideoKind::text) return 0.0;
+    return v.sharpness < 0 ? autoSharpness (v.kind) : std::clamp (v.sharpness, 0.0, 1.0);
+}
+
+double sharpenStrength (const VideoSource& v, double scale)
+{
+    if (scale >= 0.97 || scale <= 0) return 0.0;
+    const double shrink = 1.0 / scale - 1.0;   // 0.03 at 97 %, 0.5 at 67 %
+    return sharpnessOf (v) * std::clamp ((shrink - 0.03) / 0.47, 0.0, 1.0);
+}
+
 std::string Project::newId (char prefix)
 {
     return std::string (1, prefix) + std::to_string (nextId++);

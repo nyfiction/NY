@@ -58,4 +58,22 @@ std::vector<fs::path> shotFiles (const fs::path& take, const std::vector<const S
     }
     return out;
 }
+Take takeFiles (const fs::path& base, std::chrono::system_clock::time_point t, const std::vector<const Shot*>& shots, Container c)
+{
+    Take take;
+    if (shots.size() != 1)
+    {
+        take.place = takeFolder (base, t);
+        take.files = shotFiles (take.place, shots, c);
+        return take;
+    }
+    const auto stamp = takeFolderName (t).substr (5);   // ("Wuvi " off: the date and time)
+    const auto stem = safeName (shots.front()->name) + " " + stamp, ext = "." + extensionOf (c);
+    std::error_code ec;
+    auto p = base / (stem + ext);
+    for (int n = 2; fs::exists (p, ec); ++n) p = base / (stem + " (" + std::to_string (n) + ")" + ext);
+    take.place = p;
+    take.files = { p };
+    return take;
+}
 } // namespace wuvi::naming

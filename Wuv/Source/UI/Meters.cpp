@@ -135,11 +135,11 @@ void Meters::resized()
     r.removeFromTop (16 + 8 + meterHeight() + 10 + 46 + buttonGap);
     const float w = 2 * 46 + 34 + 2 * 6;   // as wide as the readouts above it
     outputButton.setBounds (r.getX() + std::floor ((r.getWidth() - w) / 2), r.getY(), w, buttonH);
-    // the Solo keys: beside the meters (2026-12-17, the owner: under them they shortened the meters), on the L / R row:
-    // left of L, right of R
+    // the Solo keys: beside the meters (2026-12-17, the owner: under them they shortened the meters), left of L and right
+    // of R, their bottoms level with the meters' (the L / R labels over them, level with the meters' tops)
     auto all = getLocalBox().reduced (12);
     const float groupX = all.getX() + std::floor ((all.getWidth() - w) / 2);
-    const float y = all.getY() + 16 + 8 + meterHeight() - labelsH + (labelsH - soloH) / 2;
+    const float y = all.getY() + 16 + 8 + meterHeight() - soloH;   // (their bottoms level with the meters')
     for (int c = 0; c < 2; ++c)
         soloButtons[c].setBounds (c == 0 ? groupX - soloW - 6 : groupX + w + 6, y, soloW, soloH);
 }
@@ -171,7 +171,8 @@ void Meters::paint (ui::Painter& g)
     constexpr float meterW = 46, scaleW = 34, gapW = 6, ledH = 7, inset = 3;
     const float groupX = meters.getX() + std::floor ((meters.getWidth() - (2 * meterW + scaleW + 2 * gapW)) / 2);
     levelsSpan = { groupX, 0, 2 * meterW + scaleW + 2 * gapW, 0 };
-    auto labels = meters.removeFromBottom (labelsH);   // (the Solo keys beside it, 2026-12-17)
+    // (2026-12-17, the owner) no row under the meters: L / R beside them at their tops, the Solo keys beside them at
+    // their bottoms (resized), so the meters run the full height
     auto leds = meters.removeFromTop (ledH);
     meters.removeFromTop (5);
     // the meter's colour follows the level: deep teal, teal to -12, amber from -9, red from -2 (one gradient fixed to
@@ -239,7 +240,8 @@ void Meters::paint (ui::Painter& g)
         }
         g.setColour (colours::muted);
         g.setFont (uiFont (11.0f, true));
-        g.drawText (c == 0 ? "L" : "R", ui::Box (x, labels.getY(), meterW, labels.getHeight()), ui::Align::centred);
+        const float labelX = c == 0 ? groupX - soloW - 6 : groupX + levelsSpan.getWidth() + 6;   // over the Solo key
+        g.drawText (c == 0 ? "L" : "R", ui::Box (labelX, frame.getY(), soloW, 14), ui::Align::centred);
     }
     // the scale, between the meters: ticks on both sides, numbers right-aligned in their column (0, -06, -12 ...)
     {
@@ -334,19 +336,19 @@ void Meters::paint (ui::Painter& g)
         {
             constexpr int points = 64;
             const float mid = bars.getCentreY(), half = bars.getHeight() / 2 - 2;
-            g.setColour (ui::withMultipliedAlpha (colours::muted, 0.35f));
-            g.drawDashedLine (bars.getX(), mid, bars.getRight(), mid, 2, 3);   // 0 dB
+            g.setColour (ui::withMultipliedAlpha (colours::muted, 0.25f));
+            g.fillRect (bars.getX(), mid - 0.5f, bars.getWidth(), 1.0f);   // 0 dB: a faint plain line (dashes are "after")
             for (bool post : { false, true })
             {
+                // (the owner) "after" is always drawn - flat when nothing came after the compressor - and 4 pt lower, so
+                // the two never hide each other
                 const auto db = shapes->curve (side, post, points, lo, hi);
-                bool any = false;
-                for (float v : db) any = any || std::abs (v) > 0.05f;
-                if (! any) continue;
+                const float shift = post ? 4.0f : 0.0f;
                 ui::PathBuilder p;
                 for (int i = 0; i < points; ++i)
                 {
                     const float x = bars.getX() + bars.getWidth() * (float) i / (points - 1);
-                    const float y = mid - std::clamp (db[(size_t) i] / 12.0f, -1.0f, 1.0f) * half;
+                    const float y = std::min (bars.getBottom(), mid + shift - std::clamp (db[(size_t) i] / 12.0f, -1.0f, 1.0f) * half);
                     if (i == 0) p.moveTo ({ x, y }); else p.lineTo ({ x, y });
                 }
                 if (post) { g.setColour (postColour); g.strokeDashed (p, 1.6f, 4, 3); }

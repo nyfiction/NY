@@ -40,6 +40,15 @@ kept out of `builtInEffects()` (the apps' menus):
 Extra interfaces (ask with `dynamic_cast`): `SidechainInput` (a key buffer before each process()), `DynamicsView`
 (static curve, detector level, gain now: for a display), `BandView` (each EQ band's response).
 
+## Resonance EQ (1.11.0, `EffectsCore/ResonanceEq.h`)
+
+Made for Eeq (the owner's plug-in that does EQ sweeping for you); found by name, listed by `resonanceEffects()`, kept
+out of `builtInEffects()`. Twelve narrow bands (Q up to 40; each cuts or boosts, -24 .. +24 dB), each Static or Dynamic (cuts only while its
+frequency stands out of its surroundings by more than Threshold), Depth, Attack, Release, Listen (a band alone),
+Output. Matched bells in double precision, exact at their centre; no delay. `resonance::bandParam (band, ...)` gives
+parameter indices; `ResonanceView` reports each band's cut now and how far it stands out. Finding the resonances is
+not this effect's job: `DEV/Libs/ResonanceScan` analyses the sound and proposes the bands.
+
 ## Analysis for displays (1.8.0, `EffectsCore/Analysis.h`)
 
 `SampleTap` (audio thread writes a block, a window reads the newest samples; lock-free), `SpectrumAnalyzer` (levels in
@@ -132,7 +141,7 @@ presets find values: don't rename them once an app has saved presets.
 ## Building
 
 CMake (`add_subdirectory`, target `EffectsCore::EffectsCore`). Needs Signalsmith Stretch from `DEV/Libs/signalsmith`
-(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (478
+(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (569
 checks). Standalone: `cmake -S . -B ~/Library/Caches/NY\ Builds/EffectsCore && cmake --build ... --target EffectsCoreTests`.
 
 ## Where the sound comes from

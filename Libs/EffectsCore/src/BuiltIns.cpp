@@ -1346,6 +1346,7 @@ std::unique_ptr<Effect> createBuiltIn (const std::string& n)
     if (n == "Click Removal") return std::make_unique<ClickRemoval>();
     if (auto e = createAppEffect (n)) return e;
     if (auto e = createChannelStripEffect (n)) return e;
+    if (auto e = createResonanceEffect (n)) return e;
     return nullptr;
 }
 

@@ -9,6 +9,7 @@
 #include <complex>
 #include <cstdlib>
 #include <new>
+#include <tuple>
 
 // Allocations are counted while `counting` is on: the channel-strip effects (and the effects 1.7.0 fixed) must not
 // allocate while the sound plays
@@ -522,6 +523,41 @@ int main()
             if (h != expected) std::printf ("  %s: fingerprint %016llx\n", name, (unsigned long long) h);
         }
     }
+    // 1.11.0 moved the matched design out of ChannelStrip.cpp (into src/Matched.h, shared with Resonance EQ): the
+    // channel strip sounds exactly as before (fingerprints recorded with 1.10.0, settings moving mid-way)
+    {
+        const int n = 48000 * 2;
+        Buffer src (2, n);
+        std::mt19937 rng (11);
+        std::normal_distribution<float> g (0, 0.2f);
+        for (int i = 0; i < n; ++i)
+            for (int c = 0; c < 2; ++c) src.setSampleAt (c, i, 0.3f * (float) std::sin (2 * pi * 82.4 * i / rate + c) + g (rng));
+        struct Case { const char* name; std::vector<std::pair<const char*, float>> before, after; std::uint64_t ref; };
+        const Case cases[] {
+            { "Channel EQ", { { "HPF", 1 }, { "HPF type", 3 }, { "LPF", 1 }, { "Low", 4 }, { "Low-mid", -6 }, { "High-mid", 5 }, { "High", -3 }, { "High shape", 1 } },
+                            { { "HPF frequency", 140 }, { "Low shape", 1 }, { "Low-mid frequency", 900 }, { "Low-mid Q", 4 }, { "High", 6 }, { "Q style", 1 } }, 0xfcee90a3c37a76dbull },
+            { "Channel Compressor", { { "Threshold", -30 } }, { { "Threshold", -20 } }, 0x1940341953b6c7d4ull },
+            { "Channel Gate", { { "Threshold", -20 } }, { { "Threshold", -12 } }, 0xec686956d9b77047ull },
+            { "Console Drive", {}, { { "Drive", 60 } }, 0x6f5dfabb07a1f9c2ull } };
+        for (const auto& k : cases)
+        {
+            auto e = createEffect (k.name);
+            for (const auto& [p, v] : k.before) if (e->paramIndex (p) >= 0) e->set (e->paramIndex (p), v);
+            e->prepare (rate, 2, 512);
+            Buffer b (src);
+            for (int pos = 0; pos < n; pos += 300)
+            {
+                if (pos == 48000) for (const auto& [p, v] : k.after) if (e->paramIndex (p) >= 0) e->set (e->paramIndex (p), v);
+                Buffer view (b.channelPointers(), 2, pos, std::min (300, n - pos));
+                e->process (view);
+            }
+            std::uint64_t h = 1469598103934665603ull;
+            for (int c = 0; c < 2; ++c)
+                for (int i = 0; i < n; ++i) { float v = b.sampleAt (c, i); std::uint32_t u; std::memcpy (&u, &v, 4); h = (h ^ u) * 1099511628211ull; }
+            CHECK (h == k.ref);
+            if (h != k.ref) std::printf ("  %s: fingerprint 0x%016llxull\n", k.name, (unsigned long long) h);
+        }
+    }
     // the channel strip: five effects, found by name, not in the apps' menus
     {
         CHECK (channelStripEffects().size() == 6);
@@ -613,6 +649,91 @@ int main()
         auto hp = createEffect ("Channel EQ");
         hp->set (0, 1); hp->set (1, 120); hp->set (2, 3);
         CHECK_NEAR (20 * std::log10 (hp->magnitudeAt (120, rate)), -3.01, 0.05);
+    }
+    // 1.11.0 Resonance EQ: a band cuts (or boosts) exactly what it is set to at its frequency (Q 40 at 30 Hz too, at 96 kHz), and
+    // leaves the rest alone; the drawn curve is what it does; all off is bit-transparent; a dynamic band cuts a tone
+    // that stands out and leaves an evenly spread sound alone; Listen plays the band alone
+    {
+        using namespace resonance;
+        auto bandAt = [] (Effect& e, int k, float hz, float cutDb, float qv, bool dynamic)
+        {
+            e.set (bandParam (k, on), 1);
+            e.set (bandParam (k, frequency), hz);
+            e.set (bandParam (k, cut), cutDb);
+            e.set (bandParam (k, q), qv);
+            e.set (bandParam (k, mode), dynamic ? 1.0f : 0.0f);
+        };
+        CHECK (resonanceEffects().size() == 1 && createEffect ("Resonance EQ") != nullptr);
+        CHECK (createEffect ("Resonance EQ")->params().size() == (size_t) count);
+        CHECK (builtInEffects().size() == 37);   // (not in the apps' menus)
+        for (const double r : { 44100.0, 96000.0 })
+            for (const auto& [hz, qv, cutDb] : { std::tuple { 30.0f, 40.0f, -12.0f }, std::tuple { 250.0f, 10.0f, -6.0f },
+                                                 std::tuple { 3150.0f, 20.0f, -18.0f }, std::tuple { 16000.0f, 8.0f, -9.0f },
+                                                 std::tuple { 630.0f, 12.0f, 6.0f }, std::tuple { 60.0f, 30.0f, 18.0f } })   // (boosts too)
+            {
+                auto e = createEffect ("Resonance EQ");
+                bandAt (*e, 2, hz, cutDb, qv, false);
+                CHECK_NEAR (20 * std::log10 (e->magnitudeAt (hz, r)), cutDb, 0.01);
+                if (hz * 4 < r * 0.45) CHECK (std::abs (20 * std::log10 (e->magnitudeAt (hz * 4, r))) < 0.2);
+                CHECK (std::abs (20 * std::log10 (e->magnitudeAt (hz / 4, r))) < 0.2);
+                e->prepare (r, 1, 512);
+                const int len = (int) r * (hz < 100 ? 8 : 2);   // (Q 40 at 30 Hz takes ~0.4 s to settle)
+                Buffer t = sine (1, len, hz, r, 0.25f);
+                runBlocks (*e, t, 512);
+                CHECK_NEAR (rmsDb (t, 0, len / 2, len) + 15.05, cutDb, 0.05);   // (RMS: peaks can miss the crest)
+                Buffer far = sine (1, len, hz < 1000 ? hz * 6 : hz / 6, r, 0.25f);
+                e->reset();
+                runBlocks (*e, far, 512);
+                CHECK (std::abs (rmsDb (far, 0, len / 2, len) + 15.05) < 0.15);
+            }
+        // all bands off: the sound untouched, bit for bit
+        {
+            auto e = createEffect ("Resonance EQ");
+            e->prepare (rate, 2, 256);
+            Buffer a = sine (2, 8000, 440, rate, 0.5f), b = a;
+            runBlocks (*e, b, 100);
+            bool same = true;
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 8000; ++i) same = same && a.sampleAt (c, i) == b.sampleAt (c, i);
+            CHECK (same);
+        }
+        // dynamic: white noise alone stays (nearly) uncut; with a tone at the band standing out, the band cuts it
+        {
+            std::mt19937 rng (21);
+            std::normal_distribution<float> g (0, 0.1f);
+            const int len = 48000 * 3;
+            Buffer noise (2, len), toned (2, len);
+            for (int i = 0; i < len; ++i)
+            {
+                const float t = 0.3f * (float) std::sin (2 * pi * 700.0 * i / rate);
+                for (int c = 0; c < 2; ++c) { const float v = g (rng); noise.setSampleAt (c, i, v); toned.setSampleAt (c, i, v + t); }
+            }
+            auto e = createEffect ("Resonance EQ");
+            bandAt (*e, 0, 700, -12, 12, true);
+            auto* view = dynamic_cast<ResonanceView*> (e.get());
+            CHECK (view != nullptr && dynamic_cast<BandView*> (e.get()) != nullptr);
+            e->prepare (rate, 2, 512);
+            runBlocks (*e, noise, 512);
+            CHECK (view->cutNowDb (0) > -1.0f);
+            CHECK (std::abs (view->standOutDb (0)) < 3.0f);
+            e->reset();
+            runBlocks (*e, toned, 512);
+            CHECK (view->cutNowDb (0) < -11.5f);
+            CHECK (view->standOutDb (0) > 12.0f);
+            CHECK_NEAR (20 * std::log10 (view->liveMagnitudeAt (700, rate)), view->cutNowDb (0), 0.05);
+        }
+        // Listen: the band alone - its own frequency passes, two octaves away is far down
+        {
+            auto e = createEffect ("Resonance EQ");
+            bandAt (*e, 4, 1000, -6, 10, false);
+            e->set (listen, 5);
+            e->prepare (rate, 1, 512);
+            Buffer at = sine (1, 48000, 1000, rate, 0.25f), off = sine (1, 48000, 4000, rate, 0.25f);
+            runBlocks (*e, at, 512);
+            e->reset();
+            runBlocks (*e, off, 512);
+            CHECK (std::abs (rmsDb (at, 0, 24000, 48000) + 15.05) < 0.1);
+            CHECK (rmsDb (off, 0, 24000, 48000) + 15.05 < -20.0);
+        }
     }
     // Channel Compressor: steady tones land on the static curve (feed-forward and feedback, peak and RMS); the key
     // input; Mix 0 is the dry sound exactly
@@ -825,6 +946,7 @@ int main()
     {
         auto all = builtInEffects();
         for (const auto& e : channelStripEffects()) all.push_back (e);
+        for (const auto& e : resonanceEffects()) all.push_back (e);
         Buffer host = sine (2, 512, 300, rate, 0.8f), key = sine (2, 512, 90, rate, 0.5f);
         for (const auto& info : all)
         {

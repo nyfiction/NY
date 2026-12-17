@@ -1,0 +1,36 @@
+; Eeq's Windows installer, built by Tools/make_windows_installer.sh on GitHub's Windows machines with Inno Setup
+; (modelled on Ox's). It installs Eeq into the standard VST3 folder (C:\Program Files\Common Files\VST3), where every
+; VST3 host looks. The bundle holds both builds (Contents\x86_64-win and Contents\arm64-win): a host loads the one that
+; matches it, so one installer covers Intel / AMD and Arm PCs.
+; Defines passed in: Version, EeqDir (the merged bundle), LicenceFile, OutDir.
+
+[Setup]
+AppId={{863CA927-26D6-43A0-A35D-675E09599638}
+AppName=Eeq
+AppVersion={#Version}
+AppVerName=Eeq {#Version}
+AppPublisher=NY
+AppPublisherURL=https://github.com/nyfiction/eeq-releases
+DefaultDirName={commoncf64}\VST3
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+OutputDir={#OutDir}
+OutputBaseFilename=Eeq {#Version} Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible or arm64
+ArchitecturesInstallIn64BitMode=x64compatible or arm64
+MinVersion=10.0
+PrivilegesRequired=admin
+LicenseFile={#LicenceFile}
+UninstallDisplayName=Eeq (VST3 plug-in)
+
+[Files]
+Source: "{#EeqDir}\*"; DestDir: "{app}\Eeq.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\Eeq.vst3"
+
+[Messages]
+FinishedLabel=Setup has installed [name] as a VST3 effect plug-in. If your music app was open, close it and open it again (or let it rescan its plug-ins); Eeq is listed under NY.

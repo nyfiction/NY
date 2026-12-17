@@ -1,5 +1,16 @@
 # EffectsCore changelog
 
+## 1.11.0 (2026-12-16)
+`Resonance EQ` (group "Resonance", made for Eeq, the owner's resonance-taming plug-in; `EffectsCore/ResonanceEq.h`,
+kept out of builtInEffects() like the channel strip), additive: twelve narrow bands (eight at first; twelve the same day, the owner) (20 Hz-20 kHz, Q 1-40, cut
+-24 to +24 dB: they boost too, 0 dB in the middle), each Static or Dynamic (cuts only while its frequency stands out of the sound around it by more than
+Threshold: all of the cut 6 dB above it), Depth (scales every cut), Attack, Release, Listen (one band alone, faded in
+and out) and Output. The bells are matched (poles mapped exactly, response exact at the band's own frequency, in
+closed form so a band re-designs cheaply while it moves) in double precision. BandView and a new ResonanceView (each
+band's cut now, how far it stands out, the live curve) for displays. No delay, nothing allocated in process().
+The matched design moved from ChannelStrip.cpp into src/Matched.h unchanged: new fingerprints (recorded with 1.10.0)
+show Channel EQ, Compressor, Gate and Console Drive sound exactly as before. Tests: 569.
+
 ## 1.10.0 (2026-12-14)
 `Channel Ducker` (Channel Strip group, made for Ox: a bass ducked by the kick), additive: turns the sound down by
 Depth (0-12 dB) while its key (SidechainInput: another track) plays, and back in Release; Attack, Hold and Trigger

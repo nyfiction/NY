@@ -1,0 +1,84 @@
+#!/bin/bash
+# Makes Eeq-<version>-Windows.zip on GitHub's Windows machines (.github/workflows/eeq.yml): an Inno Setup installer for
+# the VST3 plug-in (its bundle: the x64 and Arm64 builds merged), a READ ME FIRST, the licences and the Getting Started
+# guide (made on the Mac). (Modelled on Ox's Tools/make_windows_installer.sh.)
+#
+#   Eeq/Tools/make_windows_installer.sh <x64 VST3 folder> <arm64 VST3 folder> <guide folder> <output folder>
+#   (each VST3 folder: the build's VST3/, holding Eeq.vst3)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+X64="$1"; ARM="$2"; GUIDES="$3"; OUT="$4"
+for d in "$X64" "$ARM"; do
+    compgen -G "$d/Eeq.vst3/Contents/*-win/Eeq.vst3" >/dev/null || { echo "error: no Windows Eeq.vst3 build in $d" >&2; exit 1; }
+done
+VERSION="$(sed -n 's/^project(Eeq VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
+GUIDE="Eeq - Getting Started.pdf"
+[[ -s "$GUIDES/$GUIDE" ]] || { echo "error: no guide $GUIDES/$GUIDE" >&2; exit 1; }
+ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+[[ -x "$ISCC" ]] || { choco install innosetup -y --no-progress >/dev/null; }
+[[ -x "$ISCC" ]] || { echo "error: Inno Setup isn't installed" >&2; exit 1; }
+
+WORK="$(mktemp -d)"
+FOLDER="$WORK/Eeq $VERSION"
+mkdir -p "$FOLDER" "$OUT"
+OUT="$(cd "$OUT" && pwd)"   # (absolute: the zip is made from inside the work folder)
+
+# One bundle, both architectures: Contents/x86_64-win and Contents/arm64-win side by side (the VST3 format)
+B="$WORK/bundles/Eeq.vst3"
+mkdir -p "$B"
+cp -R "$X64/Eeq.vst3/." "$B/"
+cp -R "$ARM/Eeq.vst3/Contents/." "$B/Contents/"
+for a in x86_64-win arm64; do
+    compgen -G "$B/Contents/$a*/Eeq.vst3" >/dev/null || { echo "error: the merged bundle lacks $a" >&2; exit 1; }
+done
+
+cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
+# (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DEeqDir=$(cygpath -w "$B")" \
+    "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/eeq.iss")"
+SETUP="Eeq $VERSION Setup.exe"
+[[ -f "$FOLDER/$SETUP" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
+cp "$GUIDES/$GUIDE" "$FOLDER/"
+cp "$WORK/Licenses.txt" "$FOLDER/Licenses.txt"
+cat > "$FOLDER/READ ME FIRST.txt" <<TXT
+Eeq $VERSION - a resonance EQ (VST3 effect) by NY
+================================================
+
+Press LEARN, play the part: Eeq finds the frequencies that ring, whistle, box or muddy the sound, and sets narrow
+cuts on them.
+
+Requirements: Windows 10 or 11, 64-bit (Intel / AMD, or Arm), and a music app that loads VST3 effects. One installer
+covers both kinds of PC.
+
+INSTALL
+-------
+1. Double-click "$SETUP".
+2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate.
+   Click "More info", then "Run anyway".
+3. Follow the installer. It installs Eeq into C:\\Program Files\\Common Files\\VST3, the folder every VST3 host scans.
+4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then insert Eeq as an
+   effect on a track or bus: it is listed under NY. Its window starts LEARN the first time it opens: play the part.
+
+Then open the guide (in this folder):
+    "$GUIDE"  - LEARN, LEARN ALL, the bands, the filters and MAIN
+(The guide shows the Mac version; the Windows plug-in is the same.)
+
+UNINSTALL
+---------
+Settings > Apps > Installed apps > Eeq (VST3 plug-in) > Uninstall.
+
+CREDITS
+-------
+Eeq was created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir, and his libraries
+eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Steinberg's VST 3 SDK (MIT licence); and NY's own
+EffectsCore, ResonanceScan, MeterViews and InstanceLink. Their licences are in Licenses.txt. VST is a trademark of
+Steinberg Media Technologies GmbH.
+TXT
+ZIP="$OUT/Eeq-$VERSION-Windows.zip"
+rm -f "$ZIP"
+(cd "$WORK" && 7z a -tzip -bd "$(cygpath -w "$ZIP")" "Eeq $VERSION" >/dev/null)
+LISTING="$(7z l "$(cygpath -w "$ZIP")")"
+for f in "Setup.exe" "$GUIDE" "Licenses.txt" "READ ME FIRST.txt"; do
+    grep -q "$f" <<<"$LISTING" || { echo "error: $f is not in the zip" >&2; exit 1; }
+done
+echo "Installer: $ZIP"

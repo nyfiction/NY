@@ -9,4 +9,5 @@
 #include "EffectsCore/Restoration.h"
 #include "EffectsCore/PitchTime.h"
 #include "EffectsCore/ChannelStrip.h"
+#include "EffectsCore/ResonanceEq.h"
 #include "EffectsCore/Analysis.h"

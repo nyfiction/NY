@@ -35,6 +35,18 @@ struct RoomTuning
     bool sibilanceOverThreshold = false; // their peaks (RMS + compressor lift + crest) reach the de-esser's threshold
     float compressorThresholdDb = 0;    // 0.25.0: 0 = leave the Compressor alone
     float deEsserThresholdDb = 0;       // 0.25.0: 0 = leave the De-esser alone
+    // 1.2.0 (the owner): the voice's tone against the long-term average speech spectrum - boomy (too much 100-160 Hz),
+    // boxy (a bump at 200-500 Hz), dull (too little 2-4 kHz presence, 6-10 kHz air) - and the Voice Tone step's
+    // settings that even it out; boosts only as far as the noise reduction can keep the room where it was
+    struct Tone
+    {
+        bool measured = false;
+        float boomExcessDb = 0, boxExcessDb = 0, boxHz = 0, presenceExcessDb = 0, airExcessDb = 0;   // + too much, - too little
+        float boomDb = 0, boxDb = 0, presenceDb = 0, airDb = 0;   // the Voice Tone step's gains
+        float voiceChangeDb = 0, roomChangeDb = 0;               // what that does to the voice's and the room's level
+        bool boostsLimited = false;                               // the noise reduction couldn't take more: smaller boosts
+        std::string text() const;
+    } tone;
     std::string summary;        // one line for people
     std::string shortText() const;   // a few words ("room -53 dB, voice from 146 Hz")
     // where they were heard (8192-sample slices), to measure them again after the filters
@@ -79,6 +91,9 @@ struct RoomToneOptions
     // s band's peaks (~9 dB over their RMS), so s's whose band is more than ~15 dB under the voice are left alone and
     // louder ones come down (-6 is the "Voice: gentle" preset's -30 on the voice it was tuned on, at -24.5 dB)
     float compressorOverDb = 0.0f, deEsserUnderVoiceDb = -6.0f, sibilanceHz = 6000.0f, sibilanceCrestDb = 9.0f;
+    // 1.2.0: the voice's tone - left alone within these of the average voice; corrected to 1 dB inside them, at most so far
+    float boomToleranceDb = 3.0f, boxToleranceDb = 2.5f, dullToleranceDb = 3.5f, airToleranceDb = 6.0f;
+    float maxCutToneDb = 9.0f, maxBoxCutDb = 6.0f, maxPresenceDb = 3.0f, maxAirDb = 3.0f;
 };
 
 RoomTuning analyseRoomTone (const Buffer&, double rate, const RoomToneOptions& = {});
@@ -89,6 +104,11 @@ RoomTuning analyseRoomTone (const Buffer&, double rate, const RoomToneOptions& =
 // used only while flat (gain 0), so a preset's own boosts stay. Noise Reduction: its Reduction set to the amount;
 // Compressor / De-esser: their Threshold.
 bool applyRoomTuning (Effect&, const RoomTuning&);
+
+// 1.2.0: "Voice Tone" - a Parametric EQ of its own (low shelf = boom, Mid 1 = boxiness, Mid 2 = presence, high shelf =
+// air) that Room Tone Analysis sets; in the voice chains after the noise reduction, before the compressor
+std::unique_ptr<Effect> createVoiceToneEffect();
+inline constexpr const char* voiceToneName = "Voice Tone";
 
 // The chain step (Effects > Effect Chain > + Add: "Room Tone Analysis"); it passes the sound through unchanged
 std::unique_ptr<Effect> createRoomToneEffect();

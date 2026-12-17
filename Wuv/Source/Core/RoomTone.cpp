@@ -266,6 +266,92 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
     // 0.25.0: the compressor at the voice's own level; the de-esser at its louder s's
     t.compressorThresholdDb = std::clamp (std::round (t.voiceDb + opt.compressorOverDb), -40.0f, -10.0f);
     t.deEsserThresholdDb = std::clamp (std::round (t.voiceDb + opt.deEsserUnderVoiceDb), -50.0f, -10.0f);
+    // 1.2.0: the voice's tone (the owner: boomy / boxy voices, and dull ones without raising the background)
+    {
+        // the long-term average speech spectrum (third octaves, dB; Byrne et al. 1994, both sexes)
+        static const std::vector<std::pair<double, double>> ltass {
+            { 100, 54.4 }, { 125, 57.7 }, { 160, 56.8 }, { 200, 58.2 }, { 250, 59.8 }, { 315, 60.1 }, { 400, 59.2 },
+            { 500, 58.2 }, { 630, 56.0 }, { 800, 53.7 }, { 1000, 51.7 }, { 1250, 51.6 }, { 1600, 49.6 }, { 2000, 47.6 },
+            { 2500, 46.9 }, { 3150, 45.6 }, { 4000, 45.6 }, { 5000, 44.0 }, { 6300, 42.2 }, { 8000, 40.4 }, { 10000, 38.4 } };
+        // the voice without the room under it
+        std::vector<double> clean (bins);
+        for (size_t b = 0; b < bins; ++b) clean[b] = std::max (voicePower[b] - roomPower[b], 0.1 * voicePower[b]);
+        auto band = [&] (const std::vector<double>& P, double lo, double hi)
+        {
+            double s = 0;
+            for (size_t b = (size_t) std::max (1.0, std::ceil (lo / binHz)); b < bins && b * binHz < hi; ++b) s += P[b];
+            return s;
+        };
+        auto third = [&] (const std::vector<double>& P, double f) { return band (P, f / std::pow (2.0, 1.0 / 6.0), f * std::pow (2.0, 1.0 / 6.0)); };
+        auto ltassOf = [&] (double f) { for (auto& [hz, db] : ltass) if (hz == f) return std::pow (10.0, db / 10.0); return 0.0; };
+        // how much more (+) or less (-) than the average voice a group of thirds is, next to a reference group: the
+        // clarity band (800 Hz - 3.15 kHz) for boom and boxiness (a boxy voice is low mids strong next to it), the
+        // mids (800 Hz - 1.25 kHz: over a higher voice's first resonance) for presence and air
+        auto power = [&] (std::initializer_list<double> fs, bool measured)
+        {
+            double s = 0;
+            for (double f : fs) s += measured ? third (clean, f) : ltassOf (f);
+            return s / (double) fs.size();
+        };
+        const std::initializer_list<double> clarity { 800, 1000, 1250, 1600, 2000, 2500, 3150 }, mids { 800, 1000, 1250 };
+        auto excess = [&] (std::initializer_list<double> fs, std::initializer_list<double> against)
+        {
+            const double m = power (fs, true), r = power (against, true);
+            if (m <= 0 || r <= 0) return 0.0f;
+            return (float) (10.0 * std::log10 ((m / r) / (power (fs, false) / power (against, false))));
+        };
+        const double ref = power (clarity, true);
+        if (ref > 0 && rate >= 32000.0)
+        {
+            auto& tn = t.tone;
+            tn.measured = true;
+            tn.boomExcessDb = excess ({ 100, 125, 160 }, clarity);
+            tn.boxExcessDb = -100.0f;
+            // (200-400 Hz: boxiness; 500 Hz and up is a higher voice's own first resonance, not a box)
+            const double lowMids[] = { 160, 200, 250, 315, 400, 500 };
+            for (int i = 1; i + 1 < 6; ++i)   // the strongest third with its neighbours (a bump, not a single line)
+                if (const float e = excess ({ lowMids[i - 1], lowMids[i], lowMids[i + 1] }, clarity); e > tn.boxExcessDb)
+                { tn.boxExcessDb = e; tn.boxHz = (float) lowMids[i]; }
+            tn.presenceExcessDb = excess ({ 2000, 2500, 3150, 4000 }, mids);
+            tn.airExcessDb = excess ({ 6300, 8000, 10000 }, mids);
+            // even it out, leaving a little of each (voices differ: a deep voice has more low end than the average)
+            tn.boomDb = tn.boomExcessDb > opt.boomToleranceDb ? -std::min (opt.maxCutToneDb, tn.boomExcessDb - opt.boomToleranceDb + 1.0f) : 0.0f;
+            tn.boxDb = tn.boxExcessDb > opt.boxToleranceDb ? -std::min (opt.maxBoxCutDb, tn.boxExcessDb - opt.boxToleranceDb + 1.0f) : 0.0f;
+            tn.presenceDb = tn.presenceExcessDb < -opt.dullToleranceDb ? std::min (opt.maxPresenceDb, -tn.presenceExcessDb - opt.dullToleranceDb + 1.0f) : 0.0f;
+            tn.airDb = tn.airExcessDb < -opt.airToleranceDb ? std::min (opt.maxAirDb, -tn.airExcessDb - opt.airToleranceDb + 1.0f) : 0.0f;
+            // what the step does to the voice's and the room's level (power over 60 Hz - 16 kHz, through its curve)
+            auto eq = createVoiceToneEffect();
+            auto measureChange = [&]
+            {
+                eq->set (1, tn.boomDb); eq->set (2, tn.boxHz > 0 ? tn.boxHz : 300.0f); eq->set (3, tn.boxDb);
+                eq->set (6, tn.presenceDb); eq->set (9, tn.airDb);
+                double v0 = 0, v1 = 0, r0 = 0, r1 = 0;
+                for (size_t b = (size_t) std::ceil (60.0 / binHz); b < bins && b * binHz < std::min (16000.0, rate * 0.45); ++b)
+                {
+                    const double m = eq->magnitudeAt (b * binHz, rate), g = m > 0 ? m * m : 1.0;
+                    v0 += clean[b]; v1 += clean[b] * g; r0 += roomPower[b]; r1 += roomPower[b] * g;
+                }
+                tn.voiceChangeDb = v0 > 0 ? (float) (10.0 * std::log10 (v1 / v0)) : 0.0f;
+                tn.roomChangeDb = r0 > 0 ? (float) (10.0 * std::log10 (r1 / r0)) : 0.0f;
+            };
+            measureChange();
+            // the background stays where it was: the noise reduction takes off what the step adds to the room (relative to
+            // the voice, which the level steps bring back); if it can't, the boosts shrink
+            auto needed = [&] { return std::ceil (t.roomAfterLevelDb + tn.roomChangeDb - tn.voiceChangeDb - opt.floorTargetDb); };
+            while ((tn.presenceDb > 0 || tn.airDb > 0) && needed() > opt.maxReductionDb && tn.roomChangeDb - tn.voiceChangeDb > 0.0f)
+            {
+                tn.presenceDb = std::max (0.0f, tn.presenceDb - 0.5f);
+                tn.airDb = std::max (0.0f, tn.airDb - 0.5f);
+                tn.boostsLimited = true;
+                measureChange();
+            }
+            t.roomAfterLevelDb += tn.roomChangeDb - tn.voiceChangeDb;
+            t.noiseReductionDb = (float) std::clamp ((double) std::ceil (t.roomAfterLevelDb - opt.floorTargetDb), (double) opt.minReductionDb, (double) opt.maxReductionDb);
+            // the compressor and de-esser come after it: they hear the voice at its new level
+            t.compressorThresholdDb = std::clamp (std::round (t.voiceDb + tn.voiceChangeDb + opt.compressorOverDb), -40.0f, -10.0f);
+            t.deEsserThresholdDb = std::clamp (std::round (t.voiceDb + tn.voiceChangeDb + opt.deEsserUnderVoiceDb), -50.0f, -10.0f);
+        }
+    }
     {
         // 0.25.1: the s sounds themselves - 20 ms frames with most of their energy over 4 kHz and clearly over the room
         // (an "s" is short and quieter than the vowels: the voice's loudest slices never hold one); their band over
@@ -317,7 +403,26 @@ RoomTuning analyseRoomTone (const Buffer& in, double rate, const RoomToneOptions
               << (t.sibilanceDb > -150.0f ? " (its louder s's are " + std::to_string ((int) std::lround (t.voiceDb - t.sibilanceDb)) + " dB under the voice: "
                                             + (t.sibilanceOverThreshold ? std::string ("they will come down)") : std::string ("mild, left alone)"))
                                           : std::string (" (no s sounds heard)"));
+    if (t.tone.measured) t.summary << ".\n" << t.tone.text();
     return t;
+}
+
+std::string RoomTuning::Tone::text() const
+{
+    if (! measured) return {};
+    auto sign = [] (float v) { return (v >= 0 ? "+" : "") + text::fixed (v, 1); };
+    std::vector<std::string> found, did;
+    if (boomDb < 0) { found.push_back ("boomy (" + sign (boomExcessDb) + " dB at 100-160 Hz)"); did.push_back ("low end " + sign (boomDb) + " dB"); }
+    if (boxDb < 0) { found.push_back ("boxy (" + sign (boxExcessDb) + " dB around " + std::to_string ((int) boxHz) + " Hz)"); did.push_back (std::to_string ((int) boxHz) + " Hz " + sign (boxDb) + " dB"); }
+    if (presenceDb > 0) { found.push_back ("little presence (" + sign (presenceExcessDb) + " dB at 2-4 kHz)"); did.push_back ("presence " + sign (presenceDb) + " dB"); }
+    if (airDb > 0) { found.push_back ("little air (" + sign (airExcessDb) + " dB at 6-10 kHz)"); did.push_back ("air " + sign (airDb) + " dB"); }
+    std::string s = "The voice's tone, next to an average voice: low end " + sign (boomExcessDb) + " dB, low mids " + sign (boxExcessDb)
+                  + " dB (" + std::to_string ((int) boxHz) + " Hz), presence " + sign (presenceExcessDb) + " dB, air " + sign (airExcessDb) + " dB";
+    if (did.empty()) return s + ": balanced, Voice Tone left flat";
+    s += ": " + text::join (found, ", ") + " \xe2\x86\x92 Voice Tone: " + text::join (did, ", ");
+    if (boostsLimited) s += " (boosts kept small: the noise reduction couldn't take off what more would add to the background)";
+    else if (presenceDb > 0 || airDb > 0) s += " (the noise reduction takes off what the boosts add to the background)";
+    return s;
 }
 
 bool applyRoomTuning (Effect& fx, const RoomTuning& t)
@@ -349,6 +454,15 @@ bool applyRoomTuning (Effect& fx, const RoomTuning& t)
             else fx.set (index (g), 0.0f);
         }
         return next > 0;   // (no cuts: not "tuned")
+    }
+    if (fx.name() == voiceToneName && t.tone.measured)
+    {
+        fx.set (index ("Low gain"), t.tone.boomDb);
+        if (t.tone.boxHz > 0) fx.set (index ("Mid 1"), t.tone.boxHz);
+        fx.set (index ("Mid 1 gain"), t.tone.boxDb);
+        fx.set (index ("Mid 2 gain"), t.tone.presenceDb);
+        fx.set (index ("High gain"), t.tone.airDb);
+        return t.tone.boomDb != 0 || t.tone.boxDb != 0 || t.tone.presenceDb != 0 || t.tone.airDb != 0;
     }
     if (fx.name() == "Compressor" && t.compressorThresholdDb != 0.0f) { fx.set (index ("Threshold"), t.compressorThresholdDb); return true; }
     if (fx.name() == "De-esser" && t.deEsserThresholdDb != 0.0f) { fx.set (index ("Threshold"), t.deEsserThresholdDb); return true; }
@@ -480,6 +594,47 @@ public:
     RoomReport get() const { std::lock_guard<std::mutex> l (shared->m); return shared->report; }
 };
 } // namespace
+
+namespace
+{
+// A Parametric EQ under its own name, so a chain's analysis finds it (and only it) to set the voice's tone
+class VoiceToneStep : public Effect
+{
+public:
+    VoiceToneStep() : Effect (voiceToneName, specs()) {}
+    static std::vector<fx::ParamSpec> specs()
+    {
+        auto p = fx::createBuiltIn ("Parametric EQ")->params();
+        p[0].def = 160;   // low shelf: boom
+        p[2].def = 300;   // Mid 1: boxiness (the analysis moves it to the bump)
+        p[4].def = 1.4f;
+        p[5].def = 3200;  // Mid 2: presence
+        p[7].def = 0.8f;
+        p[8].def = 7000;  // high shelf: air
+        return p;
+    }
+    void prepare (double r, int ch, int max) override { sync(); eq->prepare (r, ch, max); }
+    void reset() override { eq->reset(); }
+    void process (fx::Buffer& b) override { sync(); eq->process (b); }
+    double magnitudeAt (double f, double r) const override { sync(); return eq->magnitudeAt (f, r); }
+    std::string summary() const override
+    {
+        sync();
+        const auto s = eq->summary();
+        return s.empty() ? std::string ("flat (Room Tone Analysis sets it)") : s;
+    }
+    std::string note() const override
+    {
+        return "Evens out the voice's tone: less boom (low shelf) and boxiness (Mid 1), more presence (Mid 2) and air (high "
+               "shelf). A Room Tone Analysis before it sets it from your recording.";
+    }
+private:
+    std::unique_ptr<Effect> eq = fx::createBuiltIn ("Parametric EQ");
+    void sync() const { for (int i = 0; i < (int) params().size(); ++i) if (eq->get (i) != get (i)) eq->set (i, get (i)); }
+};
+} // namespace
+
+std::unique_ptr<Effect> createVoiceToneEffect() { return std::make_unique<VoiceToneStep>(); }
 
 std::unique_ptr<Effect> createRoomToneEffect() { return std::make_unique<RoomToneStep>(); }
 

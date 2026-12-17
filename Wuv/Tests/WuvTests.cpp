@@ -868,7 +868,8 @@ static void testRoomTone()
     // compressor's lift) down under -62 dB, 6..24 dB; a noisier room gets more; the Noise Reduction step takes it
     {
         CHECK (t.noiseReductionDb >= 6.0f && t.noiseReductionDb <= 30.0f);
-        CHECK_NEAR (t.roomAfterLevelDb, t.roomDb + (-20.0f - t.fileDb) + 6.0f, 0.01);
+        // (1.2.0: plus what the Voice Tone step does to the room, next to the voice)
+        CHECK_NEAR (t.roomAfterLevelDb, t.roomDb + (-20.0f - t.fileDb) + 6.0f + t.tone.roomChangeDb - t.tone.voiceChangeDb, 0.01);
         CHECK (t.noiseReductionDb == std::clamp (std::ceil (t.roomAfterLevelDb + 62.0f), 6.0f, 30.0f));
         Buffer noisy = in;
         wuv::Random rng2 (3);
@@ -906,9 +907,9 @@ static void testRoomTone()
         const auto q = analyseRoomTone (quiet, rate);
         CHECK (loud.compressorThresholdDb != 0.0f && q.compressorThresholdDb != 0.0f);
         CHECK_NEAR (q.compressorThresholdDb, loud.compressorThresholdDb - 12.0f, 1.01);
-        CHECK (std::abs (loud.compressorThresholdDb - std::round (loud.voiceDb)) < 0.01f);
+        CHECK (std::abs (loud.compressorThresholdDb - std::round (loud.voiceDb + loud.tone.voiceChangeDb)) < 0.01f);   // (1.2.0: after Voice Tone)
         CHECK_NEAR (q.deEsserThresholdDb, loud.deEsserThresholdDb - 12.0f, 1.01);   // the de-esser follows the voice's level too
-        CHECK (std::abs (loud.deEsserThresholdDb - std::round (loud.voiceDb - 6.0f)) < 0.01f);
+        CHECK (std::abs (loud.deEsserThresholdDb - std::round (loud.voiceDb + loud.tone.voiceChangeDb - 6.0f)) < 0.01f);
         // a voice with a strong s band (noise bursts above 6 kHz in each syllable): the de-esser will act; the plain one: not
         Buffer hissy = in;
         wuv::Random r3 (5);
@@ -1068,7 +1069,7 @@ static void testChains (const fs::path& dir)
     {
         EffectChain chain;
         buildChain (chain, findChain ("Podcast (peaks -3)"));
-        CHECK (chain.steps().size() == 10);   // 0.32.0: the room-matched one (the analysis, its EQ); 1.0.16: + the ceiling
+        CHECK (chain.steps().size() == 11);   // 0.32.0: the room-matched one (the analysis, its EQ); 1.0.16: + the ceiling; 1.2.0: + Voice Tone
         CHECK (chain.steps()[0].effect->name() == "Room Tone Analysis");
         const Buffer out = renderEffect (chain, speech, rate, true);
         CHECK (out.numFrames() == speech.numFrames());
@@ -1101,7 +1102,7 @@ static void testChains (const fs::path& dir)
             if (steps[i].effect->name() == "Parametric EQ") { CHECK (tuned[i] == (eqs == 0)); ++eqs; }
         CHECK (eqs == 2);
         chain.tuneFromRoomTone (0, speech, rate);
-        const auto& clarity = *chain.steps()[5].effect;
+        const auto& clarity = *chain.steps()[6].effect;   // (1.2.0: after Voice Tone)
         CHECK (clarity.name() == "Parametric EQ");
         CHECK_NEAR (clarity.get (3), -2.5f, 0.01f);   // (Mid 1 gain: the preset's 300 Hz cut stays)
         const Buffer out = renderEffect (chain, speech, rate, true);
@@ -2249,6 +2250,96 @@ static double rmsDbWhere (const Buffer& b, int ch, double rate, bool (*when) (do
     return count > 0 && sum > 0 ? 10.0 * std::log10 (sum / count) : -200.0;
 }
 
+// 1.2.0 (the owner): the voice's tone - a boomy, boxy voice gets less low end and low mids; one with little presence
+// and air gets more, as far as the noise reduction can keep the room where it was; the step sits after the noise
+// reduction and before the compressor in every voice chain
+// a voice whose spectrum follows the average voice's (harmonics of 40 Hz - dense enough to fill every third octave
+// from 100 Hz, as a real voice's moving pitch does - each third at its level), talking
+// 1.4 s in every 2 with a syllable rhythm
+static Buffer averageVoice (int seconds, double rate)
+{
+    static const double thirds[][2] = { { 100, 54.4 }, { 125, 57.7 }, { 160, 56.8 }, { 200, 58.2 }, { 250, 59.8 }, { 315, 60.1 },
+        { 400, 59.2 }, { 500, 58.2 }, { 630, 56.0 }, { 800, 53.7 }, { 1000, 51.7 }, { 1250, 51.6 }, { 1600, 49.6 }, { 2000, 47.6 },
+        { 2500, 46.9 }, { 3150, 45.6 }, { 4000, 45.6 }, { 5000, 44.0 }, { 6300, 42.2 }, { 8000, 40.4 }, { 10000, 38.4 } };
+    const double f0 = 40.0;
+    std::vector<double> amp;
+    for (int k = 1; k * f0 < 11000; ++k)
+    {
+        const double f = k * f0;
+        double db = thirds[0][1];
+        for (auto& th : thirds) if (std::abs (std::log2 (f / th[0])) < 1.0 / 6.0) db = th[1];
+        const double perThird = std::max (1.0, f * (std::pow (2.0, 1.0 / 6.0) - std::pow (2.0, -1.0 / 6.0)) / f0);   // harmonics in it
+        amp.push_back (std::pow (10.0, (db - 60.0) / 20.0) / std::sqrt (perThird));
+    }
+    const int n = (int) (seconds * rate);
+    Buffer b (1, n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / rate;
+        const double env = std::fmod (t, 2.0) < 1.4 ? 0.5 + 0.5 * std::sin (2.0 * wuv::pi * 3.0 * t) : 0.0;
+        if (env <= 0) continue;
+        double s = 0;
+        for (size_t k = 0; k < amp.size(); ++k) s += amp[k] * std::sin (2.0 * wuv::pi * f0 * (double) (k + 1) * t + 0.7 * (double) k * k);
+        b.setSampleAt (0, i, (float) (0.05 * env * s));
+    }
+    return b;
+}
+
+static Buffer shapedVoice (double rate, float lowDb, float boxDb, float highDb, float roomAmp)
+{
+    Buffer v = averageVoice (20, rate);
+    auto shape = createEffect ("Parametric EQ");
+    shape->set (0, 140); shape->set (1, lowDb);          // low shelf
+    shape->set (2, 300); shape->set (3, boxDb); shape->set (4, 1.4f);
+    shape->set (5, 3000); shape->set (6, highDb); shape->set (7, 0.7f);
+    shape->set (8, 6000); shape->set (9, highDb);
+    Buffer out = renderEffect (*shape, v, rate, false);
+    const Buffer room = noise (1, out.numFrames(), roomAmp, 9);
+    out.addIn (0, 0, room, 0, 0, out.numFrames());
+    return out;
+}
+
+static void testVoiceTone()
+{
+    const double rate = 48000.0;
+    const auto plain = analyseRoomTone (shapedVoice (rate, 0, 0, 0, 0.0004f), rate);
+    const auto boomy = analyseRoomTone (shapedVoice (rate, 9, 7, 0, 0.0004f), rate);
+    CHECK (plain.tone.boomDb == 0.0f && plain.tone.boxDb == 0.0f && plain.tone.presenceDb == 0.0f);   // the average voice: left flat
+    CHECK (boomy.tone.measured);
+    CHECK (boomy.tone.boomExcessDb > plain.tone.boomExcessDb + 4.0f);   // (a +9 dB shelf at 140 Hz: ~+5 over 100-160 Hz)
+    CHECK (boomy.tone.boomDb < plain.tone.boomDb - 2.0f);
+    CHECK (boomy.tone.boxDb <= plain.tone.boxDb - 2.0f);
+    CHECK (boomy.tone.boxHz >= 200 && boomy.tone.boxHz <= 400);
+    CHECK (boomy.tone.voiceChangeDb < 0.0f);
+    CHECK (boomy.compressorThresholdDb == std::clamp (std::round (boomy.voiceDb + boomy.tone.voiceChangeDb), -40.0f, -10.0f));
+    const auto dull = analyseRoomTone (shapedVoice (rate, 0, 0, -10, 0.0004f), rate);
+    CHECK (dull.tone.presenceDb > 0.0f && dull.tone.presenceDb <= 3.0f);
+    CHECK (dull.tone.roomChangeDb > dull.tone.voiceChangeDb);   // the boost lifts the room more than the voice...
+    CHECK (dull.noiseReductionDb >= std::min (30.0f, plain.noiseReductionDb));   // ...and the noise reduction takes it off
+    // a noisy room: the noise reduction is at its most, so the boosts shrink (or go)
+    const auto dullNoisy = analyseRoomTone (shapedVoice (rate, 0, 0, -10, 0.02f), rate);
+    if (dullNoisy.tone.measured) CHECK (dullNoisy.tone.presenceDb <= dull.tone.presenceDb);
+    // the step: its gains from the analysis, found by name, in each voice chain between noise reduction and compressor
+    auto step = createEffect (voiceToneName);
+    CHECK (step != nullptr);
+    CHECK (applyRoomTuning (*step, boomy));
+    CHECK_NEAR (step->get (1), boomy.tone.boomDb, 0.01);
+    CHECK (step->magnitudeAt (120, rate) < 0.9);
+    for (const auto& c : factoryChains())
+    {
+        if (c.group != "Voice") continue;
+        int nr = -1, tone = -1, comp = -1;
+        for (int i = 0; i < (int) c.steps.size(); ++i)
+        {
+            const auto& n = c.steps[(size_t) i].effect;
+            if (n == "Noise Reduction" && nr < 0) nr = i;
+            if (n == voiceToneName) tone = i;
+            if ((n == "Compressor" || n == "De-esser") && comp < 0) comp = i;
+        }
+        CHECK (nr >= 0 && tone > nr && comp > tone);
+    }
+}
+
 static void testTwoMics()
 {
     const double rate = 48000.0;
@@ -2747,6 +2838,7 @@ int main (int argc, char** argv)
     testSavePresets();
     testEdgeClicks();
     testTwoMics();
+    testVoiceTone();
     testBreaths();
     testDeviceNames();
     testLetterKeys();

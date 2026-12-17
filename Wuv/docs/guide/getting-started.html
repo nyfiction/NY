@@ -222,6 +222,10 @@ work in chains too.</p>
     <span class="ctl">Analyse</span> button does it at once, and so does <span class="ctl">Preview</span> before it
     plays; the Notes section says what it found and what it changed. The Podcast, Voice-over and Audiobook chains start with it;
     running one of them again right after another asks first, since it would process the recording twice.</td></tr>
+  <tr><td>Voice Tone</td><td>A chain step that Room Tone Analysis sets: it compares the voice with an average speaking
+    voice and takes off boom (too much low end) and boxiness (a bump at 200-400 Hz), and adds presence and air to a
+    dull voice - only as much as the noise reduction can keep the background where it was. A balanced voice is left
+    alone. It comes after the noise reduction and before the compressor in the voice chains.</td></tr>
   <tr><td>Two microphones</td><td>A conversation recorded in stereo with one person on each side (each on their own
     microphone) is recognised by the voice chains' Room Tone Analysis. Each side is then treated as its own recording -
     its own room, noise reduction, compressor, level and limiter - so both people end up equally loud, and each

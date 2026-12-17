@@ -442,7 +442,7 @@ std::string EffectChain::displayName() const
 bool tunedByRoomTone (const Effect& fx)
 {
     const auto n = fx.name();
-    return n == "High-pass" || n == "Parametric EQ" || n == "Noise Reduction" || n == "Compressor" || n == "De-esser";
+    return n == "High-pass" || n == "Parametric EQ" || n == "Noise Reduction" || n == "Compressor" || n == "De-esser" || n == voiceToneName;
 }
 
 // 0.32.0: which steps an analysis sets - the first step of each kind it tunes after it (a second Parametric EQ, such
@@ -464,6 +464,10 @@ std::vector<bool> stepsTunedByRoomTone (const std::vector<EffectChain::Step>& al
 
 const std::vector<ChainPreset>& factoryChains()
 {
+    // 1.2.0 (the owner): every voice chain has a Voice Tone step that its Room Tone Analysis sets (less boom and
+    // boxiness, more presence and air where the voice lacks them) - after the noise reduction (which hears the recording
+    // as it is, and takes off what any boost adds to the background), before the compressor (which then hears the
+    // evened-out voice)
     // 0.19.0 (the owner): every voice chain starts its clean-up with digital ticks AND mouth / tongue clicks
     static const std::vector<ChainPreset> chains {
         // 0.16.0 (the owner): the podcast chain, with the high-pass and two narrow cuts set from the room tone in the
@@ -475,14 +479,14 @@ const std::vector<ChainPreset>& factoryChains()
         { "Podcast (peaks -3)", "Voice", {
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
-            step ("Compressor", "Podcast: even and present"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
+            plainStep (voiceToneName), step ("Compressor", "Podcast: even and present"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
         // 0.32.0 (the owner): room-matched like the podcast chain, second in the list. The analysis sets the first EQ
         // (the room's cuts); the clarity EQ after the noise reduction keeps its own settings
         { "Voice-over, broadcast (-23 LUFS)", "Voice", {
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
-            step ("Parametric EQ", "Voice: clarity (podcast)"), step ("Compressor", "Voice-over: punchy, broadcast"),
+            plainStep (voiceToneName), step ("Parametric EQ", "Voice: clarity (podcast)"), step ("Compressor", "Voice-over: punchy, broadcast"),
             step ("De-esser", "Voice: gentle"), normalizeTo (0, -23), step ("Brickwall", "Mastering: streaming (-1 dBTP)"), tpCeiling() } },
         // 0.32.1 (the owner): room-matched too (the analysis sets the high-pass, an EQ for the room's peaks, the noise
         // reduction and the de-esser)
@@ -490,7 +494,7 @@ const std::vector<ChainPreset>& factoryChains()
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: light, natural"),
             plainStep ("Breath Reduction"),   // (1.0.9, the owner: after Noise Reduction - the cleaned room fills them)
-            step ("De-esser", "Voice: gentle"), normalizeTo (1, -20), step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
+            plainStep (voiceToneName), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20), step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
         // 1.0.15 (the owner): "Max" - as loud as it gets without distortion or clipping, sounding like a professional
         // newscaster / a commercial's voice-over (a radio station's compression and limiting). Room-matched clean-up
         // and Breath Reduction (its toolbar button: heavy compression lifts breaths) as the others; then broadcast EQ, two
@@ -499,7 +503,7 @@ const std::vector<ChainPreset>& factoryChains()
             step ("Room Tone Analysis", "", V { { "Level after the chain", -11 } }),   // (loud: more noise reduction)
             step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
-            plainStep ("Breath Reduction"), step ("Parametric EQ", "Max: broadcast presence"),
+            plainStep ("Breath Reduction"), plainStep (voiceToneName), step ("Parametric EQ", "Max: broadcast presence"),
             step ("Compressor", "Max: levelling (3:1)"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Compressor", "Max: broadcast density (2.5:1)"),
             step ("Low-pass", "", V { { "Frequency", 15000 }, { "Slope", 2 } }),   // (as FM radio: no edges to overshoot)
@@ -513,7 +517,7 @@ const std::vector<ChainPreset>& factoryChains()
             step ("Room Tone Analysis", "", V { { "Level after the chain", -13 } }),
             step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
-            plainStep ("Breath Reduction"), step ("Parametric EQ", "Max: broadcast presence"),
+            plainStep ("Breath Reduction"), plainStep (voiceToneName), step ("Parametric EQ", "Max: broadcast presence"),
             step ("Compressor", "MiniMax: levelling (2.3:1)"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Compressor", "MiniMax: density (2:1)"),
             step ("Low-pass", "", V { { "Frequency", 15000 }, { "Slope", 2 } }),

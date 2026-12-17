@@ -490,6 +490,8 @@ int main (int argc, char** argv)
         for (const auto& st : chain.steps())
             if (st.effect->name() == "Noise Reduction") setNoiseProfile (*st.effect, profile != nullptr ? profile
                 : captureNoiseProfile (in, rate, -1, true));
+        if (std::getenv ("WUV_NO_TONE") != nullptr)   // (1.2.0: as before Voice Tone)
+            for (int i = 0; i < (int) chain.steps().size(); ++i) if (chain.steps()[(size_t) i].effect->name() == voiceToneName) chain.setOn (i, false);
         if (const char* e = std::getenv ("WUV_TWOMICS"); e != nullptr && std::string (e) == "0") chain.twoMics = std::make_shared<TwoMicFinding>();   // as before 1.2.0
         if (const char* e = std::getenv ("WUV_SPREAD")) chain.twoMicSpread = (TwoMicSpread) std::stoi (e);   // 1.2.0: 0 keep, 1 narrow, 2 centre
         result = renderEffect (chain, in, rate, true);

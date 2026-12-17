@@ -1,0 +1,182 @@
+# Eeq, on every change to Eeq or the libraries it uses (modelled on ox.yml):
+#   - macOS: built on the owner's Mac (.github/mac_release.sh eeq): the Audio Unit, the offline tests (sound, Learn,
+#     panel pictures), the installer and the Getting Started guide (for the Windows zip too);
+#   - Windows: builds the VST3 on an x64 and an Arm64 machine, runs the same tests on each, then makes the installer
+#     (Inno Setup).
+# A tag "eeq-v<version>" (the version in "Eeq/CMakeLists.txt") also publishes both installers as release v<version> on
+# https://github.com/nyfiction/eeq-releases, with "Eeq/docs/release-notes/<version>.md" as the notes
+# ("Eeq/Tools/ci_publish.sh").
+#
+# Publishing needs the repository secret EEQ_RELEASES_TOKEN: a fine-grained token with "Contents: read and write"
+# on nyfiction/eeq-releases only (this repository's own token can't write to another repository).
+name: Eeq
+
+on:
+  push:
+    branches: [main]
+    tags: ["eeq-v*"]
+    paths: ["Eeq/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/ResonanceScan/**", "Libs/HostKeys/**", "Libs/InstanceLink/**", ".github/workflows/eeq.yml"]
+  pull_request:
+    paths: ["Eeq/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/ResonanceScan/**", "Libs/HostKeys/**", "Libs/InstanceLink/**", ".github/workflows/eeq.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "A release tag (eeq-v<version>) to build and publish with this workflow (.github/mac_release.sh starts it so)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eeq-${{ inputs.tag || github.ref }}
+  cancel-in-progress: ${{ !inputs.tag && !startsWith(github.ref, 'refs/tags/') }}
+
+# The code to build: the tag given by hand (workflow_dispatch), else the pushed ref.
+env:
+  RELEASE_REF: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  # The macOS build is made on the owner's Mac (since 2026-12-15: GitHub's Apple Silicon Mac machines stopped starting
+  # for this account): .github/mac_release.sh eeq builds the tagged code there, runs the tests, makes the installer,
+  # guide and screenshot, and leaves them as a private draft release "<tag>-mac" of this repository. This job fetches
+  # them and hands them on under the names the old macOS job gave them, so the jobs below are unchanged. Without them
+  # (an ordinary push) it reports ready=false and only the Windows builds and tests run.
+  macos:
+    name: macOS pieces (made on the owner's Mac)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # (drafts are visible only to a token that may write)
+    outputs:
+      ready: ${{ steps.get.outputs.ready }}
+    steps:
+      - name: Fetch the macOS pieces
+        id: get
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                -q ".[] | select(.draft and .tag_name == \"${RELEASE_TAG}-mac\") | .assets[0].id" | head -1)"
+          if [[ -z "$id" ]]; then
+            echo "No macOS pieces for $RELEASE_TAG (on the Mac: .github/mac_release.sh eeq)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > mac-pieces.tar.gz
+          mkdir pieces && tar -xzf mac-pieces.tar.gz -C pieces
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - if: steps.get.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eeq-macos
+          path: pieces/eeq-macos/
+          if-no-files-found: error
+
+      - if: steps.get.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eeq-guide
+          path: pieces/eeq-guide/
+          if-no-files-found: error
+
+  windows-build:
+    name: Windows VST3 (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+            llvm: x64
+          - arch: arm64
+            os: windows-11-arm
+            llvm: ARM64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CPM_SOURCE_CACHE: ${{ github.workspace }}/_out/cpm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+
+      - name: Cache fetched libraries
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/_out/cpm
+          key: cpm-eeq-windows-${{ matrix.arch }}-${{ hashFiles('Eeq/CMakeLists.txt') }}
+          restore-keys: cpm-eeq-windows-${{ matrix.arch }}-
+
+      - name: Set up the compilers (MSVC environment)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      # clang-cl, the one Visual Studio bundles (it keeps pace with its standard library)
+      - name: Configure
+        run: |
+          CL="$(cygpath -m "${VCINSTALLDIR}Tools/Llvm/${{ matrix.llvm }}/bin/clang-cl.exe")"
+          test -f "$CL"
+          cmake -S Eeq -B _out/eeq-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
+
+      - name: Build
+        run: cmake --build _out/eeq-build --target Eeq-VST3 EeqTests -- -k 0   # (every error at once)
+
+      - name: Test
+        run: _out/eeq-build/EeqTests.exe
+
+      - name: Keep the plug-ins
+        uses: actions/upload-artifact@v4
+        with:
+          name: eeq-windows-${{ matrix.arch }}
+          path: ${{ github.workspace }}/_out/eeq-build/VST3/
+          if-no-files-found: error
+
+  windows-installer:
+    name: Windows installer
+    needs: [macos, windows-build]
+    if: needs.macos.outputs.ready == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Make the installer
+        run: |
+          Eeq/Tools/make_windows_installer.sh artifacts/eeq-windows-x64 artifacts/eeq-windows-arm64 artifacts/eeq-guide out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eeq-windows
+          path: out/Eeq-*-Windows.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish on eeq-releases
+    if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/eeq-v') && needs.macos.outputs.ready == 'true'
+    needs: [macos, windows-installer]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.EEQ_RELEASES_TOKEN }}
+          TAG: ${{ env.RELEASE_TAG }}
+        run: Eeq/Tools/ci_publish.sh artifacts

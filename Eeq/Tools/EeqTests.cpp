@@ -1,0 +1,580 @@
+// Eeq's offline tests: the plug-in driven as a host drives it (makeasound's ProcessContext), LEARN end to end on
+// sounds whose resonances are known, the panel (every parameter has a control; a picture). Run by Tools/build.sh.
+#include "EeqPlugin.h"
+#include "EeqEditor.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <new>
+#include <random>
+#include <set>
+#include <thread>
+#include <chrono>
+
+static bool counting = false;
+static int allocations = 0;
+void* operator new (std::size_t n)
+{
+    if (counting) ++allocations;
+    if (void* p = std::malloc (n > 0 ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+
+static int checks = 0, failed = 0;
+#define CHECK(x) do { ++checks; if (! (x)) { ++failed; std::printf ("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+constexpr double pi = 3.14159265358979323846;
+
+namespace
+{
+
+// The plug-in in a pretend host: blocks of `block` frames of the host's audio, in place
+struct Host
+{
+    eeq::EeqPlugin plugin;
+    MakeASound::ProcessContext context;
+    MakeASound::BusLayout layout;
+    double rate;
+    std::map<std::string, MakeASound::Parameter*> byPath;
+    explicit Host (int channels = 2, double r = 48000.0) : rate (r)
+    {
+        layout = plugin.getBusLayout();
+        layout.inputs[0].numChannels = layout.outputs[0].numChannels = channels;
+        MakeASound::ProcessSpec spec;
+        spec.sampleRate = rate;
+        spec.maxBlockSize = 512;
+        spec.layout = layout;
+        plugin.prepare (spec);
+        context.prepare (layout);
+        plugin.parameters().forEach ([this] (MakeASound::Parameter& p, std::string_view id, std::string_view, bool, bool, auto)
+                                     { byPath[std::string (id)] = &p; });
+    }
+    bool set (const std::string& path, float plain)
+    {
+        auto it = byPath.find (path);
+        if (it == byPath.end()) return false;
+        it->second->setValue (plain);
+        return true;
+    }
+    float get (const std::string& path) { auto it = byPath.find (path); return it == byPath.end() ? -999.0f : it->second->getValue(); }
+    // (between blocks: `between (pos)`, e.g. Learn's worker step or a panel tick)
+    void run (std::vector<std::vector<float>>& ch, int block = 300, const std::function<void (int)>& between = {})
+    {
+        const int n = (int) ch[0].size(), c = (int) ch.size();
+        for (int pos = 0; pos < n; pos += block)
+        {
+            const int len = std::min (block, n - pos);
+            float* io[2] { ch[0].data() + pos, ch[(size_t) c - 1].data() + pos };
+            context.inputs[0] = MakeASound::Buffer (io, c, len);
+            context.outputs[0] = MakeASound::Buffer (io, c, len);
+            plugin.process (context);
+            if (between) between (pos);
+        }
+    }
+    // Learn on these samples (threadless: the worker's steps between blocks), then apply; returns the bands set
+    int learn (std::vector<std::vector<float>> audio, int source = 0)
+    {
+        set ("Learn/Source", (float) source);
+        plugin.learner().threadless = true;
+        plugin.startLearning();
+        run (audio, 512, [this] (int pos) { if (pos % 2048 == 0) plugin.learner().workForTests(); });
+        plugin.learner().stop();
+        return plugin.applyIfReady();
+    }
+};
+
+// pinkish noise through a +10 dB Q 15 resonance at 450 Hz, and a 3150 Hz whistle; stereo
+std::vector<std::vector<float>> resonant (int n, double rate)
+{
+    std::mt19937 rng (3);
+    std::normal_distribution<float> g (0, 0.05f);
+    std::vector<std::vector<float>> s (2, std::vector<float> ((size_t) n));
+    const double A = std::pow (10.0, 10.0 / 40.0), w = 2 * pi * 450 / rate, al = std::sin (w) / 30, a0 = 1 + al / A;
+    const double b0 = (1 + al * A) / a0, b1 = -2 * std::cos (w) / a0, b2 = (1 - al * A) / a0, a2 = (1 - al / A) / a0;
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0, lp = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double wn = g (rng);
+        lp = 0.97 * lp + 0.03 * wn;
+        const double x = 0.5 * wn + 4 * lp;
+        const double y = b0 * x + b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        const float v = (float) (y + 0.01 * std::sin (2 * pi * 3150 * i / rate));
+        s[0][(size_t) i] = v;
+        s[1][(size_t) i] = 0.9f * v;
+    }
+    return s;
+}
+
+// a drum: a hit every 0.5 s (a noise crack, a 180 Hz body gone in ~80 ms, a 410 Hz overtone ringing on); stereo
+std::vector<std::vector<float>> drum (int n, double rate)
+{
+    std::mt19937 rng (6);
+    std::normal_distribution<float> g (0, 1.0f);
+    std::vector<std::vector<float>> s (2, std::vector<float> ((size_t) n));
+    const int every = (int) (0.5 * rate);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (i % every) / rate;
+        const float v = (float) (0.3 * g (rng) * std::exp (-t / 0.015) + 0.6 * std::sin (2 * pi * 180 * t) * std::exp (-t / 0.08)
+                                 + 0.12 * std::sin (2 * pi * 410 * t) * std::exp (-t / 0.35)) + 0.0005f * g (rng);
+        s[0][(size_t) i] = s[1][(size_t) i] = v;
+    }
+    return s;
+}
+double rmsDb (const std::vector<float>& x, int from, int to)
+{
+    double s = 0;
+    for (int i = from; i < to; ++i) s += (double) x[(size_t) i] * x[(size_t) i];
+    return 10 * std::log10 (s / std::max (1, to - from) + 1e-30);
+}
+} // namespace
+
+int main()
+{
+    const double rate = 48000;
+    // the parameters: what songs will keep; everything off by default (the filters too: the owner)
+    {
+        Host h;
+        std::set<std::string> ids;
+        int count = 0;
+        h.plugin.parameters().forEach ([&] (MakeASound::Parameter&, std::string_view id, std::string_view, bool, bool, auto) { ++count; ids.insert (std::string (id)); });
+        CHECK ((int) ids.size() == count);
+        for (int k = 1; k <= 8; ++k)
+            for (const char* p : { "On", "Frequency", "Cut", "Q", "Mode", "Threshold", "Kind" })
+                CHECK (ids.count ("Band " + std::to_string (k) + "/" + p) == 1);
+        for (const char* p : { "Filters/HPF", "Filters/HPF frequency", "Filters/HPF type", "Filters/LPF", "Filters/LPF frequency", "EQ/Depth",
+                               "EQ/Output", "EQ/Listen", "Learn/Source", "Learn/Sensitivity" })
+            CHECK (ids.count (p) == 1);
+        CHECK (h.get ("Filters/HPF") == 0.0f && h.get ("Filters/LPF") == 0.0f && h.get ("Band 1/On") == 0.0f);
+        CHECK (h.plugin.latencySamples() == 0);
+        // as it opens: the sound untouched, bit for bit
+        auto a = resonant (48000, rate), b = a;
+        h.run (b);
+        bool same = true;
+        for (int c = 0; c < 2; ++c) for (size_t i = 0; i < a[0].size(); ++i) same = same && a[(size_t) c][i] == b[(size_t) c][i];
+        CHECK (same);
+        // a Vintage filter: 31 samples late, reported
+        h.set ("Filters/HPF", 1); h.set ("Filters/HPF type", 8);
+        CHECK (h.plugin.latencySamples() == 31 && h.plugin.takeLatencyChanged());
+        h.set ("Filters/HPF", 0);
+        CHECK (h.plugin.latencySamples() == 0);
+    }
+    // nothing allocates while playing, with every setting moving
+    {
+        Host h;
+        auto a = resonant (48000, rate);
+        counting = true;
+        allocations = 0;
+        int step = 0;
+        h.run (a, 300, [&] (int)
+        {
+            ++step;
+            for (auto& [path, p] : h.byPath)
+                if (path != "Bypass") p->setValue (p->minValue() + (p->maxValue() - p->minValue()) * (float) ((step * 7 + (int) path.size()) % 10) / 9.0f);
+        });
+        counting = false;
+        CHECK (allocations == 0);
+    }
+    // LEARN: the resonance and the whistle found, set as bands, and the output has them lower
+    {
+        Host h;
+        const auto in = resonant (48000 * 12, rate);
+        const int set = h.learn (in);
+        CHECK (set >= 2);
+        bool at450 = false, at3150 = false;
+        for (int k = 0; k < 8; ++k)
+        {
+            const std::string b = "Band " + std::to_string (k + 1) + "/";
+            if (h.get (b + "On") < 0.5f) continue;
+            const float f = h.get (b + "Frequency");
+            std::printf ("  learned band %d: %.1f Hz Q %.1f cut %.1f %s %s\n", k + 1, f, h.get (b + "Q"), h.get (b + "Cut"),
+                         h.get (b + "Mode") >= 0.5f ? "dynamic" : "static", eeq::kindNames()[(size_t) h.get (b + "Kind")].c_str());
+            if (std::abs (f / 450.0f - 1.0f) < 0.02f) at450 = h.get (b + "Cut") <= -5.0f && h.get (b + "Kind") == 3.0f;   // Boxy
+            if (std::abs (f / 3150.0f - 1.0f) < 0.01f) at3150 = h.get (b + "Cut") <= -6.0f;
+        }
+        CHECK (at450 && at3150);
+        // the output: a narrow band around 450 Hz comes down by about the cut, the octave around 1 kHz is left alone
+        auto out = in;
+        h.plugin.reset();
+        h.run (out);
+        auto bandRms = [&] (const std::vector<float>& x, double f, double q)
+        {
+            fx::BiquadFilter bp;
+            bp.set (fx::Biquad::bandPass (rate, f, q));
+            std::vector<float> y (x.size());
+            for (size_t i = 0; i < x.size(); ++i) y[i] = bp.process (x[i]);
+            return rmsDb (y, 48000, (int) y.size());
+        };
+        const double down450 = bandRms (in[0], 450, 20) - bandRms (out[0], 450, 20), down1k = bandRms (in[0], 1000, 1.4) - bandRms (out[0], 1000, 1.4);
+        std::printf ("  450 Hz down %.1f dB, 1 kHz octave down %.2f dB\n", down450, down1k);
+        CHECK (down450 > 4.0 && std::abs (down1k) < 0.5);
+        // a song keeps it
+        const auto saved = h.plugin.saveState (MakeASound::StateContext::Session);
+        Host h2;
+        h2.plugin.loadState (saved, MakeASound::StateContext::Session);
+        CHECK (h2.get ("Band 1/On") == h.get ("Band 1/On") && h2.get ("Band 1/Frequency") == h.get ("Band 1/Frequency") && h2.get ("Band 1/Kind") == h.get ("Band 1/Kind"));
+    }
+    // LEARN with too little sound: nothing changes
+    {
+        Host h;
+        std::vector<std::vector<float>> quiet (2, std::vector<float> (48000, 0.0f));
+        CHECK (h.learn (quiet) == 0 && h.get ("Band 1/On") == 0.0f);
+    }
+    // LEARN on its own thread, as in a host
+    {
+        Host h;
+        h.plugin.startLearning();
+        auto a = resonant (48000 * 5, rate);
+        h.run (a, 512, [] (int pos) { if (pos % 4096 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (2)); });
+        std::this_thread::sleep_for (std::chrono::milliseconds (150));
+        CHECK (h.plugin.learner().secondsHeard() > 3.0);
+        // STOP returns at once (the panel never waits for the analysis: the worker finishes it)
+        const auto t0 = std::chrono::steady_clock::now();
+        h.plugin.learner().stop();
+        CHECK (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds (20));
+        int set = 0;
+        for (int i = 0; i < 200 && set == 0; ++i) { set = h.plugin.applyIfReady(); if (set == 0) std::this_thread::sleep_for (std::chrono::milliseconds (10)); }
+        CHECK (set > 0 && h.get ("Band 1/On") == 1.0f);
+    }
+    // LEARN stops by itself once it has learned: a steady sound after ~8 s of it; a drum (recognised under General)
+    // after a few hits
+    {
+        Host h;
+        h.plugin.learner().threadless = true;
+        h.set ("Learn/Source", 0);
+        h.plugin.startLearning();
+        auto a = resonant (48000 * 20, rate);
+        h.run (a, 512, [&] (int pos) { if (pos % 2048 == 0) h.plugin.learner().workForTests(); });
+        const auto& l = h.plugin.learner();
+        std::printf ("  steady sound: stopped by itself after %.1f s\n", l.secondsHeard());
+        CHECK (l.stoppedByItself() && l.secondsHeard() >= eeq::Learner::otherSeconds && l.secondsHeard() < 12.0);
+        CHECK (h.plugin.applyIfReady() > 0);
+        CHECK (h.get ("EQ/Release") == 150.0f);   // (0.5.0) not a drum: the default release
+
+        Host d;
+        d.plugin.learner().threadless = true;
+        d.set ("Learn/Source", 0);
+        d.plugin.startLearning();
+        auto hits = drum (48000 * 20, rate);
+        d.run (hits, 512, [&] (int pos) { if (pos % 2048 == 0) d.plugin.learner().workForTests(); });
+        const auto& m = d.plugin.learner();
+        std::printf ("  drum: heard as %s, stopped by itself after %.1f s, %d clean hits\n", rs::sourceName (m.recognised().source),
+                     m.secondsHeard(), m.hitsHeard());
+        CHECK (m.recognised().source == rs::Source::snareTom);
+        CHECK (m.stoppedByItself() && m.secondsHeard() <= eeq::Learner::drumMaxSeconds + 0.5 && m.hitsHeard() >= eeq::Learner::drumHits);
+        CHECK (d.plugin.applyIfReady() > 0);
+        // (0.5.0) a drum that rings: Learn sets the release to hold the cut from hit to hit (hits every 0.5 s), and
+        // its rings cut from 0 dB on
+        std::printf ("  drum: release %.0f ms\n", d.get ("EQ/Release"));
+        CHECK (d.get ("EQ/Release") >= 600.0f && d.get ("EQ/Release") <= 800.0f);
+        int rings = 0;
+        for (int k = 1; k <= eeq::bandCount; ++k)
+        {
+            const std::string b = "Band " + std::to_string (k) + "/";
+            if (d.get (b + "On") >= 0.5f && eeq::kindNames()[(size_t) d.get (b + "Kind")] == "Ring") { ++rings; CHECK (d.get (b + "Threshold") == 0.0f); }
+        }
+        CHECK (rings > 0);
+    }
+    // (0.7.2) a drum played too fast for clean hits (a hit every 0.15 s: no hit's tail is heard to its end) doesn't
+    // stop at 12 s with no ring measured: it listens on to 20 s
+    {
+        Host f;
+        f.plugin.learner().threadless = true;
+        f.set ("Learn/Source", 3);   // (Snare / Tom)
+        f.plugin.startLearning();
+        std::vector<std::vector<float>> fast (2, std::vector<float> ((size_t) (48000 * 25)));
+        std::mt19937 rng (12);
+        std::normal_distribution<float> g (0, 1.0f);
+        const int every = (int) (0.15 * rate);
+        for (size_t i = 0; i < fast[0].size(); ++i)
+        {
+            const double t = (double) ((int) i % every) / rate;
+            fast[0][i] = fast[1][i] = (float) (0.3 * g (rng) * std::exp (-t / 0.015) + 0.6 * std::sin (2 * pi * 180 * t) * std::exp (-t / 0.08)
+                                               + 0.12 * std::sin (2 * pi * 410 * t) * std::exp (-t / 0.35));
+        }
+        f.run (fast, 512, [&] (int pos) { if (pos % 2048 == 0) f.plugin.learner().workForTests(); });
+        const auto& l = f.plugin.learner();
+        std::printf ("  fast drum: %d clean hits, stopped after %.1f s\n", l.hitsHeard(), l.secondsHeard());
+        CHECK (l.hitsHeard() < eeq::Learner::drumRingHits && l.secondsHeard() >= eeq::Learner::maxSeconds - 0.5);
+    }
+    // the panel: every parameter has a control (Kind: shown in its band's title; Listen: the bands' LISTEN keys;
+    // the filters' resonance: Mug Synth's characters, not on the panel yet); LEARN's button; a picture
+    {
+        Host h;
+        eeq::EeqEditor editor (h.plugin);
+        int missing = 0;
+        for (const auto& [path, p] : h.byPath)
+            if (path != "Bypass" && ! path.ends_with ("/Kind") && path != "EQ/Listen" && path != "Filters/HPF resonance"
+                && path != "Filters/LPF resonance" && ! editor.showsParameter (path)) { ++missing; std::printf ("  no control for %s\n", path.c_str()); }
+        CHECK (missing == 0);
+        h.plugin.learner().threadless = true;
+        editor.pressLearn();
+        CHECK (editor.learnLabel().rfind ("STOP", 0) == 0);
+        auto a = resonant (48000 * 6, rate);   // (less than Learn needs to stop by itself: STOP below)
+        h.run (a, 512, [&] (int pos) { if (pos % 2048 == 0) h.plugin.learner().workForTests(); if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+        editor.tick();
+        namespace fs = std::filesystem;
+        const fs::path dir = EEQ_TEST_OUTPUT;
+        fs::create_directories (dir);
+        auto shot = [&] (const char* name)
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000);
+            std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        };
+        shot ("panel-listening.png");
+        // (0.7.0) twelve bands, eight showing: the row scrolls to band 12 and back
+        CHECK (editor.bandsScrolled() == 0.0f);
+        editor.showBand (11);
+        CHECK (editor.bandsScrolled() > 0.0f);
+        shot ("panel-bands-9-12.png");
+        editor.showBand (0);
+        CHECK (editor.bandsScrolled() == 0.0f);
+        editor.pressLearn();   // STOP: applied on the next tick
+        editor.tick();
+        CHECK (editor.learnLabel() == "LEARN" && h.get ("Band 1/On") == 1.0f);
+        h.set ("Filters/HPF", 1); h.set ("Filters/HPF frequency", 60);
+        auto b = resonant (48000 * 2, rate);
+        h.run (b, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+        editor.tick();
+        shot ("panel.png");
+        // CLEAR: every setting but the Source at its default (the filters too), not learned; every click; also while
+        // Learn listens; and the panel opening again afterwards does not start Learn (the bands stay cleared)
+        CHECK (h.plugin.hasLearned());
+        auto notCleared = [&]
+        {
+            int n = 0;
+            for (const auto& [path, p] : h.byPath)
+                if (path != "Bypass" && path != "Learn/Source" && p->getValue() != p->defaultValue()) { ++n; std::printf ("  not cleared: %s\n", path.c_str()); }
+            return n;
+        };
+        h.set ("Learn/Source", 4);   // Kick
+        h.set ("Learn/Sensitivity", 150);
+        editor.pressClear();
+        editor.tick();
+        CHECK (notCleared() == 0 && h.get ("Filters/HPF") == 0.0f && ! h.plugin.hasLearned() && h.get ("Learn/Source") == 4.0f);
+        for (int round = 0; round < 3; ++round)
+        {
+            h.set ("Band 2/On", 1); h.set ("Band 2/Cut", 9); h.set ("EQ/Depth", 60); h.set ("Filters/LPF", 1);
+            editor.pressClear();
+            editor.tick();
+            CHECK (notCleared() == 0 && h.get ("Learn/Source") == 4.0f);
+        }
+        editor.onRemoved();
+        editor.onAttached();
+        CHECK (h.plugin.learner().phase() == eeq::Learner::Phase::idle);
+        h.set ("Learn/Source", 0);
+        editor.pressLearn();
+        CHECK (editor.learnLabel().rfind ("STOP", 0) == 0);
+        editor.pressClear();
+        CHECK (editor.learnLabel() == "LEARN" && h.plugin.learner().phase() == eeq::Learner::Phase::idle);
+        shot ("panel-cleared.png");
+        std::printf ("  pictures: %s\n", dir.string().c_str());
+    }
+    // CLEAR while a Learn on its own thread is finishing, or has finished but is not applied yet: nothing comes back
+    for (const bool waitForReady : { false, true })
+    {
+        Host h;
+        eeq::EeqEditor editor (h.plugin);
+        h.plugin.startLearning();
+        auto a = resonant (48000 * 5, rate);
+        h.run (a, 512, [] (int pos) { if (pos % 4096 == 0) std::this_thread::sleep_for (std::chrono::milliseconds (2)); });
+        std::this_thread::sleep_for (std::chrono::milliseconds (150));
+        h.plugin.learner().stop();
+        if (waitForReady)
+            for (int i = 0; i < 300 && h.plugin.learner().phase() != eeq::Learner::Phase::ready; ++i) std::this_thread::sleep_for (std::chrono::milliseconds (10));
+        editor.pressClear();
+        std::this_thread::sleep_for (std::chrono::milliseconds (300));
+        for (int i = 0; i < 5; ++i) editor.tick();
+        int on = 0;
+        for (int k = 0; k < 8; ++k) on += h.get ("Band " + std::to_string (k + 1) + "/On") >= 0.5f ? 1 : 0;
+        CHECK (on == 0 && h.plugin.learner().phase() == eeq::Learner::Phase::idle && ! h.plugin.hasLearned());
+    }
+    // the panel opening: an Eeq that has not learned starts Learn; one that has does not; a song from before 0.3.0
+    // (no "learned") counts as learned when a band is on
+    {
+        Host h;
+        h.plugin.learner().threadless = true;
+        eeq::EeqEditor editor (h.plugin);
+        editor.onAttached();
+        CHECK (h.plugin.learner().phase() == eeq::Learner::Phase::listening);
+        editor.onRemoved();
+        h.plugin.learner().cancel();
+
+        Host g;
+        g.plugin.learner().threadless = true;
+        CHECK (g.learn (resonant (48000 * 12, rate)) >= 2 && g.plugin.hasLearned());
+        const auto saved = g.plugin.saveState (MakeASound::StateContext::Session);
+        Host g2;
+        g2.plugin.loadState (saved, MakeASound::StateContext::Session);
+        CHECK (g2.plugin.hasLearned());
+        eeq::EeqEditor e2 (g2.plugin);
+        e2.onAttached();
+        CHECK (g2.plugin.learner().phase() == eeq::Learner::Phase::idle);
+        e2.onRemoved();
+        std::string old = saved;
+        if (const auto at = old.find ("\"learned\""); at != std::string::npos)
+        {
+            const auto end = old.find_first_of (",}", at);
+            old.erase (at, end - at + (old[end] == ',' ? 1 : 0));
+        }
+        CHECK (old.find ("learned") == std::string::npos);
+        Host g3;
+        g3.plugin.loadState (old, MakeASound::StateContext::Session);
+        CHECK (g3.plugin.hasLearned());
+        Host fresh;
+        fresh.plugin.loadState (Host().plugin.saveState (MakeASound::StateContext::Session), MakeASound::StateContext::Session);
+        CHECK (! fresh.plugin.hasLearned());
+    }
+    // a band boosts too (0 dB is the middle of its range): +6 dB at its frequency
+    {
+        Host h;
+        h.set ("Band 1/On", 1); h.set ("Band 1/Frequency", 1000); h.set ("Band 1/Cut", 6); h.set ("Band 1/Q", 8);
+        h.plugin.applyParameters();
+        CHECK (std::abs (20 * std::log10 (h.plugin.eq().magnitudeAt (1000, rate)) - 6.0) < 0.01);
+    }
+    // (0.6.0, the owner) LEARN clears first: every setting back to its default but Learn's own (Source, Sensitivity)
+    // and the analyser's view; LEARN ALL the same in every Eeq it reaches
+    {
+        eeq::LearnAll::busForTests = "Eeq.tests.learnClears";
+        Host a, b;
+        for (Host* h : { &a, &b })
+        {
+            h->plugin.learner().threadless = true;
+            h->set ("Filters/HPF", 1.0f);
+            h->set ("Band 5/On", 1.0f);
+            h->set ("Band 5/Cut", -9.0f);
+            h->set ("EQ/Depth", 50.0f);
+            h->set ("EQ/Release", 700.0f);
+            h->set ("Learn/Source", 4.0f);
+            h->set ("Learn/Sensitivity", 150.0f);
+            h->set ("Panel/Analyser", 2.0f);
+        }
+        auto cleared = [] (Host& h)
+        {
+            return h.get ("Filters/HPF") == 0.0f && h.get ("Band 5/On") == 0.0f && h.get ("Band 5/Cut") == -6.0f
+                   && h.get ("EQ/Depth") == 100.0f && h.get ("EQ/Release") == 150.0f
+                   && h.get ("Learn/Source") == 4.0f && h.get ("Learn/Sensitivity") == 150.0f && h.get ("Panel/Analyser") == 2.0f;
+        };
+        eeq::EeqEditor editor (a.plugin);
+        editor.pressLearn();
+        CHECK (cleared (a) && a.plugin.learner().phase() == eeq::Learner::Phase::listening && ! a.plugin.hasLearned());
+        CHECK (b.get ("Filters/HPF") == 1.0f);   // (LEARN: this Eeq only)
+        editor.pressLearn();   // (stop)
+        a.plugin.learner().workForTests();
+        editor.pressLearnAll();
+        b.plugin.tickTimer();
+        CHECK (cleared (b) && b.plugin.learner().phase() == eeq::Learner::Phase::listening);
+        editor.pressLearnAll();   // (STOP ALL)
+        for (Host* h : { &a, &b }) { h->plugin.tickTimer(); h->plugin.learner().workForTests(); h->plugin.tickTimer(); }
+        eeq::LearnAll::busForTests.clear();
+    }
+
+    // LEARN ALL (0.4.0): a click in one panel starts Learn in every Eeq (their panels closed: the plug-ins' own timers);
+    // each stops by itself and sets itself; the panel tells how many have finished and, at the end, how it went.
+    // A silent track waits until STOP ALL (then: heard too little). An Eeq made afterwards does not join that request.
+    {
+        eeq::LearnAll::busForTests = "Eeq.tests.learnAll";
+        Host a, b, c;
+        for (Host* h : { &a, &b, &c }) h->plugin.learner().threadless = true;
+        a.plugin.trackNameForTests = "Kick";
+        b.plugin.trackNameForTests = "Snare";
+        c.plugin.trackNameForTests = "Tom 1";
+        eeq::EeqEditor editor (a.plugin);
+        CHECK (editor.allLabel() == "LEARN ALL");
+        editor.pressLearnAll();
+        b.plugin.tickTimer();
+        c.plugin.tickTimer();
+        for (Host* h : { &a, &b, &c }) CHECK (h->plugin.learner().phase() == eeq::Learner::Phase::listening);
+        auto o = a.plugin.learnAll().overview();
+        CHECK (o.total == 3 && o.listening == 3 && o.running());
+        CHECK (editor.allLabel() == "STOP ALL 0/3");
+        editor.tick();
+        CHECK (editor.note() == "Still learning: 3 of 3 Eeqs");
+        CHECK ((editor.allRows() == std::vector<std::string> { "Kick (here): 0 s", "Snare: 0 s", "Tom 1: 0 s" }));
+        auto play = [] (Host& h, std::vector<std::vector<float>> audio)
+        {
+            h.run (audio, 512, [&] (int pos)
+            {
+                if (pos % 2048 == 0) h.plugin.learner().workForTests();
+                if (pos % 4096 == 0) h.plugin.tickTimer();
+            });
+            h.plugin.learner().workForTests();
+            h.plugin.tickTimer();
+        };
+        play (b, drum (48000 * 20, rate));   // b first: a closed panel sets itself
+        CHECK (b.plugin.hasLearned() && b.get ("Band 1/On") == 1.0f);
+        play (a, resonant (48000 * 20, rate));
+        editor.tick();
+        CHECK (a.plugin.hasLearned() && a.get ("Band 1/On") == 1.0f);
+        o = a.plugin.learnAll().overview();
+        std::printf ("  LEARN ALL: %s, %d of %d set\n", editor.allLabel().c_str(), o.set, o.total);
+        CHECK (o.set == 2 && o.listening == 1 && editor.allLabel() == "STOP ALL 2/3");
+        // which track's Eeq is still learning: first in the list
+        auto rows = editor.allRows();
+        for (auto& r : rows) std::printf ("    %s\n", r.c_str());
+        // (0.4.2) and what each heard its sound as: the drum a snare / tom, the steady sound something else
+        CHECK (rows.size() == 3 && rows[0] == "Tom 1: 0 s" && rows[1] == "Kick (here): other, set" && rows[2] == "Snare: snare/tom, set");
+        CHECK (editor.note() == "Still learning: 1 of 3 Eeqs");
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000);
+            std::filesystem::create_directories (EEQ_TEST_OUTPUT);
+            std::ofstream (std::filesystem::path (EEQ_TEST_OUTPUT) / "panel-learn-all.png", std::ios::binary)
+                .write ((const char*) png.data(), (std::streamsize) png.size());
+        }
+        // c's track is silent: STOP ALL
+        editor.pressLearnAll();
+        c.plugin.tickTimer();
+        c.plugin.learner().workForTests();
+        c.plugin.tickTimer();
+        editor.tick();
+        std::printf ("  after STOP ALL: \"%s\"\n", editor.note().c_str());
+        CHECK (editor.allLabel() == "LEARN ALL" && editor.note() == "2 of 3 set; 1 heard too little");
+        CHECK (! c.plugin.hasLearned() && c.get ("Band 1/On") == 0.0f);
+        rows = editor.allRows();
+        CHECK (rows.size() == 3 && rows[2] == "Tom 1: quiet");
+        // again, every track playing: all three set; a fourth Eeq made meanwhile stays out of it
+        editor.pressLearnAll();
+        Host d;
+        b.plugin.tickTimer(); c.plugin.tickTimer(); d.plugin.tickTimer();
+        CHECK (d.plugin.learner().phase() == eeq::Learner::Phase::idle);
+        play (b, drum (48000 * 20, rate));
+        play (c, drum (48000 * 20, rate));
+        play (a, resonant (48000 * 20, rate));
+        editor.tick();
+        std::printf ("  second LEARN ALL: \"%s\"\n", editor.note().c_str());
+        CHECK (editor.note() == "All 3 Eeqs learned and set" && c.plugin.hasLearned());
+        // (0.4.2, the owner) after it, LEARN is this Eeq's alone: the others stay as they are, LEARN ALL isn't running,
+        // and STOP ALL can't touch it; LEARN ALL again is all of them again
+        editor.pressLearn();
+        for (Host* h : { &b, &c, &d }) h->plugin.tickTimer();
+        CHECK (a.plugin.learner().phase() == eeq::Learner::Phase::listening);
+        CHECK (b.plugin.learner().phase() == eeq::Learner::Phase::idle && c.plugin.learner().phase() == eeq::Learner::Phase::idle);
+        CHECK (! a.plugin.learnAll().overview().running() && editor.allLabel() == "LEARN ALL" && editor.allRows().empty());
+        a.plugin.learnAll().requestStop();
+        a.plugin.tickTimer();
+        CHECK (a.plugin.learner().phase() == eeq::Learner::Phase::listening);   // (still its own Learn)
+        editor.pressLearn();   // (stop it)
+        a.plugin.learner().workForTests();
+        a.plugin.tickTimer();
+        editor.pressLearnAll();
+        for (Host* h : { &b, &c }) h->plugin.tickTimer();
+        CHECK (a.plugin.learnAll().overview().listening == 3);
+        editor.pressLearnAll();   // (STOP ALL: done with)
+        for (Host* h : { &a, &b, &c }) { h->plugin.tickTimer(); h->plugin.learner().workForTests(); h->plugin.tickTimer(); }
+        // an Eeq that goes away leaves the bus
+        { Host e; CHECK (e.plugin.learnAll().available()); }
+        CHECK (a.plugin.learnAll().overview().total == 3);
+        eeq::LearnAll::busForTests.clear();
+    }
+
+    std::printf ("%d checks, %d failed\n", checks, failed);
+    return failed == 0 ? 0 : 1;
+}

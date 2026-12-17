@@ -13,6 +13,7 @@
 !/Jung/
 !/Ox/
 !/Wuvi/
+!/Eeq/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
 !/Libs/
@@ -27,6 +28,10 @@
 !/Libs/PerKeyPressure/
 !/Libs/ToneCore/
 !/Libs/MeterViews/
+!/Libs/InstanceLink/
+!/Libs/PolarityScan/
+!/Libs/ResonanceScan/
+!/Libs/HostKeys/
 
 # Never: working notes, system files, builds
 CLAUDE.md

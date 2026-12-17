@@ -8,6 +8,7 @@
 #include "Presets.h"
 #include "RoomTone.h"
 #include "TwoMics.h"
+#include <array>
 
 namespace wuv
 {
@@ -19,6 +20,20 @@ std::unique_ptr<Effect> createNormalizeEffect();
 // estimate takes seconds on a long recording, and done before the render it froze the window with nothing shown.
 bool needsNoiseProfile (const Effect&);
 void fillMissingNoiseProfiles (Effect&, const Buffer& audio, double rate, int channelMask);
+
+// (2026-12-17, the owner) the EQ shapes a chain applied, before its (first) compressor and after it, for the
+// Spectrum panel's curves - per microphone when there were two. Holds the very EQ / filter steps that ran.
+struct EqShapes
+{
+    struct Side { std::vector<std::shared_ptr<Effect>> pre, post; };
+    double rate = 48000.0;
+    bool twoSides = false;
+    std::array<Side, 2> sides;
+    bool empty() const { return sides[0].pre.empty() && sides[0].post.empty() && sides[1].pre.empty() && sides[1].post.empty(); }
+    // the combined response (dB) at `points` frequencies, log-spaced from lo to hi
+    std::vector<float> curve (int side, bool post, int points, double lo, double hi) const;
+};
+bool isEqStep (const std::string& effectName);   // the EQs and filters (a shape over frequency)
 
 class EffectChain : public Effect
 {
@@ -55,6 +70,7 @@ public:
     // (1.2.2, the owner) every EQ and filter the last Apply ran, one line each, for its note (one side: here; two
     // microphones: in twoMicResult, per side). Shared by the chain's copies.
     std::shared_ptr<std::vector<std::string>> eqApplied = std::make_shared<std::vector<std::string>>();
+    std::shared_ptr<EqShapes> eqShapes = std::make_shared<EqShapes>();   // (the curves, the same way)
     std::atomic<bool> bypassAll { false };   // preview only: hear the selection without the chain
 
     // While previewing, a Normalize step can't measure what's coming: this works out its gain beforehand from (up to
@@ -84,7 +100,8 @@ public:
 
 private:
     bool renderSteps (const Buffer& in, double rate, Buffer& out, bool withTail, const std::vector<Step>& all,
-                      const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq) const;
+                      const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq,
+                      EqShapes::Side* shapes = nullptr) const;
     bool renderTwoMics (const Buffer& in, double rate, Buffer& out, bool withTail, const TwoMicFinding&) const;
     mutable SpinLock lock;
     std::vector<Step> list;

@@ -46,7 +46,7 @@ double MainComponent::clipboardRate = 0.0;
 
 namespace
 {
-constexpr float statusHeight = 26, tabsHeight = 40, transportHeight = 62, metersWidth = 206;
+constexpr float statusHeight = 26, tabsHeight = 40, transportHeight = 62, metersWidth = 280;   // (2026-12-17, the owner: wider, for the L / R spectra and the Solo keys beside the meters)
 std::string channelsName (int n) { return n == 1 ? "Mono" : n == 2 ? "Stereo" : std::to_string (n) + " channels"; }
 std::string fixed (double v, int decimals) { return text::fixed (v, decimals); }
 // "48 kHz", "44.1 kHz"
@@ -73,6 +73,7 @@ MainComponent::MainComponent (ui::Commands& cm, Settings& s)
 {
     loadSettings();
     meters.onOutputDevice = [this] { dialogs::showOutputDevice (output); };
+    meters.eqShapesNow = [this] { auto* v = activeView(); return v != nullptr ? v->eqShapes : std::shared_ptr<const EqShapes>(); };
     // Audio Units: while one loads, its identifier sits in this file; if Wuv crashed there last time, the plug-in
     // goes into the user's skip table now, so it can't happen twice
     setAudioUnitCrashGuardFile (settings.getFile().parent_path() / "loading-audio-unit.txt");
@@ -224,7 +225,9 @@ void MainComponent::resized()
 float MainComponent::minimumWidth() const
 {
     const float topBar = TransportPanel::fileButtonsX + toolbar.fileButtonsWidth() + 24 + TransportPanel::transportWidth() + layout::rightMargin;
-    return std::ceil (std::max ({ 960.0f, toolbar.minimumWidth(), topBar }));
+    // (2026-12-17, the owner: "disable resizing to anything smaller than 2400 px" - Retina pixels: 1200 points; every bar
+    // keeps all its fields in one row there)
+    return std::ceil (std::max ({ 1200.0f, toolbar.minimumWidth(), topBar }));
 }
 
 ui::Box MainComponent::dropBox() const
@@ -1914,8 +1917,11 @@ void MainComponent::applyChainNow (const EffectChain& c, bool withTail, std::fun
         if (s.on && s.effect->name() == "Room Tone Analysis") rooms.push_back ({ s.effect, roomReportOf (*s.effect).generation });
     auto twoMic = c.twoMicResult;   // (shared with the copy that renders)
     auto eq = c.eqApplied;          // (1.2.2: the EQ it ran, first in the note)
-    applyEffect (c, withTail, [this, rooms, then, twoMic, eq, chainName = c.chainName]
+    auto shapes = c.eqShapes;       // (2026-12-17: and its curves, for the Spectrum panel)
+    applyEffect (c, withTail, [this, rooms, then, twoMic, eq, shapes, chainName = c.chainName]
     {
+    if (auto* v = activeView(); v != nullptr && shapes != nullptr && ! shapes->empty())
+        v->eqShapes = std::make_shared<EqShapes> (*shapes);   // (a copy: the chain's own is filled again by the next Apply)
     if (chainName == acxChainName)   // 1.0.7 (the owner): the ACX chain chooses the ACX MP3 for Save
         if (auto* v = activeView())
         {

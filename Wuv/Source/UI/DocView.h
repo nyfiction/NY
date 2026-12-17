@@ -9,6 +9,7 @@
 #include "Core/FileIO.h"
 #include "Audio/Player.h"
 #include "Spectrogram.h"
+#include "Core/Chain.h"
 
 namespace wuv
 {
@@ -46,6 +47,7 @@ public:
     // 0.32.0: the last room-matched chain applied here - the undo depth and name right after it (to warn before
     // another one runs on top of it)
     int roomMatchedDepth = -1;
+    std::shared_ptr<const EqShapes> eqShapes;   // (2026-12-17) the last chain's EQ, for the Spectrum panel's curves
     std::string roomMatchedName;
 
     // --- the view: the sample at the left edge and samples per pixel ---

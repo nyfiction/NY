@@ -45,6 +45,7 @@ struct RoomTuning
         float boomExcessDb = 0, boxExcessDb = 0, boxHz = 0, presenceExcessDb = 0, airExcessDb = 0;   // + too much, - too little
         float boomDb = 0, boxDb = 0, presenceDb = 0, airDb = 0;   // the Voice Tone step's gains
         float voiceChangeDb = 0, roomChangeDb = 0;               // what that does to the voice's and the room's level
+        float cutsVoiceChangeDb = 0;                              // (1.2.3) the cuts alone (Voice Tone, before the compressor)
         bool boostsLimited = false;                               // the noise reduction couldn't take more: smaller boosts
         std::string text() const;
     } tone;
@@ -110,6 +111,11 @@ bool applyRoomTuning (Effect&, const RoomTuning&);
 // air) that Room Tone Analysis sets; in the voice chains after the noise reduction, before the compressor
 std::unique_ptr<Effect> createVoiceToneEffect();
 inline constexpr const char* voiceToneName = "Voice Tone";
+// 1.2.3 (the owner: cut before the compressor, boost after it): "Voice Presence" - the same EQ, where the analysis sets
+// only Mid 2 (presence) and the high shelf (air); in the voice chains after the compressor, before the de-esser. Voice
+// Tone then takes only the cuts (low shelf = boom, Mid 1 = boxiness).
+std::unique_ptr<Effect> createVoicePresenceEffect();
+inline constexpr const char* voicePresenceName = "Voice Presence";
 // A Voice Tone step's two jobs, for people: { boom / boxiness (its low shelf and Mid 1), presence / air (Mid 2, high
 // shelf) }, each "none" when flat
 std::array<std::string, 2> voiceToneParts (const Effect&);

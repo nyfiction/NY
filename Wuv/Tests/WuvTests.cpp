@@ -907,7 +907,7 @@ static void testRoomTone()
         const auto q = analyseRoomTone (quiet, rate);
         CHECK (loud.compressorThresholdDb != 0.0f && q.compressorThresholdDb != 0.0f);
         CHECK_NEAR (q.compressorThresholdDb, loud.compressorThresholdDb - 12.0f, 1.01);
-        CHECK (std::abs (loud.compressorThresholdDb - std::round (loud.voiceDb + loud.tone.voiceChangeDb)) < 0.01f);   // (1.2.0: after Voice Tone)
+        CHECK (std::abs (loud.compressorThresholdDb - std::round (loud.voiceDb + loud.tone.cutsVoiceChangeDb)) < 0.01f);   // (1.2.3: after Voice Tone's cuts)
         CHECK_NEAR (q.deEsserThresholdDb, loud.deEsserThresholdDb - 12.0f, 1.01);   // the de-esser follows the voice's level too
         CHECK (std::abs (loud.deEsserThresholdDb - std::round (loud.voiceDb + loud.tone.voiceChangeDb - 6.0f)) < 0.01f);
         // a voice with a strong s band (noise bursts above 6 kHz in each syllable): the de-esser will act; the plain one: not
@@ -1069,7 +1069,7 @@ static void testChains (const fs::path& dir)
     {
         EffectChain chain;
         buildChain (chain, findChain ("Podcast (peaks -3)"));
-        CHECK (chain.steps().size() == 11);   // 0.32.0: the room-matched one (the analysis, its EQ); 1.0.16: + the ceiling; 1.2.0: + Voice Tone
+        CHECK (chain.steps().size() == 12);   // 0.32.0: the room-matched one (the analysis, its EQ); 1.0.16: + the ceiling; 1.2.1: + Voice Tone; 1.2.3: + Voice Presence
         CHECK (chain.steps()[0].effect->name() == "Room Tone Analysis");
         const Buffer out = renderEffect (chain, speech, rate, true);
         CHECK (out.numFrames() == speech.numFrames());
@@ -2311,7 +2311,7 @@ static void testVoiceTone()
     CHECK (boomy.tone.boxDb <= plain.tone.boxDb - 2.0f);
     CHECK (boomy.tone.boxHz >= 200 && boomy.tone.boxHz <= 400);
     CHECK (boomy.tone.voiceChangeDb < 0.0f);
-    CHECK (boomy.compressorThresholdDb == std::clamp (std::round (boomy.voiceDb + boomy.tone.voiceChangeDb), -40.0f, -10.0f));
+    CHECK (boomy.compressorThresholdDb == std::clamp (std::round (boomy.voiceDb + boomy.tone.cutsVoiceChangeDb), -40.0f, -10.0f));
     const auto dull = analyseRoomTone (shapedVoice (rate, 0, 0, -10, 0.0004f), rate);
     CHECK (dull.tone.presenceDb > 0.0f && dull.tone.presenceDb <= 3.0f);
     CHECK (dull.tone.roomChangeDb > dull.tone.voiceChangeDb);   // the boost lifts the room more than the voice...
@@ -2325,18 +2325,49 @@ static void testVoiceTone()
     CHECK (applyRoomTuning (*step, boomy));
     CHECK_NEAR (step->get (1), boomy.tone.boomDb, 0.01);
     CHECK (step->magnitudeAt (120, rate) < 0.9);
+    CHECK (std::abs (step->get (6)) < 0.01f && std::abs (step->get (9)) < 0.01f);   // (1.2.3: Voice Tone only cuts)
+    auto presence = createEffect (voicePresenceName);
+    CHECK (presence != nullptr && applyRoomTuning (*presence, dull));
+    CHECK_NEAR (presence->get (6), dull.tone.presenceDb, 0.01);
+    CHECK (std::abs (presence->get (1)) < 0.01f && std::abs (presence->get (3)) < 0.01f);   // (and Voice Presence only boosts)
+    CHECK (dull.compressorThresholdDb == std::clamp (std::round (dull.voiceDb + dull.tone.cutsVoiceChangeDb), -40.0f, -10.0f));
+    {   // (2026-12-17) the chain keeps its EQ shapes for the Spectrum panel: the cuts before the compressor, the rest after
+        EffectChain chain;
+        for (const auto& c : factoryChains()) if (c.name == "Podcast (peaks -3)") buildChain (chain, c);
+        const Buffer v = shapedVoice (rate, 9, 7, 0, 0.0004f);
+        for (const auto& st : chain.steps())
+            if (st.effect->name() == "Noise Reduction") setNoiseProfile (*st.effect, captureNoiseProfile (v, rate, -1, true));
+        renderEffect (chain, v, rate, false);
+        CHECK (! chain.eqShapes->empty() && ! chain.eqShapes->twoSides);
+        bool toneBefore = false, presenceAfter = false;
+        for (const auto& e : chain.eqShapes->sides[0].pre) toneBefore = toneBefore || e->name() == voiceToneName;
+        for (const auto& e : chain.eqShapes->sides[0].post) presenceAfter = presenceAfter || e->name() == voicePresenceName;
+        CHECK (toneBefore && presenceAfter);
+        const auto pre = chain.eqShapes->curve (0, false, 64, 30.0, 20000.0);
+        CHECK (pre.size() == 64 && pre[0] < -12.0f);   // the high-pass at 30 Hz
+        float at125 = 0;   // (the boom cut around 125 Hz: under 0 dB)
+        for (int i = 0; i < 64; ++i) if (std::abs (30.0 * std::pow (20000.0 / 30.0, i / 63.0) - 125.0) < 12.0) at125 = pre[(size_t) i];
+        CHECK (at125 < -1.0f);
+        const auto& eqLines = *chain.eqApplied;
+        CHECK (eqLines.size() >= 3);
+    }
     for (const auto& c : factoryChains())
     {
         if (c.group != "Voice") continue;
-        int nr = -1, tone = -1, comp = -1;
+        int nr = -1, tone = -1, comp = -1, pres = -1, deess = -1;
         for (int i = 0; i < (int) c.steps.size(); ++i)
         {
             const auto& n = c.steps[(size_t) i].effect;
             if (n == "Noise Reduction" && nr < 0) nr = i;
             if (n == voiceToneName) tone = i;
-            if ((n == "Compressor" || n == "De-esser") && comp < 0) comp = i;
+            if (n == voicePresenceName) pres = i;
+            if (n == "Compressor" && comp < 0) comp = i;
+            if (n == "De-esser" && deess < 0) deess = i;
         }
-        CHECK (nr >= 0 && tone > nr && comp > tone);
+        // the cuts after the noise reduction and before the compressor; the boosts after it (Audiobook has none: right after
+        // the cuts) and before the de-esser
+        CHECK (nr >= 0 && tone > nr && pres > tone && deess > pres);
+        if (comp >= 0) CHECK (comp > tone && pres > comp);
     }
 }
 

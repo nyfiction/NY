@@ -43,7 +43,7 @@ public:
     struct Meter { float peak[2] {}, rms[2] {}; float shortTermLufs = -100.0f; int channels = 2; };
     Meter takeMeter();
     // The last n output samples (mono mix), oldest first, and the device rate
-    void copyRecent (float* dest, int n) const;
+    void copyRecent (float* dest, int n, int channel = -1) const;   // channel -1: the mix; 0 / 1 (2026-12-17): one channel
     double deviceRate() const { return rate.load(); }
 
     // The stream (OutputDevice): prepare() on the message thread while render() isn't called, then render() fills
@@ -72,6 +72,7 @@ private:
 
     static constexpr int ringSize = 8192;
     std::array<float, ringSize> ring {};
+    std::array<std::array<float, ringSize>, 2> channelRing {};   // (each output channel, for the L / R spectra)
     std::atomic<int> ringWrite { 0 };
 
     float sampleAt (const float* data, int64 n, double pos) const;

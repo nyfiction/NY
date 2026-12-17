@@ -268,6 +268,7 @@ bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout
 {
     if (twoMicResult) *twoMicResult = {};
     if (eqApplied) eqApplied->clear();
+    if (eqShapes) { *eqShapes = {}; eqShapes->rate = r; }
     if (fin.numChannels() == 2 && hasRoomAnalysis())
     {
         const TwoMicFinding found = twoMics ? *twoMics : findTwoMics (fin, r);
@@ -276,7 +277,28 @@ bool EffectChain::renderWhole (const fx::Buffer& fin, double r, fx::Buffer& fout
     const auto all = steps();
     int stepCount = 0;
     for (const auto& s : all) if (s.on) ++stepCount;
-    return renderSteps (fin, r, fout, withTail, all, {}, 0, stepCount, eqApplied.get());
+    return renderSteps (fin, r, fout, withTail, all, {}, 0, stepCount, eqApplied.get(), eqShapes ? &eqShapes->sides[0] : nullptr);
+}
+
+bool isEqStep (const std::string& n)
+{
+    return n == "High-pass" || n == "Low-pass" || n == "Band-pass" || n == "Parametric EQ" || n == "Graphic EQ"
+        || n == "Notch / Hum Remover" || n == voiceToneName || n == voicePresenceName;
+}
+
+std::vector<float> EqShapes::curve (int side, bool post, int points, double lo, double hi) const
+{
+    std::vector<float> out ((size_t) std::max (2, points), 0.0f);
+    const auto& list = post ? sides[(size_t) std::clamp (side, 0, 1)].post : sides[(size_t) std::clamp (side, 0, 1)].pre;
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        const double f = lo * std::pow (hi / lo, (double) i / (double) (out.size() - 1));
+        double db = 0;
+        for (const auto& e : list)
+            if (const double m = e->magnitudeAt (f, rate); m > 0) db += 20.0 * std::log10 (m);
+        out[i] = (float) db;
+    }
+    return out;
 }
 
 std::string eqBlock (const std::vector<std::string>& lines, const std::string& heading)
@@ -315,11 +337,12 @@ bool EffectChain::renderTwoMics (const Buffer& in, double r, Buffer& out, bool w
                 }
         const ScopedVoiceSpans voice (&found.turns[(size_t) c]);
         renderSteps (mono, r, sides[(size_t) c], withTail, mine, c == 0 ? "Left microphone: " : "Right microphone: ",
-                     c * stepCount, total, &result.eq[(size_t) c]);
+                     c * stepCount, total, &result.eq[(size_t) c], eqShapes ? &eqShapes->sides[(size_t) c] : nullptr);
         for (const auto& s : mine)
             if (s.on && s.effect->name() == "Room Tone Analysis")
                 result.roomReports[(size_t) c] = roomReportOf (*s.effect).text();
     }
+    if (eqShapes) eqShapes->twoSides = true;
     const int n = std::max (sides[0].numFrames(), sides[1].numFrames());
     Buffer stereo (2, n);
     stereo.clear (0, 0, n);
@@ -354,8 +377,11 @@ bool EffectChain::renderTwoMics (const Buffer& in, double r, Buffer& out, bool w
 }
 
 bool EffectChain::renderSteps (const Buffer& fin, double r, Buffer& fout, bool withTail, const std::vector<Step>& all,
-                               const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq) const
+                               const std::string& label, int stepBase, int stepTotal, std::vector<std::string>* eq,
+                               EqShapes::Side* shapes) const
 {
+    size_t firstCompressor = all.size();   // (the shapes: before it, after it)
+    for (size_t i = 0; i < all.size(); ++i) if (all[i].on && all[i].effect->name() == "Compressor") { firstCompressor = i; break; }
     Buffer out = fin;
     std::optional<RoomTuning> tuning;
     const Effect* analysis = nullptr;
@@ -393,16 +419,16 @@ bool EffectChain::renderSteps (const Buffer& fin, double r, Buffer& fout, bool w
             changedByAnalysis = applyRoomTuning (*used, *tuning);
         }
         out = renderEffect (*used, out, r, withTail);
+        if (shapes != nullptr && isEqStep (used->name()))
+            (i < firstCompressor ? shapes->pre : shapes->post).push_back (used == s.effect ? std::shared_ptr<Effect> (cloneEffect (*used)) : used);
         if (eq != nullptr)   // (1.2.2) the EQ and filters it ran, for the note
         {
             const auto n = used->name();
             const bool byAnalysis = tuning && tunedHere[i];
-            if (n == voiceToneName)
-            {
-                const auto parts = voiceToneParts (*used);
-                eq->push_back ("Boom / boxiness (Voice Tone, set by the analysis): " + parts[0]);
-                eq->push_back ("Presence / air (Voice Tone, set by the analysis): " + parts[1]);
-            }
+            if (n == voiceToneName)   // (1.2.3: the cuts before the compressor, the boosts after it)
+                eq->push_back ("Boom / boxiness (Voice Tone, before the compressor): " + voiceToneParts (*used)[0]);
+            else if (n == voicePresenceName)
+                eq->push_back ("Presence / air (Voice Presence, after the compressor): " + voiceToneParts (*used)[1]);
             else if (n == "High-pass") eq->push_back ("High-pass (rumble" + std::string (changedByAnalysis ? ", raised by the analysis" : "") + "): " + used->summary());
             else if (n == "Low-pass") eq->push_back ("Low-pass: " + used->summary());
             else if (n == "Parametric EQ")
@@ -461,6 +487,7 @@ void EffectChain::copyStateFrom (const Effect& other)
     twoMicSpread = o->twoMicSpread;
     twoMicResult = o->twoMicResult;
     eqApplied = o->eqApplied;
+    eqShapes = o->eqShapes;
 }
 
 std::string EffectChain::displayName() const
@@ -473,7 +500,7 @@ std::string EffectChain::displayName() const
 bool tunedByRoomTone (const Effect& fx)
 {
     const auto n = fx.name();
-    return n == "High-pass" || n == "Parametric EQ" || n == "Noise Reduction" || n == "Compressor" || n == "De-esser" || n == voiceToneName;
+    return n == "High-pass" || n == "Parametric EQ" || n == "Noise Reduction" || n == "Compressor" || n == "De-esser" || n == voiceToneName || n == voicePresenceName;
 }
 
 // 0.32.0: which steps an analysis sets - the first step of each kind it tunes after it (a second Parametric EQ, such
@@ -495,10 +522,10 @@ std::vector<bool> stepsTunedByRoomTone (const std::vector<EffectChain::Step>& al
 
 const std::vector<ChainPreset>& factoryChains()
 {
-    // 1.2.0 (the owner): every voice chain has a Voice Tone step that its Room Tone Analysis sets (less boom and
-    // boxiness, more presence and air where the voice lacks them) - after the noise reduction (which hears the recording
-    // as it is, and takes off what any boost adds to the background), before the compressor (which then hears the
-    // evened-out voice)
+    // 1.2.1 (the owner): every voice chain's Room Tone Analysis evens out the voice's tone - after the noise reduction
+    // (which hears the recording as it is, and takes off what any boost adds to the background). 1.2.3 (the owner: cut
+    // before the compressor, boost after it): Voice Tone (boom, boxiness) before the compressor, Voice Presence
+    // (presence, air) after it, before the de-esser (which catches the s's a boost brings up)
     // 0.19.0 (the owner): every voice chain starts its clean-up with digital ticks AND mouth / tongue clicks
     static const std::vector<ChainPreset> chains {
         // 0.16.0 (the owner): the podcast chain, with the high-pass and two narrow cuts set from the room tone in the
@@ -510,7 +537,7 @@ const std::vector<ChainPreset>& factoryChains()
         { "Podcast (peaks -3)", "Voice", {
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
-            plainStep (voiceToneName), step ("Compressor", "Podcast: even and present"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
+            plainStep (voiceToneName), step ("Compressor", "Podcast: even and present"), plainStep (voicePresenceName), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
         // 0.32.0 (the owner): room-matched like the podcast chain, second in the list. The analysis sets the first EQ
         // (the room's cuts); the clarity EQ after the noise reduction keeps its own settings
@@ -518,14 +545,15 @@ const std::vector<ChainPreset>& factoryChains()
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
             plainStep (voiceToneName), step ("Parametric EQ", "Voice: clarity (podcast)"), step ("Compressor", "Voice-over: punchy, broadcast"),
-            step ("De-esser", "Voice: gentle"), normalizeTo (0, -23), step ("Brickwall", "Mastering: streaming (-1 dBTP)"), tpCeiling() } },
+            plainStep (voicePresenceName), step ("De-esser", "Voice: gentle"), normalizeTo (0, -23), step ("Brickwall", "Mastering: streaming (-1 dBTP)"), tpCeiling() } },
         // 0.32.1 (the owner): room-matched too (the analysis sets the high-pass, an EQ for the room's peaks, the noise
         // reduction and the de-esser)
         { "Audiobook (ACX / Audible)", "Voice", {
             plainStep ("Room Tone Analysis"), step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: light, natural"),
             plainStep ("Breath Reduction"),   // (1.0.9, the owner: after Noise Reduction - the cleaned room fills them)
-            plainStep (voiceToneName), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20), step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
+            plainStep (voiceToneName), plainStep (voicePresenceName),   // (no compressor here: one after the other)
+            step ("De-esser", "Voice: gentle"), normalizeTo (1, -20), step ("Brickwall", "Voice: peaks under -3 dB (ACX, podcasts)"), tpCeiling() } },
         // 1.0.15 (the owner): "Max" - as loud as it gets without distortion or clipping, sounding like a professional
         // newscaster / a commercial's voice-over (a radio station's compression and limiting). Room-matched clean-up
         // and Breath Reduction (its toolbar button: heavy compression lifts breaths) as the others; then broadcast EQ, two
@@ -535,7 +563,7 @@ const std::vector<ChainPreset>& factoryChains()
             step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
             plainStep ("Breath Reduction"), plainStep (voiceToneName), step ("Parametric EQ", "Max: broadcast presence"),
-            step ("Compressor", "Max: levelling (3:1)"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
+            step ("Compressor", "Max: levelling (3:1)"), plainStep (voicePresenceName), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Compressor", "Max: broadcast density (2.5:1)"),
             step ("Low-pass", "", V { { "Frequency", 15000 }, { "Slope", 2 } }),   // (as FM radio: no edges to overshoot)
             normalizeTo (0, -11.0f),   // (1.0.16: Brickwall, Loud, takes ~0.5-1.5 LU back: ends at -11.2 .. -12.6)
@@ -549,7 +577,7 @@ const std::vector<ChainPreset>& factoryChains()
             step ("High-pass", "Voice: remove rumble (80 Hz)"), plainStep ("Parametric EQ"),
             step ("Click Removal", "Voice: ticks and mouth clicks"), step ("Noise Reduction", "Voice: podcast (medium)"),
             plainStep ("Breath Reduction"), plainStep (voiceToneName), step ("Parametric EQ", "Max: broadcast presence"),
-            step ("Compressor", "MiniMax: levelling (2.3:1)"), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
+            step ("Compressor", "MiniMax: levelling (2.3:1)"), plainStep (voicePresenceName), step ("De-esser", "Voice: gentle"), normalizeTo (1, -20),
             step ("Compressor", "MiniMax: density (2:1)"),
             step ("Low-pass", "", V { { "Frequency", 15000 }, { "Slope", 2 } }),
             normalizeTo (0, -13.0f),

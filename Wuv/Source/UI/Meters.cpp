@@ -1,4 +1,5 @@
 #include "Meters.h"
+#include "Core/Chain.h"
 #include "Theme.h"
 #include "Core/Loudness.h"
 #include "Core/Text.h"
@@ -46,6 +47,7 @@ Meters::Meters (Player& p) : player (p)
     scratch.resize ((size_t) fftSize * 2);
     window = normalisedHann (fftSize);
     spectrum.fill (-90.0f);
+    for (auto& c : channelSpectrum) c.fill (-90.0f);
     startTimerHz (30);
 }
 
@@ -79,9 +81,19 @@ void Meters::timerCallback()
         if (m.peak[c] >= 0.999f) clipped[c] = true;   // the clip LED stays lit until a click
     }
     lufs = m.shortTermLufs;
-    // spectrum of the last fftSize samples: windowed, then each bin's magnitude (the forward FFT, unscaled)
+    measureSpectrum (-1, spectrum);
+    // (2026-12-17) a recording treated as two microphones: each side's spectrum too
+    if (auto shapes = eqShapesNow ? eqShapesNow() : nullptr; shapes != nullptr && shapes->twoSides)
+        for (int c = 0; c < 2; ++c) measureSpectrum (c, channelSpectrum[(size_t) c]);
+    repaint();
+}
+
+// the spectrum of the last fftSize samples (the mix, or one channel): windowed, then each bin's magnitude (the forward
+// FFT, unscaled), the loudest bin in each band, falling 2 dB a tick
+void Meters::measureSpectrum (int channel, std::array<float, bands>& into)
+{
     std::fill (scratch.begin(), scratch.end(), 0.0f);
-    player.copyRecent (scratch.data(), fftSize);
+    player.copyRecent (scratch.data(), fftSize, channel);
     for (int i = 0; i < fftSize; ++i) scratch[(size_t) i] *= window[(size_t) i];
     fft.forward (scratch.data());
     for (int k = 0; k <= fftSize / 2; ++k)   // (bin k's magnitude into place k: k < 2k, so nothing unread is overwritten)
@@ -97,9 +109,8 @@ void Meters::timerCallback()
         for (int i = i0; i < i1; ++i) mx = std::max (mx, scratch[(size_t) i]);
         const float db = toDb (mx / (float) (fftSize / 4));   // a full-scale sine reads ~0 dB
         const float v = std::isfinite (db) ? db : -100.0f;
-        spectrum[(size_t) b] = v > spectrum[(size_t) b] ? v : spectrum[(size_t) b] - 2.0f;
+        into[(size_t) b] = v > into[(size_t) b] ? v : into[(size_t) b] - 2.0f;
     }
-    repaint();
 }
 
 void Meters::showLevels (const float (&l)[3], const float (&r)[3])
@@ -124,12 +135,13 @@ void Meters::resized()
     r.removeFromTop (16 + 8 + meterHeight() + 10 + 46 + buttonGap);
     const float w = 2 * 46 + 34 + 2 * 6;   // as wide as the readouts above it
     outputButton.setBounds (r.getX() + std::floor ((r.getWidth() - w) / 2), r.getY(), w, buttonH);
-    // the Solo keys: centred under each meter, at the bottom of the L / R row (as paint lays them out)
+    // the Solo keys: beside the meters (2026-12-17, the owner: under them they shortened the meters), on the L / R row:
+    // left of L, right of R
     auto all = getLocalBox().reduced (12);
     const float groupX = all.getX() + std::floor ((all.getWidth() - w) / 2);
-    const float y = all.getY() + 16 + 8 + meterHeight() - soloH;
+    const float y = all.getY() + 16 + 8 + meterHeight() - labelsH + (labelsH - soloH) / 2;
     for (int c = 0; c < 2; ++c)
-        soloButtons[c].setBounds (groupX + c * (46 + 34 + 2 * 6) + std::floor ((46 - soloW) / 2), y, soloW, soloH);
+        soloButtons[c].setBounds (c == 0 ? groupX - soloW - 6 : groupX + w + 6, y, soloW, soloH);
 }
 
 void Meters::mouseDown (const ui::Mouse&) { maxPeak = 0.0f; hold[0] = hold[1] = -100.0f; clipped[0] = clipped[1] = false; repaint(); }
@@ -159,7 +171,7 @@ void Meters::paint (ui::Painter& g)
     constexpr float meterW = 46, scaleW = 34, gapW = 6, ledH = 7, inset = 3;
     const float groupX = meters.getX() + std::floor ((meters.getWidth() - (2 * meterW + scaleW + 2 * gapW)) / 2);
     levelsSpan = { groupX, 0, 2 * meterW + scaleW + 2 * gapW, 0 };
-    auto labels = meters.removeFromBottom (labelsH).removeFromTop (18);   // (1.2.0: the Solo keys under it)
+    auto labels = meters.removeFromBottom (labelsH);   // (the Solo keys beside it, 2026-12-17)
     auto leds = meters.removeFromTop (ledH);
     meters.removeFromTop (5);
     // the meter's colour follows the level: deep teal, teal to -12, amber from -9, red from -2 (one gradient fixed to
@@ -274,32 +286,95 @@ void Meters::paint (ui::Painter& g)
     box (readouts, "Short LUFS", lufs > -70.0f ? text::fixed (lufs, 1) : "-inf");
     r.removeFromTop (buttonGap + buttonH);   // the Output Device button (a child component; see resized)
     r.removeFromTop (14);
-    // spectrum
-    caption (r.removeFromTop (16), "Spectrum");
+    // spectrum: one box, or (2026-12-17, the owner) for a recording treated as two microphones one per side; the last
+    // chain's EQ drawn over it - before the compressor a bright solid line, after it a dim dashed one (lightness and
+    // dashes, not hue: the owner is hue-blind), +-12 dB around the middle; the key on the caption's line
+    const auto shapes = eqShapesNow ? eqShapesNow() : nullptr;
+    const bool withEq = shapes != nullptr && ! shapes->empty();
+    const bool dual = withEq && shapes->twoSides;
+    const ui::Color preColour = colours::ledHigh, postColour = ui::argb (0xff9a917f);
+    {
+        auto cap = r.removeFromTop (16);
+        caption (cap, "Spectrum");
+        if (withEq)
+        {
+            g.setFont (uiFont (9.0f));
+            const float ky = cap.getCentreY(), kx = cap.getRight() - 112;
+            g.setColour (preColour);
+            g.fillRect (kx, ky - 0.9f, 10, 1.8f);
+            g.setColour (ui::withMultipliedAlpha (colours::text, 0.8f));
+            g.drawText ("before comp", ui::Box (kx + 13, ky - 6, 56, 12), ui::Align::left);
+            g.setColour (postColour);
+            g.drawDashedLine (kx + 70, ky, kx + 82, ky, 4, 3, 1.6f);
+            g.setColour (ui::withMultipliedAlpha (colours::text, 0.8f));
+            g.drawText ("after", ui::Box (kx + 85, ky - 6, 28, 12), ui::Align::left);
+        }
+    }
     r.removeFromTop (8);
     auto freqLabels = r.removeFromBottom (14);
-    auto spec = r.withHeight (std::min (r.getHeight(), 100.0f));
-    g.setColour (colours::field);
-    g.fillRoundedRect (spec, 6.0f);
-    g.setColour (colours::border);
-    g.drawRoundedRect (spec.reduced (0.5f), 6.0f, 1.0f);
-    auto bars = spec.reduced (6);
-    const float bw = bars.getWidth() / bands;
-    for (int b = 0; b < bands; ++b)
-    {
-        const float frac = std::clamp ((spectrum[(size_t) b] + 90.0f) / 90.0f, 0.0f, 1.0f);
-        if (frac <= 0.0f) continue;
-        g.setColour (colours::accent.withAlpha (0.45f + 0.5f * frac));
-        g.fillRect (bars.getX() + (float) b * bw + 1.0f, bars.getBottom() - bars.getHeight() * frac, bw - 2.0f, bars.getHeight() * frac);
-    }
-    g.setColour (ui::argb (0xff8d949e));
-    g.setFont (monoFont (10.0f));
-    freqLabels = freqLabels.withY (spec.getBottom() + 4);
+    auto area = r.withHeight (std::min (r.getHeight(), 100.0f));
     const double lo = 40.0, hi = 20000.0;
-    for (auto [f, t] : { std::pair { 100.0, "100" }, std::pair { 1000.0, "1k" }, std::pair { 10000.0, "10k" } })
+    auto drawBox = [&] (ui::Box spec, const std::array<float, bands>& data, int side, const char* label)
     {
-        const float x = bars.getX() + bars.getWidth() * (float) (std::log (f / lo) / std::log (hi / lo));
-        g.drawText (t, ui::Box (x - 20.0f, freqLabels.getY(), 40.0f, 12.0f), ui::Align::centred);
+        g.setColour (colours::field);
+        g.fillRoundedRect (spec, 6.0f);
+        g.setColour (colours::border);
+        g.drawRoundedRect (spec.reduced (0.5f), 6.0f, 1.0f);
+        auto bars = spec.reduced (6);
+        const float bw = bars.getWidth() / bands;
+        for (int b = 0; b < bands; ++b)
+        {
+            const float frac = std::clamp ((data[(size_t) b] + 90.0f) / 90.0f, 0.0f, 1.0f);
+            if (frac <= 0.0f) continue;
+            g.setColour (colours::accent.withAlpha (0.45f + 0.5f * frac));
+            g.fillRect (bars.getX() + (float) b * bw + std::min (1.0f, bw * 0.2f), bars.getBottom() - bars.getHeight() * frac,
+                        bw - 2 * std::min (1.0f, bw * 0.2f), bars.getHeight() * frac);
+        }
+        if (withEq)
+        {
+            constexpr int points = 64;
+            const float mid = bars.getCentreY(), half = bars.getHeight() / 2 - 2;
+            g.setColour (ui::withMultipliedAlpha (colours::muted, 0.35f));
+            g.drawDashedLine (bars.getX(), mid, bars.getRight(), mid, 2, 3);   // 0 dB
+            for (bool post : { false, true })
+            {
+                const auto db = shapes->curve (side, post, points, lo, hi);
+                bool any = false;
+                for (float v : db) any = any || std::abs (v) > 0.05f;
+                if (! any) continue;
+                ui::PathBuilder p;
+                for (int i = 0; i < points; ++i)
+                {
+                    const float x = bars.getX() + bars.getWidth() * (float) i / (points - 1);
+                    const float y = mid - std::clamp (db[(size_t) i] / 12.0f, -1.0f, 1.0f) * half;
+                    if (i == 0) p.moveTo ({ x, y }); else p.lineTo ({ x, y });
+                }
+                if (post) { g.setColour (postColour); g.strokeDashed (p, 1.6f, 4, 3); }
+                else { g.setColour (preColour); g.strokePath (p, 1.8f); }
+            }
+        }
+        if (label != nullptr)
+        {
+            g.setColour (colours::muted);
+            g.setFont (uiFont (10.0f, true));
+            g.drawText (label, ui::Box (spec.getX() + 6, spec.getY() + 3, 14, 12), ui::Align::left);
+        }
+        g.setColour (ui::argb (0xff8d949e));
+        g.setFont (monoFont (10.0f));
+        const float ly = spec.getBottom() + 4;
+        for (auto [f, t] : { std::pair { 100.0, "100" }, std::pair { 1000.0, "1k" }, std::pair { 10000.0, "10k" } })
+        {
+            const float x = bars.getX() + bars.getWidth() * (float) (std::log (f / lo) / std::log (hi / lo));
+            g.drawText (t, ui::Box (x - 20.0f, ly, 40.0f, 12.0f), ui::Align::centred);
+        }
+    };
+    (void) freqLabels;
+    if (dual)
+    {
+        const float gap = 8, w = std::floor ((area.getWidth() - gap) / 2);
+        drawBox (area.withWidth (w), channelSpectrum[0], 0, "L");
+        drawBox (area.withTrimmedLeft (w + gap), channelSpectrum[1], 1, "R");
     }
+    else drawBox (area, spectrum, 0, nullptr);
 }
 } // namespace wuv

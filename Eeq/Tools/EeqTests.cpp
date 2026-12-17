@@ -361,6 +361,16 @@ int main()
         CHECK (notCleared() == 0 && h.get ("Filters/HPF") == 0.0f && ! h.plugin.hasLearned() && h.get ("Learn/Source") == 4.0f);
         // (0.7.5, the owner: "when I press CLEAR all the cut-boosts get set to -6 dB; it should be zero")
         for (int k = 1; k <= 12; ++k) CHECK (h.get ("Band " + std::to_string (k) + "/Cut") == 0.0f);
+        // (0.7.6, the owner: "after CLEAR the graph's line keeps showing bands lowered") with no sound since (the
+        // host's transport stopped), the live curve and every band's bar are flat at once
+        {
+            auto* live = dynamic_cast<fx::ResonanceView*> (&h.plugin.eq());
+            CHECK (live != nullptr);
+            double worst = 0.0;
+            for (double hz = 30.0; hz < 18000.0; hz *= 1.02) worst = std::max (worst, std::abs (20.0 * std::log10 (live->liveMagnitudeAt (hz, rate))));
+            CHECK (worst < 0.01);
+            for (int k = 0; k < 12; ++k) CHECK (live->cutNowDb (k) == 0.0f);
+        }
         for (int round = 0; round < 3; ++round)
         {
             h.set ("Band 2/On", 1); h.set ("Band 2/Cut", 9); h.set ("EQ/Depth", 60); h.set ("Filters/LPF", 1);

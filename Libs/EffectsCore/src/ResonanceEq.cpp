@@ -203,23 +203,34 @@ public:
 
     // BandView: each band as set (a dynamic band at its whole cut)
     int bandCount() const override { return fx::ResonanceView::bands; }
-    std::string bandName (int k) const override { return "Band " + std::to_string (std::clamp (k, 0, 7) + 1); }
-    bool bandActive (int k) const override { return k >= 0 && k < 8 && get (bandParam (k, on)) >= 0.5f && fullCut (k) != 0.0f; }
+    std::string bandName (int k) const override { return "Band " + std::to_string (std::clamp (k, 0, numBands - 1) + 1); }
+    bool bandActive (int k) const override { return k >= 0 && k < numBands && get (bandParam (k, on)) >= 0.5f && fullCut (k) != 0.0f; }
     double bandMagnitudeAt (int k, double f, double r) const override
     {
         if (! bandActive (k)) return 1.0;
         return std::abs (responseOf (centreMatchedBell (fullCut (k), get (bandParam (k, q)), get (bandParam (k, frequency)), r), f, r));
     }
     // ResonanceView
-    float cutNowDb (int k) const override { return k >= 0 && k < 8 ? band[(size_t) k].cutNow.load (std::memory_order_relaxed) : 0.0f; }
-    float standOutDb (int k) const override { return k >= 0 && k < 8 ? band[(size_t) k].standOut.load (std::memory_order_relaxed) : 0.0f; }
+    // (1.11.2, the owner: "after CLEAR the graph's line still shows the bands lowered") from the settings as they are
+    // now, not only from what the sound last did (a host stops calling process() while its transport is stopped): a
+    // band off cuts nothing, a Static band its whole cut (or boost), a Dynamic one what it cut last, never past its
+    // whole cut
+    float cutNowDb (int k) const override
+    {
+        if (! bandActive (k)) return 0.0f;
+        const float full = fullCut (k);
+        if (! isDynamic (k)) return full;
+        const float c = band[(size_t) k].cutNow.load (std::memory_order_relaxed);
+        return full < 0.0f ? std::clamp (c, full, 0.0f) : std::clamp (c, 0.0f, full);
+    }
+    float standOutDb (int k) const override { return k >= 0 && k < numBands ? band[(size_t) k].standOut.load (std::memory_order_relaxed) : 0.0f; }
     double liveMagnitudeAt (double f, double r) const override
     {
         double m = dbToGain (get (output));
         for (int k = 0; k < numBands; ++k)
         {
-            const float c = cutNowDb (k);
-            if (c < 0.0f) m *= std::abs (responseOf (centreMatchedBell (c, get (bandParam (k, q)), get (bandParam (k, frequency)), r), f, r));
+            const float c = cutNowDb (k);   // (1.11.2: boosts drawn too; before only cuts were)
+            if (c != 0.0f) m *= std::abs (responseOf (centreMatchedBell (c, get (bandParam (k, q)), get (bandParam (k, frequency)), r), f, r));
         }
         return m;
     }

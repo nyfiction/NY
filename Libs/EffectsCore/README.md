@@ -141,7 +141,7 @@ presets find values: don't rename them once an app has saved presets.
 ## Building
 
 CMake (`add_subdirectory`, target `EffectsCore::EffectsCore`). Needs Signalsmith Stretch from `DEV/Libs/signalsmith`
-(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (569
+(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (575
 checks). Standalone: `cmake -S . -B ~/Library/Caches/NY\ Builds/EffectsCore && cmake --build ... --target EffectsCoreTests`.
 
 ## Where the sound comes from

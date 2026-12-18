@@ -1683,6 +1683,19 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             good &= keysOk;
             editor.showModMatrix (true);
         }
+        {   // 1.4.16: the matrix's OCTAVE button steps the pitch wheel's range 2 -> 12 -> 24 -> 2; from another range it starts at 2
+            float seen[4];
+            for (float& v : seen) { editor.clickBendOctave(); v = value (g.proc, mug::id::bendRange); }
+            setParam (g.proc, mug::id::bendRange, 7);
+            editor.clickBendOctave();
+            const float fromOther = value (g.proc, mug::id::bendRange);
+            setParam (g.proc, mug::id::bendRange, 2);
+            const bool octOk = seen[0] == 12 && seen[1] == 24 && seen[2] == 2 && seen[3] == 12 && fromOther == 2;
+            std::printf ("OCTAVE button: range 2 -> %.0f -> %.0f -> %.0f -> %.0f, from 7 -> %.0f: %s\n",
+                         seen[0], seen[1], seen[2], seen[3], fromOther, octOk ? "ok" : "FAILED");
+            good &= octOk;
+            editor.tick();
+        }
         std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
         ok &= good;
     }

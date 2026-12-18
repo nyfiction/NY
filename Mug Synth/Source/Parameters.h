@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include "Scales.h"
+
 namespace mug
 {
 namespace id
@@ -125,6 +127,9 @@ namespace id
     inline constexpr const char* osc1Fan    = "osc1Fan";
     inline constexpr const char* osc2Fan    = "osc2Fan";
     inline constexpr const char* osc3Fan    = "osc3Fan";
+    // 1.4.15: how the pitch wheel bends: Smooth (as before), Chromatic (whole semitones, like a slide over frets),
+    // Scale (only the notes of the scale deduced from the last chord played; see Scales.h).
+    inline constexpr const char* bendMode   = "bendMode";
     // Hall reverb (0.17.0), the last output effect
     inline constexpr const char* revTime    = "revTime";     // decay time (RT60), seconds
     inline constexpr const char* revMix     = "revMix";      // 0 = off (bypassed)
@@ -320,6 +325,7 @@ struct Settings
     // overlapping notes only slide the pitch), 3 Low Mono (poly, but the 32' / 16' oscillators
     // play only the newest note: a clean bass note under polyphonic upper oscillators).
     int voiceMode = 0;
+    int bendMode = 0;          // 1.4.15: 0 Smooth, 1 Chromatic, 2 Scale
 };
 
 // Things voices share that are not parameters (set from incoming MIDI).
@@ -342,6 +348,9 @@ struct Globals
     // (MPE per-note bend). A plain keyboard sends everything on channel 1. Set by MugSynthesiser.
     std::array<float, 17> bend {};
     float lastBend = 0;        // the most recent bend from any channel (for the panel)
+    // 1.4.15: the scale for the wheel's SCALE mode, from the last chord played (C Ionian before any).
+    scales::Scale scale {};
+    uint16_t scaleMask = scales::Scale {}.mask();
     // Last shared (channel) pressure per MIDI channel 1..16, 0..1: notes started while the hand
     // is already pressing begin with it. Set by MugSynthesiser (PerKeyPressure routing).
     std::array<float, 17> sharedPressure {};
@@ -458,6 +467,7 @@ public:
         s.lfoSpread = get (id::lfoSpread);
         s.lfoDelay  = get (id::lfoDelay);
         s.voiceMode = std::clamp ((int) get (id::voiceMode), 0, 3);
+        s.bendMode  = std::clamp ((int) get (id::bendMode), 0, 2);
         const char* pwIds[] { id::osc1Pw, id::osc2Pw, id::osc3Pw };
         for (int i = 0; i < 3; ++i)
             s.pw[i] = get (pwIds[i]) / 100.0f;   // a division (not * 0.01f): 30 -> exactly 0.3f, 10 -> 0.1f

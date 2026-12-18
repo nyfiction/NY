@@ -1478,9 +1478,50 @@ struct MugEditorMS::Page final : ui::ComponentHost
         void mouseExit (const ui::MouseEvent&) override { repaint(); }
     };
 
+    // 1.4.15: the pitch wheel's RANGE in the matrix (the same parameter as BEND RANGE on the panel): whole
+    // semitones, up and down alike. Drag up / down, Shift fine, the mouse wheel one step, double-click the default.
+    struct RangeCell final : Synced
+    {
+        Link link;
+        float shown = -1.0f, dragStart = 0.0f, downY = 0.0f;
+        explicit RangeCell (Link l) : link (l) { setInterceptsMouseClicks (true); }
+        float step() const { return 1.0f / std::max (1.0f, link.param.maxValue() - link.param.minValue()); }
+        void sync() override { const float n = link.norm(); if (n != shown) { shown = n; repaint(); } }
+        void paint (ui::Graphics& g) override
+        {
+            shown = link.norm();
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            g.setColour (Color::fromARGB (0xff232220));
+            g.fillRoundedRect (r, 4);
+            g.setColour (isMouseOver() ? colour::cream : colour::amber.withAlpha (0.9f));
+            g.drawRoundedRect (r, 4, 1.2f);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (11.0f, true));
+            g.drawText ("\xc2\xb1" + std::to_string ((int) std::lround (link.plain())) + " st", r, ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent& e) override { dragStart = link.norm(); downY = e.position.y; link.begin(); }
+        void mouseDrag (const ui::MouseEvent& e) override
+        {
+            const float span = e.modifiers.shift ? 600.0f : 150.0f;
+            link.set (dragStart - (e.position.y - downY) / span);
+            sync();
+        }
+        void mouseUp (const ui::MouseEvent&) override { link.end(); }
+        void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+        bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? step() : -step())); sync(); return true; }
+        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+        void mouseExit (const ui::MouseEvent&) override { repaint(); }
+    };
+
     struct ModMatrix final : ui::Component
     {
         Page& page;
+        // 1.4.15: a last row, PITCH WHEEL, that sets how the wheel behaves (it routes nothing): RANGE, MODE, and the
+        // scale SCALE mode plays (from the last chord). Its row index is mod::numSrc.
+        std::unique_ptr<RangeCell> bendRange;
+        std::unique_ptr<SegmentSwitch> bendMode;
+        int shownScale = -1;
+        float shownBend = 0.0f;
         std::unique_ptr<ModCell> cells[mod::numSrc][mod::numDst];
         std::unique_ptr<ModCell> depths[mod::numSrc];
         float shown[mod::numSrc] {};
@@ -1506,20 +1547,31 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 depths[r] = std::make_unique<ModCell> (page.link (depthId (r)), false, true);
                 addAndMakeVisible (*depths[r]);
             }
+            bendRange = std::make_unique<RangeCell> (page.link (mug::id::bendRange));
+            addAndMakeVisible (*bendRange);
+            bendMode = std::make_unique<SegmentSwitch> (page.link (mug::id::bendMode), std::vector<std::string> { "SMOOTH", "CHROMATIC", "SCALE" });
+            addAndMakeVisible (*bendMode);
+        }
+        static constexpr float wheelGap = 10.0f;   // the PITCH WHEEL row sits a little apart: it routes nothing
+        // The PITCH WHEEL row's places, in cell columns: RANGE label 0, box 1; MODE label 2, switch 3-5; SCALE label 6, name 7-8, note 9-.
+        Rect wheelSpan (int firstColumn, int columns) const
+        {
+            const auto a = cellBounds (mod::numSrc, firstColumn);
+            return rect (a.x, a.y, (float) columns * 58.0f - 4.0f, a.h);
         }
 
         Rect card() const
         {
             using namespace mug::mod;
             return centred (getLocalBounds().center(), 24.0f + 150.0f + (float) numDst * 58.0f + 14.0f + 56.0f + 24.0f,
-                            48.0f + 36.0f + (float) numSrc * 34.0f + 50.0f);
+                            48.0f + 36.0f + (float) (numSrc + 1) * 34.0f + wheelGap + 50.0f);
         }
         Rect cellBounds (int row, int column) const
         {
             const auto c = card();
             const float x = column < mod::numDst ? c.x + 24.0f + 150.0f + (float) column * 58.0f
                                                  : c.x + 24.0f + 150.0f + (float) mod::numDst * 58.0f + 14.0f;
-            return rect (std::round (x), std::round (c.y + 48.0f + 36.0f + (float) row * 34.0f), 54.0f, 28.0f);
+            return rect (std::round (x), std::round (c.y + 48.0f + 36.0f + (float) row * 34.0f + (row >= mod::numSrc ? wheelGap : 0.0f)), 54.0f, 28.0f);
         }
         // The dashed outlines of routes that cannot exist, as one eacp shape (1.4.3; until then a 3 x 1 rectangle
         // per dash): each side's centre line cut 3 on / 3 off, starting 4 px in from the corner, as before.
@@ -1556,6 +1608,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
                     if (cells[r][d] != nullptr) cells[r][d]->setBounds (cellBounds (r, d));
                 depths[r]->setBounds (cellBounds (r, mod::numDst));
             }
+            bendRange->setBounds (wheelSpan (1, 1));
+            bendMode->setBounds (wheelSpan (3, 3));
             buildImpossible();
         }
         int activeRoutes() const
@@ -1572,7 +1626,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                     if (cells[r][d] != nullptr && cells[r][d]->link.param.id() == pid) return true;
                 if (depths[r]->link.param.id() == pid) return true;
             }
-            return false;
+            return pid == mug::id::bendRange || pid == mug::id::bendMode;
         }
         void refresh (bool force)
         {
@@ -1593,6 +1647,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             for (auto& row : cells) for (auto& c : row) if (c != nullptr) c->sync();
             for (auto& d : depths) d->sync();
+            bendRange->sync();
+            bendMode->sync();
+            const int scale = e.scaleDisplay.load (std::memory_order_relaxed);
+            const float bend = e.bendDisplay.load (std::memory_order_relaxed);
+            changed |= scale != shownScale || std::abs (bend - shownBend) > 0.004f;
+            shownScale = scale;
+            shownBend = bend;
             if (changed) repaint();
         }
 
@@ -1684,6 +1745,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                             fillCircle (g, rect (x - 2.5f, cy - 2.5f, 5.0f, 5.0f));
                         }
             }
+            paintWheelRow (g);
             // Routes that cannot exist: a faint dashed outline
             g.setColour (colour::moduleEdge.withAlpha (0.6f));
             g.fillPath (impossible);
@@ -1694,6 +1756,49 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawText ("Shift-drag: fine   \xc2\xb7   double-click: back to 0   \xc2\xb7   \xe2\x97\x8f also on the main panel   \xc2\xb7   "
                         "dashed: not possible   \xc2\xb7   DEPTH scales a whole row   \xc2\xb7   Esc or click outside to close",
                         rect (c.x + 24.0f, c.bottom() - 34.0f, c.w - 48.0f, 16.0f), ui::Justification::Centred);
+        }
+        void paintWheelRow (ui::Graphics& g)
+        {
+            const auto c = card();
+            const auto cell = cellBounds (mod::numSrc, 0);
+            g.setColour (colour::moduleEdge);
+            g.fillRect (rect (c.x + 20.0f, cell.y - wheelGap * 0.5f - 3.0f, cellBounds (0, mod::numDst).x - 8.0f - (c.x + 20.0f), 1.0f));
+            const auto head = rect (c.x + 24.0f, cell.y, 142.0f, cell.h);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (11.5f, true));
+            g.drawText ("PITCH WHEEL", rect (head.x, head.y, head.w, 16.0f));
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (9.5f));
+            g.drawText ("how it bends", rect (head.x, head.y, head.w, 16.0f), ui::Justification::Right);
+            const auto bar = rect (head.x, head.y + 20.0f, head.w, 4.0f);   // the wheel, like the bipolar sources
+            g.setColour (Color::fromARGB (0xff2c2a27));
+            g.fillRoundedRect (bar, 2.0f);
+            const float mid = bar.x + bar.w * 0.5f, len = bar.w * 0.5f * std::clamp (shownBend, -1.0f, 1.0f);
+            g.setColour (colour::amber);
+            g.fillRect (rect (std::min (mid, mid + len), bar.y, std::abs (len), bar.h));
+            g.setColour (colour::dimCream);
+            g.fillRect (rect (mid - 0.5f, bar.y - 1.0f, 1.0f, bar.h + 2.0f));
+
+            g.setFont (uiFont (10.0f, true));
+            g.setColour (colour::amber);
+            g.drawText ("RANGE", wheelSpan (0, 1), ui::Justification::Centred);
+            g.drawText ("MODE", wheelSpan (2, 1), ui::Justification::Centred);
+            g.drawText ("SCALE", wheelSpan (6, 1), ui::Justification::Centred);
+            const bool scaleMode = (int) std::lround (bendMode->link.plain()) == 2;
+            const auto nameBox = reduced (wheelSpan (7, 2), 0.5f);
+            g.setColour (Color::fromARGB (0xff232220));
+            g.fillRoundedRect (nameBox, 4);
+            g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
+            g.drawRoundedRect (nameBox, 4, 1.0f);
+            const mug::scales::Scale sc { std::clamp (shownScale / 8, 0, 11), std::clamp (shownScale % 8, 0, mug::scales::numModes - 1) };
+            g.setColour (scaleMode ? colour::cream : colour::dimCream);
+            g.setFont (uiFont (11.0f, scaleMode));
+            g.drawText (sc.name(), nameBox, ui::Justification::Centred);
+            g.setColour (colour::dimCream);
+            g.setFont (uiFont (9.5f));
+            const auto note = wheelSpan (9, mod::numDst - 9);
+            g.drawText ("SCALE plays the scale of the last chord (3 or more notes held at once)",
+                        rect (note.x + 4.0f, note.y, note.w, note.h), ui::Justification::Left);
         }
         void mouseDown (const ui::MouseEvent& e) override
         {

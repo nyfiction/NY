@@ -70,6 +70,7 @@ public:
         const double sr = sampleRate;
         active = true;
         activeNote = midiNote;
+        bendStep = noBendStep;   // 1.4.15: a new note takes the wheel's step afresh
 
         if (softRetrigger)   // MONO / LEGATO: the same sound continues on a new note
         {
@@ -244,6 +245,15 @@ public:
         updateEnvelopes();   // so knob moves affect held notes too
         const float bendPosition = globals.bend[1] + (noteChannel != 1 ? globals.bend[(size_t) noteChannel] : 0.0f);
         bendSemis = s.bendRange * bendPosition;
+        // 1.4.15: CHROMATIC and SCALE bend in whole steps (taken on the sample the wheel's message arrives:
+        // Polyphony cuts the block there). SMOOTH is the old path, untouched.
+        if (s.bendMode != 0)
+        {
+            const int range = (int) std::lround (s.bendRange);
+            const uint16_t mask = s.bendMode == 1 ? (uint16_t) 0x0FFF : globals.scaleMask;
+            bendStep = scales::scaleStep (bendSemis, activeNote, range, mask, bendStep, 0.1f);
+            bendSemis = (float) bendStep;
+        }
 
         // Per-block constants -------------------------------------------------------------
         const bool link = s.link;
@@ -618,6 +628,8 @@ private:
     int targetNote = 60;
     double currentNote = 60;
     float bendSemis = 0, noteVelocity = 1, pan = 0;
+    static constexpr int noBendStep = 1000;
+    int bendStep = noBendStep;   // the wheel's current step in CHROMATIC / SCALE (1.4.15)
     int noteChannel = 1;   // the MIDI channel this voice's note came on
 
     // Envelope tracking for the GUI (left chain).

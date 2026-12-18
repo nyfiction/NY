@@ -1318,6 +1318,8 @@ static void testSharpening (const fs::path& out)
         // kept in the project (Auto: -1)
         auto& s = p.addShot ("Sharp", 640, 360);
         screen.sharpness = 0.8;
+        cam.modeW = 1280;   // (a camera's chosen mode, 2026-12-17)
+        cam.modeH = 720;
         s.video = { screen, cam };
         std::string e;
         CHECK (projectfile::save (p, out / "sharp.wuvi", e));
@@ -1325,6 +1327,8 @@ static void testSharpening (const fs::path& out)
         CHECK (projectfile::load (out / "sharp.wuvi", q, e) && q.shots.size() == 1 && q.shots[0].video.size() == 2);
         if (q.shots.size() == 1 && q.shots[0].video.size() == 2)
             CHECK (near (q.shots[0].video[0].sharpness, 0.8) && q.shots[0].video[1].sharpness == -1);
+        if (q.shots.size() == 1 && q.shots[0].video.size() == 2)
+            CHECK (q.shots[0].video[1].modeW == 1280 && q.shots[0].video[1].modeH == 720 && q.shots[0].video[0].modeW == 0);
     }
     // in the picture: stripes 6 px wide (black / white) shown at half their size come out crisper with sharpening;
     // at their own size nothing changes

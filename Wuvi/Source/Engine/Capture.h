@@ -119,7 +119,11 @@ namespace cameras
 {
 std::vector<Choice> list();
 std::vector<double> rates (const std::string& id);
-std::unique_ptr<VideoCapture> make (const std::string& id, int fps);
+// `width` x `height`: the mode chosen (0 x 0: Auto, see autoMode)
+std::unique_ptr<VideoCapture> make (const std::string& id, int fps, int width = 0, int height = 0);
+// Its picture sizes (each once, its fastest rate; largest first, up to 4K), and the one Auto takes at `fps`
+std::vector<CameraMode> modes (const std::string& id);
+std::pair<int, int> autoMode (const std::string& id, int fps);
 Permission permission();
 Permission microphonePermission();
 void requestAccess (std::function<void()> done);

@@ -3,7 +3,10 @@
 #include "Capture.h"
 #include <eacp/Camera/Camera.h>
 #import <AVFoundation/AVFoundation.h>
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <tuple>
 #include <mutex>
 
 namespace wuvi::cameras
@@ -19,13 +22,35 @@ std::optional<eacp::Cameras::CameraDevice> find (const std::string& id)
 
 Permission convert (AVAuthorizationStatus s);
 
+// The mode a camera is opened in: 16:9 first (the owner, 2026-12-17: an M4 MacBook Pro's camera came up 1080 x 1080,
+// its square modes being larger), then the most pixels up to 4K, keeping up with `fps` if one does (fps 0: any).
+// A camera with no 16:9 mode: its largest that keeps up.
+std::pair<int, int> bestMode (const eacp::Cameras::CameraDevice& device, int fps)
+{
+    int bestW = 0, bestH = 0;
+    bool bestWide = false, bestKeepsUp = false;
+    for (const auto& f : eacp::Cameras::Camera::supportedFormats (device))
+    {
+        if (f.width <= 0 || f.height <= 0 || f.width * f.height > 3840 * 2160) continue;
+        const bool wide = std::abs ((double) f.width / f.height - 16.0 / 9.0) < 0.02;
+        const bool keepsUp = fps <= 0 || f.maxFrameRate >= fps - 0.1;
+        const auto rank = std::make_tuple (wide, keepsUp, f.width * f.height);
+        if (bestW == 0 || rank > std::make_tuple (bestWide, bestKeepsUp, bestW * bestH))
+        {
+            bestW = f.width; bestH = f.height; bestWide = wide; bestKeepsUp = keepsUp;
+        }
+    }
+    return { bestW, bestH };
+}
+
 class CameraVideo : public VideoCapture
 {
 public:
     // Opened at once when it may; otherwise it keeps trying every second (on the main queue) until the camera is
     // allowed and connected (the owner, 2026-12-15: on another Mac the camera stayed unreachable after allowing it in
     // System Settings: the capture had given up when it was made). Never asked yet: macOS asks now.
-    CameraVideo (const std::string& cameraId, int framesPerSecond) : id (cameraId), fps (framesPerSecond) { tryOpen(); }
+    CameraVideo (const std::string& cameraId, int framesPerSecond, int width, int height)
+        : id (cameraId), fps (framesPerSecond), wantW (width), wantH (height) { tryOpen(); }
     ~CameraVideo() override
     {
         alive->store (false);
@@ -41,6 +66,7 @@ public:
 private:
     std::string id;
     int fps;
+    int wantW = 0, wantH = 0;   // the mode chosen (0: Auto)
     FrameSlot slot { 4 };   // (a few: the render picks the one due; AVFoundation lends them from a pool too)
     eacp::Cameras::Camera camera;
     mutable std::mutex lock;
@@ -81,18 +107,11 @@ private:
         eacp::Cameras::CameraConfig config;
         config.deviceId = id;
         config.frameRate = fps;
-        // the largest mode up to 4K that keeps up with the rate (else the largest up to 4K)
-        int bestW = 0, bestH = 0;
-        bool bestKeepsUp = false;
-        for (const auto& f : eacp::Cameras::Camera::supportedFormats (*device))
-        {
-            if (f.width * f.height > 3840 * 2160) continue;
-            const bool keepsUp = f.maxFrameRate >= fps - 0.1;
-            if ((keepsUp && ! bestKeepsUp) || (keepsUp == bestKeepsUp && f.width * f.height > bestW * bestH))
-            {
-                bestW = f.width; bestH = f.height; bestKeepsUp = keepsUp;
-            }
-        }
+        auto [bestW, bestH] = bestMode (*device, fps);
+        // the mode chosen in its Edit dialog, if the camera has it (else Auto)
+        if (wantW > 0 && wantH > 0)
+            for (const auto& f : eacp::Cameras::Camera::supportedFormats (*device))
+                if (f.width == wantW && f.height == wantH) { bestW = wantW; bestH = wantH; break; }
         if (bestW > 0) { config.width = bestW; config.height = bestH; }
         else { config.width = 1920; config.height = 1080; }
         config.pixelFormat = eacp::Cameras::PixelFormat::BGRA8;
@@ -130,9 +149,7 @@ std::vector<Choice> list()
         Choice c;
         c.id = d.id;
         c.name = d.name;
-        int w = 0, h = 0;
-        for (const auto& f : eacp::Cameras::Camera::supportedFormats (d))
-            if (f.width * f.height > w * h && f.width * f.height <= 3840 * 2160) { w = f.width; h = f.height; }
+        const auto [w, h] = bestMode (d, 0);
         c.width = w;
         c.height = h;
         if (w > 0) c.detail = std::to_string (w) + " \xC3\x97 " + std::to_string (h);
@@ -150,7 +167,32 @@ std::vector<double> rates (const std::string& id)
     return out;
 }
 
-std::unique_ptr<VideoCapture> make (const std::string& id, int fps) { return std::make_unique<CameraVideo> (id, fps); }
+std::unique_ptr<VideoCapture> make (const std::string& id, int fps, int width, int height)
+{
+    return std::make_unique<CameraVideo> (id, fps, width, height);
+}
+
+std::vector<CameraMode> modes (const std::string& id)
+{
+    std::vector<CameraMode> out;
+    if (const auto d = find (id))
+        for (const auto& f : eacp::Cameras::Camera::supportedFormats (*d))
+        {
+            if (f.width <= 0 || f.height <= 0 || f.width * f.height > 3840 * 2160) continue;
+            auto it = std::find_if (out.begin(), out.end(), [&] (const CameraMode& m) { return m.width == f.width && m.height == f.height; });
+            if (it == out.end()) out.push_back ({ f.width, f.height, f.maxFrameRate });
+            else it->maxRate = std::max (it->maxRate, (double) f.maxFrameRate);
+        }
+    std::sort (out.begin(), out.end(), [] (const CameraMode& a, const CameraMode& b)
+               { return a.width * a.height != b.width * b.height ? a.width * a.height > b.width * b.height : a.width > b.width; });
+    return out;
+}
+
+std::pair<int, int> autoMode (const std::string& id, int fps)
+{
+    const auto d = find (id);
+    return d ? bestMode (*d, fps) : std::pair<int, int> {};
+}
 
 Permission permission() { return convert ([AVCaptureDevice authorizationStatusForMediaType: AVMediaTypeVideo]); }
 Permission microphonePermission() { return convert ([AVCaptureDevice authorizationStatusForMediaType: AVMediaTypeAudio]); }

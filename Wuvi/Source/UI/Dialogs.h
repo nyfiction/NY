@@ -71,6 +71,11 @@ private:
     void setSharpness (double value);   // -1: Auto
     void showSharpness();
     void cancelled() override;
+    // A camera's mode (the owner, 2026-12-17): its picture sizes, under the camera; Auto first
+    ui::Label sizeLabel { "Picture size" };
+    ui::ComboBox cameraMode;
+    std::vector<CameraMode> modeList;
+    void fillModes (int keepW, int keepH);   // for the camera chosen in the menu now (keep: the size to select)
     std::vector<Choice> choices;
     // An audio source's capture menu: every input device, the Mac's sound, each app's sound (and a test tone)
     struct AudioChoice

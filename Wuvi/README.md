@@ -18,6 +18,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   whose source you change. The small icon on a layer opens
   its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
   it closes it. A picture made smaller is sharpened a little (its Edit dialog's Sharpness: Auto, or your amount).
+  A camera opens in a 16:9 size; its Edit dialog's Picture size chooses another.
   The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
   change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera

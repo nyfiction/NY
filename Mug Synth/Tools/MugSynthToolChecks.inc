@@ -1488,6 +1488,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
 
     ok &= runPerKeyTests();
     ok &= runPedalTests();
+    ok &= runWheelModeTests();
     ok &= runJuceSongTests (songs);
 
     // Voice monitor order: notes played top-down land in voice slots high-to-low; the monitor

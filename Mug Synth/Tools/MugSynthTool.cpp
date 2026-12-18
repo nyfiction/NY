@@ -322,6 +322,80 @@ float rmsOf (const Audio& a, double from, double to)
     return count > 0 ? (float) std::sqrt (sum / (2.0 * count)) : 0.0f;
 }
 
+// 1.4.15: the pitch wheel's modes. SMOOTH glides (the old wheel), CHROMATIC steps by semitones, SCALE steps through
+// the scale of the last chord played (3+ notes held at once; C Ionian before any).
+bool runWheelModeTests()
+{
+    bool ok = true;
+    auto check = [&ok] (const std::string& what, bool good, double a, double b)
+    {
+        std::printf ("  %-66s %s  (%.4f / %.4f)\n", what.c_str(), good ? "ok" : "<-- FAIL", a, b);
+        ok &= good;
+    };
+    std::printf ("pitch wheel modes:\n");
+    using namespace mug::scales;
+    auto mask = [] (std::initializer_list<int> notes) { uint16_t m = 0; for (int n : notes) m = (uint16_t) (m | (1u << (n % 12))); return m; };
+    struct Case { std::initializer_list<int> notes; const char* expect; };
+    for (const auto& c : { Case { { 60, 64, 67 }, "C Ionian" }, Case { { 57, 60, 64 }, "A Aeolian" },
+                           Case { { 55, 59, 62, 65 }, "G Mixolydian" }, Case { { 52, 55, 60 }, "C Ionian" },
+                           Case { { 59, 62, 65, 69 }, "B Locrian" }, Case { { 60, 64, 66, 67, 71 }, "C Lydian" },
+                           Case { { 62, 65, 69, 72 }, "D Aeolian" }, Case { { 50, 53, 57, 59 }, "D Dorian" },
+                           Case { { 57, 60, 64, 67 }, "A Aeolian" }, Case { { 48, 52, 55, 57 }, "C Ionian" } })
+    {
+        const auto got = detect (mask (c.notes), *c.notes.begin() % 12).name();
+        std::string notes;
+        for (int n : c.notes) notes += std::string (notes.empty() ? "" : " ") + noteName[n % 12];
+        check ("chord " + notes + " -> " + c.expect + " (got " + got + ")", got == c.expect, 0, 0);
+    }
+
+    // Through the engine: a triangle (zero crossings = pitch), range 12, the wheel at +1.4 semitones.
+    auto play = [] (int mode, std::vector<std::vector<int>> chords, int note, double wheelSemis, int* scaleShown = nullptr)
+    {
+        Player g;
+        setParam (g.proc, mug::id::stFreePhase, 0);
+        setParam (g.proc, mug::id::osc1Wave, 0);
+        setParam (g.proc, mug::id::mixOsc2, 0); setParam (g.proc, mug::id::mixOsc3, 0); setParam (g.proc, mug::id::cutoff, 8000);
+        setParam (g.proc, mug::id::bendRange, 12);
+        setParam (g.proc, mug::id::bendMode, (float) mode);
+        double t = 0.0;
+        for (auto& ch : chords)
+        {
+            for (int n : ch) g.at (t, Msg::on (1, n, 100));
+            for (int n : ch) g.at (t + 0.2, Msg::off (1, n));
+            t += 0.3;
+        }
+        g.at (t + 2.0, Msg::on (1, note, 100));
+        if (wheelSemis != 0.0)
+            g.at (t + 2.1, Msg::bend (1, 8192 + (int) std::lround (wheelSemis / 12.0 * 8192.0)));
+        g.runUntil (t + 3.5);
+        if (scaleShown != nullptr) *scaleShown = g.proc.getEngine().scaleDisplay.load();
+        Audio a;
+        const int from = (int) ((t + 2.5) * 48000), to = (int) ((t + 3.4) * 48000);
+        for (int c = 0; c < 2; ++c)
+            a.ch[c].assign (g.out.ch[c].begin() + from, g.out.ch[c].begin() + to);
+        return a;
+    };
+    const auto plainC = play (0, {}, 60, 0.0);
+    auto ratio = [&] (const Audio& a) { return crossingRate (a, 0.0, 0.85) / crossingRate (plainC, 0.0, 0.85); };
+    const double smooth = ratio (play (0, {}, 60, 1.4)), chromatic = ratio (play (1, {}, 60, 1.4));
+    check ("SMOOTH: +1.4 st bends x2^(1.4/12) = 1.0842", std::abs (smooth - 1.0842) < 0.006, smooth, 1.0842);
+    check ("CHROMATIC: +1.4 st plays the next semitone, x1.0595", std::abs (chromatic - 1.0595) < 0.006, chromatic, 1.0595);
+    int shown = -1;
+    const double scaleNoChord = ratio (play (2, {}, 60, 1.4, &shown));   // C Ionian: C -> D
+    check ("SCALE, no chord yet (C Ionian): C +1.4 st plays D, x1.1225", std::abs (scaleNoChord - 1.1225) < 0.006 && shown == 0, scaleNoChord, shown);
+    const double scaleE = ratio (play (2, { { 60, 64, 67 } }, 64, 1.4)) * std::exp2 (-4.0 / 12.0);   // E -> F in C major
+    check ("SCALE after C E G: E +1.4 st plays F (1 st), x1.0595", std::abs (scaleE - 1.0595) < 0.006, scaleE, 1.0595);
+    const double scaleLyd = ratio (play (2, { { 60, 64, 67 }, { 62, 66, 69 } }, 64, 1.4, &shown)) * std::exp2 (-4.0 / 12.0);
+    check ("SCALE after C E G, then D F# A (D Ionian): E +1.4 st plays F# (2 st)", std::abs (scaleLyd - 1.1225) < 0.006 && shown == 2 * 8, scaleLyd, shown);
+    // An out-of-scale note at rest stays put, and bends from itself
+    const double restCs = crossingRate (play (2, {}, 61, 0.0), 0.0, 0.85) / crossingRate (play (0, {}, 61, 0.0), 0.0, 0.85);
+    check ("SCALE: C# (not in C major) with the wheel at rest is unchanged", std::abs (restCs - 1.0) < 0.002, restCs, 1.0);
+    const auto smoothRest = play (0, { { 60, 64, 67 } }, 60, 0.0), chromRest = play (1, { { 60, 64, 67 } }, 60, 0.0);
+    const float restDiff = relativeDifference (smoothRest, chromRest);
+    check ("wheel at rest: CHROMATIC renders exactly as SMOOTH", restDiff == 0.0f, restDiff, 0);
+    return ok;
+}
+
 bool runPedalTests()
 {
     bool ok = true;

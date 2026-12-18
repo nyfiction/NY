@@ -66,6 +66,9 @@ public:
         globals.lastBend = 0.0f;
         pedalDown.fill (false);
         numHeld = 0;
+        keysDown.fill (0);
+        globals.scale = {};
+        globals.scaleMask = globals.scale.mask();
     }
 
     int numVoices() const { return (int) voices.size(); }
@@ -120,12 +123,14 @@ private:
                 if (d2 > 0)
                 {
                     router.noteOn (ch, d1);
+                    keyChord (ch, d1, true);
                     noteOn (ch, d1, (float) d2 / 127.0f);
                     return;
                 }
                 [[fallthrough]];   // a note-on with velocity 0 is a note-off
             case 0x80:
                 router.noteOff (ch, d1);
+                keyChord (ch, d1, false);
                 noteOff (ch, d1, true);
                 return;
 
@@ -171,6 +176,32 @@ private:
             default:
                 return;   // controllers 1 and 9 are read by the engine; nothing else is used
         }
+    }
+
+    // 1.4.15: the keys held down (one bit per MIDI channel), and the scale of the last chord: whenever a key goes
+    // down while 3 or more different notes (pitch classes) are held, the pitch wheel's SCALE mode takes the chord's
+    // scale (Scales.h). Released keys and the sustain pedal don't count: the scale stays until the next chord.
+    void keyChord (int channel, int note, bool down)
+    {
+        auto& k = keysDown[(size_t) (note & 127)];
+        k = (uint16_t) (down ? (k | (1u << (channel - 1))) : (k & ~(1u << (channel - 1))));
+        if (! down)
+            return;
+        uint16_t pcs = 0;
+        int bass = -1;
+        for (int n = 0; n < 128; ++n)
+            if (keysDown[(size_t) n] != 0)
+            {
+                pcs = (uint16_t) (pcs | (1u << (n % 12)));
+                if (bass < 0) bass = n % 12;
+            }
+        int count = 0;
+        for (int pc = 0; pc < 12; ++pc)
+            count += (pcs >> pc) & 1;
+        if (count < 3)
+            return;
+        globals.scale = scales::detect (pcs, bass);
+        globals.scaleMask = globals.scale.mask();
     }
 
     // VOICE MODE (0.21.0):
@@ -264,6 +295,8 @@ private:
 
     void allNotesOff (int channel)
     {
+        for (auto& k : keysDown)
+            k = (uint16_t) (k & ~(1u << (channel - 1)));
         for (int n = 0; n < 128; ++n)   // forget that channel's keys only
         {
             router.noteOff (channel, n);
@@ -379,6 +412,7 @@ private:
     std::vector<std::unique_ptr<MugVoice>> voices;
     perkey::KeyRouter router;
     std::array<bool, 17> pedalDown {};   // per MIDI channel 1..16
+    std::array<uint16_t, 128> keysDown {};   // 1.4.15: per key, a bit per MIDI channel holding it down
 };
 
 } // namespace mug

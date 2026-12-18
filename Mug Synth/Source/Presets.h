@@ -114,7 +114,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stDetune, 22 }, { stFilter, 7 }, { stLfoPhase, 180 }, { stEnv, 0.25f }, { stDrift, 0.6f },
             { stWidth, 1.0f }, { chorus, 2 }, { dlyTime, 480 }, { dlyFeedback, 0.45f }, { dlyMix, 0.25f },
             { volume, -8 },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Pad", "Glass Cathedral", {
@@ -128,9 +129,11 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 1 }, { lfoRate, 0.15f }, { lfoAmp, 0.25f },
             { stDetune, 15 }, { stFilter, 12 }, { stLfoPhase, 180 }, { stEnv, 0.4f }, { stDrift, 0.4f },
             { stWidth, 1.0f }, { chorus, 1 }, { dlyTime, 620 }, { dlyFeedback, 0.55f }, { dlyMix, 0.3f },
-            { volume, -7 },
+            { volume, -6.5f },
             { stLfoRate, 0.15f },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { osc2Morph, 0.25f }, { "mod_lfo1_morph", 0.35f },   // 1.4.11: morph: the 4' square leans toward a triangle and back with the slow tremolo, each side in its own time; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         { "Pad", "Slow Bloom", {
@@ -142,8 +145,10 @@ inline const std::vector<Preset>& factoryPresets()
             { fAttack, 3.0f }, { fDecay, 4.0f }, { fSustain, 0.6f }, { fRelease, 3.0f },
             { aAttack, 1.5f }, { aDecay, 2.0f }, { aSustain, 0.9f }, { aRelease, 3.5f },
             { stDetune, 18 }, { stFilter, 4 }, { stEnv, 0.8f }, { stDrift, 0.5f },
-            { stWidth, 1.0f }, { chorus, 1 }, { volume, -7 },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { stWidth, 1.0f }, { chorus, 1 }, { volume, -8.2f },
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_fenv_morph", 0.4f },   // 1.4.11: morph: the saws grow hollower as the filter blooms; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Strings", "Drifting Strings", {   // in "Pad" until 0.14.0
@@ -157,7 +162,8 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 1 }, { lfoRate, 5.5f }, { lfoPitch, 0.08f },
             { stDetune, 30 }, { stFilter, 3 }, { stLfoPhase, 120 }, { stEnv, 0.1f }, { stDrift, 1.0f },
             { stWidth, 1.0f }, { chorus, 2 }, { volume, -8 },
-            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f },   // 0.33.0: ribbon (CC 9)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.35f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Pad", "Dark Orbit", {
@@ -171,7 +177,8 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 4 }, { lfoRate, 0.8f }, { lfoFilter, 0.35f },
             { stDetune, 14 }, { stFilter, 6 }, { stLfoPhase, 90 }, { stEnv, 0.3f }, { stDrift, 0.7f },
             { stWidth, 1.0f }, { dlyTime, 750 }, { dlyFeedback, 0.6f }, { dlyMix, 0.35f }, { volume, -7 },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // ---------------------------------------------------------------- LEADS
@@ -269,7 +276,8 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 3 }, { lfoRate, 6.0f }, { lfoPitch, 12.0f }, { lfoFilter, 0.5f },
             { stLfoPhase, 180 }, { stDetune, 20 }, { stWidth, 1.0f },
             { dlyTime, 180 }, { dlyFeedback, 0.7f }, { dlyMix, 0.4f }, { volume, -4 },
-            { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },   // 0.33.0: ribbon (CC 9)
+            { "mod_lfo1_morph", 0.6f }   // 1.4.11: morph: every zap also sweeps the wave from saw to triangle
         } },
 
         { "SFX", "Wind Tunnel", {
@@ -293,9 +301,10 @@ inline const std::vector<Preset>& factoryPresets()
             { aAttack, 0.005f }, { aSustain, 1.0f }, { aRelease, 0.3f },
             { lfoShape, 4 }, { lfoRate, 9.0f }, { lfoFilter, 0.7f },
             { stLfoPhase, 90 }, { stDetune, 5 }, { stWidth, 1.0f },
-            { dlyTime, 120 }, { dlyFeedback, 0.3f }, { dlyMix, 0.2f }, { volume, -15.2f },
+            { dlyTime, 120 }, { dlyFeedback, 0.3f }, { dlyMix, 0.2f }, { volume, -14.5f },
             { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stack, 1 }, { osc1Spread, 16 }, { osc1Stereo, 1 }, { osc2Stack, 1 }, { osc2Spread, 16 }, { osc2Stereo, 1 }   // 1.1.0: stereo stacks, stereo detune 10 -> 5 ct (corr -0.03 -> +0.10), volume -2.2 dB
+            { osc1Stack, 1 }, { osc1Spread, 16 }, { osc1Stereo, 1 }, { osc2Stack, 1 }, { osc2Spread, 16 }, { osc2Stereo, 1 },   // 1.1.0: stereo stacks, stereo detune 10 -> 5 ct (corr -0.03 -> +0.10), volume -2.2 dB
+            { osc1Morph, 0.3f }, { "mod_lfo1_morph", 0.6f }   // 1.4.11: morph: the S&H steps the wave shapes too: more like syllables; volume trimmed to keep the loudness
         } },
 
         { "SFX", "UFO Descent", {
@@ -363,7 +372,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stLfoPhase, 180 }, { stDetune, 4 }, { stDrift, 0.3f }, { stWidth, 0.9f },
             { dlyTime, 520 }, { dlyFeedback, 0.4f }, { dlyMix, 0.2f }, { volume, -8 },
             { stLfoRate, 0.12f },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         { "Pad", "Breathing Field", {
@@ -376,9 +386,11 @@ inline const std::vector<Preset>& factoryPresets()
             { aAttack, 1.5f }, { aDecay, 2.0f }, { aSustain, 1.0f }, { aRelease, 4.0f },
             { lfoShape, 1 }, { lfoRate, 0.1f }, { lfoAmp, 0.6f }, { lfoFilter, 0.2f },
             { stLfoPhase, 180 }, { stEnv, 0.6f }, { stDetune, 3 }, { stDrift, 0.3f }, { stWidth, 1.0f },
-            { chorus, 1 }, { volume, -6 },
+            { chorus, 1 }, { volume, -6.3f },
             { stLfoRate, -0.2f },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { osc1Morph, 0.35f }, { osc3Morph, 0.35f }, { "mod_lfo1_morph", 0.5f },   // 1.4.11: morph: the triangles lean toward saws as the field breathes in; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         // 0.18.1 (user's request: Width up to ~200%, mono-safe): this and six other 0.18.0 stack
@@ -396,7 +408,9 @@ inline const std::vector<Preset>& factoryPresets()
             { stLfoPhase, 90 }, { stDetune, 0 }, { stWidth, 1.2f },
             { dlyTime, 410 }, { dlyFeedback, 0.55f }, { dlyMix, 0.3f }, { stDrift, 0.05f }, { volume, -11.4f },
             { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.2), volume +0.1 dB to keep the loudness
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.2), volume +0.1 dB to keep the loudness
+            { osc1Morph, 0.3f }, { osc1Fan, 0.6f }, { osc2Morph, 0.3f }, { osc2Fan, 0.8f }, { "mod_lfo1_morph", 0.3f },   // 1.4.11: morph: each star (stack copy) its own shape, the S&H steps the shapes
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Pad", "Vibrato Mirror", {
@@ -412,7 +426,8 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 1 }, { lfoRate, 0.35f }, { lfoPitch, 0.12f },
             { stLfoPhase, 180 }, { stDetune, 0 }, { stDrift, 0.2f }, { stWidth, 1.0f },
             { chorus, 1 }, { volume, -7 },
-            { "mod_ribbon_pitch", 1.0f }   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Pad", "Staggered Bloom", {
@@ -429,7 +444,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stEnv, 1.0f }, { stFilter, 7 }, { stDetune, 0 }, { stDrift, 0.05f }, { stWidth, 1.2f },
             { dlyTime, 700 }, { dlyFeedback, 0.45f }, { dlyMix, 0.2f }, { volume, -8.5f },
             { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 1.6 -> 1.2), volume -0.1 dB to keep the loudness
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 1.6 -> 1.2), volume -0.1 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // ---------------------------------------------------------------- LEADS
@@ -678,7 +694,8 @@ inline const std::vector<Preset>& factoryPresets()
             { chorus, 0 }, { dlyTime, 450 }, { dlyFeedback, 0.4f }, { dlyMix, 0.22f }, { volume, -9.3f },
             { stLfoRate, -0.1f },
             { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }, { osc3Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.4), volume -1.2 dB to keep the loudness
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }, { osc3Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.4), volume -1.2 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s   // the stacks are the chorus
 
         { "Strings", "Shimmer Strings", {   // in "Pad" until 0.14.0
@@ -696,7 +713,8 @@ inline const std::vector<Preset>& factoryPresets()
             // mono-safe: no stereo detune, little drift, a filter offset and a slow filter LFO.
             { stDetune, 0 }, { stFilter, 5 }, { lfoFilter, 0.08f }, { stLfoPhase, 120 }, { stEnv, 0.15f }, { stDrift, 0.1f }, { stWidth, 1.2f },
             { chorus, 2 }, { dlyTime, 420 }, { dlyFeedback, 0.35f }, { dlyMix, 0.18f }, { volume, -5.5f },
-            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f },   // 0.33.0: ribbon (CC 9)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.35f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         { "Pad", "Dark Nebula", {
@@ -718,7 +736,9 @@ inline const std::vector<Preset>& factoryPresets()
             { stDetune, 0 }, { stFilter, 6 }, { stLfoPhase, 180 }, { stEnv, 0.3f }, { stDrift, 0.05f }, { stWidth, 1.2f },
             { chorus, 1 }, { dlyTime, 520 }, { dlyFeedback, 0.5f }, { dlyMix, 0.22f }, { volume, -9.8f },
             { "mod_ribbon_pitch", 1.0f },   // 0.33.0: ribbon (CC 9); 1.4.4: +-1 octave (was 0.1667 = +-2 st)
-            { osc2Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.2), volume +0.4 dB to keep the loudness
+            { osc2Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 2.0 -> 1.2), volume +0.4 dB to keep the loudness
+            { osc1Morph, 0.15f }, { osc1Fan, 0.4f }, { osc2Morph, 0.35f }, { osc2Fan, 0.7f }, { "mod_lfo1_morph", 0.3f },   // 1.4.11: morph: the stacks churn in shape too, nudged by the S&H
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // ---------------------------------------------------------------- BRASS
@@ -826,7 +846,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stLink, 0 }, { stDetune, 0 }, { stDrift, 0.02f }, { stFilter, 6 }, { stLfoPhase, 120 }, { stEnv, 0 },
             { stWidth, 1.8f }, { revTime, 4.0f }, { revMix, 0.2f }, { volume, -7.3f },
             { stLfoRate, 0.08f },
-            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f },   // 0.33.0: ribbon (CC 9)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.35f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         { "Strings", "Glass Violins", {
@@ -844,7 +865,8 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoShape, 1 }, { lfoRate, 0.3f }, { lfoFilter, 0.06f }, { lfoPw, 0.3f },
             { stLink, 0 }, { stDetune, 0 }, { stDrift, 0.05f }, { stFilter, 4 }, { stLfoPhase, 150 }, { stEnv, 0 },
             { stWidth, 1.5f }, { revTime, 3.0f }, { revMix, 0.25f }, { volume, -7 },
-            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f },   // 0.33.0: ribbon (CC 9)
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.35f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // Stereo basses with a mono low end (user's idea: base + sub mono, stereo only up high).
@@ -906,9 +928,11 @@ inline const std::vector<Preset>& factoryPresets()
             { aRelease, 6 }, { lfoShape, 0 }, { lfoRate, 0.08f }, { lfoFilter, 0.1f }, { lfoDelay, 2 }, { lfoSpread, 0.8f },
             { stLink, 0 }, { stDetune, 0 }, { stDrift, 0.05f }, { stLfoPhase, 0 }, { stFilter, 6 }, { stEnv, 0 },
             { stWidth, 1.6f }, { revTime, 7 }, { revMix, 0.2f }, { dlyTime, 700 }, { dlyFeedback, 0.45f }, { dlyMix, 0.1f },
-            { volume, -8 },
+            { volume, -9.7f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.5f }, { osc3Stereo, 0.5f }   // 0.38.0: stereo stack, volume -0.7 dB to keep the loudness
+            { osc1Stereo, 0.5f }, { osc3Stereo, 0.5f },   // 0.38.0: stereo stack, volume -0.7 dB to keep the loudness
+            { osc1Morph, 0.35f }, { osc1Fan, 0.7f }, { "mod_lfo1_morph", 0.5f },   // 1.4.11: morph: the 8' stack breathes in shape as well as spread; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // dark low drone: 16' saw and 32' PWM square stacks, resonant 12 dB filter, a breath of noise, 9 s hall
@@ -923,7 +947,9 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoRate, 0.12f }, { lfoFilter, 0.12f }, { lfoPw, 0.4f }, { lfoSpread, 0.5f }, { lfoDelay, 3 }, { stFilter, 5 },
             { stEnv, 0 }, { revTime, 9 }, { stLink, 0 }, { stDetune, 0 }, { stDrift, 0.05f }, { stLfoPhase, 0 },
             { stWidth, 1.6f }, { revMix, 0.2f }, { volume, -13.7f },
-            { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f }   // 0.33.0: ribbon (CC 9)
+            { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
+            { osc2Morph, 0.4f }, { "mod_lfo1_morph", 0.55f },   // 1.4.11: morph: the 32' square softens toward a triangle and back with the drift
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // high glassy shimmer: 4' triangle, 2' narrow-pulse and 8' saw stacks; tremolo and breathing fade in after 3 s
@@ -938,10 +964,12 @@ inline const std::vector<Preset>& factoryPresets()
             { aAttack, 2.5f }, { aDecay, 2 }, { aSustain, 1 }, { aRelease, 7 }, { lfoShape, 1 }, { lfoRate, 0.25f },
             { lfoSpread, 0.6f }, { lfoPw, 0.5f }, { lfoAmp, 0.15f }, { lfoDelay, 3 }, { stFilter, 4 }, { stEnv, 0 },
             { revTime, 8 }, { dlyTime, 480 }, { dlyFeedback, 0.55f }, { dlyMix, 0.12f }, { stLink, 0 }, { stDetune, 0 },
-            { stDrift, 0 }, { stLfoPhase, 0 }, { stWidth, 1 }, { revMix, 0.2f }, { volume, -5.4f },
+            { stDrift, 0 }, { stLfoPhase, 0 }, { stWidth, 1 }, { revMix, 0.2f }, { volume, -5.8f },
             { chorus, 2 },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }, { osc3Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 1.8 -> 1), volume kept (long chord -0.6 dB, short chord +0.6 dB vs before)
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }, { osc3Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 1.8 -> 1), volume kept (long chord -0.6 dB, short chord +0.6 dB vs before)
+            { osc1Morph, 0.35f }, { osc1Fan, 0.8f }, { "mod_lfo1_morph", 0.35f },   // 1.4.11: morph: the triangle stack's copies are facets: each leans toward a saw by a different amount; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.22.2: chorus II (user-approved): wider, corr +0.43 -> +0.25 on the soundscape phrase
 
         // building tension: a saw LFO widens the stacks from tight to 2x over 20 s, the filter opens over 10 s, the right side blooms later
@@ -954,9 +982,11 @@ inline const std::vector<Preset>& factoryPresets()
             { emphasis, 0.5f }, { contour, 0.7f }, { keyTrack, 0.5f }, { fAttack, 10 }, { fDecay, 2 }, { fSustain, 1 },
             { fRelease, 5 }, { aAttack, 4 }, { aDecay, 2 }, { aSustain, 1 }, { aRelease, 5 }, { lfoShape, 3 },
             { lfoRate, 0.05f }, { lfoSpread, 1 }, { stFilter, 4 }, { stEnv, 0.4f }, { revTime, 6 }, { stLink, 0 },
-            { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 0 }, { stWidth, 1.6f }, { revMix, 0.18f }, { volume, -8.6f },
+            { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 0 }, { stWidth, 1.6f }, { revMix, 0.18f }, { volume, -10.2f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.5f }   // 0.38.0: stereo stack, volume -0.6 dB to keep the loudness
+            { osc1Stereo, 0.5f },   // 0.38.0: stereo stack, volume -0.6 dB to keep the loudness
+            { "mod_fenv_morph", 0.6f },   // 1.4.11: morph: the saws turn hollow and the square softens as the 10 s contour rises; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // ================================================================ ADDED IN 0.22.0: CINEMA DRONES
@@ -979,7 +1009,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 0 }, { stFilter, 6 }, { stEnv, 0 },
             { stWidth, 1.3f }, { revTime, 5 }, { revMix, 0.14f }, { voiceMode, 3 }, { volume, -14.2f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc3Stereo, 0.75f }   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { osc3Stereo, 0.75f },   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // throat-singing drone: a very resonant ladder that ignores the keyboard, swept slowly by the
@@ -1000,7 +1031,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stWidth, 1.3f }, { revTime, 8 }, { revMix, 0.2f }, { voiceMode, 3 }, { volume, -9.7f },
             { stLfoRate, 0.3f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc2Stereo, 0.25f }   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { osc2Stereo, 0.25f },   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         // 0.23.0 (user's request): a low drone with a wide, shimmering top. Low Mono keeps the 32' triangle
@@ -1022,7 +1054,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stWidth, 1.6f }, { chorus, 2 }, { revTime, 7 }, { revMix, 0.08f }, { voiceMode, 3 }, { volume, -9.2f },
             { stLfoRate, -0.25f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc3Stereo, 0.35f }   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { osc3Stereo, 0.35f },   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
         // 0.26.0: a reed-like pulse lead. Two pulses (18 / 30 %), the contour opens the width a little on each
         // note, pressing makes it hollower (AT > PW) and adds vibrato; a delayed sine vibrato; Legato with glide.
@@ -1073,7 +1106,8 @@ inline const std::vector<Preset>& factoryPresets()
             { revMix, 0.18f }, { dlyTime, 520 }, { dlyFeedback, 0.4f }, { dlyMix, 0.15f }, { volume, -13.9f },
             { stLfoRate, 0.2f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 1.5 -> 1.2), volume -0.4 dB to keep the loudness
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 1.5 -> 1.2), volume -0.4 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },   // 0.29.0: L/R LFO RATE, one drift cycle every ~25 s
 
         // 0.26.0: a Low Mono drone whose 16' square breathes: ENV > PW (slow 7 s contour) turns it into a narrow
@@ -1090,7 +1124,8 @@ inline const std::vector<Preset>& factoryPresets()
             { stDrift, 0 }, { stFilter, 6 }, { stPw, 20 }, { stLfoPhase, 0 }, { stEnv, 0 }, { stPing, 0 },
             { stWidth, 1.3f }, { revTime, 6 }, { revMix, 0.12f }, { voiceMode, 3 }, { volume, -12.7f },
             { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },   // 0.33.0: ribbon (CC 9)
-            { osc3Stereo, 0.4f }   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { osc3Stereo, 0.4f },   // 0.38.0: stereo stack, volume -0.2 dB to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // 0.30.0: a hyperspace riser. Hold a key: over 6 s the filter contour lifts the pitch an octave
@@ -1110,9 +1145,10 @@ inline const std::vector<Preset>& factoryPresets()
             { "mod_fenv_lfo1rate", 0.9f }, { "mod_fenv_spread", 0.8f }, { stLink, 0 }, { stFreePhase, 0 },
             { stDetune, 0 }, { stDrift, 0 }, { stFilter, 6 }, { stLfoPhase, 90 }, { stEnv, 0 }, { stPing, 0 },
             { stWidth, 1.3f }, { chorus, 1 }, { revTime, 6 }, { revMix, 0.15f }, { dlyTime, 375 },
-            { dlyFeedback, 0.45f }, { dlyMix, 0.15f }, { volume, -12.1f },
+            { dlyFeedback, 0.45f }, { dlyMix, 0.15f }, { volume, -13.5f },
             { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.5f }, { osc3Stereo, 0.5f }   // 0.38.0: stereo stack, volume -0.6 dB to keep the loudness
+            { osc1Stereo, 0.5f }, { osc3Stereo, 0.5f },   // 0.38.0: stereo stack, volume -0.6 dB to keep the loudness
+            { "mod_fenv_morph", 0.7f }   // 1.4.11: morph: the saws turn hollow as it rises; volume trimmed to keep the loudness
         } },
 
         // 0.30.0: an alien atmosphere: 4' saw stack, 8' narrow-pulse stack and 16' triangle into a resonant
@@ -1131,9 +1167,10 @@ inline const std::vector<Preset>& factoryPresets()
             { lfoFilter, 0.4f }, { lfoSpread, 0 }, { lfo2Rate, 0.37f }, { lfo2Shape, 1 }, { "mod_lfo2_emph", 0.3f },
             { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stFilter, 3 }, { stLfoPhase, 90 },
             { stLfoRate, 0.15f }, { stEnv, 0 }, { stPing, 0 }, { stWidth, 1 }, { chorus, 2 }, { revTime, 9 },
-            { revMix, 0.15f }, { dlyTime, 650 }, { dlyFeedback, 0.55f }, { dlyMix, 0.12f }, { volume, -9.6f },
+            { revMix, 0.15f }, { dlyTime, 650 }, { dlyFeedback, 0.55f }, { dlyMix, 0.12f }, { volume, -10.4f },
             { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },   // 0.33.0: ribbon (CC 9)
-            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f }   // 0.38.0: stereo stack (WIDTH 1.3 -> 1), volume -0.1 dB to keep the loudness
+            { osc1Stereo, 0.75f }, { osc2Stereo, 0.75f },   // 0.38.0: stereo stack (WIDTH 1.3 -> 1), volume -0.1 dB to keep the loudness
+            { osc1Morph, 0.3f }, { osc1Fan, 0.8f }, { "mod_lfo1_morph", 0.4f }   // 1.4.11: morph: the 4' stack shifts shape with the sweep, copy by copy; volume trimmed to keep the loudness
         } },
 
         // 0.31.0: modelled on a stereo patch from a modular synth:
@@ -1204,7 +1241,8 @@ inline const std::vector<Preset>& factoryPresets()
             { fSustain, 0.7f }, { fRelease, 1.2f }, { aAttack, 0.4f }, { aDecay, 1 }, { aSustain, 1 },
             { aRelease, 1.3f }, { lfoShape, 1 }, { lfoRate, 0.2f }, { lfoPw, 0.2f }, { lfoFilter, 0.05f },
             { stLfoPhase, 120 }, { stFilter, 4 }, { stWidth, 1 }, { revTime, 3.5f }, { revMix, 0.2f },
-            { volume, -8.9f }, { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f }
+            { volume, -8.9f }, { "mod_ribbon_loud", 0.5f }, { "mod_ribbon_vib2", 0.3f },
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.35f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // a slowly breathing aurora: 4' saw 4-stack and 8' triangle 3-stack across the field, a centred 16' saw; MOD SPREAD breathes, the filter swells over 6 s
@@ -1220,7 +1258,9 @@ inline const std::vector<Preset>& factoryPresets()
             { aDecay, 2 }, { aSustain, 1 }, { aRelease, 7 }, { lfoShape, 1 }, { lfoRate, 0.07f }, { lfoSpread, 0.6f },
             { lfoFilter, 0.1f }, { lfoDelay, 2 }, { stLfoPhase, 0 }, { stFilter, 5 }, { stLfoRate, 0.12f },
             { stWidth, 1 }, { chorus, 0 }, { revTime, 8 }, { revMix, 0.18f }, { dlyTime, 600 }, { dlyFeedback, 0.45f },
-            { dlyMix, 0.1f }, { volume, -10.3f }, { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f }
+            { dlyMix, 0.1f }, { volume, -10.6f }, { "mod_ribbon_lfo1rate", 0.5f }, { "mod_ribbon_spread", 0.4f },
+            { osc2Morph, 0.45f }, { osc2Fan, 0.9f }, { "mod_lfo1_morph", 0.5f },   // 1.4.11: morph: the triangle stack, spread across the field, shifts shape copy by copy: the curtains; volume trimmed to keep the loudness
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }   // 1.4.12: the wheel's vibrato from LFO 2 (centred), not the slow LFO 1, which pulled the pitch off
         } },
 
         // a swarm: 4' and 2' saw 4-stacks spread 80-100 ct across the field, S&H LFO jitters the spread and filter, a 16' square body
@@ -1236,7 +1276,8 @@ inline const std::vector<Preset>& factoryPresets()
             { fSustain, 0.6f }, { fRelease, 3 }, { aAttack, 1.2f }, { aDecay, 2 }, { aSustain, 1 }, { aRelease, 3 },
             { lfoShape, 4 }, { lfoRate, 7 }, { lfoSpread, 0.7f }, { lfoFilter, 0.12f }, { stLfoPhase, 90 },
             { stFilter, 4 }, { stWidth, 1 }, { revTime, 5 }, { revMix, 0.15f }, { dlyTime, 280 }, { dlyFeedback, 0.4f },
-            { dlyMix, 0.12f }, { volume, -12.8f }, { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f }
+            { dlyMix, 0.12f }, { volume, -13.5f }, { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },
+            { osc1Morph, 0.3f }, { osc1Fan, 1 }, { osc2Morph, 0.3f }, { osc2Fan, 1 }, { "mod_lfo1_morph", 0.4f }   // 1.4.11: morph: every insect (stack copy) its own shape, jittered by the S&H; volume trimmed to keep the loudness
         } },
 
         // each note starts two octaves up and falls over 2.5 s (ENV > PITCH) while its stacks fan out (matrix: Filter contour > Spread -80 %), long echoes and hall
@@ -1251,7 +1292,41 @@ inline const std::vector<Preset>& factoryPresets()
             { fAttack, 0.001f }, { fDecay, 2.5f }, { fSustain, 0 }, { fRelease, 2.5f }, { aAttack, 0.02f },
             { aDecay, 3 }, { aSustain, 0.6f }, { aRelease, 3 }, { "mod_fenv_spread", -0.8f }, { stFilter, 5 },
             { stWidth, 1 }, { revTime, 7 }, { revMix, 0.2f }, { dlyTime, 420 }, { dlyFeedback, 0.55f },
-            { dlyMix, 0.2f }, { volume, -7.3f }, { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f }
+            { dlyMix, 0.2f }, { volume, -7.5f }, { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_emph", 0.3f },
+            { "mod_fenv_morph", 0.8f }   // 1.4.11: morph: each star starts sharp (saw-like) and softens as it falls; volume trimmed to keep the loudness
+        } },
+        // ================================================================ ADDED IN 1.4.11: MORPH
+        // a step sequencer of wave shapes: an S&H LFO (5 Hz, each side its own) jumps the morph of an 8' saw stack (FAN:
+        // each copy its own shape) and a 4' square; ping-pong echo. Ribbon: step speed and morph.
+        { "SFX", "Shape Sequencer", {
+            { velAmp, 0.35f }, { velFilterEnv, 0.4f }, { velAttack, 0 }, { atFilter, 0.6f }, { atVibrato, 0 },
+            { atAmp, 0.2f }, { atDrive, 0.3f }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 1 }, { osc1Stack, 2 }, { osc1Spread, 14 }, { osc1Phase, 0.5f }, { osc1Morph, 0.5f },
+            { osc1Fan, 0.6f }, { osc1Stereo, 0.75f }, { osc2Range, 3 }, { osc2Wave, 2 }, { osc2Morph, 0.5f },
+            { osc2Detune, 0 }, { mixOsc1, 1 }, { mixOsc2, 0.5f }, { mixOsc3, 0 }, { drive, 0.3f }, { fSlope, 1 },
+            { cutoff, 2200 }, { emphasis, 0.5f }, { contour, 0.2f }, { keyTrack, 0.5f }, { fAttack, 0.01f },
+            { fDecay, 0.8f }, { fSustain, 0.6f }, { fRelease, 1 }, { aAttack, 0.01f }, { aDecay, 0.5f },
+            { aSustain, 0.9f }, { aRelease, 1.2f }, { lfoShape, 4 }, { lfoRate, 5 }, { "mod_lfo1_morph", 0.5f },
+            { lfoFilter, 0.08f }, { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 90 },
+            { stFilter, 4 }, { stEnv, 0 }, { stWidth, 1 }, { dlyTime, 300 }, { dlyFeedback, 0.45f }, { dlyMix, 0.2f },
+            { revTime, 3 }, { revMix, 0.12f }, { "mod_ribbon_lfo1rate", 0.6f }, { "mod_ribbon_morph", 0.5f },
+            { volume, -13 }
+        } },
+
+        // a square that melts: hold a chord and over 5 s the filter contour bends the 8' square into a triangle and the 16'
+        // saw into a square, while a slow vibrato fades in. Ribbon left = firmer, right = more molten.
+        { "SFX", "Melting Signal", {
+            { velAmp, 0.35f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 0.4f }, { atVibrato, 0.3f },
+            { atAmp, 0.2f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 2 }, { osc1Stack, 1 }, { osc1Spread, 10 }, { osc1Phase, 0.5f }, { osc1Fan, 0.5f },
+            { osc2Range, 1 }, { osc2Wave, 1 }, { osc2Detune, 0.04f }, { mixOsc1, 1 }, { mixOsc2, 0.6f }, { mixOsc3, 0 },
+            { drive, 0.2f }, { cutoff, 1600 }, { emphasis, 0.3f }, { contour, 0 }, { keyTrack, 0.5f }, { fAttack, 5 },
+            { fDecay, 2 }, { fSustain, 1 }, { fRelease, 4 }, { aAttack, 0.3f }, { aDecay, 2 }, { aSustain, 1 },
+            { aRelease, 4 }, { "mod_fenv_morph", 1 }, { lfoShape, 1 }, { lfoRate, 0.3f }, { lfoPitch, 0.15f },
+            { lfoDelay, 2.5f }, { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 180 },
+            { stFilter, 5 }, { stEnv, 0 }, { stWidth, 1 }, { revTime, 6 }, { revMix, 0.2f }, { dlyTime, 500 },
+            { dlyFeedback, 0.4f }, { dlyMix, 0.12f }, { "mod_ribbon_morph", -0.5f }, { "mod_ribbon_lfo1rate", 0.5f },
+            { volume, -9 }
         } },
     };
     return presets;

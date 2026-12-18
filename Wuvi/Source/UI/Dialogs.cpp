@@ -141,7 +141,12 @@ SourceDialog::SourceDialog (App& a) : app (a)
     addAndMakeVisible (capture);
     addAndMakeVisible (channels);
     addAndMakeVisible (cursor);
-    capture.onChange = [this] { fillChannels(); };
+    capture.onChange = [this] { fillChannels(); if (video && vkind == VideoKind::camera) fillModes (0, 0); };
+    cameraMode.setTooltip ("The size the camera sends. Auto: a 16:9 size first, the largest up to 4K that keeps up with the frame rate");
+    sizeLabel.setColour (colours::muted);
+    sizeLabel.setFont (uiFont (12));
+    addAndMakeVisible (sizeLabel);
+    addAndMakeVisible (cameraMode);
     sharp.setRange (0, 100, 1);
     sharp.setTextBoxWidth (56);
     sharp.textFromValue = [] (double v) { return std::to_string ((int) std::lround (v)) + " %"; };
@@ -228,6 +233,7 @@ void SourceDialog::open (const std::string& sourceId)
                                     "late against the sound, enter how much.");
         cursor.setVisible (v->kind == VideoKind::display || v->kind == VideoKind::app || v->kind == VideoKind::window);
         for (auto* c : std::initializer_list<ui::Component*> { &channels, &channelsLabel, &stereo, &widthLabel }) c->setVisible (false);
+        fillModes (v->modeW, v->modeH);
         sharpWas = v->sharpness;
         for (auto* c : std::initializer_list<ui::Component*> { &sharpLabel, &sharp, &sharpAuto }) c->setVisible (v->kind != VideoKind::text);
         showSharpness();
@@ -241,7 +247,7 @@ void SourceDialog::open (const std::string& sourceId)
     {
         video = false;
         akind = a->kind;
-        for (auto* c : std::initializer_list<ui::Component*> { &delay, &delayLabel, &delayNote, &measureButton, &sharpLabel, &sharp, &sharpAuto }) c->setVisible (false);
+        for (auto* c : std::initializer_list<ui::Component*> { &delay, &delayLabel, &delayNote, &measureButton, &sharpLabel, &sharp, &sharpAuto, &sizeLabel, &cameraMode }) c->setVisible (false);
         name.setText (a->name);
         cursor.setVisible (false);
         mode.setVisible (false);
@@ -486,9 +492,36 @@ void SourceDialog::cancelled()
     if (video) setSharpness (sharpWas);
 }
 
+// A camera's sizes (shown when it has more than one): "Auto (1920 x 1080)", then each, largest first
+void SourceDialog::fillModes (int keepW, int keepH)
+{
+    cameraMode.clear();
+    modeList.clear();
+    const int i = capture.getSelectedId() - 1;
+    const bool camera = video && vkind == VideoKind::camera && i >= 0 && i < (int) choices.size() && choices[(size_t) i].width >= 0;
+    if (camera) modeList = app.engine().cameraModes (choices[(size_t) i].id);
+    const bool show = modeList.size() > 1;
+    sizeLabel.setVisible (show);
+    cameraMode.setVisible (show);
+    if (show)
+    {
+        const auto [aw, ah] = app.engine().cameraAutoMode (choices[(size_t) i].id);
+        cameraMode.addItem (aw > 0 ? "Auto (" + sizeText (aw, ah) + ")" : "Auto", 1);
+        cameraMode.setSelectedId (1);
+        for (size_t k = 0; k < modeList.size(); ++k)
+        {
+            const auto& md = modeList[k];
+            const auto rate = std::to_string ((int) std::lround (md.maxRate));
+            cameraMode.addItem (sizeText (md.width, md.height) + "   up to " + rate + " fps", (int) k + 2);
+            if (md.width == keepW && md.height == keepH) cameraMode.setSelectedId ((int) k + 2);
+        }
+    }
+    resized();
+}
+
 float SourceDialog::cardHeight() const
 {
-    return 52 + 60 + (mode.isVisible() ? 60 : 0) + (capture.isVisible() ? 60 : 30) + (channels.isVisible() ? 58 : 0) + (cursor.isVisible() ? 34 : 0)
+    return 52 + 60 + (mode.isVisible() ? 60 : 0) + (cameraMode.isVisible() ? 60 : 0) + (capture.isVisible() ? 60 : 30) + (channels.isVisible() ? 58 : 0) + (cursor.isVisible() ? 34 : 0)
          + (delay.isVisible() ? 64 : 0) + (sharp.isVisible() ? 60 : 0) + (measureButton.isVisible() ? 92 : 56) + 60;   // (a camera: room for a measurement's report)
 }
 
@@ -508,6 +541,12 @@ void SourceDialog::layoutCard (ui::Box c)
     captureLabel.setBounds (c.x + m, y, w, 14);
     capture.setBounds (c.x + m, y + 17, w, 30);
     y += capture.isVisible() ? 60 : 30;
+    if (cameraMode.isVisible())
+    {
+        sizeLabel.setBounds (c.x + m, y, w, 14);
+        cameraMode.setBounds (c.x + m, y + 17, w, 30);
+        y += 60;
+    }
     if (channels.isVisible())
     {
         // mono / stereo first, then which channel (or pair)
@@ -587,6 +626,19 @@ void SourceDialog::confirm()
             app.sourceChanged (v->id);   // (lined up with the shot's small pictures)
         }
         if (typed) v->name = n;
+        // the camera's mode (Auto: 0 x 0); its picture's real size follows once it arrives (checkFrameSizes)
+        if (v->kind == VideoKind::camera && cameraMode.isVisible())
+        {
+            const int k = cameraMode.getSelectedId() - 2;
+            const int mw = k >= 0 && k < (int) modeList.size() ? modeList[(size_t) k].width : 0;
+            const int mh = k >= 0 && k < (int) modeList.size() ? modeList[(size_t) k].height : 0;
+            if (mw != v->modeW || mh != v->modeH)
+            {
+                v->modeW = mw;
+                v->modeH = mh;
+                app.sourceChanged (v->id);
+            }
+        }
         v->showCursor = cursor.getToggleState();
         try { v->delayMs = std::clamp (std::stod (delay.getText()), -1000.0, 2000.0); } catch (...) {}
     }

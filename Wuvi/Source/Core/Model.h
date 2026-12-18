@@ -67,6 +67,9 @@ struct VideoSource
     // Sharpening after the picture is made smaller (the owner, 2026-12-17: scaling down softens it): 0..1, or -1 =
     // Auto (by kind: see sharpnessOf). Never on texts, never on a picture shown at its own size or larger.
     double sharpness = -1;
+    // A camera's mode (the owner, 2026-12-17: chosen in its Edit dialog): its picture size; 0 x 0 = Auto (16:9 first,
+    // then the most pixels up to 4K that keep up with the frame rate)
+    int modeW = 0, modeH = 0;
     Layer layer;
 };
 

@@ -39,7 +39,7 @@ std::string videoKey (const VideoSource& v, int fps)
 {
     switch (v.kind)
     {
-        case VideoKind::camera: return "camera|" + v.device + "|" + std::to_string (fps);
+        case VideoKind::camera: return "camera|" + v.device + "|" + std::to_string (fps) + "|" + std::to_string (v.modeW) + "x" + std::to_string (v.modeH);
         case VideoKind::testPattern: return "pattern|" + v.device;
         case VideoKind::text:
             // drawn at the size it's shown (sharp at any size): a new picture when the text or the size changes
@@ -201,6 +201,8 @@ public:
         return {};
     }
     std::vector<double> cameraRates (const std::string& id) override { return cameras::rates (id); }
+    std::vector<CameraMode> cameraModes (const std::string& id) override { return cameras::modes (id); }
+    std::pair<int, int> cameraAutoMode (const std::string& id) override { return cameras::autoMode (id, std::max (1, project.settings.fps)); }
 
     Permission screenPermission() override { return screen::permission(); }
     void requestScreenPermission() override { screen::requestPermission(); }
@@ -248,7 +250,7 @@ public:
                 {
                     switch (v.kind)
                     {
-                        case VideoKind::camera: cap = cameras::make (v.device, fps); break;
+                        case VideoKind::camera: cap = cameras::make (v.device, fps, v.modeW, v.modeH); break;
                         case VideoKind::testPattern: cap = testsources::makePattern (v.device); break;
                         case VideoKind::text:
                             cap = text::make (v.richText.empty() ? defaultTitleRtf() : v.richText, v.font, v.textBackground,

@@ -41,6 +41,13 @@ struct Choice
     int width = 0, height = 0; // pixels, when known
 };
 
+// A camera's picture size, for its Edit dialog
+struct CameraMode
+{
+    int width = 0, height = 0;
+    double maxRate = 0;   // the fastest frame rate it offers at that size
+};
+
 struct AudioDeviceChoice
 {
     std::string name;
@@ -89,6 +96,9 @@ public:
     virtual std::string defaultAudioInput() = 0;
     // A camera's capture modes' fastest rates (for the frame-rate menu)
     virtual std::vector<double> cameraRates (const std::string& cameraId) = 0;
+    // A camera's picture sizes (largest first), and the one Auto takes at the project's frame rate
+    virtual std::vector<CameraMode> cameraModes (const std::string& cameraId) = 0;
+    virtual std::pair<int, int> cameraAutoMode (const std::string& cameraId) = 0;
 
     // ---- permissions (macOS asks the user once each) ----
     virtual Permission screenPermission() = 0;

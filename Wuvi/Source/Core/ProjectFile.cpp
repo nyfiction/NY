@@ -104,6 +104,7 @@ json::Value toJson (const Project& p)
                                             { "showCursor", v.showCursor }, { "delayMs", v.delayMs },
                                             { "richText", v.richText }, { "font", v.font },
                                             { "textBackground", v.textBackground }, { "sharpness", v.sharpness },
+                                            { "modeW", v.modeW }, { "modeH", v.modeH },
                                             { "layer", layerJson (v.layer) } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
                                         { "active", s.active },
@@ -244,6 +245,9 @@ Project fromJson (const json::Value& j)
             v.font = vj["font"].str();
             v.textBackground = vj["textBackground"].str();
             v.sharpness = vj["sharpness"].num (-1.0);
+            v.modeW = std::clamp (vj["modeW"].integer (0), 0, 8192);
+            v.modeH = std::clamp (vj["modeH"].integer (0), 0, 8192);
+            if (v.modeW == 0 || v.modeH == 0) v.modeW = v.modeH = 0;
             if (v.sharpness >= 0) v.sharpness = std::min (v.sharpness, 1.0);
             else v.sharpness = -1;
             v.layer = layerFrom (vj["layer"]);

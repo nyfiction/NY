@@ -236,6 +236,14 @@ inline const std::vector<ParamSpec>& parameterSpecs()
         for (int i = 0; i < 3; ++i)
             real (stereoIds[i], "Osc " + std::to_string (i + 1) + " Stack Stereo", 0.0f, 1.0f, 0.0f, pct);
 
+        // Morph (1.4.11)
+        const char* morphIds[] { id::osc1Morph, id::osc2Morph, id::osc3Morph };
+        const char* fanIds[]   { id::osc1Fan, id::osc2Fan, id::osc3Fan };
+        for (int i = 0; i < 3; ++i)
+            real (morphIds[i], "Osc " + std::to_string (i + 1) + " Morph", 0.0f, 1.0f, 0.0f, pct);
+        for (int i = 0; i < 3; ++i)
+            real (fanIds[i], "Osc " + std::to_string (i + 1) + " Morph Fan", 0.0f, 1.0f, 0.0f, pct);
+
         return p;
     }();
     return specs;

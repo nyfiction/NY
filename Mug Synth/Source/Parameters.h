@@ -117,6 +117,14 @@ namespace id
     inline constexpr const char* osc1Stereo = "osc1Stereo";
     inline constexpr const char* osc2Stereo = "osc2Stereo";
     inline constexpr const char* osc3Stereo = "osc3Stereo";
+    // 1.4.11: MORPH reshapes Triangle / Saw / Square toward the next wave (Pulse keeps PW instead); FAN spreads a
+    // stack's copies across the morph (like SPREAD spreads their pitch).
+    inline constexpr const char* osc1Morph  = "osc1Morph";
+    inline constexpr const char* osc2Morph  = "osc2Morph";
+    inline constexpr const char* osc3Morph  = "osc3Morph";
+    inline constexpr const char* osc1Fan    = "osc1Fan";
+    inline constexpr const char* osc2Fan    = "osc2Fan";
+    inline constexpr const char* osc3Fan    = "osc3Fan";
     // Hall reverb (0.17.0), the last output effect
     inline constexpr const char* revTime    = "revTime";     // decay time (RT60), seconds
     inline constexpr const char* revMix     = "revMix";      // 0 = off (bypassed)
@@ -157,6 +165,7 @@ namespace mod
     enum Dst { pitch, vib1, vib2, cutoff, emph, envAmt, drive, loud, attack, pw, spread, lr,
                lfo1Rate, lfo2Rate, lfo1Amt,
                oscMix,      // 0.31.0: crossfade osc 1 against osc 2 (+ toward 1, - toward 2)
+               morph,       // 1.4.11: every oscillator's MORPH, +-100 %
                numDst };
 
     inline const char* const srcName[numSrc] { "LFO 1", "LFO 2", "Mod wheel", "Pressure", "Velocity",
@@ -164,10 +173,10 @@ namespace mod
     inline const char* const srcKey[numSrc]  { "lfo1", "lfo2", "wheel", "press", "vel", "fenv", "aenv", "key", "ribbon" };
     inline const char* const dstName[numDst] { "Pitch", "Vib 1", "Vib 2", "Cutoff", "Emphasis", "Env amt", "Drive",
                                                "Loudness", "Attack", "PW", "Spread", "L/R", "LFO 1 rate",
-                                               "LFO 2 rate", "LFO 1 amt", "Osc 1/2" };
+                                               "LFO 2 rate", "LFO 1 amt", "Osc 1/2", "Morph" };
     inline const char* const dstKey[numDst]  { "pitch", "vib1", "vib2", "cutoff", "emph", "envamt", "drive", "loud",
                                                "attack", "pw", "spread", "lr", "lfo1rate", "lfo2rate", "lfo1amt",
-                                               "osc12" };
+                                               "osc12", "morph" };
 
     // The parameter that already existed for this route (kept as it was), or nullptr.
     inline const char* legacyId (int s, int d)
@@ -297,6 +306,7 @@ struct Settings
     int stack[3] { 1, 1, 1 };
     float spreadCents[3] {}, phaseSpread[3] {};
     float stackStereo[3] {};   // 0.37.0: 0..1, the stack's copies panned from left (lowest) to right (highest)
+    float morph[3] {}, morphFan[3] {};   // 1.4.11: 0..1
 
     // Hall reverb (0.17.0): decay time (seconds to fall 60 dB) and how much is added. 0 = off.
     float revTime = 2.5f, revMix = 0;
@@ -436,6 +446,13 @@ public:
         const char* stereoIds[] { id::osc1Stereo, id::osc2Stereo, id::osc3Stereo };
         for (int i = 0; i < 3; ++i)
             s.stackStereo[i] = get (stereoIds[i]);
+        const char* morphIds[] { id::osc1Morph, id::osc2Morph, id::osc3Morph };
+        const char* fanIds[]   { id::osc1Fan, id::osc2Fan, id::osc3Fan };
+        for (int i = 0; i < 3; ++i)
+        {
+            s.morph[i]    = get (morphIds[i]);
+            s.morphFan[i] = get (fanIds[i]);
+        }
         s.revTime = get (id::revTime);
         s.revMix  = get (id::revMix);
         s.lfoSpread = get (id::lfoSpread);

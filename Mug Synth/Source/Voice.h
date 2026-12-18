@@ -272,6 +272,8 @@ public:
         float stackGain[3];
         bool stackPanOn[3];
         float stackPan[2][3][maxStack];   // [side][oscillator][copy]
+        bool morphOn[3];
+        float miniMorph[3][maxStack];     // each copy's offset from MORPH (FAN)
         for (int i = 0; i < 3; ++i)
         {
             const int n = stackSize[i] = std::clamp (s.stack[i], 1, maxStack);
@@ -298,6 +300,12 @@ public:
                 stackPan[0][i][k] = 1.0f - w * pos;
                 stackPan[1][i][k] = 1.0f + w * pos;
             }
+            // Morph (1.4.11): Triangle / Saw / Square reshape toward the next wave. Off (the old waves, bit for bit)
+            // unless MORPH is up or the matrix routes to Morph; Pulse has PW instead. FAN spreads a stack's copies
+            // across the morph, centred on it like SPREAD's pitches: copy k gets MORPH + FAN x (k / (n - 1) - 0.5).
+            morphOn[i] = s.wave[i] != Wave::pulse && (s.morph[i] > 0.0f || s.dstOn[mod::morph]);
+            for (int k = 0; k < maxStack; ++k)
+                miniMorph[i][k] = n == 1 ? 0.0f : s.morphFan[i] * ((float) k / (float) (n - 1) - 0.5f);
             // Unused mini-oscillators follow the first one, so raising STACK mid-note starts them in step.
             for (auto& ch : chains)
                 for (int k = n; k < maxStack; ++k)
@@ -460,12 +468,14 @@ public:
                     // At 0 (or LINK) it is exactly the knob's width.
                     const float pulseW = (link || s.stPw == 0.0f) ? s.pw[i]
                                        : std::clamp (s.pw[i] + sideSign[c] * s.stPw, 0.05f, 0.95f);
+                    const float morphNow = morphOn[i] ? s.morph[i] + (s.dstOn[mod::morph] ? G[mod::morph] : 0.0f) : 0.0f;
                     float sum = 0.0f;
                     for (int m = 0; m < stackSize[i]; ++m)   // silent oscillators still run: keep phase moving
                     {
                         const double ratio = (spreadMod && stackSize[i] > 1) ? oscRatio[i] * std::exp2 (miniOctaves[i][m] * spreadScale)
                                                                              : miniRatio[i][m];
-                        const float v = ch.osc[i][m].process (s.wave[i], hz * ratio, sr, pwShift, miniPhase[i][m], pulseW);
+                        const float morphV = morphOn[i] ? std::clamp (morphNow + miniMorph[i][m], 0.0f, 1.0f) : -1.0f;
+                        const float v = ch.osc[i][m].process (s.wave[i], hz * ratio, sr, pwShift, miniPhase[i][m], pulseW, morphV);
                         sum += stackPanOn[i] ? v * stackPan[c][i][m] : v;
                     }
                     // Osc 1/2 (0.31.0): osc 1 x (1 + G), osc 2 x (1 - G), each 0..2. Each side reads its own

@@ -253,4 +253,4 @@ echo "Built $DIST/$ZIP_NAME"
 # Publishing to GitHub Releases is NOT automatic (user's rule, 2026-12-06, replacing the earlier
 # auto-publish): after a successful build Claude asks the user, and runs Tools/publish_release.sh
 # only when they choose "Publish".
-echo "Not published. To publish this version: push the tag mug-v$VERSION to nyfiction/NY (GitHub builds and publishes it)"
+echo "Not published. To publish this version: tag mug-v$VERSION, push main and the tag, then run .github/mac_release.sh mug in DEV (this Mac builds the Mac zip, GitHub the Windows one)"

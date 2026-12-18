@@ -854,6 +854,74 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= splitOk;
     }
 
+    // MORPH (1.4.11): Triangle -> Saw, Saw -> Square, Square -> Triangle; FAN across a stack; PW on Pulse instead.
+    {
+        // The shapes, straight from the oscillator: at full morph each must be the next wave (the square's triangle
+        // a quarter cycle later; the saw's square upside down).
+        auto wave = [] (mug::Wave w, float morph, double offset, float sign)
+        {
+            mug::Oscillator o;
+            std::vector<float> v (9600);
+            for (auto& x : v) x = sign * o.process (w, 220.0, 48000.0, 0.0f, offset, 0.3f, morph);
+            return v;
+        };
+        auto diff = [] (const std::vector<float>& a, const std::vector<float>& b)
+        {
+            double d = 0, e = 0;
+            for (size_t n = 0; n < a.size(); ++n) { d += (a[n] - b[n]) * (a[n] - b[n]); e += b[n] * b[n]; }
+            return (float) std::sqrt (d / e);
+        };
+        using W = mug::Wave;
+        const float triToSaw = diff (wave (W::triangle, 1, 0, 1), wave (W::saw, -1, 0, 1));
+        const float sawToSq  = diff (wave (W::saw, 1, 0, 1), wave (W::square, -1, 0, -1));
+        const float sqToTri  = diff (wave (W::square, 1, 0, 1), wave (W::triangle, -1, 0.75, 1));
+        const float sawAt0   = diff (wave (W::saw, 0, 0, 1), wave (W::saw, -1, 0, 1));
+        const float halfway  = diff (wave (W::triangle, 0.5f, 0, 1), wave (W::triangle, -1, 0, 1));
+
+        auto morphRun = [] (float w, float morph, float stack, float fan, Audio& keep)
+        {
+            Synth p;
+            setParam (p, mug::id::osc1Wave, w); setParam (p, mug::id::osc1Morph, morph);
+            setParam (p, mug::id::osc1Stack, stack); setParam (p, mug::id::osc1Spread, 20.0f); setParam (p, mug::id::osc1Fan, fan);
+            setParam (p, mug::id::mixOsc2, 0.0f); setParam (p, mug::id::mixOsc3, 0.0f);
+            setParam (p, mug::id::cutoff, 8000.0f); setParam (p, mug::id::stFreePhase, 0);
+            render (p, {}, chord ({ 48, 55 }, 1.0), 2, &keep);
+        };
+        Audio saw0, saw60, sq0, sq60, pul0, pul60, st0, stFan, one0, oneFan;
+        morphRun (1, 0, 0, 0, saw0); morphRun (1, 0.6f, 0, 0, saw60);
+        morphRun (2, 0, 0, 0, sq0);  morphRun (2, 0.6f, 0, 0, sq60);
+        morphRun (3, 0, 0, 0, pul0); morphRun (3, 0.6f, 0, 0, pul60);
+        morphRun (1, 0.5f, 3, 0, st0); morphRun (1, 0.5f, 3, 0.8f, stFan);
+        morphRun (1, 0.5f, 0, 0, one0); morphRun (1, 0.5f, 0, 0.8f, oneFan);
+        const float sawMove = relativeDifference (saw0, saw60), sqMove = relativeDifference (sq0, sq60),
+                    pulseMove = relativeDifference (pul0, pul60), fanMove = relativeDifference (st0, stFan),
+                    fanSingle = relativeDifference (one0, oneFan);
+
+        // The panel: one cell, PW on a Pulse and MORPH on the other waves, each keeping its own value.
+        Synth ps;
+        MugEditorMS ed (ps);
+        setParam (ps, mug::id::osc1Wave, 3); setParam (ps, mug::id::osc1Pw, 12.0f); setParam (ps, mug::id::osc1Morph, 0.4f);
+        ed.tick();
+        const bool pulseShowsPw = ! ed.morphKnobShown (0);
+        setParam (ps, mug::id::osc1Wave, 1);
+        ed.tick();
+        const bool sawShowsMorph = ed.morphKnobShown (0);
+        setParam (ps, mug::id::osc1Wave, 3);
+        ed.tick();
+        const bool kept = ! ed.morphKnobShown (0) && value (ps, mug::id::osc1Pw) == 12.0f && std::abs (value (ps, mug::id::osc1Morph) - 0.4f) < 1e-6f;
+
+        const bool morphOk = triToSaw < 0.01f && sawToSq < 0.01f && sqToTri < 0.03f && sawAt0 == 0.0f && halfway > 0.1f
+                             && sawMove > 0.05f && sqMove > 0.05f && pulseMove == 0.0f && fanMove > 0.02f && fanSingle == 0.0f
+                             && pulseShowsPw && sawShowsMorph && kept;
+        std::printf ("MORPH: Tri 100 %% = Saw (%.2f%%), Saw 100 %% = Square (%.2f%%), Square 100 %% = Triangle (%.2f%%), Saw 0 %% = Saw "
+                     "(%.2f%%), Tri 50 %% differs %.0f%%; 60 %% changes Saw %.0f%% Square %.0f%%, Pulse %.1f%% (PW instead); FAN 80 %% "
+                     "changes a 4-stack %.0f%%, one oscillator %.1f%%; panel PW on Pulse %s, MORPH on Saw %s, both kept %s: %s\n",
+                     triToSaw * 100, sawToSq * 100, sqToTri * 100, sawAt0 * 100, halfway * 100, sawMove * 100, sqMove * 100,
+                     pulseMove * 100, fanMove * 100, fanSingle * 100, pulseShowsPw ? "yes" : "NO", sawShowsMorph ? "yes" : "NO",
+                     kept ? "yes" : "NO", morphOk ? "ok" : "FAILED");
+        ok &= morphOk;
+    }
+
     // PULSE WIDTH (0.24.0): one Pulse wave with a PW knob (5-50 %) and a stereo PW offset.
     {
         auto pwRun = [] (float wave, float pw, float stPw, bool link, Audio& keep)
@@ -978,8 +1046,11 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
                 if (! mug::mod::possible (r, d) || mug::mod::legacyId (r, d) != nullptr)
                     continue;
                 ++routes;
-                const auto out = run ({ { mug::mod::cellId (r, d), 0.6f } });
-                const float change = relativeDifference (base, out);
+                // Morph (1.4.11) reshapes Triangle / Saw / Square, not the test patch's Pulses: give osc 2 a saw for it.
+                const bool morph = d == mug::mod::morph;
+                const auto out = run (morph ? Overrides { { mug::id::osc2Wave, 1 }, { mug::mod::cellId (r, d), 0.6f } }
+                                            : Overrides { { mug::mod::cellId (r, d), 0.6f } });
+                const float change = relativeDifference (morph ? run ({ { mug::id::osc2Wave, 1 } }) : base, out);
                 if (change < weakest) { weakest = change; weakestName = mug::mod::cellId (r, d); }
                 if (! finite (out) || change < 0.001f) { ++failed; failedNames += std::string (mug::mod::cellId (r, d)) + " "; }
             }

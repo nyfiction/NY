@@ -1513,6 +1513,43 @@ struct MugEditorMS::Page final : ui::ComponentHost
         void mouseExit (const ui::MouseEvent&) override { repaint(); }
     };
 
+    // 1.4.16: OCTAVE beside RANGE: a click steps the range 2 -> 12 -> 24 -> 2 semitones (shown as 0, 1, 2 octaves;
+    // "-" when RANGE is set to something else, and a click then starts at 0).
+    struct OctaveCell final : Synced
+    {
+        Link link;
+        int shown = -2;
+        explicit OctaveCell (Link l) : link (l) { setInterceptsMouseClicks (true); }
+        static constexpr float ranges[3] { 2.0f, 12.0f, 24.0f };
+        int index() const
+        {
+            const int r = (int) std::lround (link.plain());
+            return r == 2 ? 0 : r == 12 ? 1 : r == 24 ? 2 : -1;
+        }
+        void click()
+        {
+            const int i = index();
+            link.setOnce (link.param.toNormalized (ranges[i < 0 ? 0 : (i + 1) % 3]));
+            sync();
+        }
+        void sync() override { const int i = index(); if (i != shown) { shown = i; repaint(); } }
+        void paint (ui::Graphics& g) override
+        {
+            shown = index();
+            const auto r = reduced (getLocalBounds(), 0.5f);
+            g.setColour (Color::fromARGB (0xff232220));
+            g.fillRoundedRect (r, 4);
+            g.setColour (isMouseOver() ? colour::cream : colour::amber.withAlpha (0.9f));
+            g.drawRoundedRect (r, 4, 1.2f);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (11.0f, true));
+            g.drawText (shown < 0 ? std::string ("-") : std::to_string (shown), r, ui::Justification::Centred);
+        }
+        void mouseDown (const ui::MouseEvent&) override { click(); }
+        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
+        void mouseExit (const ui::MouseEvent&) override { repaint(); }
+    };
+
     struct ModMatrix final : ui::Component
     {
         Page& page;
@@ -1520,6 +1557,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         // scale SCALE mode plays (from the last chord). Its row index is mod::numSrc.
         std::unique_ptr<RangeCell> bendRange;
         std::unique_ptr<SegmentSwitch> bendMode;
+        std::unique_ptr<OctaveCell> bendOctave;
         int shownScale = -1;
         float shownBend = 0.0f;
         std::unique_ptr<ModCell> cells[mod::numSrc][mod::numDst];
@@ -1549,11 +1587,14 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             bendRange = std::make_unique<RangeCell> (page.link (mug::id::bendRange));
             addAndMakeVisible (*bendRange);
+            bendOctave = std::make_unique<OctaveCell> (page.link (mug::id::bendRange));
+            addAndMakeVisible (*bendOctave);
             bendMode = std::make_unique<SegmentSwitch> (page.link (mug::id::bendMode), std::vector<std::string> { "SMOOTH", "CHROMATIC", "SCALE" });
             addAndMakeVisible (*bendMode);
         }
         static constexpr float wheelGap = 10.0f;   // the PITCH WHEEL row sits a little apart: it routes nothing
-        // The PITCH WHEEL row's places, in cell columns: RANGE label 0, box 1; MODE label 2, switch 3-5; SCALE label 6, name 7-8, note 9-.
+        // The PITCH WHEEL row's places, in cell columns, all on one line: RANGE label 0, box 1; OCTAVE label 2, button 3;
+        // MODE label 4, switch 5-7; SCALE label 8, name 9-10, note 11-.
         Rect wheelSpan (int firstColumn, int columns) const
         {
             const auto a = cellBounds (mod::numSrc, firstColumn);
@@ -1609,7 +1650,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 depths[r]->setBounds (cellBounds (r, mod::numDst));
             }
             bendRange->setBounds (wheelSpan (1, 1));
-            bendMode->setBounds (wheelSpan (3, 3));
+            bendOctave->setBounds (wheelSpan (3, 1));
+            bendMode->setBounds (wheelSpan (5, 3));
             buildImpossible();
         }
         int activeRoutes() const
@@ -1649,6 +1691,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             for (auto& d : depths) d->sync();
             bendRange->sync();
             bendMode->sync();
+            bendOctave->sync();
             const int scale = e.scaleDisplay.load (std::memory_order_relaxed);
             const float bend = e.bendDisplay.load (std::memory_order_relaxed);
             changed |= scale != shownScale || std::abs (bend - shownBend) > 0.004f;
@@ -1767,9 +1810,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (colour::cream);
             g.setFont (uiFont (11.5f, true));
             g.drawText ("PITCH WHEEL", rect (head.x, head.y, head.w, 16.0f));
-            g.setColour (colour::dimCream);
-            g.setFont (uiFont (9.5f));
-            g.drawText ("how it bends", rect (head.x, head.y, head.w, 16.0f), ui::Justification::Right);
             const auto bar = rect (head.x, head.y + 20.0f, head.w, 4.0f);   // the wheel, like the bipolar sources
             g.setColour (Color::fromARGB (0xff2c2a27));
             g.fillRoundedRect (bar, 2.0f);
@@ -1782,10 +1822,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setFont (uiFont (10.0f, true));
             g.setColour (colour::amber);
             g.drawText ("RANGE", wheelSpan (0, 1), ui::Justification::Centred);
-            g.drawText ("MODE", wheelSpan (2, 1), ui::Justification::Centred);
-            g.drawText ("SCALE", wheelSpan (6, 1), ui::Justification::Centred);
+            g.drawText ("OCTAVE", wheelSpan (2, 1), ui::Justification::Centred);
+            g.drawText ("MODE", wheelSpan (4, 1), ui::Justification::Centred);
+            g.drawText ("SCALE", wheelSpan (8, 1), ui::Justification::Centred);
             const bool scaleMode = (int) std::lround (bendMode->link.plain()) == 2;
-            const auto nameBox = reduced (wheelSpan (7, 2), 0.5f);
+            const auto nameBox = reduced (wheelSpan (9, 2), 0.5f);
             g.setColour (Color::fromARGB (0xff232220));
             g.fillRoundedRect (nameBox, 4);
             g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
@@ -1796,8 +1837,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawText (sc.name(), nameBox, ui::Justification::Centred);
             g.setColour (colour::dimCream);
             g.setFont (uiFont (9.5f));
-            const auto note = wheelSpan (9, mod::numDst - 9);
-            g.drawText ("SCALE plays the scale of the last chord (3 or more notes held at once)",
+            const auto note = wheelSpan (11, mod::numDst - 11);
+            g.drawText ("SCALE: the scale of the last chord (3+ notes held at once)",
                         rect (note.x + 4.0f, note.y, note.w, note.h), ui::Justification::Left);
         }
         void mouseDown (const ui::MouseEvent& e) override
@@ -2796,6 +2837,7 @@ void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 
 void MugEditorMS::tick() { ensurePage().refresh (true); }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
+void MugEditorMS::clickBendOctave() { ensurePage().modPanel->bendOctave->click(); }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
 int MugEditorMS::waveDisplayPoints() const { return ensurePage().waveDisplay.points; }
 float MugEditorMS::waveDisplayHeight() const { return ensurePage().waveDisplay.drawnHeight; }

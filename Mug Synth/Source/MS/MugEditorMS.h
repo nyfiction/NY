@@ -38,6 +38,7 @@ public:
     bool showsParameter (const std::string& paramId) const;
     void showHelp (bool shown);
     void showModMatrix (bool shown);
+    void clickBendOctave();   // test tool: the matrix's OCTAVE button (1.4.16)
     bool isHelpShown() const;
     void showAbout (bool shown);                       // the "i" button's About card
     bool isAboutShown() const;

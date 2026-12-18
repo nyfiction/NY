@@ -1696,6 +1696,12 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             good &= octOk;
             editor.tick();
         }
+        {   // 1.4.17: the wheel's MODE switch: three equal segments, each label with at least 10 px either side
+            const float margin = editor.bendModeMargin();
+            const bool marginOk = margin >= 10.0f;
+            std::printf ("MODE switch: narrowest label margin %.1f px (at least 10): %s\n", margin, marginOk ? "ok" : "FAILED");
+            good &= marginOk;
+        }
         std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
         ok &= good;
     }

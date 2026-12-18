@@ -620,6 +620,7 @@ public:
     }
     Link link;
     std::vector<std::string> labels;
+    float minMargin = 0.0f;   // after a paint: the narrowest space left and right of a label in its segment (tests)
 
     void sync() override
     {
@@ -630,6 +631,7 @@ public:
     void paint (ui::Graphics& g) override
     {
         index = (int) std::lround (link.plain());
+        minMargin = 1.0e9f;
         const auto r = reduced (getLocalBounds(), 0.5f);
         g.setColour (colour::ink);
         g.fillRoundedRect (r, 3);
@@ -645,6 +647,7 @@ public:
             g.setColour (i == index ? Color::black() : colour::dimCream);
             g.setFont (uiFont (8.5f, true));
             g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
+            minMargin = std::min (minMargin, (segW - g.measureText (labels[(size_t) i])) * 0.5f);
         }
         g.setColour (colour::amber.withAlpha (0.6f));
         g.drawRoundedRect (r, 3, 1);
@@ -1594,7 +1597,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
         static constexpr float wheelGap = 10.0f;   // the PITCH WHEEL row sits a little apart: it routes nothing
         // The PITCH WHEEL row's places, in cell columns, all on one line: RANGE label 0, box 1; OCTAVE label 2, button 3;
-        // MODE label 4, switch 5-7; SCALE label 8, name 9-10, note 11-.
+        // MODE label 4, switch 5-8 (wide enough for CHROMATIC with 12 px each side, three equal segments);
+        // SCALE label 9, name 10-11, note 12-.
         Rect wheelSpan (int firstColumn, int columns) const
         {
             const auto a = cellBounds (mod::numSrc, firstColumn);
@@ -1651,7 +1655,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             bendRange->setBounds (wheelSpan (1, 1));
             bendOctave->setBounds (wheelSpan (3, 1));
-            bendMode->setBounds (wheelSpan (5, 3));
+            bendMode->setBounds (wheelSpan (5, 4));
             buildImpossible();
         }
         int activeRoutes() const
@@ -1824,9 +1828,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawText ("RANGE", wheelSpan (0, 1), ui::Justification::Centred);
             g.drawText ("OCTAVE", wheelSpan (2, 1), ui::Justification::Centred);
             g.drawText ("MODE", wheelSpan (4, 1), ui::Justification::Centred);
-            g.drawText ("SCALE", wheelSpan (8, 1), ui::Justification::Centred);
+            g.drawText ("SCALE", wheelSpan (9, 1), ui::Justification::Centred);
             const bool scaleMode = (int) std::lround (bendMode->link.plain()) == 2;
-            const auto nameBox = reduced (wheelSpan (9, 2), 0.5f);
+            const auto nameBox = reduced (wheelSpan (10, 2), 0.5f);
             g.setColour (Color::fromARGB (0xff232220));
             g.fillRoundedRect (nameBox, 4);
             g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
@@ -1837,8 +1841,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawText (sc.name(), nameBox, ui::Justification::Centred);
             g.setColour (colour::dimCream);
             g.setFont (uiFont (9.5f));
-            const auto note = wheelSpan (11, mod::numDst - 11);
-            g.drawText ("SCALE: the scale of the last chord (3+ notes held at once)",
+            const auto note = wheelSpan (12, mod::numDst - 12);
+            g.drawText ("SCALE: from the last chord (3+ notes held)",
                         rect (note.x + 4.0f, note.y, note.w, note.h), ui::Justification::Left);
         }
         void mouseDown (const ui::MouseEvent& e) override
@@ -2838,6 +2842,7 @@ void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 void MugEditorMS::tick() { ensurePage().refresh (true); }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
 void MugEditorMS::clickBendOctave() { ensurePage().modPanel->bendOctave->click(); }
+float MugEditorMS::bendModeMargin() const { return ensurePage().modPanel->bendMode->minMargin; }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
 int MugEditorMS::waveDisplayPoints() const { return ensurePage().waveDisplay.points; }
 float MugEditorMS::waveDisplayHeight() const { return ensurePage().waveDisplay.drawnHeight; }

@@ -1380,6 +1380,47 @@ inline std::vector<std::string> presetCategories()
     return order;
 }
 
+// 1.4.14: the preset browser's second grouping, CHARACTER (the owner's design: the first, ROLE, is the categories above,
+// what a preset is for; CHARACTER is what it is built on). One each: Classic (the tone of a classic synth or drum machine,
+// or a nod to a famous sound), Stack (the oscillator stacks are the sound), Stereo (a pronounced stereo image), Morph
+// (MORPH / FAN move it), Motion (it keeps changing by itself). A new preset needs a line here (the test tool checks).
+inline std::vector<std::string> presetCharacters() { return { "Classic", "Stack", "Stereo", "Morph", "Motion" }; }
+
+inline std::string presetCharacter (std::string_view name)
+{
+    static const std::vector<std::pair<std::string_view, std::string_view>> table {
+        // Classic: analog-style basses and leads, the bright brass, analog drum machines, film nods
+        { "Basic Saws", "Classic" }, { "Ladder Floor", "Classic" }, { "Rubber Pluck", "Classic" }, { "Acid Glide", "Classic" },
+        { "Sub Thump", "Classic" }, { "Growl Engine", "Classic" }, { "Distorted Reese", "Classic" },
+        { "Classic Ladder", "Classic" }, { "Square Hero", "Classic" }, { "Fifth Scream", "Classic" },
+        { "Singing Voice", "Classic" }, { "Breathy Flute", "Classic" }, { "Hollow Reed", "Classic" }, { "Pulse Snarl", "Classic" },
+        { "Wide Poly Brass", "Classic" }, { "Android", "Classic" }, { "Super Android", "Classic" }, { "Section Swell", "Classic" },
+        { "Rain Detective", "Classic" }, { "LA Future", "Classic" }, { "Drifting Strings", "Classic" },
+        { "Deep 808 Kick", "Classic" }, { "Punch Kick", "Classic" }, { "Analog Snare", "Classic" }, { "Tight Crack Snare", "Classic" },
+        { "Closed Hat", "Classic" }, { "Open Hat", "Classic" }, { "Tom Drop", "Classic" }, { "Cowbell", "Classic" },
+        { "Crossed Squares", "Classic" }, { "UFO Descent", "Classic" },
+        // Stack
+        { "Supersaw Hero", "Stack" }, { "Hollow Phase", "Stack" }, { "Cloud Nine", "Stack" }, { "Shimmer Strings", "Stack" },
+        { "Grand Ensemble", "Stack" }, { "Glass Violins", "Stack" }, { "Glass Mallets", "Stack" }, { "Sand Titan", "Stack" },
+        // Stereo
+        { "Twin Horizons", "Stereo" }, { "Ping Pong Pluck", "Stereo" }, { "Stereo Harp", "Stereo" }, { "Tidal Filters", "Stereo" },
+        { "Vibrato Mirror", "Stereo" }, { "Staggered Bloom", "Stereo" }, { "Wide Foundation", "Stereo" }, { "Velvet Sub", "Stereo" },
+        { "Monolith Glow", "Stereo" }, { "Prism Pluck", "Stereo" }, { "Panorama Strings", "Stereo" },
+        // Morph (1.4.11 / 1.4.12)
+        { "Glass Cathedral", "Morph" }, { "Slow Bloom", "Morph" }, { "Breathing Field", "Morph" }, { "Random Constellation", "Morph" },
+        { "Dark Nebula", "Morph" }, { "Distant Horizon", "Morph" }, { "Deep Space Drift", "Morph" }, { "Frozen Light", "Morph" },
+        { "Tension Rising", "Morph" }, { "Aurora Veil", "Morph" }, { "Laser Rain", "Morph" }, { "Robot Chatter", "Morph" },
+        { "Hyperdrive", "Morph" }, { "Alien Skies", "Morph" }, { "Drone Swarm", "Morph" }, { "Starfall", "Morph" },
+        { "Shape Sequencer", "Morph" }, { "Melting Signal", "Morph" },
+        // Motion
+        { "Dark Orbit", "Motion" }, { "Wind Tunnel", "Motion" }, { "Overtone Chant", "Motion" }, { "Silver Tide", "Motion" },
+        { "Breathing Engine", "Motion" },
+    };
+    for (const auto& [n, c] : table)
+        if (n == name) return std::string (c);
+    return {};
+}
+
 // Index of the preset with this name (any category), or 0 (Init) if there is none.
 inline int presetIndex (const char* name)
 {

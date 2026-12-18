@@ -271,6 +271,93 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= good;
     }
 
+    // The preset browser (1.4.14, PresetViews): two groupings, ROLE (the categories) and CHARACTER (presetCharacters);
+    // every preset in one category of each; opened on the current preset's category in the chosen grouping, that tab
+    // marked in both; a row's click loads it; < > step in the browser's order; a User preset's x sends it to the Trash.
+    {
+        bool good = true;
+        std::string why;
+        auto expect = [&] (const char* what, bool cond) { if (! cond) { good = false; why += std::string (what) + "; "; } };
+        // every factory preset has a CHARACTER, and the table names no preset that isn't there
+        const auto characters = mug::presetCharacters();
+        int noCharacter = 0;
+        std::map<std::string, int> perCharacter;
+        for (const auto& pr : mug::factoryPresets())
+        {
+            const auto c = mug::presetCharacter (pr.name);
+            if (std::find (characters.begin(), characters.end(), c) == characters.end()) { ++noCharacter; why += std::string (pr.name) + " has no character; "; }
+            else ++perCharacter[c];
+        }
+        expect ("every preset has a character", noCharacter == 0);
+
+        MugSynthMS proc;
+        proc.setCurrentProgram (mug::presetIndex ("Glass Cathedral"));
+        MugEditorMS editor (proc);
+        editor.tick();
+        // ROLE: opens on PAD, every row a Pad, Glass Cathedral among them; CHARACTER marked on MORPH
+        expect ("opens", editor.openPresetMenu());
+        const int padTab = editor.browserTab();
+        expect ("ROLE opens on PAD", editor.browserAxis() == 0 && editor.browserTabLabel (0, padTab) == "PAD");
+        expect ("PAD marked", editor.browserMarkedTab (0) == padTab);
+        expect ("MORPH marked in CHARACTER", editor.browserTabLabel (1, editor.browserMarkedTab (1)) == "MORPH");
+        const auto padRows = editor.browserRows();
+        bool allPads = ! padRows.empty(), hasGc = false;
+        for (int f : padRows)
+        {
+            allPads &= f >= 0 && std::string (mug::factoryPresets()[(size_t) f].category) == "Pad";
+            hasGc |= f == mug::presetIndex ("Glass Cathedral");
+        }
+        expect ("PAD rows are the pads", allPads && hasGc);
+        expect ("bar shows PAD", editor.presetBarCategory() == "PAD" && editor.presetBoxText() == "Glass Cathedral");
+        savePng (editor, outDir / "mug_gui_presets.png");
+        // CHARACTER: the toggle shows MORPH, every row a morph preset; the bar's category follows the grouping
+        editor.setBrowserAxis (1);
+        expect ("CHARACTER opens on MORPH", editor.browserAxis() == 1 && editor.browserTabLabel (1, editor.browserTab()) == "MORPH");
+        bool allMorph = true;
+        for (int f : editor.browserRows()) allMorph &= mug::presetCharacter (mug::factoryPresets()[(size_t) f].name) == "Morph";
+        expect ("MORPH rows are the morph presets", allMorph && (int) editor.browserRows().size() == perCharacter["Morph"]);
+        expect ("bar shows MORPH", editor.presetBarCategory() == "MORPH");
+        savePng (editor, outDir / "mug_gui_presets_character.png");
+        // a click on a row loads it and closes the browser
+        const auto rows = editor.browserRows();
+        const int pick = rows.size() > 2 ? rows[2] : -1;
+        editor.browserClickRow (2);
+        editor.tick();
+        expect ("a row's click loads it", pick >= 0 && proc.currentProgram() == pick && ! editor.isPresetMenuOpen());
+        // < >: the browser's order (the menu's: categories, each one's leaders first), wrapping round
+        proc.setCurrentProgram (mug::presetIndex ("Basic Saws"));
+        editor.tick();
+        editor.stepPreset (1);
+        const auto leadOrder = mug::presetMenuOrder ("Lead");
+        const auto basicAt = std::find (leadOrder.begin(), leadOrder.end(), mug::presetIndex ("Basic Saws"));
+        expect ("> steps in the menu's order", basicAt != leadOrder.end() && basicAt + 1 != leadOrder.end() && proc.currentProgram() == *(basicAt + 1));
+        editor.stepPreset (-1);
+        expect ("< steps back", proc.currentProgram() == mug::presetIndex ("Basic Saws"));
+        // a User preset's x: to the Trash (a folder of the test's own), the sound kept, no longer "the User preset"
+        const auto keepFolder = UserPresetFiles::folderOverride(), keepTrash = UserPresetFiles::trashOverride();
+        const auto scratch = fs::temp_directory_path() / "mugsynth-browser-test";
+        fs::remove_all (scratch);
+        fs::create_directories (scratch / "presets");
+        fs::create_directories (scratch / "trash");
+        UserPresetFiles::folderOverride() = scratch / "presets";
+        UserPresetFiles::trashOverride() = scratch / "trash";
+        setParam (proc, mug::id::cutoff, 3333.0f);
+        proc.saveUserPreset ("Gone Pad");
+        editor.tick();
+        expect ("saved", proc.currentUserPreset() == "Gone Pad" && fs::exists (scratch / "presets" / "Gone Pad.mugpreset"));
+        editor.deleteUserPreset ("Gone Pad");
+        expect ("to the Trash", ! fs::exists (scratch / "presets" / "Gone Pad.mugpreset") && fs::exists (scratch / "trash" / "Gone Pad.mugpreset"));
+        expect ("forgotten, sound kept", proc.currentUserPreset().empty() && value (proc, mug::id::cutoff) == 3333.0f);
+        UserPresetFiles::folderOverride() = keepFolder;
+        UserPresetFiles::trashOverride() = keepTrash;
+        fs::remove_all (scratch);
+        std::string counts;
+        for (const auto& c : characters) counts += c + " " + std::to_string (perCharacter[c]) + ", ";
+        std::printf ("preset browser: ROLE / CHARACTER (%s), opens on the current preset's tab, marked in both, rows load, "
+                     "< > step, x to the Trash: %s%s\n", counts.c_str(), good ? "ok" : "FAILED: ", why.c_str());
+        ok &= good;
+    }
+
     // User presets (0.20.0): SAVE / SAVE AS, enabled only after a change; save, overwrite, replace; load; a song
     // remembers the User preset. Uses a scratch folder, never the real presets.
     {
@@ -1629,6 +1716,11 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         editor.showHelp (false);
         editor.showModMatrix (true);
         good &= savePng (editor, guideDir / "mod.png");
+        editor.showModMatrix (false);
+        editor.setBrowserAxis (1);   // 1.4.14: the preset browser, grouped by CHARACTER
+        good &= editor.isPresetMenuOpen() && savePng (editor, guideDir / "presets.png");
+        editor.setBrowserAxis (0);
+        editor.closePresetMenu();
         std::printf ("guide screenshots -> %s; release screenshot %d x %d: %s\n", mug::ms::UserPresetFiles::utf8 (guideDir).c_str(), w, h, good ? "ok" : "FAILED");
         ok &= good;
     }

@@ -320,6 +320,15 @@ bool MugSynthMS::saveUserPreset (const std::string& name)
     return true;
 }
 
+void MugSynthMS::forgetUserPreset (const std::string& name)
+{
+    if (state.userPreset.empty() || state.userPreset != UserPresetFiles::trimmed (name))
+        return;
+    state.userPreset.clear();
+    snapshotFactory (state.preset);
+    state.markChanged();
+}
+
 void MugSynthMS::loadState (std::string_view data, MS::StateContext context)
 {
     MS::StatePlugin<MugState>::loadState (data, context);

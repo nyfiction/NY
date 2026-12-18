@@ -2,6 +2,7 @@
 #include "HostKeys.h"
 #include "MugSynthMS.h"
 #include "UserPresetsMS.h"
+#include "PresetViews/PresetViews.h"
 #include "../Presets.h"
 
 #include <eacp/Core/Core.h>
@@ -1167,86 +1168,111 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     };
 
-    // 1.4.13: an oscilloscope in the header, as wide as the OSCILLATOR BANK below it: the output (both sides mixed) over
-    // the last ~25 ms, started on a rising zero crossing of a smoothed copy so a held note stands still, scaled to its
-    // own recent peak (a quiet pad fills it as a loud lead does). The trace is an eacp shape rebuilt only when new audio
-    // arrived (nothing while the sound is paused or no editor timer runs).
+    // 1.4.13: an oscilloscope in the header, as wide as the OSCILLATOR BANK below it; since 1.4.14 two screens side by side,
+    // L and R, each about half of it. Each shows its side of the output over the last ~25 ms, both started on the same
+    // rising zero crossing (of a smoothed L + R) so the two stand still together and show how the sides differ, and both
+    // scaled to the louder side's recent peak (a quiet pad fills them as a loud lead does; a quieter side looks
+    // quieter). The traces are eacp shapes rebuilt only when new audio arrived.
     struct WaveDisplay final : ui::Component
     {
         Page& page;
-        std::vector<float> history, newL, newR;
+        std::vector<float> histL, histR, newL, newR;
         float peakHold = 0.0f;
-        int points = 0;              // test tool: points in the trace last built
-        float drawnHeight = 0.0f;    // test tool: how tall the trace is, 0..1 of the screen
-        ui::PathShape trace { *this };
+        int points = 0;              // test tool: points in each trace last built
+        float drawnHeight = 0.0f;    // test tool: how tall the taller trace is, 0..1 of its screen
+        ui::PathShape traceL { *this }, traceR { *this };
         static constexpr int span = 600;      // samples shown (the feed keeps every 2nd: ~25 ms at 48 kHz)
         static constexpr int keep = 4 * span;
+        static constexpr float gap = 8.0f;
         explicit WaveDisplay (Page& p) : page (p) {}
 
-        Rect screen() const { return reduced (getLocalBounds(), 5.0f, 4.0f); }
+        Rect half (int side) const
+        {
+            const auto b = getLocalBounds();
+            const float w = (b.w - gap) * 0.5f;
+            return rect (b.x + (float) side * (w + gap), b.y, w, b.h);
+        }
+        Rect screen (int side) const { return reduced (half (side), 5.0f, 4.0f); }
 
         void refresh()
         {
             if (page.plugin.getEngine().wave.pull (newL, newR, keep) == 0)
                 return;
-            for (size_t i = 0; i < newL.size(); ++i) history.push_back (0.5f * (newL[i] + newR[i]));
-            if ((int) history.size() > keep) history.erase (history.begin(), history.end() - keep);
+            histL.insert (histL.end(), newL.begin(), newL.end());
+            histR.insert (histR.end(), newR.begin(), newR.end());
+            if ((int) histL.size() > keep)
+            {
+                histL.erase (histL.begin(), histL.end() - keep);
+                histR.erase (histR.begin(), histR.end() - keep);
+            }
             rebuild();
         }
 
         void rebuild()
         {
-            const int n = (int) history.size();
+            const int n = (int) histL.size();
             if (n < 2) return;
             const int shown = std::min (span, n);
-            // Trigger: the last rising zero crossing of a smoothed copy, early enough that a whole span follows it.
+            // Trigger: the last rising zero crossing of a smoothed L + R, early enough that a whole span follows it.
             int start = n - shown;
             float lp = 0.0f, prev = 0.0f;
             const int searchFrom = std::max (0, n - 2 * shown);
             for (int i = searchFrom; i <= n - shown; ++i)
             {
-                lp += 0.15f * (history[(size_t) i] - lp);
+                lp += 0.15f * (histL[(size_t) i] + histR[(size_t) i] - lp);
                 if (i > searchFrom && prev < 0.0f && lp >= 0.0f) start = i;
                 prev = lp;
             }
             float peak = 0.0f;
-            for (int i = start; i < start + shown; ++i) peak = std::max (peak, std::abs (history[(size_t) i]));
+            for (int i = start; i < start + shown; ++i)
+                peak = std::max ({ peak, std::abs (histL[(size_t) i]), std::abs (histR[(size_t) i]) });
             peakHold = std::max (peak, peakHold * 0.85f);
-            const auto s = screen();
-            const float mid = s.y + s.h * 0.5f, scale = peakHold > 1.0e-4f ? s.h * 0.46f / peakHold : 0.0f;
-            auto path = strokePath();
-            float lo = mid, hi = mid;
-            for (int i = 0; i < shown; ++i)
+            drawnHeight = 0.0f;
+            for (int side = 0; side < 2; ++side)
             {
-                const float y = mid - history[(size_t) (start + i)] * scale;
-                const Point pt { s.x + s.w * (float) i / (float) (span - 1), y };
-                if (i == 0) path.moveTo (pt); else path.lineTo (pt);
-                lo = std::min (lo, y); hi = std::max (hi, y);
+                const auto& h = side == 0 ? histL : histR;
+                const auto s = screen (side);
+                const float mid = s.y + s.h * 0.5f, scale = peakHold > 1.0e-4f ? s.h * 0.46f / peakHold : 0.0f;
+                auto path = strokePath();
+                float lo = mid, hi = mid;
+                for (int i = 0; i < shown; ++i)
+                {
+                    const float y = mid - h[(size_t) (start + i)] * scale;
+                    const Point pt { s.x + s.w * (float) i / (float) (span - 1), y };
+                    if (i == 0) path.moveTo (pt); else path.lineTo (pt);
+                    lo = std::min (lo, y); hi = std::max (hi, y);
+                }
+                (side == 0 ? traceL : traceR).setStroke (path, { .width = 1.3f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+                drawnHeight = std::max (drawnHeight, s.h > 0 ? (hi - lo) / s.h : 0.0f);
             }
-            trace.setStroke (path, { .width = 1.4f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
             points = shown;
-            drawnHeight = s.h > 0 ? (hi - lo) / s.h : 0.0f;
             repaint();
         }
 
         void paint (ui::Graphics& g) override
         {
-            const auto area = getLocalBounds();
-            g.setColour (Color::fromARGB (0xff0b0a09));
-            g.fillRoundedRect (area, 4);
-            const auto s = screen();
-            g.setColour (colour::dimCream.withAlpha (0.12f));
-            for (int k = 1; k < 8; ++k)   // a scope's graticule: eight divisions across, the centre line
-                g.fillRect (rect (s.x + s.w * (float) k / 8.0f, s.y, 1.0f, s.h));
-            g.setColour (colour::dimCream.withAlpha (0.25f));
-            g.fillRect (rect (s.x, s.y + s.h * 0.5f - 0.5f, s.w, 1.0f));
-            if (points > 1)
+            for (int side = 0; side < 2; ++side)
             {
-                g.setColour (colour::amber);
-                g.fillPath (trace);
+                const auto area = half (side);
+                g.setColour (Color::fromARGB (0xff0b0a09));
+                g.fillRoundedRect (area, 4);
+                const auto s = screen (side);
+                g.setColour (colour::dimCream.withAlpha (0.12f));
+                for (int k = 1; k < 4; ++k)   // a scope's graticule: four divisions across, the centre line
+                    g.fillRect (rect (s.x + s.w * (float) k / 4.0f, s.y, 1.0f, s.h));
+                g.setColour (colour::dimCream.withAlpha (0.25f));
+                g.fillRect (rect (s.x, s.y + s.h * 0.5f - 0.5f, s.w, 1.0f));
+                if (points > 1)
+                {
+                    g.setColour (colour::amber);
+                    g.fillPath (side == 0 ? traceL : traceR);
+                }
+                g.setColour (colour::amber.withAlpha (0.45f));
+                g.drawRoundedRect (reduced (area, 0.5f), 4, 1);
+                g.setColour (colour::dimCream.withAlpha (0.8f));   // the side's letter, in the screen's top-left corner
+                g.setFont (uiFont (8.0f, true));
+                g.drawText (side == 0 ? "L" : "R", rect (area.x + 5, area.y + 2, 10, 10), ui::Justification::Left);
             }
-            g.setColour (colour::amber.withAlpha (0.45f));
-            g.drawRoundedRect (reduced (area, 0.5f), 4, 1);
         }
     };
 
@@ -1682,46 +1708,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     };
 
-    // ---------------------------------------------------------------- PRESET box
-    struct PresetBox final : ui::Component
-    {
-        std::string text;
-        std::function<void()> onOpen;
-        ui::PathShape arrow { *this };   // the menu chevron, one stroked shape (1.4.3; until then two lines)
-        PresetBox() { setInterceptsMouseClicks (true); }
-        void setText (const std::string& t) { if (t != text) { text = t; repaint(); } }
-        void resized() override
-        {
-            const auto r = reduced (getLocalBounds(), 0.5f);
-            const float ax = r.right() - 14, ay = r.y + r.h * 0.5f;
-            auto path = strokePath();
-            // Ends pulled in and the tip raised by half the width, so it covers what the two lines did (see setArc).
-            const float h = 0.75f * 0.7071f;
-            path.moveTo ({ ax - 4 + h, ay - 2 + h });
-            path.lineTo ({ ax, ay + 2 - 0.75f });
-            path.lineTo ({ ax + 4 - h, ay - 2 + h });
-            arrow.setStroke (path, { .width = 1.5f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
-            ++shapeBuilds;
-        }
-        void paint (ui::Graphics& g) override
-        {
-            const auto r = reduced (getLocalBounds(), 0.5f);
-            g.setColour (colour::ink);
-            g.fillRoundedRect (r, 3);
-            g.setColour (colour::amber.withAlpha (isMouseOver() ? 1.0f : 0.6f));
-            g.drawRoundedRect (r, 3, 1);
-            g.setColour (colour::cream);
-            g.setFont (uiFont (13.0f));
-            g.drawText (text, rect (r.x + 6, r.y, r.w - 30, r.h));
-            // the arrow
-            g.setColour (colour::amber);
-            g.fillPath (arrow);
-        }
-        void mouseDown (const ui::MouseEvent&) override { if (onOpen) onOpen(); }
-        void mouseEnter (const ui::MouseEvent&) override { repaint(); }
-        void mouseExit (const ui::MouseEvent&) override { repaint(); }
-    };
-
     // ---------------------------------------------------------------- dialogs (SAVE / SAVE AS)
     struct DialogLayer final : ui::Component
     {
@@ -1828,7 +1814,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     SegmentSwitch* slopeSwitch = nullptr;
     std::array<SegmentSwitch*, 3> stackSwitches {};
     std::array<StereoBar*, 3> stereoBars {};
-    Rect slopeSwitchArea, scopeArea, monitorArea, helpButtonArea, performanceArea, filterEnvArea, ampEnvArea, presetLabelArea;
+    Rect slopeSwitchArea, scopeArea, monitorArea, helpButtonArea, performanceArea, filterEnvArea, ampEnvArea;
     std::array<Rect, 3> stackSwitchAreas {}, stereoBarAreas {}, fanBarAreas {};
     std::array<StereoBar*, 3> fanBars {};
     std::array<Knob*, 3> pwKnobs {}, morphKnobs {};   // 1.4.11: one cell, PW on Pulse, MORPH on the other waves
@@ -1843,7 +1829,23 @@ struct MugEditorMS::Page final : ui::ComponentHost
     HelpOverlay helpOverlay;
     AboutOverlay aboutOverlay;
     std::unique_ptr<ModMatrix> modPanel;
-    PresetBox presetBox;
+    // The preset selector (1.4.14, PresetViews: Ox's selector, shared): < > and the preset's name open a browser grouped
+    // by ROLE (the categories) or CHARACTER (Presets.h presetCharacters); the user's presets at its foot (x: to the Trash).
+    static presetviews::Theme presetTheme()
+    {
+        presetviews::Theme th;
+        th.panel = Color::fromARGB (0xff1a1917);
+        th.edge = colour::moduleEdge;
+        th.accent = colour::amber;
+        th.ink = colour::ink;
+        th.text = colour::cream;
+        th.dimText = colour::dimCream;
+        return th;
+    }
+    presetviews::Library presetLib;
+    presetviews::PresetBar presetBar { presetTheme() };
+    std::unique_ptr<presetviews::Browser> browser;
+    presetviews::DeletePrompt deletePrompt { presetTheme() };
     Button saveButton { "SAVE AS" };
     Button modButton { "MOD MATRIX" };
     DialogLayer dialog;
@@ -1860,12 +1862,17 @@ struct MugEditorMS::Page final : ui::ComponentHost
     bool wantsKeys() const
     {
         return helpOverlay.isVisible() || aboutOverlay.isVisible() || (modPanel != nullptr && modPanel->isVisible())
-            || dialog.isVisible() || menu.isShowing();
+            || dialog.isVisible() || (browser != nullptr && browser->isVisible()) || deletePrompt.isVisible();
     }
     void keyDown (const eacp::Graphics::KeyEvent& key) override { handKey (key, true); }
     void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
     void handKey (const eacp::Graphics::KeyEvent& key, bool down)
     {
+        if (down && key.keyCode == ui::KeyCode::Escape && (deletePrompt.isVisible() || (browser != nullptr && browser->isVisible())))
+        {
+            if (deletePrompt.isVisible()) deletePrompt.setVisible (false); else closeBrowser();
+            return;
+        }
         if (wantsKeys())
         {
             if (down) ui::ComponentHost::keyDown (key); else ui::ComponentHost::keyUp (key);
@@ -1874,7 +1881,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
         if (! ((editor != nullptr && editor->forwardUnhandledKey (key)) || hostKeys.pass (key)))
             passKeyOn();
     }
-    ui::PopupMenu menu;
     std::vector<std::string> userPresetNames;
     std::string bubbleText;
     Rect bubbleArea;
@@ -1889,7 +1895,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         modPanel = std::make_unique<ModMatrix> (*this);
 
         for (auto* c : std::initializer_list<ui::Component*> { &scope, &waveDisplay, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
-                                                              &aboutButton, &presetBox, &saveButton, &modButton })
+                                                              &aboutButton, &presetBar, &saveButton, &modButton })
             root.addAndMakeVisible (*c);
         scope.setBounds (scopeArea);
         for (const auto& m : modules)   // the waveform display: above the OSCILLATOR BANK, as wide, inside the header
@@ -1909,14 +1915,34 @@ struct MugEditorMS::Page final : ui::ComponentHost
         aboutButton.setBounds (rect ((float) (width - cheekW - margin - 18), 17, 18, 18));
         aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
 
-        presetBox.setBounds (rect ((float) (width - cheekW - margin - 24 - 260), 13, 190, 26));
-        presetLabelArea = rect (presetBox.getBounds().x - 56, 13, 50, 26);
-        presetBox.onOpen = [this] { if (menu.isShowing()) menu.dismiss(); else openMenu(); };
-        saveButton.setBounds (rect (presetBox.getBounds().right() + 6, 13, 64, 26));
-        saveButton.onClick = [this] { savePressedImpl(); };
-        modButton.setBounds (rect (presetLabelArea.x - 40 - 120, 13, 120, 26));
+        // 1.4.14: the preset bar (was the PRESET label and box) ends where the box did; MOD MATRIX moved left for it.
+        const float barRight = (float) (width - cheekW - margin - 24 - 70);
+        presetBar.showSave = false;   // Mug keeps its own SAVE / SAVE AS
+        presetBar.setBounds (rect (barRight - 330, 13, 330, 26));
+        presetBar.onStep = [this] (int direction) { stepPreset (direction); };
+        presetBar.onName = [this] { if (browser->isVisible()) closeBrowser(); else openBrowser(); };
+        saveButton.setBounds (rect (barRight + 6, 13, 64, 26));
+        saveButton.onClick = [this] { closeBrowser(); savePressedImpl(); };
+        modButton.setBounds (rect (presetBar.getBounds().x - 12 - 120, 13, 120, 26));
         modButton.onClick = [this] { helpOverlay.setVisible (false); aboutOverlay.setVisible (false); showMatrix (true); };
 
+        buildPresetLibrary();
+        browser = std::make_unique<presetviews::Browser> (presetLib, presetviews::Actions {
+            .chooseFactory = [this] (int i) { closeBrowser(); chooseImpl (i + 1); },
+            .chooseUser = [this] (int u) { closeBrowser(); chooseImpl (userIdBase + u); },
+            .askDelete = [this] (int u) { if (u >= 0 && u < (int) userPresetNames.size()) deletePrompt.ask (userPresetNames[(size_t) u]); },
+            .close = [this] { closeBrowser(); },
+            .axisChanged = [this] (int a) { plugin.browserAxis = a; updatePresetBar(); } }, presetTheme());
+        browser->maxHeight = (float) height - 48;
+        browser->setBounds (rect (barRight + 4 - 540, 42, 540, browser->maxHeight));
+        browser->alignRight = barRight + 4;
+        browser->setVisible (false);
+        root.addChildComponent (*browser);
+        deletePrompt.trashName = trashName();
+        deletePrompt.confirm = [this] { deleteUserPreset (deletePrompt.name); };
+        root.addChildComponent (deletePrompt);
+        deletePrompt.setBounds (rect (0, 0, (float) width, (float) height));
+        deletePrompt.setVisible (false);
         root.addChildComponent (helpOverlay);
         root.addChildComponent (aboutOverlay);
         root.addChildComponent (*modPanel);
@@ -2242,9 +2268,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
 
         const auto header = rect ((float) (cheekW + margin), 0, bounds.w - 2.0f * (cheekW + margin), (float) headerH);
         paintTitle (g, header.x, header.y, 1.0f);
-        g.setColour (colour::amber);
-        g.setFont (uiFont (9.5f, true));
-        g.drawText ("PRESET", presetLabelArea, ui::Justification::Right);
 
         for (auto& m : modules)
             paintModule (g, m);
@@ -2289,7 +2312,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             updateStereoBars();
             if (ticks % 64 == 0 && dialogKind == Dialog::none && UserPresetFiles::names() != userPresetNames)   // every ~2 s
                 userPresetNames = UserPresetFiles::names();
-            presetBox.setText (presetName());
+            updatePresetBar();
             updateSaveButton();
             const int n = modPanel->activeRoutes();
             modButton.setText (n > 0 ? "MOD MATRIX  " + std::to_string (n) : std::string ("MOD MATRIX"));
@@ -2430,47 +2453,107 @@ struct MugEditorMS::Page final : ui::ComponentHost
         return out;
     }
 
-    bool openMenu()
+    // ---------------------------------------------------------------- the preset browser (1.4.14)
+    static std::string upper (std::string s) { for (auto& c : s) c = (char) std::toupper ((unsigned char) c); return s; }
+    static const char* trashName()
+    {
+#if defined (_WIN32)
+        return "Recycle Bin";
+#else
+        return "Trash";
+#endif
+    }
+
+    // Built once: the factory presets in the menu's order, each with its ROLE (category) and CHARACTER; a row's dim
+    // line names its place in the other grouping.
+    void buildPresetLibrary()
+    {
+        const auto& presets = factoryPresets();
+        const auto roles = presetCategories();
+        const auto characters = presetCharacters();
+        presetviews::Axis role { "ROLE", {} }, character { "CHARACTER", {} };
+        for (int r = 0; r < (int) roles.size(); ++r) role.tabs.push_back ({ upper (roles[(size_t) r]), presetviews::Tab::Kind::category, r });
+        for (int c = 0; c < (int) characters.size(); ++c) character.tabs.push_back ({ upper (characters[(size_t) c]), presetviews::Tab::Kind::category, c });
+        presetLib.axes = { role, character };
+        presetLib.factory.clear();
+        for (const auto& p : presets)
+        {
+            presetviews::Entry e;
+            e.title = p.name;
+            const auto rIt = std::find (roles.begin(), roles.end(), std::string (p.category));
+            const auto ch = presetCharacter (p.name);
+            const auto cIt = std::find (characters.begin(), characters.end(), ch);
+            e.category = { (int) (rIt - roles.begin()), cIt == characters.end() ? -1 : (int) (cIt - characters.begin()) };
+            e.lineIn = { ch.empty() ? std::string() : ch + " character", std::string (p.category) };
+            presetLib.factory.push_back (std::move (e));
+        }
+        presetLib.order.clear();
+        for (const auto& category : roles)
+            for (int i : presetMenuOrder (category)) presetLib.order.push_back (i);
+        presetLib.userHeading = "USER PRESETS";
+        presetLib.noUserText = "None yet: SAVE AS keeps the settings you have now.";
+        syncPresetLibrary();
+    }
+
+    // What is loaded now, and the user's presets, into the library (cheap; the timer and every choice call it).
+    void syncPresetLibrary()
+    {
+        presetLib.user = userPresetNames;
+        presetLib.currentUser = -1;
+        const auto& user = plugin.currentUserPreset();
+        for (size_t i = 0; i < userPresetNames.size(); ++i)
+            if (userPresetNames[i] == user) presetLib.currentUser = (int) i;
+        presetLib.currentFactory = presetLib.currentUser >= 0 ? -1 : plugin.currentProgram();
+    }
+
+    void updatePresetBar()
+    {
+        syncPresetLibrary();
+        std::string category;
+        if (presetLib.currentUser >= 0) category = "USER";
+        else if (const int c = presetLib.categoryOf (presetLib.currentFactory, plugin.browserAxis); c >= 0)
+            category = presetLib.axes[(size_t) plugin.browserAxis].tabs[(size_t) c].label;
+        presetBar.setPreset (category, presetName(), plugin.isModifiedSincePresetLoad(), browser != nullptr && browser->isVisible());
+    }
+
+    void openBrowser()
     {
         userPresetNames = UserPresetFiles::names();
-        menu = ui::PopupMenu();
-        const auto& presets = factoryPresets();
-        const int selected = wantedItemId();
-        for (const auto& category : presetCategories())
-        {
-            ui::PopupMenu sub;
-            bool holds = false;
-            for (int i : presetMenuOrder (category))
-            {
-                sub.addItem (i + 1, presets[(size_t) i].name, true, i + 1 == selected);
-                holds |= i + 1 == selected;
-            }
-            if (sub.isEmpty()) continue;
-            auto& item = menu.addSubMenu (category, std::move (sub));
-            item.ticked = holds;   // the current category is ticked
-        }
-        ui::PopupMenu user;
-        bool holdsUser = false;
-        for (size_t i = 0; i < userPresetNames.size(); ++i)
-        {
-            user.addItem (userIdBase + (int) i, userPresetNames[i], true, userIdBase + (int) i == selected);
-            holdsUser |= userIdBase + (int) i == selected;
-        }
-        if (userPresetNames.empty())
-            user.addItem (-1000, "(none yet: SAVE AS adds one)", false);
-        menu.addSubMenu ("User", std::move (user)).ticked = holdsUser;
-        menu.onResult = [this] (int id) { if (id > 0) chooseImpl (id); };
-        ui::PopupMenu::Options options;
-        options.minimumWidth = presetBox.getWidth();
-        options.style.background = Color::fromARGB (0xff1a1917);
-        options.style.text = colour::cream;
-        options.style.highlight = colour::amber.withAlpha (0.8f);
-        options.style.highlightedText = Color::black();
-        options.style.tick = colour::amber;
-        options.style.headerText = colour::amber;
-        options.style.outline = colour::amber.withAlpha (0.6f);
-        options.style.font = uiFont (13.0f);
-        return menu.showAt (root, presetBox.getBounds(), options);
+        syncPresetLibrary();
+        helpOverlay.setVisible (false); aboutOverlay.setVisible (false); modPanel->setVisible (false);
+        browser->axis = std::clamp (plugin.browserAxis, 0, 1);
+        browser->openOnCurrent();
+        browser->setVisible (true);
+        browser->toFront();
+        updatePresetBar();
+    }
+    void closeBrowser()
+    {
+        if (browser != nullptr && browser->isVisible()) browser->setVisible (false);
+        updatePresetBar();
+    }
+
+    // < >: the next / previous factory preset in the browser's order (a User preset steps from the first).
+    void stepPreset (int direction)
+    {
+        const auto order = presetLib.listOrder();
+        const int n = (int) order.size();
+        if (n == 0) return;
+        int at = -1;
+        for (int k = 0; k < n; ++k) if (order[(size_t) k] == presetLib.currentFactory) at = k;
+        const int next = at < 0 ? (direction > 0 ? 0 : n - 1) : (at + direction + n) % n;
+        chooseImpl (order[(size_t) next] + 1);
+        if (browser->isVisible()) browser->openOnCurrent();
+    }
+
+    void deleteUserPreset (const std::string& name)
+    {
+        UserPresetFiles::remove (name);
+        plugin.forgetUserPreset (name);
+        userPresetNames = UserPresetFiles::names();
+        syncPresetLibrary();
+        if (browser->isVisible()) browser->rebuild();
+        refresh (true);
     }
 
     // Always loads, even the preset already chosen (choosing it again undoes your changes).
@@ -2486,6 +2569,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
             plugin.setCurrentProgram (id - 1);
             plugin.notifyHostParameterValuesChanged();
         }
+        syncPresetLibrary();
+        if (browser != nullptr && browser->isVisible()) browser->repaint();
         refresh (true);
     }
 
@@ -2626,11 +2711,31 @@ void MugEditorMS::showAbout (bool shown)
 bool MugEditorMS::isAboutShown() const { return ensurePage().aboutOverlay.isVisible(); }
 int MugEditorMS::shapeBuildCount() { return shapeBuilds; }
 bool MugEditorMS::isModMatrixShown() const { return ensurePage().modPanel->isVisible(); }
-bool MugEditorMS::openPresetMenu() { return ensurePage().openMenu(); }
-bool MugEditorMS::isPresetMenuOpen() const { return ensurePage().menu.isShowing(); }
-void MugEditorMS::closePresetMenu() { ensurePage().menu.dismiss(); }
-void MugEditorMS::choose (int itemId) { auto& p = ensurePage(); if (p.menu.isShowing()) p.menu.dismiss(); p.chooseImpl (itemId); }
-std::string MugEditorMS::presetBoxText() const { return ensurePage().presetBox.text; }
+bool MugEditorMS::openPresetMenu() { auto& p = ensurePage(); p.openBrowser(); return p.browser->isVisible(); }
+bool MugEditorMS::isPresetMenuOpen() const { return ensurePage().browser->isVisible(); }
+void MugEditorMS::closePresetMenu() { ensurePage().closeBrowser(); }
+void MugEditorMS::choose (int itemId) { auto& p = ensurePage(); p.closeBrowser(); p.chooseImpl (itemId); }
+std::string MugEditorMS::presetBoxText() const { auto& p = ensurePage(); p.updatePresetBar(); return p.presetBar.title; }
+std::string MugEditorMS::presetBarCategory() const { auto& p = ensurePage(); p.updatePresetBar(); return p.presetBar.category; }
+void MugEditorMS::setBrowserAxis (int axis) { auto& p = ensurePage(); if (! p.browser->isVisible()) p.openBrowser(); p.browser->setAxis (axis); }
+int MugEditorMS::browserAxis() const { return ensurePage().browser->axis; }
+int MugEditorMS::browserTab() const { return ensurePage().browser->tab; }
+std::string MugEditorMS::browserTabLabel (int axis, int tab) const
+{
+    const auto& axes = ensurePage().presetLib.axes;
+    return axis >= 0 && axis < (int) axes.size() && tab >= 0 && tab < (int) axes[(size_t) axis].tabs.size() ? axes[(size_t) axis].tabs[(size_t) tab].label : std::string();
+}
+int MugEditorMS::browserMarkedTab (int axis) const { return ensurePage().browser->markedTab (axis); }
+std::vector<int> MugEditorMS::browserRows() const
+{
+    const auto& b = *ensurePage().browser;
+    std::vector<int> out;
+    for (int i = 0; i < b.rowCount(); ++i) out.push_back (b.rowFactory (i));
+    return out;
+}
+void MugEditorMS::browserClickRow (int row) { ensurePage().browser->clickRow (row); }
+void MugEditorMS::stepPreset (int direction) { ensurePage().stepPreset (direction); }
+void MugEditorMS::deleteUserPreset (const std::string& name) { ensurePage().deleteUserPreset (name); }
 std::vector<MugEditorMS::MenuEntry> MugEditorMS::presetMenu() const { return ensurePage().menuEntries(); }
 std::string MugEditorMS::saveButtonText() const { return ensurePage().saveButton.text; }
 bool MugEditorMS::isSaveEnabled() const { return ensurePage().saveButton.enabled; }

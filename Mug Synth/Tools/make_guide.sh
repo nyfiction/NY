@@ -20,7 +20,7 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 VERSION="$(grep -m1 -E '^project\(MugSynth VERSION' "$ROOT/CMakeLists.txt" | sed -E 's/.*VERSION ([0-9.]+).*/\1/')"
 
 [[ -x "$CHROME" ]] || { echo "error: Google Chrome is needed to print the guide to PDF" >&2; exit 1; }
-for f in main.png help.png mod.png; do
+for f in main.png help.png mod.png presets.png; do
     [[ -f "$SHOTS/$f" ]] || { echo "error: $SHOTS/$f not found - run Tools/build.sh --test first" >&2; exit 1; }
 done
 

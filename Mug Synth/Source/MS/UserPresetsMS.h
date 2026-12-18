@@ -23,6 +23,18 @@
 #include <utility>
 #include <vector>
 
+#if defined (_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ #include <shellapi.h>
+ #pragma comment (lib, "shell32.lib")
+#endif
+
 namespace mug::ms
 {
 namespace fs = std::filesystem;
@@ -164,6 +176,45 @@ struct UserPresetFiles
         if (! out) return false;
         out << xml;
         return (bool) out;
+    }
+
+    // 1.4.14 (the preset browser's x): where remove() moves a preset. Empty: ~/.Trash on the Mac, the Recycle Bin on
+    // Windows; the test tool gives a folder of its own.
+    static fs::path& trashOverride() { static fs::path p; return p; }
+
+    // Takes a User preset away where the user can take it back (Ox's way): the Trash (a number added if the Trash has
+    // one of that name), on Windows the Recycle Bin; the web page has neither, so there it is deleted. False if there
+    // is no such preset.
+    static bool remove (const std::string& name)
+    {
+        std::error_code ec;
+        const auto file = fileFor (name);
+        if (! fs::exists (file, ec)) return false;
+        fs::path trash = trashOverride();
+#if defined (_WIN32)
+        if (trash.empty())
+        {
+            std::wstring from = file.wstring();
+            from.push_back (L'\0');   // (a list of names, ended by an empty one)
+            SHFILEOPSTRUCTW op {};
+            op.wFunc = FO_DELETE;
+            op.pFrom = from.c_str();
+            op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+            if (SHFileOperationW (&op) == 0 && ! op.fAnyOperationsAborted && ! fs::exists (file, ec)) return true;
+        }
+#elif ! defined (__EMSCRIPTEN__)
+        if (trash.empty())
+            if (const char* home = std::getenv ("HOME")) trash = fs::path (home) / ".Trash";
+#endif
+        if (! trash.empty() && fs::is_directory (trash, ec))
+        {
+            fs::path to = trash / file.filename();
+            for (int i = 2; fs::exists (to, ec) && i < 100; ++i)
+                to = trash / pathFromUtf8 (utf8 (file.stem()) + " " + std::to_string (i) + ".mugpreset");
+            fs::rename (file, to, ec);
+            if (! ec) return true;
+        }
+        return fs::remove (file, ec);
     }
 };
 } // namespace mug::ms

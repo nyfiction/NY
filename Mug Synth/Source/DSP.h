@@ -45,6 +45,15 @@ inline float polyBlep (float t, float dt)
     return 0.0f;
 }
 
+// PolyBLAMP: smooths a sudden change of slope (a corner) the way polyBlep smooths a jump. Same t / dt as polyBlep;
+// scaled by the change of slope per sample at the corner (1.4.11, the reshaping waves of MORPH).
+inline float polyBlamp (float t, float dt)
+{
+    if (t < dt)        { t = t / dt - 1.0f;          return -(1.0f / 3.0f) * t * t * t; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt + 1.0f; return  (1.0f / 3.0f) * t * t * t; }
+    return 0.0f;
+}
+
 struct Oscillator
 {
     double phase = 0.0;   // 0..1
@@ -54,8 +63,13 @@ struct Oscillator
     // At 0 the output is exactly what it was before PWM existed.
     // phaseOffset (stacks, 0.12.0): reads the waveform this far (0..1) ahead of the running phase,
     // so a stack's mini-oscillators can sit at fixed offsets. 0 = exactly the plain oscillator.
+    // morph (MORPH, 1.4.11): -1 = off, the waves exactly as before; 0..1 reshapes the wave toward the next one:
+    //   Triangle -> Saw     the triangle's low corner slides to the start of the cycle (a ramp at 1)
+    //   Saw -> Square       a second saw half a cycle later is taken away (saw - saw' = square at 1)
+    //   Square -> Triangle  the edges lean into ramps (a trapezoid; a triangle at 1)
+    // Corners are smoothed with PolyBLAMP, jumps with PolyBLEP. Pulse has PW instead and ignores it.
     float process (Wave wave, double hz, double sampleRate, float pwShift = 0.0f, double phaseOffset = 0.0,
-                   float pulseWidth = 0.3f)
+                   float pulseWidth = 0.3f, float morph = -1.0f)
     {
         const double inc = std::clamp (hz / sampleRate, 0.0, 0.5);
         double readPhase = phase + phaseOffset;
@@ -63,6 +77,14 @@ struct Oscillator
         const auto t  = (float) readPhase;
         const auto dt = (float) inc;
         float out = 0.0f;
+
+        if (morph >= 0.0f && wave != Wave::pulse)
+        {
+            out = morphed (wave, t, dt, std::min (morph, 1.0f), pwShift);
+            phase += inc;
+            if (phase >= 1.0) phase -= 1.0;
+            return out;
+        }
 
         switch (wave)
         {
@@ -94,6 +116,74 @@ struct Oscillator
         phase += inc;
         if (phase >= 1.0) phase -= 1.0;
         return out;
+    }
+
+    // polyBlamp is the residual of a slope change of 2 per sample (as polyBlep is of a jump of 2), so a change of
+    // k per sample takes k / 2. Measured (scratchpad, energy between the harmonics): at 1.2 kHz the morphed
+    // triangle aliases at -60 dB with it, -47 dB without (the plain triangle: -47 dB); 0.25 or 1.0 are worse.
+    static constexpr float blampScale = 0.5f;
+
+private:
+    static float wrapped (float x) { return x < 0.0f ? x + 1.0f : (x >= 1.0f ? x - 1.0f : x); }
+
+    static float saw (float t, float dt) { return 2.0f * t - 1.0f - polyBlep (t, dt); }
+
+    static float morphed (Wave wave, float t, float dt, float m, float pwShift)
+    {
+        switch (wave)
+        {
+            case Wave::triangle:
+            {
+                // Falls from +1 to -1 over [0, c), rises back over [c, 1). c = 0.5: the triangle; c -> 0: the saw.
+                const float c = 0.5f * (1.0f - m);
+                if (c < dt) return saw (t, dt);
+                const float down = 2.0f / c, up = 2.0f / (1.0f - c);
+                float out = t < c ? 1.0f - down * t : -1.0f + up * (t - c);
+                const float k = blampScale * (down + up) * dt;           // change of slope per sample
+                out += k * polyBlamp (wrapped (t - c), dt);              // low corner: the slope turns up
+                out -= k * polyBlamp (t, dt);                            // high corner at 0: turns down
+                return out;
+            }
+
+            case Wave::saw:
+            {
+                float t2 = t + 0.5f;
+                if (t2 >= 1.0f) t2 -= 1.0f;
+                return saw (t, dt) - m * saw (t2, dt);
+            }
+
+            case Wave::square:
+            case Wave::pulse:
+            {
+                float pw = 0.5f;
+                if (pwShift != 0.0f) pw = std::clamp (pw + pwShift, 0.05f, 0.95f);
+                // Each edge becomes a ramp r wide, centred on it; r = the narrower half-cycle at 1 (a triangle).
+                const float r = m * std::min (pw, 1.0f - pw);
+                float out;
+                if (r < dt)
+                {
+                    out = t < pw ? 1.0f : -1.0f;
+                    out += polyBlep (t, dt);
+                    out -= polyBlep (wrapped (t + 1.0f - pw), dt);
+                }
+                else
+                {
+                    const float h = 0.5f * r, slope = 2.0f / r;
+                    if      (t < h)          out = slope * t;
+                    else if (t < pw - h)     out = 1.0f;
+                    else if (t < pw + h)     out = 1.0f - slope * (t - (pw - h));
+                    else if (t < 1.0f - h)   out = -1.0f;
+                    else                     out = -1.0f + slope * (t - (1.0f - h));
+                    const float k = blampScale * slope * dt;
+                    out -= k * polyBlamp (wrapped (t - h), dt);           // top of the rise
+                    out -= k * polyBlamp (wrapped (t - (pw - h)), dt);    // start of the fall
+                    out += k * polyBlamp (wrapped (t - (pw + h)), dt);    // bottom of the fall
+                    out += k * polyBlamp (wrapped (t - (1.0f - h)), dt);  // start of the rise
+                }
+                return out - (2.0f * pw - 1.0f);
+            }
+        }
+        return 0.0f;
     }
 };
 

@@ -165,6 +165,10 @@ Choosing a preset sets <i>every</i> control, so a preset always sounds the same 
       <li><span class="ctl">RANGE</span>: the octave, in organ &ldquo;feet&rdquo;: 32&prime; (lowest) &hellip; 8&prime; (normal) &hellip; 2&prime; (highest).</li>
       <li><span class="ctl">WAVEFORM</span>: Triangle (soft), Saw (bright, buzzy), Square (hollow), Pulse (thinner, nasal).
         <span class="ctl">PW</span>: the Pulse&rsquo;s width, 50% (square-like) to a thin 5%; LFO 1 can sweep it (<span class="ctl">MOD MATRIX</span>: LFO 1 &gt; PW).</li>
+      <li><span class="ctl">MORPH</span> (in PW&rsquo;s place on Triangle, Saw and Square): bends the wave into the next one,
+        Triangle into Saw, Saw into Square, Square into Triangle. Each oscillator keeps its PW and MORPH apart, so switching
+        to Pulse and back loses neither. Any matrix source can move it (destination Morph).
+        <span class="ctl">FAN</span> (the bar above it): gives a stack&rsquo;s copies different amounts of morph, centred on the knob.</li>
       <li><span class="ctl">STACK</span> 1&ndash;4 (next to each oscillator&rsquo;s name): the oscillator plays that many copies of
         itself, a &ldquo;cloud&rdquo;. 1 is a single, classic oscillator.</li>
       <li><span class="ctl">SPREAD</span>: detunes the copies apart (up to 100 cents across the stack): the big, shimmering
@@ -268,7 +272,7 @@ a single channel, the keys merge and their pressure becomes shared.</div>
 
 <h2>4. The modulation matrix</h2>
 <figure>
-  <div class="crop" style="--x:121; --y:94; --w:1196; --h:440"><img src="images/mod.png" alt="The modulation matrix"></div>
+  <div class="crop" style="--x:92; --y:94; --w:1254; --h:440"><img src="images/mod.png" alt="The modulation matrix"></div>
 </figure>
 <p>Click <span class="ctl">MOD MATRIX</span> at the top to see and change <b>what moves what</b>. Each row is a source, each
 column something it can move; a cell says how much (drag it up or down, <b>Shift</b> for fine steps, double-click for 0).
@@ -277,7 +281,7 @@ Amber cells push up, teal ones push down. The button shows how many routes are o
   <li><b>Sources</b>: LFO 1 and 2, the mod wheel, pressure, velocity, both contours, key position and the ribbon; the bar under each
     shows it live (pressure: a dot per pressed key).</li>
   <li><b>Destinations</b>: pitch, two vibratos (Vib 1 from LFO 1, Vib 2 from LFO 2), cutoff, emphasis, drive, loudness,
-    attack, pulse width, stack spread, L/R spread, LFO rates and amount, and Osc 1/2 (osc 1 against 2).</li>
+    attack, pulse width, stack spread, L/R spread, LFO rates and amount, Osc 1/2 (osc 1 against 2) and Morph.</li>
   <li><b>Ribbon</b>: a touch strip such as the Arturia PolyBrute&rsquo;s ribbon (it sends MIDI CC 9). Its centre, where it
     rests, changes nothing; slide left or right. Touching it glides to your finger in about 0.15 s instead of jumping
     (lifting glides back too); while a ribbon that bends the pitch is moving, the vibrato pauses, so slides stay smooth. In the factory presets, Brass and Pads bend the pitch up to an octave each way;

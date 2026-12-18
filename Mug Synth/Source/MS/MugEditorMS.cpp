@@ -1746,7 +1746,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
     std::array<SegmentSwitch*, 3> stackSwitches {};
     std::array<StereoBar*, 3> stereoBars {};
     Rect slopeSwitchArea, scopeArea, monitorArea, helpButtonArea, performanceArea, filterEnvArea, ampEnvArea, presetLabelArea;
-    std::array<Rect, 3> stackSwitchAreas {}, stereoBarAreas {};
+    std::array<Rect, 3> stackSwitchAreas {}, stereoBarAreas {}, fanBarAreas {};
+    std::array<StereoBar*, 3> fanBars {};
+    std::array<Knob*, 3> pwKnobs {}, morphKnobs {};   // 1.4.11: one cell, PW on Pulse, MORPH on the other waves
     int width = 1438, height = 628;
 
     WheelsDisplay wheels { *this };
@@ -1908,6 +1910,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
                     m.captions.push_back ({ "STACK", rect (x0 + 76 + 74, top + titleH + (float) (r * cellH) + 1, 40, 11) });
                     m.captions.push_back ({ "STEREO", rect (x0 + 4 * cellW + 8, top + titleH + (float) (r * cellH) + 1, 44, 11) });
                     stereoBarAreas[(size_t) r] = rect (x0 + 4 * cellW + 54, top + titleH + (float) (r * cellH), (float) (2 * cellW - 62), 13);
+                    // 1.4.11: FAN above MORPH (the PW knob's cell): how far a stack's copies spread across the morph.
+                    m.captions.push_back ({ "FAN", rect (x0 + 3 * cellW - 26, top + titleH + (float) (r * cellH) + 1, 24, 11) });
+                    fanBarAreas[(size_t) r] = rect (x0 + 3 * cellW, top + titleH + (float) (r * cellH), (float) (cellW - 12), 13);
                 }
             if (m.title == "MODIFIERS")
             {
@@ -2057,6 +2062,33 @@ struct MugEditorMS::Page final : ui::ComponentHost
             root.addAndMakeVisible (*bar);
             controls.push_back (std::move (bar));
         }
+
+        // MORPH (1.4.11): its own knob in the PW knob's cell; the waveform decides which one shows (updateMorphKnobs).
+        // Each keeps its own value, so going to Pulse and back brings the width and the morph back as they were.
+        const char* pwIds[]    { id::osc1Pw, id::osc2Pw, id::osc3Pw };
+        const char* morphIds[] { id::osc1Morph, id::osc2Morph, id::osc3Morph };
+        const char* fanIds[]   { id::osc1Fan, id::osc2Fan, id::osc3Fan };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto* pwKnob = dynamic_cast<Knob*> (findControl (pwIds[i]));
+            auto k = std::make_unique<Knob> (link (morphIds[i]), "MORPH", false, 0, false, false);
+            k->setBounds (pwKnob->getBounds());
+            k->showBubble = pwKnob->showBubble;
+            k->hideBubble = pwKnob->hideBubble;
+            pwKnobs[(size_t) i] = pwKnob;
+            morphKnobs[(size_t) i] = k.get();
+            byId.push_back ({ morphIds[i], k.get() });
+            root.addAndMakeVisible (*k);
+            controls.push_back (std::move (k));
+
+            auto fan = std::make_unique<StereoBar> (link (fanIds[i]));
+            fan->setBounds (fanBarAreas[(size_t) i]);
+            fanBars[(size_t) i] = fan.get();
+            byId.push_back ({ fanIds[i], fan.get() });
+            root.addAndMakeVisible (*fan);
+            controls.push_back (std::move (fan));
+        }
+        updateMorphKnobs();
     }
 
     Synced* findControl (const char* pid) const
@@ -2155,6 +2187,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     // ---------------------------------------------------------------- the timer: displays, indicators, preset box
     void refresh (bool force)
     {
+        updateMorphKnobs();
         for (auto& c : controls) c->sync();
         if (wheels.refresh() || force) updateWheelArc();
         filterEnvView.refresh();
@@ -2184,6 +2217,24 @@ struct MugEditorMS::Page final : ui::ComponentHost
         const float target = std::min (p.maxValue(), p.getValue() + wheel * vib);
         const float to = wheel > 0.001f ? p.toNormalized (target) : -1.0f;
         if (to != modPitchKnob->wheelTo) { modPitchKnob->wheelTo = to; modPitchKnob->updateArcs(); modPitchKnob->repaint(); }
+    }
+
+    // PW on a Pulse, MORPH on Triangle / Saw / Square (1.4.11). FAN is lit while it has copies to spread.
+    void updateMorphKnobs()
+    {
+        const char* waveIds[]  { mug::id::osc1Wave, mug::id::osc2Wave, mug::id::osc3Wave };
+        const char* stackIds[] { mug::id::osc1Stack, mug::id::osc2Stack, mug::id::osc3Stack };
+        for (int i = 0; i < 3; ++i)
+        {
+            if (pwKnobs[(size_t) i] == nullptr) continue;
+            const bool pulse = std::lround (plugin.params.find (waveIds[i])->getValue()) == (int) mug::Wave::pulse;
+            if (pwKnobs[(size_t) i]->isVisible() != pulse || morphKnobs[(size_t) i]->isVisible() == pulse)
+            {
+                pwKnobs[(size_t) i]->setVisible (pulse);
+                morphKnobs[(size_t) i]->setVisible (! pulse);
+            }
+            fanBars[(size_t) i]->setActive (! pulse && plugin.params.find (stackIds[i])->getValue() > 0.5f);
+        }
     }
 
     void updateStereoBars()
@@ -2436,6 +2487,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
     {
         if (modPanel->hasParameter (pid)) return true;
         for (auto& [id, c] : byId) if (id == pid && c->isVisible()) return true;
+        for (size_t i = 0; i < 3; ++i)   // PW and MORPH share a cell: the waveform shows one, the other is a click away
+            if (pwKnobs[i] != nullptr && (pwKnobs[i]->link.param.id() == pid || morphKnobs[i]->link.param.id() == pid))
+                return true;
         return false;
     }
 };
@@ -2464,6 +2518,7 @@ void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 
 void MugEditorMS::tick() { ensurePage().refresh (true); }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
+bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
 void MugEditorMS::showHelp (bool shown)
 {
     auto& p = ensurePage();

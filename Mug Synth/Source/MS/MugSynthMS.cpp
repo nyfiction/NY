@@ -80,6 +80,9 @@ namespace
         for (const char* sid : { id::osc1Stereo, id::osc2Stereo, id::osc3Stereo })   // 0.37.0: older = centred stacks
             if (param (sid) == nullptr)
                 add (sid, "0");
+        for (const char* sid : { id::osc1Morph, id::osc2Morph, id::osc3Morph, id::osc1Fan, id::osc2Fan, id::osc3Fan })
+            if (param (sid) == nullptr)   // 1.4.11: older = no morph
+                add (sid, "0");
     }
 } // namespace
 

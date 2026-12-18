@@ -41,9 +41,9 @@ public:
     bool isHelpShown() const;
     void showAbout (bool shown);                       // the "i" button's About card
     bool isAboutShown() const;
-    bool morphKnobShown (int oscillator) const;
+    bool morphKnobShown (int oscillator) const;   // 1.4.11: MORPH (not PW) in that oscillator's cell
     int waveDisplayPoints() const;        // 1.4.13: points in the header waveform's last trace
-    float waveDisplayHeight() const;      // ... and how tall it is (0..1 of its screen)   // 1.4.11: MORPH (not PW) in that oscillator's cell
+    float waveDisplayHeight() const;      // ... and how tall it is (0..1 of its screen)
     static int shapeBuildCount();                      // vector shapes built so far (idle ticks must build none)
     bool isModMatrixShown() const;
 
@@ -54,7 +54,19 @@ public:
     bool isPresetMenuOpen() const;
     void closePresetMenu();
     void choose (int itemId);
-    std::string presetBoxText() const;
+    std::string presetBoxText() const;                // the preset bar's name (1.4.14; the PRESET box's text before)
+    // 1.4.14: the preset browser (PresetViews): groupings 0 ROLE, 1 CHARACTER; tabs; the factory index of each row;
+    // the tab marked as the current preset's category in a grouping; a click on a row; < >; a User preset's x.
+    std::string presetBarCategory() const;
+    void setBrowserAxis (int axis);
+    int browserAxis() const;
+    int browserTab() const;
+    std::string browserTabLabel (int axis, int tab) const;
+    int browserMarkedTab (int axis) const;
+    std::vector<int> browserRows() const;
+    void browserClickRow (int row);
+    void stepPreset (int direction);
+    void deleteUserPreset (const std::string& name);   // as MOVE TO TRASH does
     struct MenuEntry { std::string text; bool ticked = false; std::vector<std::pair<std::string, bool>> items; };   // items: (text, ticked)
     std::vector<MenuEntry> presetMenu() const;        // the menu as it opens now
 

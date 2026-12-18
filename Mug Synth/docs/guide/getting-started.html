@@ -79,13 +79,13 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
 <ol>
   <li><b>Insert Mug Synth</b>: in your music app, load it as an instrument on an instrument track: the Audio Unit on the Mac,
     the VST3 on Windows, listed under <b>NY &rarr; Mug Synth</b>.</li>
-  <li><b>Pick a preset</b> from the <span class="ctl">PRESET</span> box at the top right; the presets are grouped by
-    category (section 1).</li>
+  <li><b>Pick a preset</b>: click the preset&rsquo;s name at the top right (or step with <b>&lt; &gt;</b>); the presets
+    are grouped by role or by character (section 1).</li>
   <li><b>Play</b>: strike harder for louder, brighter notes, and lean into a key you are holding (aftertouch) to shape
     it while it sounds (section 3).</li>
   <li><b>Use the wheels and pedal</b>: the pitch wheel bends, the mod wheel adds vibrato, the sustain pedal holds notes. <span class="ctl">MOD MATRIX</span>
     (top) chooses what the wheel, pressure and the LFOs move (section 4).</li>
-  <li><b>Make it yours</b>: turn the knobs, then <span class="ctl">SAVE AS</span> to keep the sound under User.
+  <li><b>Make it yours</b>: turn the knobs, then <span class="ctl">SAVE AS</span> to keep the sound among your presets.
     Your project also remembers it.</li>
 </ol>
 
@@ -94,9 +94,9 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
   <div class="shot">
     <img src="images/main.png" alt="The Mug Synth window">
     <!-- positions in % of the 1438x628 window: top-row callouts sit on each module's bottom edge -->
-    <div class="callout" style="left: 72.6%; top: 4.1%">1</div>
+    <div class="callout" style="left: 71.6%; top: 4.1%">1</div>
     <div class="callout" style="left: 97.4%; top: 85.4%">11</div>
-    <div class="callout" style="left: 59.8%; top: 4.1%">12</div>
+    <div class="callout" style="left: 58.6%; top: 8.4%">12</div>
     <div class="callout" style="left: 12.7%; top: 60.5%">2</div>
     <div class="callout" style="left: 31.6%; top: 60.5%">3</div>
     <div class="callout" style="left: 65.5%; top: 60.5%">4</div>
@@ -110,7 +110,7 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
   <figcaption>The preset &ldquo;Pad: Twin Horizons&rdquo; with a chord held: two keys pressed harder (amber bars), one note releasing.</figcaption>
 </figure>
 <ol class="legend">
-  <li><span class="ctl">PRESET</span>, <span class="ctl">SAVE</span>: sounds by category, yours too.</li>
+  <li>The <b>preset</b> (&lt; &gt;, its name: the browser) and <span class="ctl">SAVE</span>: sounds by role or character, yours too.</li>
   <li><span class="ctl">CONTROLLERS</span>: volume, glide, voice mode, bend range and the two LFOs.</li>
   <li><span class="ctl">OSCILLATOR BANK</span>: the three oscillators, each a stack of 1&ndash;4.</li>
   <li><span class="ctl">MIXER</span>: oscillator and noise levels, drive, hi-pass.</li>
@@ -128,14 +128,16 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
 
 <h2>1. Pick a preset</h2>
 <figure>
-  <div class="crop" style="--x:0; --y:0; --w:1438; --h:50"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:770; --y:0; --w:544; --h:590; width: 46%"><img src="images/presets.png" alt="The preset browser, grouped by character"></div>
 </figure>
 <p>A new Mug Synth starts on <b>Pad: Twin Horizons</b>; <b>Lead: Basic Saws</b> is the plainest starting point.
-Click the <span class="ctl">PRESET</span> box at the top right: it lists the categories, and each one opens a sub-menu
-of its presets. The category of the current preset is ticked and lit. To close the menu without choosing,
-click anywhere else on Mug&rsquo;s panel (or on the PRESET box again), or press Esc.
-Your music app&rsquo;s own preset menu, if it shows one, lists the same presets as &ldquo;Category: Name&rdquo;.
-Choosing a preset sets <i>every</i> control, so a preset always sounds the same (choose it again to undo your changes).</p>
+<b>&lt; &gt;</b> step through the presets. Click the preset&rsquo;s name to open the <b>browser</b>: tabs of categories,
+a line per preset, your own presets at the foot (<b>x</b> sends one to the Trash, after asking). Its toggle groups the
+presets by <b>ROLE</b> (what a sound is for: the table below) or by <b>CHARACTER</b> (what it is built on:
+<b>Classic</b> synth and drum-machine tones, <b>Stack</b>, <b>Stereo</b>, <b>Morph</b> and <b>Motion</b>, sounds that
+keep changing). Each preset has one of each, so the current preset&rsquo;s tab is marked with a dot in both.
+Esc or a click outside closes it. Choosing a preset sets <i>every</i> control, so a preset always sounds the same
+(choose it again to undo your changes). Your music app&rsquo;s own preset menu, if it shows one, lists the same presets.</p>
 <table>
   <tr><th style="white-space: nowrap">Category</th><th>What you&rsquo;ll find</th></tr>
   <tr><td><b>Bass</b></td><td>Solid basses, round to aggressive. Their low oscillators play one note at a time (Low Mono),
@@ -151,8 +153,8 @@ Choosing a preset sets <i>every</i> control, so a preset always sounds the same 
   <tr><td><b>Drums</b></td><td>Kicks, snares, hi-hats, a tom and a cowbell, one sound per preset (section 6).</td></tr>
   <tr><td><b>SFX</b></td><td>Lasers, wind, robots, swarms, risers, falling stars and alien atmospheres.</td></tr>
 </table>
-<div class="tip"><b>Your own sounds:</b> change a preset, then <b>SAVE AS</b> keeps it in the <b>User</b> category
-(on a User preset the button reads <b>SAVE</b>). Settings are also saved with your project.</div>
+<div class="tip"><b>Your own sounds:</b> change a preset, then <b>SAVE AS</b> keeps it among <b>your presets</b>, at the
+browser&rsquo;s foot (on one of yours the button reads <b>SAVE</b>). Settings are also saved with your project.</div>
 
 <h2>2. Shape the sound</h2>
 <p>The top row follows the signal from left to right: oscillators &rarr; mixer &rarr; filter &rarr; amplifier.</p>

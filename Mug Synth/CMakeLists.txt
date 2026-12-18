@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.4.13 LANGUAGES C CXX)
+project(MugSynth VERSION 1.4.14 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
 endif()
@@ -73,6 +73,13 @@ endforeach()
 set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Mug Synth: makeasound plug-in part only" FORCE)
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
+# PresetViews (DEV/Libs/PresetViews, 1.4.14): the preset bar and browser (Ox's selector, shared), on makeasound's eacp
+set(PRESETVIEWS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/PresetViews")
+if(NOT EXISTS "${PRESETVIEWS_DIR}/include/PresetViews/PresetViews.h")
+    message(FATAL_ERROR "PresetViews not found at ${PRESETVIEWS_DIR} (expected in Libs, next to this project)")
+endif()
+add_subdirectory("${PRESETVIEWS_DIR}" "${CMAKE_BINARY_DIR}/PresetViews" EXCLUDE_FROM_ALL)
+
 # The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
 # find it). Output: <build>/AU/Mug Synth.component. The VST3 (Windows, 1.4.8): <build>/VST3/Mug Synth.vst3, its class
 # id from the same codes (IdScheme::JUCE).
@@ -93,7 +100,7 @@ makeasound_add_plugin(MugSynth
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
-target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI)   # Mug's own panel on eacp
+target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI PresetViews)   # Mug's own panel on eacp
 target_include_directories(MugSynth PUBLIC "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
 target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION}")
 
@@ -101,6 +108,6 @@ target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION
 # Output: <build>/MugSynthTool_artefacts/Release/MugSynthTool.
 add_executable(MugSynthTool Tools/MugSynthTool.cpp Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
 target_include_directories(MugSynthTool PRIVATE "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
-target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI)
+target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews)
 target_compile_definitions(MugSynthTool PRIVATE MUG_VERSION_STRING="${PROJECT_VERSION}")
 set_target_properties(MugSynthTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MugSynthTool_artefacts/Release")

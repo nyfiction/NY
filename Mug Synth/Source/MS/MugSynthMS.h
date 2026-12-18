@@ -78,6 +78,10 @@ public:
     const std::string& currentUserPreset() const { return state.userPreset; }
     bool loadUserPreset (const std::string& name);   // false if there is no such preset
     bool saveUserPreset (const std::string& name);   // the current settings under this name
+    // 1.4.14: the User preset of this name was taken away (the browser's x): if it is the current one, the sound stays
+    // and counts as changed from the factory preset it came from.
+    void forgetUserPreset (const std::string& name);
+    int browserAxis = 0;   // the preset browser's grouping (0 ROLE, 1 CHARACTER): kept while the plug-in lives
     // True when any parameter differs from the preset that was loaded (factory or User): SAVE / SAVE AS is enabled
     // only then. Moving a knob back makes it false again.
     bool isModifiedSincePresetLoad() const;

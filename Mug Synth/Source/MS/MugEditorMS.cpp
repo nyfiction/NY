@@ -1167,6 +1167,89 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     };
 
+    // 1.4.13: an oscilloscope in the header, as wide as the OSCILLATOR BANK below it: the output (both sides mixed) over
+    // the last ~25 ms, started on a rising zero crossing of a smoothed copy so a held note stands still, scaled to its
+    // own recent peak (a quiet pad fills it as a loud lead does). The trace is an eacp shape rebuilt only when new audio
+    // arrived (nothing while the sound is paused or no editor timer runs).
+    struct WaveDisplay final : ui::Component
+    {
+        Page& page;
+        std::vector<float> history, newL, newR;
+        float peakHold = 0.0f;
+        int points = 0;              // test tool: points in the trace last built
+        float drawnHeight = 0.0f;    // test tool: how tall the trace is, 0..1 of the screen
+        ui::PathShape trace { *this };
+        static constexpr int span = 600;      // samples shown (the feed keeps every 2nd: ~25 ms at 48 kHz)
+        static constexpr int keep = 4 * span;
+        explicit WaveDisplay (Page& p) : page (p) {}
+
+        Rect screen() const { return reduced (getLocalBounds(), 5.0f, 4.0f); }
+
+        void refresh()
+        {
+            if (page.plugin.getEngine().wave.pull (newL, newR, keep) == 0)
+                return;
+            for (size_t i = 0; i < newL.size(); ++i) history.push_back (0.5f * (newL[i] + newR[i]));
+            if ((int) history.size() > keep) history.erase (history.begin(), history.end() - keep);
+            rebuild();
+        }
+
+        void rebuild()
+        {
+            const int n = (int) history.size();
+            if (n < 2) return;
+            const int shown = std::min (span, n);
+            // Trigger: the last rising zero crossing of a smoothed copy, early enough that a whole span follows it.
+            int start = n - shown;
+            float lp = 0.0f, prev = 0.0f;
+            const int searchFrom = std::max (0, n - 2 * shown);
+            for (int i = searchFrom; i <= n - shown; ++i)
+            {
+                lp += 0.15f * (history[(size_t) i] - lp);
+                if (i > searchFrom && prev < 0.0f && lp >= 0.0f) start = i;
+                prev = lp;
+            }
+            float peak = 0.0f;
+            for (int i = start; i < start + shown; ++i) peak = std::max (peak, std::abs (history[(size_t) i]));
+            peakHold = std::max (peak, peakHold * 0.85f);
+            const auto s = screen();
+            const float mid = s.y + s.h * 0.5f, scale = peakHold > 1.0e-4f ? s.h * 0.46f / peakHold : 0.0f;
+            auto path = strokePath();
+            float lo = mid, hi = mid;
+            for (int i = 0; i < shown; ++i)
+            {
+                const float y = mid - history[(size_t) (start + i)] * scale;
+                const Point pt { s.x + s.w * (float) i / (float) (span - 1), y };
+                if (i == 0) path.moveTo (pt); else path.lineTo (pt);
+                lo = std::min (lo, y); hi = std::max (hi, y);
+            }
+            trace.setStroke (path, { .width = 1.4f, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
+            points = shown;
+            drawnHeight = s.h > 0 ? (hi - lo) / s.h : 0.0f;
+            repaint();
+        }
+
+        void paint (ui::Graphics& g) override
+        {
+            const auto area = getLocalBounds();
+            g.setColour (Color::fromARGB (0xff0b0a09));
+            g.fillRoundedRect (area, 4);
+            const auto s = screen();
+            g.setColour (colour::dimCream.withAlpha (0.12f));
+            for (int k = 1; k < 8; ++k)   // a scope's graticule: eight divisions across, the centre line
+                g.fillRect (rect (s.x + s.w * (float) k / 8.0f, s.y, 1.0f, s.h));
+            g.setColour (colour::dimCream.withAlpha (0.25f));
+            g.fillRect (rect (s.x, s.y + s.h * 0.5f - 0.5f, s.w, 1.0f));
+            if (points > 1)
+            {
+                g.setColour (colour::amber);
+                g.fillPath (trace);
+            }
+            g.setColour (colour::amber.withAlpha (0.45f));
+            g.drawRoundedRect (reduced (area, 0.5f), 4, 1);
+        }
+    };
+
     struct HelpButton final : ui::Component
     {
         std::function<void()> onClick;
@@ -1755,6 +1838,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     EnvelopeView filterEnvView { *this, 0 }, ampEnvView { *this, 1 };
     VoiceMonitor voiceMonitor { *this };
     StereoScope scope { *this };
+    WaveDisplay waveDisplay { *this };
     HelpButton helpButton, aboutButton;
     HelpOverlay helpOverlay;
     AboutOverlay aboutOverlay;
@@ -1804,10 +1888,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
         createControls();
         modPanel = std::make_unique<ModMatrix> (*this);
 
-        for (auto* c : std::initializer_list<ui::Component*> { &scope, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
+        for (auto* c : std::initializer_list<ui::Component*> { &scope, &waveDisplay, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
                                                               &aboutButton, &presetBox, &saveButton, &modButton })
             root.addAndMakeVisible (*c);
         scope.setBounds (scopeArea);
+        for (const auto& m : modules)   // the waveform display: above the OSCILLATOR BANK, as wide, inside the header
+            if (m.title == "OSCILLATOR BANK")
+                waveDisplay.setBounds (rect (m.bounds.x, 9.0f, m.bounds.w, (float) headerH - 17.0f));
         filterEnvView.setBounds (filterEnvArea);
         ampEnvView.setBounds (ampEnvArea);
         voiceMonitor.setBounds (monitorArea);
@@ -2194,6 +2281,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         ampEnvView.refresh();
         voiceMonitor.refresh();
         scope.refresh();
+        waveDisplay.refresh();
         updatePressureIndicators();
         if (modPanel->isVisible() || force) modPanel->refresh (force);
         if (force || ++ticks % 8 == 0)   // ~4 Hz
@@ -2519,6 +2607,8 @@ void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 void MugEditorMS::tick() { ensurePage().refresh (true); }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
+int MugEditorMS::waveDisplayPoints() const { return ensurePage().waveDisplay.points; }
+float MugEditorMS::waveDisplayHeight() const { return ensurePage().waveDisplay.drawnHeight; }
 void MugEditorMS::showHelp (bool shown)
 {
     auto& p = ensurePage();

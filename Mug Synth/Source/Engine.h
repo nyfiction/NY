@@ -102,6 +102,7 @@ public:
         }
 
         scope.push (l, r, numSamples);
+        wave.push (l, r, numSamples);   // 1.4.13: the header's waveform display (its own reader)
     }
 
     const float* left() const  { return left_.data(); }
@@ -121,6 +122,7 @@ public:
 
     // What the panel shows, written by the audio thread each block.
     ScopeBuffer scope;
+    ScopeBuffer wave;   // 1.4.13: the same output for the waveform display in the header
     std::atomic<float> pressureDisplay { 0.0f };   // strongest key pressure
     std::atomic<float> bendDisplay { 0.0f };       // latest pitch-wheel position -1..1 (0.15.0)
     std::atomic<float> modWheelDisplay { 0.0f };   // mod wheel 0..1 (0.15.0)

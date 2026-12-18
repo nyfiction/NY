@@ -41,7 +41,9 @@ public:
     bool isHelpShown() const;
     void showAbout (bool shown);                       // the "i" button's About card
     bool isAboutShown() const;
-    bool morphKnobShown (int oscillator) const;   // 1.4.11: MORPH (not PW) in that oscillator's cell
+    bool morphKnobShown (int oscillator) const;
+    int waveDisplayPoints() const;        // 1.4.13: points in the header waveform's last trace
+    float waveDisplayHeight() const;      // ... and how tall it is (0..1 of its screen)   // 1.4.11: MORPH (not PW) in that oscillator's cell
     static int shapeBuildCount();                      // vector shapes built so far (idle ticks must build none)
     bool isModMatrixShown() const;
 

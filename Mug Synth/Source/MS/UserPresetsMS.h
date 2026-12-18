@@ -33,6 +33,9 @@
  #include <windows.h>
  #include <shellapi.h>
  #pragma comment (lib, "shell32.lib")
+ // windows.h's old 16-bit leftovers: "near" and "far" are plain names in Mug's code (the panel, the test tool)
+ #undef near
+ #undef far
 #endif
 
 namespace mug::ms

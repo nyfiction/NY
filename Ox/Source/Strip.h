@@ -41,6 +41,7 @@ struct Settings
 {
     float trimDb = 0.0f;
     bool invert = false;
+    int invertSide = 0;    // (0.15.0) which side the inversion flips on a stereo track: 0 both, 1 left, 2 right
     std::array<bool, sectionCount> on {};
     int order = 0;         // 0: EQ, then the compressor; 1: the compressor first
     int eqChannels = 0;    // 0: both (stereo), 1: the mid only, 2: the side only
@@ -87,7 +88,9 @@ private:
     fx::Buffer dry;                                // a block before a section, for its cross-fade
     std::vector<std::vector<float>> delayLine;     // the limiter's input, delayed as much as the limiter delays
     int delayAt = 0;
-    float inGain = 1.0f, outGain = 1.0f, width = 1.0f, smooth = 0.0f, fadeStep = 0.0f;
+    std::array<float, 2> inGain { 1.0f, 1.0f };   // per channel: the polarity may flip one side (0.15.0)
+    float inTargetOf (int channel, int channels) const noexcept;
+    float outGain = 1.0f, width = 1.0f, smooth = 0.0f, fadeStep = 0.0f;
     std::array<std::atomic<float>, 2> inputPeak {}, outputPeak {};
 
     void run (Section s, fx::Buffer& audio, const fx::Buffer* key, int frames);

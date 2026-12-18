@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <map>
 #include <MakeASound/Plugin/Realtime/MessageThread.h>
+#include <eacp/Core/Core.h>
 
 namespace ox::plugin
 {
@@ -91,7 +92,125 @@ OxParams::OxParams()
 
 // ------------------------------------------------------------------------------------------------ the plug-in
 OxPlugin::OxPlugin (bool liteEdition)
-    : filtersProbe (fx::createEffect ("Channel EQ")), limiterProbe (fx::createEffect ("Channel Limiter")), lite (liteEdition) {}
+    : filtersProbe (fx::createEffect ("Channel EQ")), limiterProbe (fx::createEffect ("Channel Limiter")), lite (liteEdition)
+{
+    AutoPolarity::Hooks hooks;
+    hooks.trackName = [this] { return trackInfo().name; };
+    hooks.channels = [this] { return channelsNow; };
+    hooks.sampleRate = [this] { return rate; };
+    hooks.signsNow = [this]
+    {
+        const bool inv = params.input.polarity.isOn();
+        const int side = channelsNow >= 2 ? params.input.side.getIndex() : 0;
+        return std::array<int, 2> { inv && side != 2 ? -1 : 1, inv && side != 1 ? -1 : 1 };
+    };
+    hooks.apply = [this] (const Proposal& p) { applyPolarity (p); };
+    polarity = std::make_unique<AutoPolarity> (std::move (hooks), ! polarityBusForTests.empty() ? polarityBusForTests
+                                                                  : lite ? AutoPolarity::liteBus : AutoPolarity::oxBus);
+    // its timer lives on the message thread: made there (a host may make the plug-in elsewhere), never after it is gone
+    auto start = [this] { polarityTimer = std::make_shared<eacp::Threads::Timer> ([this] { tickPolarity(); }, 10); };
+    if (isMessageThread()) start();
+    else callOnMessageThread ([weak = std::weak_ptr<int> (alive), start] { if (weak.lock() != nullptr) start(); });
+}
+
+OxPlugin::~OxPlugin()
+{
+    alive.reset();
+    polarityTimer.reset();   // (the timer first: it calls into the engine)
+}
+
+void OxPlugin::setWithGesture (Parameter& p, float plain)
+{
+    if (std::abs (p.getValue() - plain) < 1.0e-6f) return;
+    auto* l = hostEditListener();
+    if (l != nullptr) l->beginParameterEdit (p.index());
+    p.setValue (plain);
+    if (l != nullptr) { l->performParameterEdit (p.index(), p.getNormalized()); l->endParameterEdit (p.index()); }
+}
+
+// Apply (message thread): this track's proposal. Not sure: left Normal (a one-side fix the scan found on its own
+// still applies) and marked, for the panel's red ring; no signal: left as it was, marked
+void OxPlugin::applyPolarity (const Proposal& p)
+{
+    if (p.hasSignal)
+    {
+        const bool stereo = channelsNow >= 2;
+        const bool invert = p.invert && (p.sure || (stereo && p.side != 0));
+        setWithGesture (params.input.polarity, invert ? 1.0f : 0.0f);
+        if (stereo) setWithGesture (params.input.side, invert ? (float) p.side : 0.0f);
+    }
+    state.polarityAuto = true;
+    state.polarityUnsure = ! p.hasSignal || ! p.sure;
+    state.markChanged();
+}
+
+void OxPlugin::tickPolarity()
+{
+    polarity->tick();
+    tickSides();
+}
+
+// (0.15.0, the owner) the sides check, on the message thread: what the audio thread copied since the last tick into
+// PolarityScan's PairWatch (it remembers ~8 s of sound), then the mark
+int OxPlugin::readSides (float* left, float* right, int n) const noexcept
+{
+    const uint32_t w = sidesRing.written.load (std::memory_order_acquire);
+    if (channelsNow < 2 || n <= 0 || (uint32_t) n > SidesRing::size / 2 || w < (uint32_t) n) return 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const uint32_t at = (w - (uint32_t) n + (uint32_t) i) & (SidesRing::size - 1);
+        left[i] = sidesRing.l[at];
+        right[i] = sidesRing.r[at];
+    }
+    return n;
+}
+
+void OxPlugin::tickSides()
+{
+    const double r = sidesRate.load();
+    if (r <= 0.0) return;
+    if (r != sidesWatchRate)   // (prepared at a new rate: start again)
+    {
+        sidesWatch.start (r);
+        sidesWatchRate = r;
+        sidesRing.read = sidesRing.written.load (std::memory_order_acquire);
+        sidesShown = sidesPending = sidesHeld = 0;
+    }
+    auto& ring = sidesRing;
+    const uint32_t w = ring.written.load (std::memory_order_acquire);
+    if (w - ring.read > SidesRing::size / 2) ring.read = w - SidesRing::size / 2;   // (fell behind: the newest half)
+    while (ring.read != w)
+    {
+        const uint32_t at = ring.read & (SidesRing::size - 1);
+        const uint32_t n = std::min (w - ring.read, SidesRing::size - at);
+        sidesWatch.feed (ring.l.data() + at, ring.r.data() + at, (int) n);
+        ring.read += n;
+    }
+    const bool stereo = channelsNow >= 2;
+    const bool oneSide = stereo && params.input.polarity.isOn() && params.input.side.getIndex() != 0;
+    const int flipKey = (params.input.polarity.isOn() ? 4 : 0) + params.input.side.getIndex();
+    const bool flipChanged = flipKey != sidesFlipKey;
+    sidesFlipKey = flipKey;
+    if (! flipChanged && ++sidesTicks % 5 != 0) return;   // (the verdict twice a second; at once when the flip changes)
+    int now = 0;
+    if (stereo)
+    {
+        const auto v = sidesWatch.verdict();
+        now = v.opposite && ! oneSide ? 1 : v.same && oneSide ? 2 : 0;
+    }
+    if (now == sidesShown) { sidesPending = now; sidesHeld = 0; return; }
+    if (now == 0 && flipChanged) { sidesShown = 0; sidesPending = 0; sidesHeld = 0; return; }   // (the user fixed it)
+    if (now != sidesPending) { sidesPending = now; sidesHeld = 0; }
+    if (++sidesHeld >= (now == 0 ? 2 : 4)) { sidesShown = now; sidesHeld = 0; }   // (held 1 s to go, 2 s to show)
+}
+
+void OxPlugin::notePolarityManual()
+{
+    if (! state.polarityAuto && ! state.polarityUnsure) return;
+    state.polarityAuto = false;
+    state.polarityUnsure = false;
+    state.markChanged();
+}
 
 BusLayout OxPlugin::getBusLayout() const
 {
@@ -135,6 +254,7 @@ void OxPlugin::applyParameters() noexcept
     auto& s = sound.settings;
     s.trimDb = params.input.trim.decibels();
     s.invert = params.input.polarity.isOn();
+    s.invertSide = params.input.side.getIndex();
     s.order = params.routing.order.getIndex();
     s.widthPercent = params.output.width.get();
     // the LEVEL switch's lift: at the output (after the limiter) as a console's output gain; in Quick it went into
@@ -154,6 +274,9 @@ void OxPlugin::prepare (const ProcessSpec& spec)
 {
     rate = spec.sampleRate;
     maxBlock = std::max (1, spec.maxBlockSize);
+    channelsNow = std::max (1, spec.layout.getMainOutputChannels());
+    polarity->prepare (maxBlock);
+    sidesRate = rate;
     applyParameters();
     sound.prepare (rate, std::max (1, spec.layout.getMainOutputChannels()), maxBlock);
     filtersProbe->prepare (rate, 1, 64);
@@ -197,6 +320,22 @@ void OxPlugin::process (ProcessContext& context) noexcept
     {
         const int len = std::min (maxBlock, n - pos);
         fx::Buffer audio (out.getChannelPointers(), ch, pos, len);
+        {   // auto polarity hears the input (before Ox's own polarity) while a session it takes part in listens
+            const float* in[2] { out.getChannelPointers()[0] + pos, ch > 1 ? out.getChannelPointers()[1] + pos : nullptr };
+            const auto& ph = context.playhead;
+            polarity->listen (ph.isValid && ph.isPlaying, ph.sampleTime + pos, in, std::min (ch, 2), len);
+            if (ch >= 2)   // (the sides check: a copy for the timer)
+            {
+                auto& ring = sidesRing;
+                uint32_t w = ring.written.load (std::memory_order_relaxed);
+                for (int i = 0; i < len; ++i, ++w)
+                {
+                    ring.l[w & (SidesRing::size - 1)] = in[0][i];
+                    ring.r[w & (SidesRing::size - 1)] = in[1][i];
+                }
+                ring.written.store (w, std::memory_order_release);
+            }
+        }
         if (keyed)
         {
             fx::Buffer keyView (key->getChannelPointers(), key->getNumChannels(), pos, len);

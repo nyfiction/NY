@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.14.1 LANGUAGES C CXX)
+project(Ox VERSION 0.15.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
 endif()
@@ -83,10 +83,19 @@ if(NOT EXISTS "${METERVIEWS_DIR}/include/MeterViews/EqGraph.h")
 endif()
 add_subdirectory("${METERVIEWS_DIR}" "${CMAKE_BINARY_DIR}/MeterViews")
 
-# The sound (no framework): the strip, its parameters' table
-add_library(OxStrip STATIC Source/Strip.cpp Source/Quick.cpp Source/Presets.cpp Source/UserPresets.cpp)
+# Auto polarity (0.15.0): InstanceLink (DEV/Libs/InstanceLink: the shared-memory bus Ox and OxLite instances meet
+# on) and PolarityScan (DEV/Libs/PolarityScan: which tracks to invert); Source/AutoPolarity ties them to the plug-in
+foreach(lib InstanceLink PolarityScan)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}/CMakeLists.txt")
+        message(FATAL_ERROR "${lib} not found at Libs/${lib} (expected in Libs, next to this project)")
+    endif()
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
+endforeach()
+
+# The sound (no framework): the strip, its parameters' table, auto polarity's engine
+add_library(OxStrip STATIC Source/Strip.cpp Source/Quick.cpp Source/Presets.cpp Source/UserPresets.cpp Source/AutoPolarity.cpp)
 target_include_directories(OxStrip PUBLIC Source)
-target_link_libraries(OxStrip PUBLIC EffectsCore::EffectsCore)
+target_link_libraries(OxStrip PUBLIC EffectsCore::EffectsCore InstanceLink PolarityScan)
 
 # The panel's sources (2026-12-14: HostKeys hands keys the panel does not use, the space bar, on to the music app;
 # its macOS half is Objective-C++)

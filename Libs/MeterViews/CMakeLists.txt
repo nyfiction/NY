@@ -10,7 +10,7 @@
 #     target_link_libraries(MyApp PRIVATE MeterViews)
 
 cmake_minimum_required(VERSION 3.22)
-project(MeterViews VERSION 1.5.0 LANGUAGES CXX)
+project(MeterViews VERSION 1.6.0 LANGUAGES CXX)
 
 if(NOT TARGET eacp-ui)
     message(FATAL_ERROR "MeterViews needs eacp's UI (target eacp-ui): add makeasound (or eacp) first")

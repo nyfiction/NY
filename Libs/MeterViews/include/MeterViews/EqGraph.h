@@ -35,6 +35,13 @@ public:
     void setHandles (std::vector<Handle> handles);
     void setSpectrum (const std::vector<float>& freqs, const std::vector<float>& beforeDb, const std::vector<float>& afterDb);
     void clearSpectrum();
+    // 1.6.0: a hint over the spectrum: a lightly shaded band (lowHz..highHz, dashed edges; none when lowHz >= highHz)
+    // and a dashed line, another spectrum on spectrumScale (Ox: what a stereo track's sides would add up to with one
+    // flipped, where they now cancel). Built as a shape when it changes; clearHint() takes it away.
+    void setHint (float lowHz, float highHz, const std::vector<float>& freqs, const std::vector<float>& db);
+    void clearHint();
+    bool hintShown() const { return hasHint; }
+    eacp::UI::Color hintColour = eacp::UI::Color::fromARGB (0xfffff1cc);   // cream: lighter than every spectrum
 
     std::function<void (int)> onHandleBegin, onHandleEnd, onHandleReset;
     std::function<void (int, float hz, float db)> onHandleDrag;
@@ -62,7 +69,9 @@ private:
     std::vector<Handle> handles;
     eacp::UI::PathShape totalLine { *this }, totalFill { *this }, beforeFill { *this }, afterLine { *this };
     std::vector<std::unique_ptr<eacp::UI::PathShape>> bandLines;
-    bool hasSpectrum = false;
+    bool hasSpectrum = false, hasHint = false;
+    eacp::UI::PathShape hintLine { *this };
+    float hintLowHz = 0, hintHighHz = 0;
     int dragging = -1;
     eacp::UI::Point dragStart;
     float startHz = 0, startDb = 0;

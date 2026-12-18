@@ -7,6 +7,7 @@
 #pragma once
 
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
+#include <array>
 #include <memory>
 #include <string>
 #include <utility>
@@ -42,6 +43,14 @@ public:
     void choosePreset (int factoryIndex);                  // as a click in the browser
     std::string presetLabel() const;                       // the bar's text ("VOCAL Clean Lead *")
     void openPresetBrowser (int tab);                      // (for its picture)
+    void openPolarityDialog (int reference = -1);          // (0.15.0) auto polarity's dialog, a reference chosen (tests)
+    void clickPolarityDialog (bool startOrApply);          // its START / APPLY or CANCEL (tests)
+    void clickPolarityReference (int slot);                // a click on a row's REF (tests)
+    std::array<float, 4> dragPolarityDialog (float dx, float dy);   // drags its title (tests): the box after, x y w h,
+                                                                    // and the panel's size
+    void clickPolarityHalf (int side);                     // a click on the Ø key's L (1) or R (2) half (tests)
+    bool sidesHintShown();                                 // the EQ display's L + R hint is up (tests)
+    void clickSidesHint();                                 // its FIXES IT key (tests)
     bool saveUserPreset (const std::string& name, const std::string& folder);   // as SAVE, into a folder
     void useUserPresetFolder (const std::string& folder);  // user presets from this folder (tests' pictures)
 

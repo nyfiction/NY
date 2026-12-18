@@ -87,23 +87,27 @@ std::vector<Preset> make()
     // the level (within 1 LU) or lowers it stay at Match
     // ---- Vocals: high-pass 80-120 Hz, mud 250-400 Hz down, presence 3-5 kHz and air 10-12 kHz up; 3-6 dB of
     //      gain reduction, fast to medium attack, 100-250 ms release
+    // 0.15.0 (the owner, after Vocal - Light & Present passed 0 dBFS): a preset's positive Output/Level (after the limiter)
+    // moved into Limiter/Gain (before it), the limiter on (Zero, -1 dB): the same sound until a peak would pass -1 dB.
+    // Checked on each preset's tuning recording, peaking at -1 and -6 dBFS: identical (null 148-200 dB) unless the old one
+    // went over; then peaks stop at about -1 dBTP with tone, dynamics and loudness within 0.1.
     preset ("Vocal - Clean Lead", C::vocal, "full lows at 110 Hz, air on top, moderate levelling",
-            Recipe {}.hpf (28.1).low (9.8f, 109, true, 1.06f).lowMid (-1.1f, 354, 1.48f).highMid (0.1f, 3000, 1.50f).high (3.3f, 7280, false, 0.39f).comp (-10.5f, 3.08f, 12, 270).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 0.7f).level (1.6f));
+            Recipe {}.hpf (28.1).low (9.8f, 109, true, 1.06f).lowMid (-1.1f, 354, 1.48f).highMid (0.1f, 3000, 1.50f).high (3.3f, 7280, false, 0.39f).comp (-10.5f, 3.08f, 12, 270).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 0.7f).limiter (1.6f).level (0.0f));
     preset ("Vocal - Close", C::vocal, "tube colour, fuller lows, a softer top",
             Recipe {}.hpf (80).low (1.5f, 150).lowMid (-2, 400).highMid (1, 3000).high (-1, 12000)
                                         .comp (-26.5, 3, 8, 250, 12, true, true, 100).drive (Tube, 35).level (-2));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band and, for this voice, its sustained
     // dynamics and tone by level measured (Tools/Tuning/refit_hits.py --sustain)
     preset ("Vocal - Bright Pop", C::vocal, "bright and dense: low-mids down, air up, heavy compression",
-            Recipe {}.hpf (51.7f).low (-7.3f, 133.476f, true, 1.01f).high (8.5f, 13500, false, 1.1f).lowMid (-3.9f, 761, 0.3f).highMid (2.4f, 3775.6f, 1.07f).gate (true, -75, 16.4f, 0.1f, 0, 250, 2, 4, 20, 20000).comp (-28.1f, 6.91f, 0.781f, 150, 12, false, true, 39.2f, 100).set ("Compressor/Auto makeup", 0).drive (Console, 25).set ("EQ/Q style", 1).set ("Compressor/Makeup", 6.7f).set ("Input/Trim", -0.3f).level (11.3f).lift (1.4f));
+            Recipe {}.hpf (51.7f).low (-7.3f, 133.476f, true, 1.01f).high (8.5f, 13500, false, 1.1f).lowMid (-3.9f, 761, 0.3f).highMid (2.4f, 3775.6f, 1.07f).gate (true, -75, 16.4f, 0.1f, 0, 250, 2, 4, 20, 20000).comp (-28.1f, 6.91f, 0.781f, 150, 12, false, true, 39.2f, 100).set ("Compressor/Auto makeup", 0).drive (Console, 25).set ("EQ/Q style", 1).set ("Compressor/Makeup", 6.7f).set ("Input/Trim", -0.3f).limiter (11.3f).level (0.0f).lift (1.4f));
     preset ("Vocal - Aggressive Rock", C::vocal, "bite at 3 kHz, iron colour, firm compression",
             Recipe {}.hpf (35.7).low (1.0f, 65.5, true, 0.70f).lowMid (-2.0f, 243, 1.15f).highMid (5.2f, 3170, 0.35f).high (3.0f, 9800, false, 0.63f).comp (-10.6f, 4.22f, 12, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 0.7f).level (-0.9f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Vocal - Rap Upfront", C::vocal, "tight lows, mud out, fast hard compression",
-            Recipe {}.hpf (49.365f).low (2.2f, 155.684f, true, 0.54f).high (4.7f, 6172.84f, false, 0.91f).lowMid (-3.2f, 263.34f, 0.3f).highMid (-0.1f, 4600, 0.4f).comp (-12.4f, 7.2f, 3, 220, 9, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 20).set ("EQ/Q style", 1).set ("Input/Trim", 1.2f).level (4.4f));
+            Recipe {}.hpf (49.365f).low (2.2f, 155.684f, true, 0.54f).high (4.7f, 6172.84f, false, 0.91f).lowMid (-3.2f, 263.34f, 0.3f).highMid (-0.1f, 4600, 0.4f).comp (-12.4f, 7.2f, 3, 220, 9, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 20).set ("EQ/Q style", 1).set ("Input/Trim", 1.2f).limiter (4.4f).level (0.0f));
     // 0.12.1 (the owner): refitted with how it lets go after each hit measured per band (refit_hits.py --decay-bands)
     preset ("Vocal - Backing Tucked", C::vocal, "low-mids thinned, an expander, slow heavy levelling, wider",
-            Recipe {}.hpf (45.8f).lpf (11984.1f).low (4, 33.573f, true, 0.41f).high (0.3f, 8800, true, 1).lowMid (-5.4f, 202.86f, 0.3f).highMid (-0.5f, 3130, 0.8f).gate (true, -14, 47.5f, 1.5f, 0, 126.773f, 2, 4, 20, 20000).comp (-30.1f, 2.25f, 0.925f, 443.878f, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("EQ/Q style", 1).set ("Compressor/Makeup", 1.5f).set ("Input/Trim", -0.1f).width (120).level (12));
+            Recipe {}.hpf (45.8f).lpf (11984.1f).low (4, 33.573f, true, 0.41f).high (0.3f, 8800, true, 1).lowMid (-5.4f, 202.86f, 0.3f).highMid (-0.5f, 3130, 0.8f).gate (true, -14, 47.5f, 1.5f, 0, 126.773f, 2, 4, 20, 20000).comp (-30.1f, 2.25f, 0.925f, 443.878f, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("EQ/Q style", 1).set ("Compressor/Makeup", 1.5f).set ("Input/Trim", -0.1f).width (120).limiter (12.0f).level (0.0f));
     preset ("Voice - Spoken & Podcast", C::vocal, "clear speech, a gentle expander, safe peaks",
             Recipe {}.hpf (80).lowMid (-2, 300).highMid (2, 3000).high (1, 10000)
                                             .gate (true, -50, 12, 2, 60, 300).comp (-19, 3.5f, 5, 0, 9, false, false, 100)
@@ -112,21 +116,24 @@ std::vector<Preset> make()
             Recipe {}.hpf (90).quick (0, 6));
     // 0.9.2 (the owner's request): fitted to a reference strip's forward vocal preset on a lead vocal, checked on a
     // voice mix and a tenor (tone 0.2-0.8 dB, dynamics 0.4-1.5 dB from it)
+    // 0.15.0 (the owner: syllables passed 0 dBFS even with the limiter on): its +12 dB makeup moved from Output/Level (after
+    // the limiter) to Drive/Output (before it): the same sound with the limiter off; the limiter on (Zero, -1 dB) now
+    // catches the onsets the compressor's 30 ms attack lets through
     preset ("Vocal - Light & Present", C::vocal, "lows cut away, low-mids eased, firm levelling: a vocal that sits forward",
-            Recipe {}.hpf (26.4).low (-9.2f, 104, false, 0.44f).lowMid (-2.4f, 679, 0.74f).highMid (0.0f, 3000, 1.50f).high (0.0f, 8000, false, 0.71f).set ("EQ/Q style", 1).comp (-26.0f, 4.70f, 30, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Compressor/Makeup", 1.3f).set ("Input/Trim", 0.1f).level (12.0f).lift (2.9f));
+            Recipe {}.hpf (26.4).low (-9.2f, 104, false, 0.44f).lowMid (-2.4f, 679, 0.74f).highMid (0.0f, 3000, 1.50f).high (0.0f, 8000, false, 0.71f).set ("EQ/Q style", 1).comp (-26.0f, 4.70f, 30, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Compressor/Makeup", 1.3f).set ("Input/Trim", 0.1f).set ("Drive/Output", 12.0f).limiter (0).level (0.0f).lift (2.9f));
 
     // ---- Guitars: high-pass 80-100 Hz, tubby 200-300 Hz down, bite 1.5-3 kHz; clean ones compressed 2-4 dB with a
     //      slower attack, distorted ones hardly at all (they are compressed already)
     preset ("Electric - Clean", C::guitar, "lows and boxiness out, snap at 3 kHz",
-            Recipe {}.hpf (25.4).low (-3.9f, 238, false, 0.71f).lowMid (-5.2f, 389, 0.92f).highMid (1.7f, 2900, 0.50f).high (1.7f, 5660, false, 0.44f).set ("EQ/Q style", 1).comp (-18.0f, 2.68f, 12, 400).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", -0.2f).level (7.2f).lift (4.5f));
+            Recipe {}.hpf (25.4).low (-3.9f, 238, false, 0.71f).lowMid (-5.2f, 389, 0.92f).highMid (1.7f, 2900, 0.50f).high (1.7f, 5660, false, 0.44f).set ("EQ/Q style", 1).comp (-18.0f, 2.68f, 12, 400).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", -0.2f).limiter (7.2f).level (0.0f).lift (4.5f));
     preset ("Electric - Crunch Rhythm", C::guitar, "a deep cut at 300 Hz, light glue",
             Recipe {}.hpf (26.5).low (-0.1f, 131, false, 1.14f).lowMid (-7.8f, 315, 1.00f).highMid (1.6f, 1390, 0.44f).high (0.6f, 14400, false, 0.71f).set ("EQ/Q style", 1).comp (0.0f, 3.51f, 12, 140).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", 13.7f).level (-9.3f).lift (3.9f));
     preset ("Electric - High-Gain Tight", C::guitar, "tighter lows, 400 Hz out, softer top, an expander",
             Recipe {}.hpf (43.9).lpf (7610).low (-2.1f, 112, true, 1.19f).lowMid (-0.9f, 1550, 1.11f).highMid (-3.2f, 400, 0.51f).high (0.8f, 6340, false, 0.71f).set ("EQ/Q style", 1).gate (true, -80.0f, 40.0f, 0.1f, 0, 1410).comp (-4.2f, 2.17f, 12, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 9.4f).level (-4.8f).lift (3.6f));
     preset ("Electric - Lead Solo", C::guitar, "forward mids at 900 Hz, firm compression",
-            Recipe {}.hpf (46.5).low (-2.5f, 125, true, 1.12f).lowMid (1.8f, 908, 3.07f).highMid (1.0f, 3000, 0.92f).high (0.4f, 9800, true, 1.00f).comp (-13.6f, 5.94f, 12, 220).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", 0.6f).level (2.7f).lift (2.1f));
+            Recipe {}.hpf (46.5).low (-2.5f, 125, true, 1.12f).lowMid (1.8f, 908, 3.07f).highMid (1.0f, 3000, 0.92f).high (0.4f, 9800, true, 1.00f).comp (-13.6f, 5.94f, 12, 220).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", 0.6f).limiter (2.7f).level (0.0f).lift (2.1f));
     preset ("Acoustic - Strummed", C::guitar, "body at 50 Hz, 230 Hz out, slow even levelling",
-            Recipe {}.hpf (50.1).low (3.7f, 47, true, 0.62f).lowMid (-4.3f, 229, 0.40f).highMid (-1.4f, 1400, 0.68f).high (-0.5f, 7370, false, 0.71f).set ("EQ/Q style", 1).gate (false, -80.0f, 0.0f, 1.5f, 0, 400).comp (-12.3f, 2.29f, 3, 970).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", -0.4f).level (6.2f));
+            Recipe {}.hpf (50.1).low (3.7f, 47, true, 0.62f).lowMid (-4.3f, 229, 0.40f).highMid (-1.4f, 1400, 0.68f).high (-0.5f, 7370, false, 0.71f).set ("EQ/Q style", 1).gate (false, -80.0f, 0.0f, 1.5f, 0, 400).comp (-12.3f, 2.29f, 3, 970).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Input/Trim", -0.4f).limiter (6.2f).level (0.0f));
     preset ("Acoustic - Fingerpicked", C::guitar, "gentle and open, the notes kept natural",
             Recipe {}.hpf (70).low (1, 120).lowMid (-2, 300).highMid (1, 2500).high (2, 12000)
                                            .comp (-29, 2.5f, 20, 200, 12, true).drive (Console, 10).level (-1));
@@ -137,10 +144,10 @@ std::vector<Preset> make()
     //      definition 700 Hz-2.5 kHz; 3-6 dB of gain reduction
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Bass - Direct", C::bass, "weight, growl at 1.6 kHz, steady level",
-            Recipe {}.hpf (28.514f).lpf (9815.4f).low (1.5f, 78.842f, true, 1.36f).high (4.5f, 6681.53f, true, 0.49f).lowMid (-1.1f, 556.794f, 0.3f).highMid (4.2f, 1784.77f, 0.61f).comp (-27.1f, 2.5f, 38.961f, 182, 9, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 30).set ("EQ/Q style", 1).set ("Input/Trim", 4.5f).level (5.7f).lift (2.1f));
+            Recipe {}.hpf (28.514f).lpf (9815.4f).low (1.5f, 78.842f, true, 1.36f).high (4.5f, 6681.53f, true, 0.49f).lowMid (-1.1f, 556.794f, 0.3f).highMid (4.2f, 1784.77f, 0.61f).comp (-27.1f, 2.5f, 38.961f, 182, 9, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 30).set ("EQ/Q style", 1).set ("Input/Trim", 4.5f).limiter (5.7f).level (0.0f).lift (2.1f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Bass - Round & Deep", C::bass, "deep lows at 50 Hz, soft top, heavy levelling",
-            Recipe {}.hpf (32.706f).lpf (11100).low (9.8f, 47.6f, true, 1.25f).high (0, 8000, true, 1).lowMid (1.2f, 76.986f, 0.5f).highMid (-0.1f, 2500, 0.5f).gate (false, -80, 40, 0.1f, 0, 1250, 2, 4, 20, 20000).comp (-26, 2.26f, 46.099f, 71.429f, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 55).set ("Input/Trim", 10.2f).level (0.1f).lift (4.4f));
+            Recipe {}.hpf (32.706f).lpf (11100).low (9.8f, 47.6f, true, 1.25f).high (0, 8000, true, 1).lowMid (1.2f, 76.986f, 0.5f).highMid (-0.1f, 2500, 0.5f).gate (false, -80, 40, 0.1f, 0, 1250, 2, 4, 20, 20000).comp (-26, 2.26f, 46.099f, 71.429f, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 55).set ("Input/Trim", 10.2f).limiter (0.1f).level (0.0f).lift (4.4f));
     preset ("Bass - Growl", C::bass, "upper-mid grit, fast firm compression",
             Recipe {}.hpf (26.5).lpf (13100).low (4.1f, 119, true, 1.26f).lowMid (2.2f, 584, 1.47f).highMid (2.5f, 2320, 1.59f).high (2.2f, 5970, true, 0.70f).gate (false, -75.2f, 0.0f, 1.5f, 100, 400).comp (-13.7f, 5.36f, 3, 160).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", 1.1f).level (-2.2f).lift (2.8f));
     preset ("Upright - Natural", C::bass, "less boom, finger detail, gentle control",
@@ -151,7 +158,7 @@ std::vector<Preset> make()
                                      .comp (-25, 4, 15, 200, 6, true).drive (Tape, 20).level (-1.5));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Bass - Synth & 808", C::bass, "presence at 2 kHz, sub kept, firm control",
-            Recipe {}.lpf (17800).low (-2.4f, 56.013f, false, 0.31f).high (-2.2f, 9080).lowMid (0.4f, 715, 1.47f).highMid (2, 2309.67f, 0.99f).comp (-13.4f, 6.62f, 27.829f, 168, 12, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 15).set ("EQ/Q style", 1).set ("Routing/Order", 1).level (2.7f).lift (2.5f));
+            Recipe {}.lpf (17800).low (-2.4f, 56.013f, false, 0.31f).high (-2.2f, 9080).lowMid (0.4f, 715, 1.47f).highMid (2, 2309.67f, 0.99f).comp (-13.4f, 6.62f, 27.829f, 168, 12, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 15).set ("EQ/Q style", 1).set ("Routing/Order", 1).limiter (2.7f).level (0.0f).lift (2.5f));
 
     // ---- Drums: gates fast in, closing within an eighth note, thresholds in the low -20s (a close mic's spill at
     //      -18 LUFS sits around -30 .. -40 dBFS: lower them for a quieter room, raise them for a loud kit); kick weight 50-80 Hz, box 300-450 Hz down, beater
@@ -167,13 +174,13 @@ std::vector<Preset> make()
     preset ("Kick - Boom", C::drums, "big low end, soft top, tape",
             Recipe {}.hpf (26.699f).lpf (3779.29f).low (0.5f, 63.569f).lowMid (1, 300).comp (-24.5f, 3.5f, 12.936f, 20, 3, true, false, 20, 100).drive (Tape, 55).level (-4.2f));
     preset ("Snare - Crack", C::drums, "body at 120 Hz, ring down, crack at 3 kHz",
-            Recipe {}.low (4.0f, 116, true, 1.80f).lowMid (-3.4f, 341, 1.48f).highMid (3.7f, 3180, 0.33f).high (3.2f, 10100, false, 0.60f).comp (-10.5f, 4.22f, 12, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", -0.2f).level (0.4f));
+            Recipe {}.low (4.0f, 116, true, 1.80f).lowMid (-3.4f, 341, 1.48f).highMid (3.7f, 3180, 0.33f).high (3.2f, 10100, false, 0.60f).comp (-10.5f, 4.22f, 12, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", -0.2f).limiter (0.4f).level (0.0f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Snare - Fat", C::drums, "big lows, bright crack, a gate",
             Recipe {}.hpf (136.08f).lpf (8130.96f).low (12.65f, 58.3f, true, 0.41f).high (2.4f, 4420, true, 0.3f).lowMid (4.2f, 128, 2.8f).highMid (8.4f, 7182, 0.3f).gate (false, -15, 12.4f, 0.05f, 0, 240, 2, 4, 20, 20000).comp (-8.3f, 2.52f, 14.199f, 85.715f, 7.5f, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 50).set ("Input/Trim", 0.1f).level (-4.6f).lift (8.6f));
     // 0.12.1 (the owner): refitted with how it lets go after each hit measured per band (refit_hits.py --decay-bands)
     preset ("Toms - Attack", C::drums, "200 Hz out, attack on top, gated between hits",
-            Recipe {}.hpf (33.107f).lpf (9671.67f).low (0.65f, 85.032f, true, 0.4f).high (2.9f, 3004.43f, true, 0.79f).lowMid (-11.9f, 248.556f, 1.14f).highMid (2.6f, 2378.18f, 0.8f).gate (false, -18, 55, 0.819f, 20, 447.72f, 2, 4, 28, 20000).comp (-18.3f, 1.93f, 6.364f, 959.401f, 6, false, false, 23.664f, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 60).set ("Input/Trim", -0.1f).level (0.6f).lift (4.3f));
+            Recipe {}.hpf (33.107f).lpf (9671.67f).low (0.65f, 85.032f, true, 0.4f).high (2.9f, 3004.43f, true, 0.79f).lowMid (-11.9f, 248.556f, 1.14f).highMid (2.6f, 2378.18f, 0.8f).gate (false, -18, 55, 0.819f, 20, 447.72f, 2, 4, 28, 20000).comp (-18.3f, 1.93f, 6.364f, 959.401f, 6, false, false, 23.664f, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 60).set ("Input/Trim", -0.1f).limiter (0.6f).level (0.0f).lift (4.3f));
     // 0.12.1 (the owner): refitted with how it lets go after each hit measured per band (refit_hits.py --decay-bands)
     preset ("Toms - Floor", C::drums, "depth at 70 Hz, 200 Hz out, gated between hits",
             Recipe {}.hpf (21.494f).lpf (5050).low (3.2f, 64.053f, true, 2.1f).high (6.9f, 7220, true, 0.39f).lowMid (-7.4f, 224.5f, 1.66f).highMid (2.8f, 12800, 0.8f).gate (false, -24.5f, 50.5f, 0.354f, 0, 378.393f, 2, 4, 20, 20000).comp (-11.8f, 2.055f, 8.192f, 2000, 11.25f, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 35).set ("Input/Trim", -0.1f).level (-4.7f).lift (6.2f));
@@ -181,7 +188,7 @@ std::vector<Preset> make()
             Recipe {}.low (-2.0f, 351, false, 1.28f).lowMid (-4.6f, 442, 0.83f).highMid (0.5f, 4240, 2.40f).high (3.9f, 9440, false, 0.56f).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 0.2f).level (-0.4f).lift (1.5f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Overheads - Bright Cymbals", C::drums, "cymbals only: high-pass, light control",
-            Recipe {}.hpf (109.488f).low (-3.9f, 423.871f, false, 1.44f).high (-0.6f, 20000, true, 1).lowMid (-3.8f, 1746.14f, 0.3f).highMid (0.9f, 6520, 0.5f).comp (-11.1f, 2.67f, 3, 100, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("EQ/Q style", 1).set ("Routing/Order", 1).set ("Input/Trim", -3.3f).level (5.6f).lift (1.3f));
+            Recipe {}.hpf (109.488f).low (-3.9f, 423.871f, false, 1.44f).high (-0.6f, 20000, true, 1).lowMid (-3.8f, 1746.14f, 0.3f).highMid (0.9f, 6520, 0.5f).comp (-11.1f, 2.67f, 3, 100, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("EQ/Q style", 1).set ("Routing/Order", 1).set ("Input/Trim", -3.3f).limiter (5.6f).level (0.0f).lift (1.3f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Room - Crushed", C::drums, "heavily compressed, bright room sound",
             Recipe {}.hpf (25.428f).lpf (9977.75f).low (-5.2f, 252, false, 0.39f).high (2.9f, 11200, true, 1).lowMid (-0.5f, 890.871f, 1.5f).highMid (1.8f, 8060, 0.4f).comp (-12.9f, 18, 1.094f, 20, 6, false, false, 28, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 2.8f).level (-2.7f).lift (5.8f));
@@ -256,12 +263,25 @@ std::vector<Preset> make()
                      .comp (-27, 4, 20, 140, 6, true).level (-0.4f));
     preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
             Recipe {}.hpf (35).lpf (2600, 3).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-5, 1600)
-                     .comp (-27, 3, 30, 250, 12, true, true).level (0.7f));
+                     .comp (-27, 3, 30, 250, 12, true, true).limiter (0.7f).level (0.0f));
     // 0.14.1 (the owner): overheads fitted to a reference preset on the owner's overheads (Tools/Tuning/fit_overheads.py):
     // a steep high-pass, nothing else; response within 0.6 dB from 63 Hz up, each drum's hits within 0.5 dB.
     // Match keeps the loudness; Lift gives the reference's +3.6 LU
     preset ("Overheads - Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
-            Recipe {}.hpf (164, 4).noDrive().level (1.6f).lift (3.6f));
+            Recipe {}.hpf (164, 4).noDrive().limiter (1.6f).level (0.0f).lift (3.6f));
+    // 0.15.0 (the owner: "that famous mwah", then: more of it, the excess lows gone, as if a fretless played on both
+    // pickups had only its bridge pickup on): a fretless's note swells in the mids after the pluck (around 700 Hz -
+    // 1.2 kHz). The EQ is fitted (on renders) so the owner's fretless played on both pickups takes the tone balance
+    // of the same bass on its bridge pickup alone (less sub and 80-160 Hz, 2-4 dB more 250 Hz - 1 kHz), plus 3 dB more
+    // mwah and 2 dB fewer lows below 120 Hz than that. Only a slow RMS compressor (100 ms / 1.5 s): any faster one, even
+    // with a fast attack, flattens the swell (in these mids it is louder than the pluck). On six passages of two players (three
+    // of them bridge-only already; peaking at -3 dBFS): 800-1.2k +4.5..8.3 dB (mostly 7-8), 400-630 +1.2..4.4, below 160 Hz down 0.1-4.8, 6-12k down
+    // 2.5-4.7, 2-5 dB levelling, the swell kept within ~1 dB (the strongest within 3). Both-pickup recordings (the owner:
+    // two fretless basses): mwah +6.7..7.5, below 160 Hz down 0.6-4.4, swell within 0.1 dB;
+    // the level centred on them (Match within 0.5 LU), peaks under -4 dBTP
+    preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
+            Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
+                     .comp (-24, 2, 100, 1500, 10, true).drive (Tube, 25).limiter (0).level (-3.0f));
     return p;
 }
 } // namespace
@@ -370,6 +390,11 @@ std::vector<Preset> makeLite()
     // Quick's compressor and gate off
     preset ("Drums - Overheads Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
             Recipe {}.hpf (207).low (-13.5f, 101).lowMid (3.9f, 169, 2.1f).noDrive().quick (2, 0, -80, 1.9f).lift (3.6f));
+    // 0.15.0 (the owner): Ox's Bass - Fretless Mwah with OxLite's controls: the same tone, Quick Bass at COMP 1 and Slow
+    // (Quick's faster levelling would flatten the swell), GAIN for Match (within 0.9 LU); the swell kept within ~2 dB
+    preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
+            Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
+                     .drive (Tube, 25).quick (3, 1, -80, -5.0f).speed (2));
     return p;
 }
 } // namespace

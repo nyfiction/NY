@@ -77,7 +77,7 @@ void Strip::reset()
     inputLoudness.reset();
     correlation.reset();
     delayAt = 0;
-    inGain = gainOf (settings.trimDb) * (settings.invert ? -1.0f : 1.0f);
+    inGain = { inTargetOf (0, channels), inTargetOf (1, channels) };
     outGain = gainOf (settings.outputDb);
     width = settings.widthPercent / 100.0f;
 }
@@ -94,6 +94,12 @@ int Strip::maxLatencySamples() const
     return 31 + 2 * (int) std::lround (0.01 * rate / 2.0) - 1 + 32 + 8;
 }
 
+float Strip::inTargetOf (int channel, int channelCount) const noexcept
+{
+    const bool flips = settings.invert && (channelCount < 2 || settings.invertSide == 0 || settings.invertSide == channel + 1);
+    return gainOf (settings.trimDb) * (flips ? -1.0f : 1.0f);
+}
+
 void Strip::process (fx::Buffer& audio, const fx::Buffer* key)
 {
     const int frames = std::min (audio.numFrames(), maxFrames), ch = std::min (audio.numChannels(), channels);
@@ -101,14 +107,19 @@ void Strip::process (fx::Buffer& audio, const fx::Buffer* key)
     fx::Buffer view (audio.channelPointers(), ch, 0, frames);
 
     inputLoudness.process (view);
-    // input: trim and polarity (the gain glides through 0 when the polarity flips: no click)
-    const float inTarget = gainOf (settings.trimDb) * (settings.invert ? -1.0f : 1.0f);
-    if (inGain != inTarget || inGain != 1.0f)
+    // input: trim and polarity (the gain glides through 0 when the polarity flips: no click); on a stereo track the
+    // inversion may flip one side only (0.15.0: auto polarity's fix for an overhead pair at odds with itself)
+    for (int c = 0; c < ch; ++c)
+    {
+        const float target = inTargetOf (c, ch);
+        float& g = inGain[(size_t) std::min (c, 1)];
+        if (g == target && g == 1.0f) continue;
         for (int i = 0; i < frames; ++i)
         {
-            inGain = glide (inGain, inTarget, smooth);
-            for (int c = 0; c < ch; ++c) view.setSampleAt (c, i, view.sampleAt (c, i) * inGain);
+            g = glide (g, target, smooth);
+            view.setSampleAt (c, i, view.sampleAt (c, i) * g);
         }
+    }
     raisePeaks (inputPeak, view, frames);
     auto tap = [&] (fx::SampleTap& t) { t.push (view.readChannel (0), ch > 1 ? view.readChannel (1) : nullptr, frames); };
     tap (beforeEq);

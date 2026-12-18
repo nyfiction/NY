@@ -15,6 +15,10 @@ No JUCE, nothing from makeasound: just eacp's UI (target `eacp-ui`).
 | `CorrelationView` (1.1) | left / right correlation, -1 .. +1 (green right, red left; dim when mono) | `setValue` |
 | `GateView` (1.3) | a gate's last 4 s: the detector's level (a line), the threshold (dashed), shaded where it turned down, an OPEN / CLOSED light | `push` once a tick, `setThreshold` |
 
+1.6.0: `EqGraph::setHint` / `clearHint`: a lightly shaded band with dashed edges and a dashed cream line (another
+spectrum) over the spectrum: Ox shows where a stereo track's two sides cancel and what they would add up to with one
+side flipped.
+
 1.3.0 also: `EqGraph::spectrumLabels` (a spectrum-only display labels its side with the spectrum's dB), and a level
 meter narrower than its caption centres the caption on its bar (a 12 px meter's "R" was drawn half cut off).
 

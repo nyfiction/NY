@@ -9,12 +9,15 @@
 #include "Strip.h"
 #include "Quick.h"
 #include "Presets.h"
+#include "AutoPolarity.h"
 #include <atomic>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
+
+namespace eacp::Threads { class Timer; }
 
 namespace ox::plugin
 {
@@ -46,9 +49,11 @@ struct SectionGroup : ParameterGroup
 
 struct InputGroup : ParameterGroup
 {
-    InputGroup() : ParameterGroup ("Input") { add (trim, polarity); }
+    InputGroup() : ParameterGroup ("Input") { add (trim, polarity, side); }
     DecibelParam trim { "Trim", -24.0f, 24.0f, 0.0f, { .versionHint = 1 } };
     BoolParam polarity { "Polarity invert", false, { .versionHint = 1 } };
+    // (0.15.0, the owner) which side the inversion flips on a stereo track (auto polarity's one-side fix)
+    ChoiceParam side { "Polarity side", { "Both", "Left", "Right" }, 0, { .versionHint = 7 } };
 };
 
 struct RoutingGroup : ParameterGroup
@@ -135,7 +140,12 @@ struct OxState : State<OxParams>
         State::reflect (ref);
         ref["presetIsUser"](presetIsUser);
         ref["presetName"](presetName);
+        ref["polarityAuto"](polarityAuto);
+        ref["polarityUnsure"](polarityUnsure);
     }
+    // (0.15.0) the track's polarity as auto polarity left it: set by it (until the user changes it by hand), and
+    // whether it wasn't sure (the panel rings the button red)
+    bool polarityAuto = false, polarityUnsure = false;
 };
 
 class OxPlugin : public StatePlugin<OxState>
@@ -181,7 +191,27 @@ public:
     void loadParameters (std::string_view data, StateContext context) override;
     void loadStateExceptParameters (std::string_view data, StateContext context) override;
     int matchingProgram();   // the first factory preset the parameters equal now, else -1
-    static bool inPresets (std::string_view path) { return ! path.starts_with ("Panel/") && path != "Bypass"; }
+    // (0.15.0, the owner) polarity belongs to the project, never to a preset: choosing one keeps the track's flip
+    static bool inPresets (std::string_view path)
+    { return ! path.starts_with ("Panel/") && path != "Bypass" && ! path.starts_with ("Input/Polarity"); }
+
+    // Auto polarity (0.15.0): the engine (null never; available() false where it can't run), what it left on this
+    // track (kept in the project), and the user's own change of the polarity (the mark goes)
+    AutoPolarity& autoPolarity() noexcept { return *polarity; }
+    struct PolarityMark { bool automatic = false, unsure = false; };
+    PolarityMark polarityMark() const noexcept { return { state.polarityAuto, state.polarityUnsure }; }
+    void notePolarityManual();
+    void tickPolarity();   // (the timer's, 10 a second: auto polarity's heartbeat, the sides check; tests call it)
+    // (0.15.0, the owner) a stereo track's own two sides, always listened to (no dialog needed): 0 fine or not known,
+    // 1 upside down against each other (no one-side flip on), 2 a one-side flip on while the sides agree. The panel
+    // marks the Ø key. Shown once it has held 2 s; it goes when it no longer holds (at once when the flip changes).
+    int sidesMark() const noexcept { return sidesShown; }
+    // the newest n frames of the stereo input, before Ox's trim and polarity (the panel's EQ hint); 0 when there
+    // aren't n yet (or the track is mono). Message thread.
+    int readSides (float* left, float* right, int n) const noexcept;
+    int channels() const noexcept { return channelsNow; }
+    inline static std::string polarityBusForTests;   // tests: a bus of their own ("": the product's)
+    ~OxPlugin() override;
 
     Strip& strip() { return sound; }   // (tests, and later the panel's meters)
     void applyParameters() noexcept;   // the parameters into the strip (each block; tests)
@@ -204,6 +234,25 @@ private:
     int program = -1;
     bool lite = false;
     std::atomic<int> loads { 0 };
+    int channelsNow = 2;
+    std::unique_ptr<AutoPolarity> polarity;
+    std::shared_ptr<eacp::Threads::Timer> polarityTimer;   // 10 Hz on the message thread (heartbeat, Apply)
+    std::shared_ptr<int> alive = std::make_shared<int> (0);
+    // the sides check: the audio thread copies the stereo input (before Ox's polarity) into a ring; the timer reads it
+    struct SidesRing
+    {
+        static constexpr uint32_t size = 1u << 16;   // frames (0.3 s at 192 kHz; the timer reads it 10 times a second)
+        std::vector<float> l = std::vector<float> (size), r = std::vector<float> (size);
+        std::atomic<uint32_t> written { 0 };
+        uint32_t read = 0;
+    } sidesRing;
+    std::atomic<double> sidesRate { 0.0 };
+    double sidesWatchRate = 0.0;
+    ps::PairWatch sidesWatch;
+    int sidesShown = 0, sidesPending = 0, sidesHeld = 0, sidesFlipKey = -1, sidesTicks = 0;
+    void tickSides();
+    void applyPolarity (const Proposal& p);
+    void setWithGesture (Parameter& p, float plain);
     bool equalsProgram (int index, const std::map<std::string, Parameter*>& byId) const;
     void programFromState();   // after a restore: the kept factory preset if the values still equal it, else a match
 };

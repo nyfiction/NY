@@ -136,9 +136,10 @@ int main()
             // (0.12.1's COMP KEY 5, 0.14.0's Duck and Quick's DUCK 6)
             const bool added4 = id == "Quick/Limiter", added5 = id == "Quick/Comp key";
             const bool added6 = id.starts_with ("Duck/") || id == "Quick/Duck";
+            const bool added7 = id == "Input/Polarity side";   // (0.15.0)
             const bool added3 = id == "Output/Level mode" || id == "Output/Lift" || id == "Quick/Speed";
-            const bool added = ! added3 && ! added4 && ! added5 && ! added6 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
-            CHECK (p.versionHint() == (added6 ? 6 : added5 ? 5 : added4 ? 4 : added3 ? 3 : added ? 2 : 1));
+            const bool added = ! added3 && ! added4 && ! added5 && ! added6 && ! added7 && (id.starts_with ("Quick/") || id == "Panel/Quick panel");
+            CHECK (p.versionHint() == (added7 ? 7 : added6 ? 6 : added5 ? 5 : added4 ? 4 : added3 ? 3 : added ? 2 : 1));
         });
         CHECK ((int) ids.size() == count);
         for (const char* path : { "Input/Trim", "Input/Polarity invert", "Filters/On", "Filters/HPF type", "Filters/LPF resonance",
@@ -405,6 +406,23 @@ int main()
         std::filesystem::create_directories (dir);
         std::ofstream (dir / "panel.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         std::printf ("panel: %s (%zu bytes)\n", (dir / "panel.png").string().c_str(), png.size());   // (.string(): Windows)
+        {   // (information) what the panel's 30 frames a second cost: its live data (spectra, meters) and a full redraw
+            fx::Buffer piece (2, 1600);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 1600; ++i) piece.setSampleAt (c, i, b.sampleAt (c, i));
+            double tickS = 0.0, drawS = 0.0;
+            for (int k = 0; k < 30; ++k)
+            {
+                h.run (piece, &kickKey, 512);
+                auto t0 = std::chrono::steady_clock::now();
+                editor.tick (1600.0f / 48000.0f);
+                auto t1 = std::chrono::steady_clock::now();
+                (void) editor.snapshotPNG (1.0f);
+                auto t2 = std::chrono::steady_clock::now();
+                tickS += std::chrono::duration<double> (t1 - t0).count();
+                drawS += std::chrono::duration<double> (t2 - t1).count();
+            }
+            std::printf ("  panel, one second (30 frames): live data %.1f ms, full redraws (with a PNG each) %.1f ms\n", tickS * 1000, drawS * 1000);
+        }
     }
     // a mono track: the panel draws (one bar each for in and out; the phase dim)
     {
@@ -640,6 +658,10 @@ int main()
                 if (it == h.byPath.end()) { ++unknown; std::printf ("  %s: no parameter %s\n", std::string (preset.name).c_str(), std::string (v.path).c_str()); continue; }
                 if (v.value < it->second->minValue() || v.value > it->second->maxValue())
                 { ++outside; std::printf ("  %s: %s = %g outside its range\n", std::string (preset.name).c_str(), std::string (v.path).c_str(), v.value); }
+                // (0.15.0, the owner) no gain after the limiter: it would carry peaks past the ceiling (makeup goes
+                // into Limiter/Gain, Drive/Output or Compressor/Makeup instead)
+                if (v.path == "Output/Level" && v.value > 0.0f && ! preset.usesQuick())
+                { ++outside; std::printf ("  %s: Output/Level %+g after the limiter\n", std::string (preset.name).c_str(), v.value); }
             }
         }
         CHECK ((int) names.size() == p.numPrograms() && unknown == 0 && outside == 0);
@@ -873,6 +895,408 @@ int main()
         editor.tick();
         png = editor.snapshotPNG (2.0f);
         std::ofstream (dir / "panel-lite-presets.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    }
+    // Auto polarity (0.15.0): three Ox instances on a kit's mics in one process (their own bus): a kick (the reference),
+    // a snare bottom mic upside down and overheads with their right side upside down. A session: nothing changes the
+    // sound while it listens; Apply sets each one's polarity (the reference stays); the result and its marks are kept;
+    // presets never touch polarity; a hand change takes the mark away.
+    {
+        OxPlugin::polarityBusForTests = "OxTests.polarity";
+        ox::AutoPolarity::testsDriveWork = true;
+        Host kickH (1), snareH (1), ohH (2);
+        Host* hosts[] { &kickH, &snareH, &ohH };
+        for (auto* h : hosts) h->plugin.tickPolarity();
+#if defined(__APPLE__)
+        CHECK (kickH.plugin.autoPolarity().available());          // (the owner: macOS only for now)
+#else
+        CHECK (! kickH.plugin.autoPolarity().available());
+#endif
+        const int seconds = 12, n = (int) (seconds * rate);
+        fx::Buffer kick (1, n), snare (1, n), oh (2, n);
+        {
+            std::mt19937 rng (5);
+            std::normal_distribution<float> noise (0.0f, 1.0f);
+            for (int i = 0; i < n; ++i)
+            {
+                const double tk = std::fmod (i / rate, 0.5), ts = std::fmod (i / rate + 0.25, 1.0);
+                const float k = (float) (0.5 * std::exp (-tk * 9.0) * std::sin (2 * pi * (55.0 + 60.0 * std::exp (-tk * 40.0)) * tk));
+                const float sn = (float) (0.6 * std::exp (-ts * 14.0) * (0.5 * std::sin (2 * pi * 190.0 * ts) + 0.25 * noise (rng)));
+                kick.setSampleAt (0, i, k + 0.08f * sn);
+                snare.setSampleAt (0, i, -0.003f * (0.25f * k + sn));         // a bottom mic: upside down, and very quiet (-50 dB)
+                oh.setSampleAt (0, i, 0.4f * k + 0.6f * sn + 0.01f * noise (rng));
+                oh.setSampleAt (1, i, -(0.35f * k + 0.65f * sn) + 0.01f * noise (rng));   // its right side upside down
+            }
+        }
+        if (kickH.plugin.autoPolarity().available())
+        {
+            auto rows = kickH.plugin.autoPolarity().rows();
+            CHECK (rows.size() == 3 && rows[0].self && rows[0].channels == 1);
+            {   // (the owner) the rows in the order the instances joined (the mixer's when a song opens), whoever asks;
+                // the song's final mix is left out
+                const auto fromOh = ohH.plugin.autoPolarity().rows();
+                CHECK (fromOh.size() == 3 && fromOh[0].slot == rows[0].slot && fromOh[1].slot == rows[1].slot && fromOh[2].self);
+                ox::AutoPolarity::Hooks mh;
+                mh.trackName = [] { return std::string ("Stereo Out"); };
+                mh.channels = [] { return 2; };
+                ox::AutoPolarity master (mh, OxPlugin::polarityBusForTests);
+                master.tick();
+                CHECK (master.available() && kickH.plugin.autoPolarity().rows().size() == 3 && master.rows().size() == 3);
+                for (const char* n : { "Stereo Out", "stereo out ", "Output 1-2", "Out 3-4", "Master", "Surround" })
+                    CHECK (ox::AutoPolarity::isMainOutput (n));
+                for (const char* n : { "Kick In", "Drum Bus", "Output", "Overheads", "Out of Time", "Aux 1" })
+                    CHECK (! ox::AutoPolarity::isMainOutput (n));
+            }
+            std::vector<int> slots;
+            for (const auto& r : rows) slots.push_back (r.slot);
+            const int kickSlot = rows[0].slot;
+            int ohSlot = -1;
+            for (const auto& r : rows) if (r.channels == 2) ohSlot = r.slot;
+            CHECK (ohSlot >= 0);
+            // the dialog: everyone ticked, no reference until the user picks one (START waits), then START
+            kickH.set ("Panel/Quick panel", 1);   // (the guide's frame: the window with QUICK, 1488 wide)
+            OxEditor kickEditor (kickH.plugin);
+            kickEditor.openPolarityDialog();
+            kickEditor.clickPolarityDialog (true);
+            CHECK (! kickH.plugin.autoPolarity().leading());
+            kickEditor.openPolarityDialog (kickSlot);
+            {
+                const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
+                auto png = kickEditor.snapshotPNG (2.0f);
+                std::ofstream (dir / "panel-polarity-start.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+            }
+            kickEditor.clickPolarityDialog (true);
+            CHECK (kickH.plugin.autoPolarity().leading());
+            CHECK (! snareH.plugin.autoPolarity().start (slots, kickSlot));   // one session at a time
+            CHECK (snareH.plugin.autoPolarity().otherSessionRunning());
+            // play: every track a tenth of a second at a time, at the same timeline position (the leader works between)
+            fx::Buffer outK (1, n), outS (1, n), outO (2, n);
+            const int step = 4800;
+            for (int at = 0; at < n; at += step)
+            {
+                const int len = std::min (step, n - at);
+                auto block = [&] (Host& h, const fx::Buffer& src, fx::Buffer& dst)
+                {
+                    fx::Buffer b (src.numChannels(), len);
+                    for (int c = 0; c < src.numChannels(); ++c) for (int i = 0; i < len; ++i) b.setSampleAt (c, i, src.sampleAt (c, at + i));
+                    h.context.playhead.isValid = true; h.context.playhead.isPlaying = true;
+                    h.run (b, nullptr, 300, [&] (int pos) { h.context.playhead.sampleTime = 1000000 + at + pos; });
+                    for (int c = 0; c < src.numChannels(); ++c) for (int i = 0; i < len; ++i) dst.setSampleAt (c, at + i, b.sampleAt (c, i));
+                };
+                block (kickH, kick, outK); block (snareH, snare, outS); block (ohH, oh, outO);
+                for (auto* h : hosts) h->plugin.tickPolarity();
+                kickH.plugin.autoPolarity().workForTests();
+            }
+            // nothing changed while it listened (the snare still comes out upside down, as it went in)
+            double same = 0.0;
+            for (int i = 1000; i < n; ++i) same += outS.sampleAt (0, i) * snare.sampleAt (0, i);
+            CHECK (same > 0.0);
+            rows = kickH.plugin.autoPolarity().rows();
+            for (const auto& r : rows)
+                std::printf ("  auto polarity: slot %d (%d ch) %s heard %.1f s, proposal valid %d invert %d side %d sure %d confidence %.2f\n",
+                             r.slot, r.channels, r.reference ? "(reference)" : "", r.seconds, r.proposal.valid, r.proposal.invert,
+                             r.proposal.side, r.proposal.sure, r.proposal.confidence);
+            CHECK (kickH.plugin.autoPolarity().listenedSeconds() > 10.0f);
+            for (const auto& r : rows)   // (the offset readout: these mics are all in time with the kick)
+                if (! r.reference) CHECK (r.proposal.offsetKnown && std::abs (r.proposal.offsetMs) < 0.15f);
+            {   // (PolarityScan 1.5.0) the tracks' own hits reach the dialog: the snare's, every second, decide its answer
+                bool own = false;
+                for (const auto& r : rows)
+                {
+                    std::printf ("  own hits: slot %d %d, decided by them %d\n", r.slot, r.proposal.ownHits, r.proposal.fromOwnHits);
+                    own = own || (! r.reference && r.proposal.ownHits >= 4 && r.proposal.fromOwnHits);
+                }
+                CHECK (own);
+            }
+            {
+                kickEditor.tick();
+                const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
+                auto png = kickEditor.snapshotPNG (2.0f);
+                std::ofstream (dir / "panel-polarity-dialog.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+            }
+            // (the owner) the overheads' own sides check: its right side is upside down against its left, so its Ø key
+            // glows on its R half and the EQ display shows where L + R cancel (the kick, mono, never); its picture
+            std::printf ("  sides check: overheads %d, kick %d, snare %d\n", ohH.plugin.sidesMark(), kickH.plugin.sidesMark(), snareH.plugin.sidesMark());
+            CHECK (ohH.plugin.sidesMark() == 1 && kickH.plugin.sidesMark() == 0 && snareH.plugin.sidesMark() == 0);
+            {
+                OxEditor ohEditor (ohH.plugin);
+                ohEditor.tick();
+                const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
+                auto png = ohEditor.snapshotPNG (2.0f);
+                std::ofstream (dir / "panel-polarity-sides.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+                CHECK (ohEditor.sidesHintShown());
+            }
+            kickEditor.clickPolarityDialog (true);   // APPLY
+            for (int k = 0; k < 3; ++k) for (auto* h : hosts) h->plugin.tickPolarity();
+            CHECK (ohH.plugin.sidesMark() == 0);   // (fixed by its one-side flip: the tag goes at once)
+            CHECK (kickH.plugin.autoPolarity().session() == ox::Session::idle);
+            CHECK (! kickH.byPath["Input/Polarity invert"]->getValue() && ! kickH.plugin.polarityMark().automatic);   // the reference stays
+            CHECK (snareH.byPath["Input/Polarity invert"]->getValue() == 1.0f && snareH.plugin.polarityMark().automatic
+                   && ! snareH.plugin.polarityMark().unsure);   // (quiet as it is: level-matched, 1.1.0)
+            CHECK (ohH.byPath["Input/Polarity invert"]->getValue() == 1.0f && ohH.byPath["Input/Polarity side"]->getValue() == 2.0f);
+            {   // the overheads' panel after it: Ø R lit, AUTO's light, no hint
+                OxEditor ohEditor (ohH.plugin);
+                ohEditor.tick();
+                const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
+                auto png = ohEditor.snapshotPNG (2.0f);
+                std::ofstream (dir / "panel-polarity-after.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+                CHECK (! ohEditor.sidesHintShown());
+            }
+            // the flip reaches the sound: the overheads' right side now goes out the same way up as its left
+            {
+                fx::Buffer b (2, 9600);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 9600; ++i) b.setSampleAt (c, i, oh.sampleAt (c, 24000 + i));
+                ohH.run (b);
+                double lr = 0.0;
+                for (int i = 2000; i < 9600; ++i) lr += b.sampleAt (0, i) * b.sampleAt (1, i);
+                CHECK (lr > 0.0);
+            }
+            // kept in the project: a restored state brings back the flip and its mark
+            {
+                Host copy (1);
+                copy.plugin.loadState (snareH.plugin.saveState (MakeASound::StateContext::Session), MakeASound::StateContext::Session);
+                CHECK (copy.byPath["Input/Polarity invert"]->getValue() == 1.0f && copy.plugin.polarityMark().automatic);
+            }
+            // presets keep the track's polarity (the owner: it belongs to the project)
+            snareH.plugin.setCurrentProgram (1);
+            CHECK (snareH.byPath["Input/Polarity invert"]->getValue() == 1.0f);
+            bool inValues = false;
+            for (const auto& [path, v] : snareH.plugin.presetValues()) inValues = inValues || path.starts_with ("Input/Polarity");
+            CHECK (! inValues);
+            // a hand change: the mark goes
+            snareH.plugin.notePolarityManual();
+            CHECK (! snareH.plugin.polarityMark().automatic);
+
+            // (the owner) the overheads as the reference, their right side upside down again (their flip taken off):
+            // the reference's own sides are checked too; its side that disagrees with the other tracks flips. With the
+            // kick only (the snare bottom, upside down, would make it a tie: flipping the left and the kick sounds the
+            // same as flipping the right and the snare) APPLY flips its right only, the kick stays
+            for (auto* h : hosts) { h->set ("Input/Polarity invert", 0); h->set ("Input/Polarity side", 0); }
+            const std::vector<int> pair { kickSlot, ohSlot };
+            for (auto* h : hosts) h->plugin.tickPolarity();
+            CHECK (ohH.plugin.autoPolarity().start (pair, ohSlot));
+            for (int at = 0; at < n; at += step)
+            {
+                const int len = std::min (step, n - at);
+                auto block = [&] (Host& h, const fx::Buffer& src)
+                {
+                    fx::Buffer b (src.numChannels(), len);
+                    for (int c = 0; c < src.numChannels(); ++c) for (int i = 0; i < len; ++i) b.setSampleAt (c, i, src.sampleAt (c, at + i));
+                    h.context.playhead.isValid = true; h.context.playhead.isPlaying = true;
+                    h.run (b, nullptr, 300, [&] (int pos) { h.context.playhead.sampleTime = 3000000 + at + pos; });
+                };
+                block (kickH, kick); block (snareH, snare); block (ohH, oh);
+                for (auto* h : hosts) h->plugin.tickPolarity();
+                ohH.plugin.autoPolarity().workForTests();
+            }
+            rows = ohH.plugin.autoPolarity().rows();
+            for (const auto& r : rows)
+                std::printf ("  overheads as the reference: slot %d (%d ch) %s invert %d side %d sure %d\n", r.slot, r.channels,
+                             r.reference ? "(reference)" : "", r.proposal.invert, r.proposal.side, r.proposal.sure);
+            {
+                OxEditor ohEditor (ohH.plugin);
+                ohEditor.openPolarityDialog();
+                ohEditor.tick();
+                auto png = ohEditor.snapshotPNG (2.0f);
+                std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-polarity-dialog-ref.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+            }
+            ohH.plugin.autoPolarity().apply();
+            for (int k = 0; k < 3; ++k) for (auto* h : hosts) h->plugin.tickPolarity();
+            CHECK (ohH.byPath["Input/Polarity invert"]->getValue() == 1.0f && ohH.byPath["Input/Polarity side"]->getValue() == 2.0f
+                   && ohH.plugin.polarityMark().automatic);
+            CHECK (! kickH.byPath["Input/Polarity invert"]->getValue());
+            // the reference already right: APPLY leaves it (and its mark) alone
+            ohH.plugin.notePolarityManual();
+            CHECK (ohH.plugin.autoPolarity().start (pair, ohSlot));
+            for (int at = 0; at < n; at += step)
+            {
+                const int len = std::min (step, n - at);
+                for (auto* hp : hosts)
+                {
+                    const fx::Buffer& src = hp == &kickH ? kick : hp == &snareH ? snare : oh;
+                    fx::Buffer b (src.numChannels(), len);
+                    for (int c = 0; c < src.numChannels(); ++c) for (int i = 0; i < len; ++i) b.setSampleAt (c, i, src.sampleAt (c, at + i));
+                    hp->context.playhead.isValid = true; hp->context.playhead.isPlaying = true;
+                    hp->run (b, nullptr, 300, [&] (int pos) { hp->context.playhead.sampleTime = 5000000 + at + pos; });
+                }
+                for (auto* h : hosts) h->plugin.tickPolarity();
+                ohH.plugin.autoPolarity().workForTests();
+            }
+            ohH.plugin.autoPolarity().apply();
+            for (int k = 0; k < 3; ++k) for (auto* h : hosts) h->plugin.tickPolarity();
+            CHECK (ohH.byPath["Input/Polarity side"]->getValue() == 2.0f && ohH.byPath["Input/Polarity invert"]->getValue() == 1.0f
+                   && ! ohH.plugin.polarityMark().automatic);
+        }
+        // (the owner) the sides check's other case: a one-side flip on a stereo track whose sides already agree
+        {
+            Host st (2);
+            st.set ("Input/Polarity invert", 1); st.set ("Input/Polarity side", 1);
+            st.plugin.tickPolarity();
+            fx::Buffer b (2, 4800);
+            for (int at = 0; at < 8 * 48000; at += 4800)
+            {
+                for (int i = 0; i < 4800; ++i)
+                {
+                    const double t = std::fmod ((at + i) / rate, 0.5);
+                    const float k = (float) (0.5 * std::exp (-t * 9.0) * std::sin (2 * pi * (55.0 + 60.0 * std::exp (-t * 40.0)) * t));
+                    b.setSampleAt (0, i, 0.7f * k); b.setSampleAt (1, i, 0.6f * k);
+                }
+                st.run (b);
+                st.plugin.tickPolarity();
+            }
+            CHECK (st.plugin.sidesMark() == 2);
+            {   // the panel: the lit L half glows, the EQ display's key says "Ø L OFF FIXES IT"; clicking it turns the flip off
+                OxEditor e (st.plugin);
+                e.tick();
+                CHECK (e.sidesHintShown());
+                auto png = e.snapshotPNG (2.0f);
+                std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-polarity-undo.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+                e.clickSidesHint();
+                CHECK (st.byPath["Input/Polarity invert"]->getValue() == 0.0f && st.byPath["Input/Polarity side"]->getValue() == 0.0f);
+            }
+            st.plugin.tickPolarity();
+            CHECK (st.plugin.sidesMark() == 0);
+        }
+        // OxLite too: its header's R half glows, TONE shows where L + R cancel (test-output/panel-lite-sides.png)
+        {
+            Host lt (2, 48000.0, true);
+            lt.plugin.tickPolarity();
+            fx::Buffer b (2, 4800);
+            for (int at = 0; at < 8 * 48000; at += 4800)
+            {
+                for (int i = 0; i < 4800; ++i)
+                {
+                    const double t = std::fmod ((at + i) / rate, 0.5);
+                    const float k = (float) (0.5 * std::exp (-t * 9.0) * std::sin (2 * pi * (55.0 + 60.0 * std::exp (-t * 40.0)) * t));
+                    b.setSampleAt (0, i, 0.7f * k); b.setSampleAt (1, i, -0.6f * k);
+                }
+                lt.run (b);
+                lt.plugin.tickPolarity();
+            }
+            CHECK (lt.plugin.sidesMark() == 1);
+            OxEditor e (lt.plugin);
+            e.tick();
+            CHECK (e.sidesHintShown());   // (in TONE)
+            auto png = e.snapshotPNG (2.0f);
+            std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-lite-sides.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        }
+        ox::AutoPolarity::testsDriveWork = false;
+        OxPlugin::polarityBusForTests.clear();
+    }
+    // OxLite's header keys (0.15.0): Ø and AUTO, a track auto polarity wasn't sure about (the red ring)
+    {
+        Host h (2, 48000.0, true);
+        h.plugin.loadState (R"({"version":1,"polarityAuto":true,"polarityUnsure":true})", MakeASound::StateContext::Session);
+        OxEditor e (h.plugin);
+        e.tick();
+        CHECK (e.showsParameter ("Input/Polarity invert") && e.showsParameter ("Input/Polarity side"));
+        auto png = e.snapshotPNG (2.0f);
+        std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-lite-polarity.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    }
+    // OxLite's own session (its own bus: OxLite meets OxLite): a kick and an upside-down copy, the dialog's picture
+#if defined(__APPLE__)
+    {
+        OxPlugin::polarityBusForTests = "OxTests.polarity.lite";
+        ox::AutoPolarity::testsDriveWork = true;
+        Host a (1, 48000.0, true), b (2, 48000.0, true);
+        a.plugin.tickPolarity(); b.plugin.tickPolarity();
+        const auto rows = a.plugin.autoPolarity().rows();
+        CHECK (rows.size() == 2);
+        OxEditor e (a.plugin);
+        e.openPolarityDialog (rows[0].slot);
+        e.clickPolarityDialog (true);
+        CHECK (a.plugin.autoPolarity().leading());
+        const int n = 6 * 48000;
+        for (int at = 0; at < n; at += 4800)
+        {
+            fx::Buffer x (1, 4800), y (2, 4800);
+            for (int i = 0; i < 4800; ++i)
+            {
+                const double t = std::fmod ((at + i) / rate, 0.5);
+                const float k = (float) (0.5 * std::exp (-t * 9.0) * std::sin (2 * pi * (55.0 + 60.0 * std::exp (-t * 40.0)) * t));
+                x.setSampleAt (0, i, k); y.setSampleAt (0, i, -0.7f * k); y.setSampleAt (1, i, -0.6f * k);
+            }
+            for (auto* h : { &a, &b })
+            {
+                h->context.playhead.isValid = true; h->context.playhead.isPlaying = true;
+                auto& buf = h == &a ? x : y;
+                h->run (buf, nullptr, 300, [&] (int pos) { h->context.playhead.sampleTime = 5000000 + at + pos; });
+                h->plugin.tickPolarity();
+            }
+            a.plugin.autoPolarity().workForTests();
+        }
+        e.tick();
+        auto png = e.snapshotPNG (2.0f);
+        std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-lite-polarity-dialog.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        // silence while playing doesn't count as listening (the owner)
+        {
+            const float before = a.plugin.autoPolarity().listenedSeconds();
+            for (int at = n; at < n + 48000; at += 4800)
+            {
+                fx::Buffer x (1, 4800), y (2, 4800);
+                for (auto* h : { &a, &b })
+                {
+                    auto& buf = h == &a ? x : y;
+                    h->run (buf, nullptr, 300, [&] (int pos) { h->context.playhead.sampleTime = 5000000 + at + pos; });
+                    h->plugin.tickPolarity();
+                }
+                a.plugin.autoPolarity().workForTests();
+            }
+            CHECK (std::abs (a.plugin.autoPolarity().listenedSeconds() - before) < 0.05f);
+        }
+        {   // (the owner) the dialog moves by its title and stays inside the panel; its rows still answer clicks
+            const auto moved = e.dragPolarityDialog (-60, 40);
+            const auto far = e.dragPolarityDialog (-5000, -5000);
+            CHECK (far[0] == 0.0f && far[1] == 0.0f && std::abs (moved[1] - ((moved[3] - 458.0f) * 0.5f + 40.0f)) < 0.01f);   // (OxLite: 12 to spare sideways)
+            const auto back = e.dragPolarityDialog (5000, 5000);
+            CHECK (back[0] + 400.0f <= back[2] + 0.01f && back[1] + 458.0f <= back[3] + 0.01f);
+            e.dragPolarityDialog (-5000, -5000);
+            e.dragPolarityDialog (back[2] * 0.5f - 200.0f, 30.0f);
+        }
+        // another reference while it listens: listening starts again, with it (the owner)
+        e.clickPolarityReference (rows[1].slot);
+        a.plugin.tickPolarity(); b.plugin.tickPolarity();
+        CHECK (a.plugin.autoPolarity().leading() && a.plugin.autoPolarity().listenedSeconds() < 0.05f);
+        bool refMoved = false;
+        for (const auto& r : a.plugin.autoPolarity().rows()) if (r.slot == rows[1].slot) refMoved = r.reference;
+        CHECK (refMoved);
+        e.clickPolarityDialog (true);   // APPLY (the dialog says after 10 s: not yet)
+        CHECK (a.plugin.autoPolarity().leading());
+        e.clickPolarityDialog (false);  // CANCEL: nothing changes
+        for (auto* h : { &a, &b }) h->plugin.tickPolarity();
+        CHECK (! a.plugin.autoPolarity().leading() && b.byPath["Input/Polarity invert"]->getValue() == 0.0f);
+        ox::AutoPolarity::testsDriveWork = false;
+        OxPlugin::polarityBusForTests.clear();
+    }
+#endif
+    // (0.15.0, the owner: no menu) the stereo Ø key's halves: R, then L too (= Both), then R off (= Left), then L off
+    {
+        Host hs (2);
+        OxEditor e (hs.plugin);
+        e.tick();
+        auto state = [&] { return std::make_pair ((int) hs.byPath["Input/Polarity invert"]->getValue(), (int) hs.byPath["Input/Polarity side"]->getValue()); };
+        e.clickPolarityHalf (2); CHECK (state() == std::make_pair (1, 2));
+        e.clickPolarityHalf (1); CHECK (state() == std::make_pair (1, 0));
+        e.clickPolarityHalf (2); CHECK (state() == std::make_pair (1, 1));
+        e.clickPolarityHalf (1); CHECK (state() == std::make_pair (0, 0));
+        CHECK (! e.sidesHintShown());
+    }
+    // the one-side flip on its own: Left flips only the left channel of a stereo track; a mono track flips whole
+    {
+        Host h (2);
+        h.set ("Input/Polarity invert", 1); h.set ("Input/Polarity side", 1);
+        fx::Buffer b = tone (2, 24000, 200, rate, 0.3f);
+        fx::Buffer in = b;
+        h.run (b);
+        double l = 0.0, r = 0.0;
+        for (int i = 4000; i < 24000; ++i) { l += b.sampleAt (0, i) * in.sampleAt (0, i); r += b.sampleAt (1, i) * in.sampleAt (1, i); }
+        CHECK (l < 0.0 && r > 0.0);
+        Host m (1);
+        m.set ("Input/Polarity invert", 1); m.set ("Input/Polarity side", 2);
+        fx::Buffer mb = tone (1, 24000, 200, rate, 0.3f), min = mb;
+        m.run (mb);
+        double mm = 0.0;
+        for (int i = 4000; i < 24000; ++i) mm += mb.sampleAt (0, i) * min.sampleAt (0, i);
+        CHECK (mm < 0.0);
     }
     std::printf ("%d checks, %d failed\n", checks, failed);
     if (failed == 0) std::printf ("ALL TESTS PASSED\n");

@@ -1536,6 +1536,15 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         MugEditorMS editor (g.proc);
         bool good = savePng (editor, outDir / "mug_gui.png");
         {
+            // 1.4.13: the header's waveform display shows the chord that just played, filling its screen.
+            editor.tick();
+            const int pts = editor.waveDisplayPoints();
+            const float tall = editor.waveDisplayHeight();
+            const bool waveOk = pts >= 300 && tall > 0.6f && tall <= 1.0f;
+            std::printf ("waveform display: %d points, %.0f%% of its height: %s\n", pts, tall * 100, waveOk ? "ok" : "FAILED");
+            good &= waveOk;
+        }
+        {
             // Cost (1.4.3): the 30 Hz timer must not build vector shapes while nothing changes; a moved knob builds
             // only its own arcs (none, one or two).
             editor.tick();

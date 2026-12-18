@@ -10,4 +10,5 @@
 #include "EffectsCore/PitchTime.h"
 #include "EffectsCore/ChannelStrip.h"
 #include "EffectsCore/ResonanceEq.h"
+#include "EffectsCore/PopGuard.h"
 #include "EffectsCore/Analysis.h"

@@ -1,5 +1,13 @@
 # EffectsCore changelog
 
+## 1.12.0 (2026-12-17)
+`Pop Guard` (group "Resonance", made for Eeq's Voice mode, the owner: "vocalists singing B and P sounds too close to
+the mic"; `EffectsCore/PopGuard.h`, listed by resonanceEffects(), kept out of the apps' menus), additive: finds the
+thump of a plosive (a blast of air under 60 Hz, or a booming B far over the voice, each starting suddenly) and turns
+the low end down with two low shelves only while it lasts; Amount (0 = off) and Frequency (60-300 Hz, 150). Between
+pops the output is the input, bit for bit; no delay; nothing allocated in process(). `PopView`: the cut now and the
+pops heard. Nothing else changed. Tests: 585.
+
 ## 1.11.2 (2026-12-17)
 `Resonance EQ`'s live view (`ResonanceView::cutNowDb`, `liveMagnitudeAt`) follows the settings with no sound running
 (a host stops calling process() while its transport is stopped; the owner, for Eeq: "after CLEAR the graph's line

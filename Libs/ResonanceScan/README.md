@@ -43,6 +43,11 @@ auto found = scan.findings();                          // any time: up to 8, by 
   and `maxCutDb`. Dynamic when it rings or comes and goes.
 - **Sources** (`settingsFor`): General, Voice, Acoustic guitar, Snare / Tom (rings count 1.5x, up to 2.5 kHz), Kick
   (rings up to 1.5 kHz), Bass, Mix / Room (gentle: 6 dB at most; rings up to 2 kHz).
+- **A voice is no drum** (1.9.0, 2026-12-17, the owner's "boom poom" with B / P pops was heard as a snare): short
+  sung syllables jump up and fall away like hits; but at its loudest each has a row of evenly spaced harmonics (a
+  strong peak in the cepstrum at the note's period). If 40% of the hits show one (13 dB or more), it is no drum. On the
+  owner's examples: every kit mic, both takes, and the drum buses 7-29%; voices, sung and spoken, 33-100%, and
+  every voice struck like a drum 48% or more (a beatboxed rhythm, 14%, is still heard as drums).
 - **A kick plays no notes** (1.8.0, 2026-12-17, the owner's kick in a song: "failed finding the low ringing"): on
   a kick a ring 6 dB over its neighbours (8 on a snare / tom) is the drum's, never a held note's harmonic. The kick's
   ~210 Hz ring stood only 6.5-7 dB out in 4 of 14 20-second stretches of the song, and with its other rings near 320
@@ -102,7 +107,7 @@ auto found = scan.findings();                          // any time: up to 8, by 
 
 ## Tests
 
-Build this folder on its own (outside Drive) and run `ResonanceScanTests` (77 checks, 48 and 96 kHz): plain and pinkish
+Build this folder on its own (outside Drive) and run `ResonanceScanTests` (81 checks, 48 and 96 kHz): plain and pinkish
 noise (nothing found), a +10 dB Q 15 bell at 450 Hz on noise (found: 450 Hz, Q ~18, cut 6.5-7 dB, Boxy, static), a
 melody of moving notes (nothing), the same melody through a +9 dB Q 12 bell at 1800 Hz (found: ~1800 Hz, Q ~12.6), a
 drum whose 410 Hz overtone rings on (Ring, dynamic; its 180 Hz body left alone), a singer (a held note with vibrato, sung on and off: nothing), a steady whistle 10 dB under noise (Harsh, static); under General a drum is recognised as Snare / Tom (and

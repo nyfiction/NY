@@ -73,6 +73,22 @@ struct LearnGroup : ParameterGroup
     FloatParam sensitivity { "Sensitivity", FloatRange { 50.0f, 200.0f }, 100.0f, { .label = "%", .automatable = false } };
 };
 
+// (0.8.0, the owner: "vocalists singing B and P sounds too close to the mic") POPS: EffectsCore's Pop Guard, first in
+// the chain, how much it takes the thump out of a plosive (0 = off, the default). It works only while Learn/Source is
+// Voice (the owner); LEARN on Voice sets it when it hears pops. Added after every older parameter (versionHint 2).
+class PopsParam : public FloatParam
+{
+public:
+    PopsParam() : FloatParam ("Fix", FloatRange { 0.0f, 100.0f }, 0.0f, { .label = "%", .versionHint = 2 }) {}
+    std::string valueToText (float plain) const override;
+};
+
+struct PopsGroup : ParameterGroup
+{
+    PopsGroup() : ParameterGroup ("Pops") { add (fix); }
+    PopsParam fix;
+};
+
 struct PanelGroup : ParameterGroup
 {
     PanelGroup() : ParameterGroup ("Panel") { add (analyser); }
@@ -87,6 +103,7 @@ struct EeqParams : ParameterGroup
     MainGroup main;
     LearnGroup learn;
     PanelGroup panel;
+    PopsGroup pops;   // (0.8.0)
 };
 
 // What a song keeps beside the parameters: whether Learn has set this Eeq up (0.3.0, the owner: opening the panel of
@@ -134,6 +151,9 @@ public:
     void applyParameters() noexcept;    // the parameters into the EQ (each block; tests)
     fx::Effect& eq() { return *effect; }
     fx::Effect& filters() { return *passes; }
+    fx::Effect& popGuard() { return *pops; }
+    bool popsWork() const;   // POPS acts only while Learn/Source is Voice
+    static constexpr float learnedPops = 50.0f;   // what LEARN on Voice sets POPS to when it heard pops
     double sampleRate() const { return rate; }
 
     // LEARN (message thread): listen with the Learn group's source and sensitivity; stop; and the findings into the
@@ -169,6 +189,7 @@ public:
 
 private:
     std::unique_ptr<fx::Effect> effect, passes;   // Resonance EQ; Channel EQ for the HPF and LPF only
+    std::unique_ptr<fx::Effect> pops;             // (0.8.0) Pop Guard, before both
     Learner learning;
     int learnRuns = 0, appliedRuns = 0, appliedRun = -1;   // Learns started, applied; the run last applied
     std::unique_ptr<LearnAll> all;

@@ -39,6 +39,14 @@ void Learner::start (const rs::Settings& settings)
     consumed = tap.written();
     heard = 0.0;
     hits = 0;
+    popCount = 0;
+    popEar.reset();
+    if (settings.source == rs::Source::voice)
+    {
+        popEar = fx::createPopGuard();
+        popEar->set (fx::pops::amount, 50.0f);
+        popEar->prepare (rate, 1, tapSize);
+    }
     lastPublished = 0.0;
     steadySince = 0.0;
     byItself = false;
@@ -74,6 +82,7 @@ void Learner::step()
     {
         count = tap.readLatest (chunk.data(), count);
         scanner.add (chunk.data(), count);
+        countPops (count);
     }
     heard = scanner.secondsHeard();
     hits = scanner.hits();
@@ -123,6 +132,7 @@ void Learner::finish()
         consumed = now;
         count = tap.readLatest (chunk.data(), count);
         scanner.add (chunk.data(), count);
+        countPops (count);
     }
     heard = scanner.secondsHeard();
     hits = scanner.hits();
@@ -143,6 +153,15 @@ void Learner::finish()
         proposedRelease = release;
     }
     currentPhase = Phase::ready;
+}
+
+void Learner::countPops (int count)
+{
+    if (popEar == nullptr || count <= 0) return;
+    float* p[1] = { chunk.data() };   // (scanned already: Pop Guard may change it)
+    fx::Buffer view (p, 1, count);
+    popEar->process (view);
+    if (auto* v = dynamic_cast<fx::PopView*> (popEar.get())) popCount = v->popsHeard();
 }
 
 void Learner::join()

@@ -663,7 +663,7 @@ int main()
             e.set (bandParam (k, q), qv);
             e.set (bandParam (k, mode), dynamic ? 1.0f : 0.0f);
         };
-        CHECK (resonanceEffects().size() == 1 && createEffect ("Resonance EQ") != nullptr);
+        CHECK (resonanceEffects().size() == 2 && createEffect ("Resonance EQ") != nullptr);   // (1.12.0: and Pop Guard)
         CHECK (createEffect ("Resonance EQ")->params().size() == (size_t) count);
         CHECK (builtInEffects().size() == 37);   // (not in the apps' menus)
         for (const double r : { 44100.0, 96000.0 })
@@ -753,6 +753,72 @@ int main()
             runBlocks (*e, off, 512);
             CHECK (std::abs (rmsDb (at, 0, 24000, 48000) + 15.05) < 0.1);
             CHECK (rmsDb (off, 0, 24000, 48000) + 15.05 < -20.0);
+        }
+    }
+    // 1.12.0 Pop Guard: a voice without pops passes bit for bit (Amount 0 always); a blast of air in a pause (a burst
+    // under 60 Hz) and a booming B (a low swell far over the voice, from silence) are found and turned down; the
+    // voice before them is untouched; a held low note (an "m" after a vowel) is no pop
+    {
+        CHECK (resonanceEffects().size() == 2 && createEffect ("Pop Guard") != nullptr);
+        auto sung = [&] (Buffer& b, int from, int to, double f0, float amp)   // a note with eight harmonics
+        {
+            for (int i = from; i < to; ++i)
+            {
+                double v = 0;
+                for (int h = 1; h <= 8; ++h) v += amp / h * std::sin (2 * pi * f0 * h * i / rate);
+                b.setSampleAt (0, i, (float) v);
+            }
+        };
+        auto burst = [&] (Buffer& b, int from, int len, double hz, float amp)   // a swell and fall (half a sine)
+        {
+            for (int i = 0; i < len; ++i)
+                b.setSampleAt (0, from + i, b.sampleAt (0, from + i) + amp * (float) (std::sin (pi * i / len) * std::sin (2 * pi * hz * i / rate)));
+        };
+        auto guard = [&] (float amount) { auto e = createEffect ("Pop Guard"); e->set (pops::amount, amount); e->prepare (rate, 1, 512); return e; };
+        auto heard = [] (Effect& e) { return dynamic_cast<PopView&> (e).popsHeard(); };
+        auto same = [] (const Buffer& a, const Buffer& b, int from, int to)
+        {
+            for (int i = from; i < to; ++i) if (a.sampleAt (0, i) != b.sampleAt (0, i)) return false;
+            return true;
+        };
+        const int n = 72000;
+        // a voice: two phrases, a pause between; a held low note
+        {
+            Buffer in (1, n);
+            sung (in, 0, 30000, 220, 0.1f);
+            sung (in, 40000, n, 110, 0.15f);
+            Buffer out (in);
+            auto e = guard (100);
+            runBlocks (*e, out, 512);
+            CHECK (heard (*e) == 0 && same (in, out, 0, n));
+        }
+        // a blast of air in the pause before the second phrase
+        {
+            Buffer in (1, n);
+            sung (in, 0, 24000, 220, 0.1f);
+            burst (in, 30000, 2880, 35, 0.3f);   // 60 ms at 35 Hz
+            sung (in, 32880, n, 220, 0.1f);
+            Buffer out (in), off (in);
+            auto e = guard (50);
+            runBlocks (*e, out, 512);
+            CHECK (heard (*e) >= 1 && same (in, out, 0, 29000));
+            CHECK (rmsDb (out, 0, 30000, 32880) < rmsDb (in, 0, 30000, 32880) - 8.0);
+            CHECK (std::abs (rmsDb (out, 0, 40000, n) - rmsDb (in, 0, 40000, n)) < 0.1);   // (the phrase after it)
+            auto zero = guard (0);
+            runBlocks (*zero, off, 512);
+            CHECK (heard (*zero) == 0 && same (in, off, 0, n));
+        }
+        // a booming B: a 120 Hz swell from silence, far over the voice, then the sung word
+        {
+            Buffer in (1, n);
+            burst (in, 24000, 2880, 120, 0.4f);
+            sung (in, 26880, n, 120, 0.08f);
+            Buffer out (in);
+            auto e = guard (50);
+            runBlocks (*e, out, 512);
+            CHECK (heard (*e) >= 1 && same (in, out, 0, 24000));
+            CHECK (rmsDb (out, 0, 24000, 26880) < rmsDb (in, 0, 24000, 26880) - 4.0);
+            CHECK (dynamic_cast<PopView&> (*e).reductionDb() < 0.1f);   // (let go since)
         }
     }
     // Channel Compressor: steady tones land on the static curve (feed-forward and feedback, peak and RMS); the key

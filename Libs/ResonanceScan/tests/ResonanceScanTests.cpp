@@ -379,6 +379,27 @@ int main()
             for (const auto& x : f) if (x.kind == rs::Kind::ring) ++rings;
             CHECK (rings == 0 && strongNonNotes (f) == 0);
         }
+        // (1.9.0, the owner: a singer's "boom poom", each syllable short, with B / P pops, was heard as a snare) short
+        // sung syllables jump and fall like hits, but each is a note (a row of harmonics): no drum
+        {
+            auto s = noise (n, 0.002f, 11, true);
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = std::fmod (i / rate, 0.4);
+                const double env = std::min (1.0, t / 0.005) * (t < 0.03 ? 1.0 : std::exp (-(t - 0.03) / 0.035));
+                double v = 0;
+                for (int h = 1; h <= 10; ++h) v += std::sin (2 * pi * 130.0 * h * i / rate) / h;
+                const double pop = t < 0.04 ? 0.3 * std::sin (pi * t / 0.04) * std::sin (2 * pi * 45 * t) : 0.0;   // (a B's thump)
+                s[(size_t) i] += (float) (0.2 * env * v + pop);
+            }
+            rs::Scanner sc;
+            sc.start (rate, rs::settingsFor (rs::Source::general));
+            for (size_t p = 0; p < s.size(); p += 512) sc.add (s.data() + p, (int) std::min<size_t> (512, s.size() - p));
+            const auto r = sc.recognised();
+            std::printf ("staccato singer: heard as %s, struck %.1f, pitched %.2f\n", rs::sourceName (r.source), r.struckScore, r.pitchedShare);
+            CHECK (r.struckScore >= 14.8);   // (struck like a drum: before 1.9.0 heard as one)
+            CHECK (r.pitchedShare >= 0.4 && r.source == rs::Source::general);
+        }
         // a steady whistle at 3150 Hz, 10 dB under the noise: found, harsh, static
         {
             auto s = noise (n, 0.05f, 7, true);

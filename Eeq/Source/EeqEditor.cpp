@@ -34,7 +34,7 @@ constexpr float titleH = 24, pad = 8, gap = 8, cheekW = 22, margin = 10, headerH
 constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
 constexpr float twoPi = 6.28318531f;
 constexpr float bandW = 104;                           // a band's column
-constexpr float filtersW = 2 * kW + 2 * pad, learnW = 168, mainW = 2 * kW + 2 * pad;
+constexpr float filtersW = 2 * kW + 2 * pad, learnW = 168 + kW, mainW = 2 * kW + 2 * pad;   // (0.8.0: LEARN a knob wider, for POPS; the graph that much narrower)
 // (0.7.0, the owner: 12 bands, the BANDS row scrolling sideways) eight columns show at a time, a scrollbar under them
 constexpr int bandsShown = 8;
 constexpr float bandColH = 266, scrollH = 10;          // a column's height; the scrollbar's strip under them
@@ -163,11 +163,20 @@ public:
     Knob (Link l, std::string labelText) : link (l), label (std::move (labelText)) { setInterceptsMouseClicks (true); }
     Link link;
     std::string label;
+    // (0.8.0) a knob whose setting does nothing now (POPS outside Voice): drawn dim, this text for its value
+    std::function<bool()> idle;
+    std::string idleText;
 
-    void sync() override { const float n = link.norm(); if (n != shown) { shown = n; repaint(); } }
+    void sync() override
+    {
+        const float n = link.norm();
+        const bool i = idle && idle();
+        if (n != shown || i != shownIdle) { shown = n; shownIdle = i; repaint(); }
+    }
     void paint (ui::Graphics& g) override
     {
         const float pos = shown = link.norm();
+        shownIdle = idle && idle();
         const float w = getLocalBounds().w;
         const Point c { w * 0.5f, 28.0f };
         const float radius = 15.0f;
@@ -200,12 +209,17 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         g.setColour (Color::white());
         g.drawLine (onCircle (c, angle, radius * 0.62f), onCircle (c, angle, radius * 0.97f), 2.2f);
-        g.setColour (colour::cream);
+        if (shownIdle)   // (dimmed: the plate's colour over it, half through)
+        {
+            g.setColour (colour::plateBottom.withAlpha (0.6f));
+            fillCircle (g, centred (c, radius * 2 + 12, radius * 2 + 12));
+        }
+        g.setColour (shownIdle ? colour::dimCream : colour::cream);
         g.setFont (uiFont (8.5f, true));
         g.drawText (label, { -4, 50, w + 8, 12 }, ui::Justification::Centred);
-        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setColour (dragging ? colour::cream : shownIdle ? colour::dimCream : colour::amber);
         g.setFont (uiFont (8.5f));
-        g.drawText (link.text(), { -6, 64, w + 12, 14 }, ui::Justification::Centred);
+        g.drawText (shownIdle ? idleText : link.text(), { -6, 64, w + 12, 14 }, ui::Justification::Centred);
     }
     void mouseDown (const ui::MouseEvent& e) override { dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); repaint(); }
     void mouseDrag (const ui::MouseEvent& e) override
@@ -231,7 +245,7 @@ public:
 private:
     float shown = -1.0f, dragStart = 0.0f;
     Point downPos;
-    bool dragging = false;
+    bool dragging = false, shownIdle = false;
 };
 
 // ------------------------------------------------------------------------------------------------ switch (Ox's)
@@ -518,10 +532,14 @@ struct EeqEditor::Page final : ui::ComponentHost
         {
             const float x = graphX + graphW + gap, y = topRow;
             modules.push_back ({ "LEARN", { x, y, learnW, topH } });
-            toggle ("Learn/Source", "SOURCE", { x + pad, y + titleH + 4, learnW - 2 * pad - kW - 4, 32 });
-            knob ("Learn/Sensitivity", "SENS", x + learnW - pad - kW, y + titleH);
+            toggle ("Learn/Source", "SOURCE", { x + pad, y + titleH + 4, learnW - 2 * pad - 2 * kW - 4, 32 });
+            knob ("Learn/Sensitivity", "SENS", x + learnW - pad - 2 * kW, y + titleH);
+            // (0.8.0) POPS: the plosives' thump out (0 = off); only on Voice (the owner), dim otherwise
+            auto& pops = knob ("Pops/Fix", "POPS", x + learnW - pad - kW, y + titleH);
+            pops.idle = [this] { return ! plugin.popsWork(); };
+            pops.idleText = "Voice only";
             root.addAndMakeVisible (learnButton);
-            learnButton.setBounds ({ x + pad, y + titleH + 40, learnW - 2 * pad - kW - 4, 26 });
+            learnButton.setBounds ({ x + pad, y + titleH + 40, learnW - 2 * pad - 2 * kW - 4, 26 });
             learnButton.text = [this] { return learnLabel(); };
             learnButton.lit = [this] { return plugin.learner().phase() == Learner::Phase::listening; };
             learnButton.progress = [this] { return learnProgress(); };
@@ -529,7 +547,7 @@ struct EeqEditor::Page final : ui::ComponentHost
             learnButton.onClick = [this] { pressLearn(); };
             // LEARN ALL (0.4.0): every Eeq in the project; its progress is how many have finished
             root.addAndMakeVisible (allButton);
-            allButton.setBounds ({ x + pad, y + titleH + 70, learnW - 2 * pad - kW - 4, 20 });
+            allButton.setBounds ({ x + pad, y + titleH + 70, learnW - 2 * pad - 2 * kW - 4, 20 });
             allButton.text = [this] { return allLabel(); };
             allButton.lit = [this] { return plugin.learnAll().overview().running(); };
             allButton.onClick = [this] { pressLearnAll(); };
@@ -676,12 +694,9 @@ struct EeqEditor::Page final : ui::ComponentHost
     std::string learnLabel() const
     {
         auto& l = plugin.learner();
-        if (l.phase() == Learner::Phase::listening)
-        {
-            char buf[48];
-            std::snprintf (buf, sizeof (buf), "STOP  %.0f s", l.secondsHeard());
-            return buf;
-        }
+        // (0.8.0, the owner: not "STOP": someone whose Learn started by itself would not find the LEARN button) a
+        // click still finishes it early
+        if (l.phase() == Learner::Phase::listening) return "LEARNING...";
         if (l.phase() == Learner::Phase::finishing) return "WORKING";
         return "LEARN";
     }
@@ -821,6 +836,7 @@ struct EeqEditor::Page final : ui::ComponentHost
             if (used == 0) std::snprintf (buf, sizeof (buf), "No resonance stood out%s%s", as.empty() ? "" : ", ", as.c_str());
             else std::snprintf (buf, sizeof (buf), "Set %d band%s%s%s", used, used == 1 ? "" : "s", as.empty() ? "" : ", ", as.c_str());
             learnNote = buf;
+            if (plugin.popsWork() && link ("Pops/Fix").plain() > 0.0f) learnNote += "; pops: POPS on";
             listening.clear();
             force = true;
             shownPhase = Learner::Phase::idle;

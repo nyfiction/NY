@@ -4,7 +4,8 @@
   Tools/make_guide.sh --lite prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
   (<build>/test-output/panel-lite.png, panel-lite-presets.png) next to it as images/main.png, presets.png, and replaces
   @VERSION@ with the version from CMakeLists.txt.
-  The window's frame is 424 x 850 (0.12.0). Callouts are % of that frame, on each part's bottom edge: preset bar
+  The window's frame is 424 x 850 (0.12.0); 0.15.0: Ø and AUTO in the header left of LEVEL (now x 260..390); the
+  dialog picture (panel-lite-polarity-dialog.png -> polarity.png) is cropped at x 12, y 196, w 400, h 458. Callouts are % of that frame, on each part's bottom edge: preset bar
   (in the left cheek: x 19, y 59), the LEVEL switch (on its right end, in the cheek: x 405, y 24), modes (in the right cheek: x 405, y 105), meters (y 310, in the gaps:
   x 93 between the level and reduction meters, REDUCTION x 197 on the separator), the faders (on the module's right edge: x
   392, y 266), SPEED, LIMITER, COMP KEY and DUCK (right of their pills: x 341, y 401 / 431 / 461 / 491; 0.14.0), TONE (its graph's right corner: x 392,
@@ -114,7 +115,9 @@ meters and displays show what it is doing as the music plays.</p>
   <div>
     <ol class="legend">
       <li><b>Presets</b>: &lt; &gt;, the preset&rsquo;s name (click it for the browser) and <span class="ctl">SAVE</span>.</li>
-      <li>The <span class="ctl">LEVEL</span> switch: <span class="ctl">MATCH</span> or <span class="ctl">LIFT</span>.</li>
+      <li>The <span class="ctl">LEVEL</span> switch: <span class="ctl">MATCH</span> or <span class="ctl">LIFT</span>. Left
+        of it: <span class="ctl">&Oslash;</span>, the track&rsquo;s polarity (on a stereo track two halves,
+        <span class="ctl">&Oslash; L</span> and <span class="ctl">&Oslash; R</span>: both lit flip the whole track), and <span class="ctl">AUTO</span>, auto polarity (section 4).</li>
       <li><b>The source</b>: Voice, Guitars, Bass, Drums or Mix.</li>
       <li><span class="ctl">LEVEL</span> meters: the output, left and right.</li>
       <li><span class="ctl">REDUCTION</span>: how far the gate, the compressor and the limiter turn the sound down now,
@@ -242,7 +245,54 @@ louder than it came in.</p>
 (after asking), so it can be recovered. They are small files in <kbd>~/Library/Audio/Presets/NY/Ox</kbd> (Windows: <kbd>%APPDATA%\NY\Ox\Presets</kbd>), shared with
 Ox: a preset saved in one opens in the other, with every setting.</div>
 
-<h2>4. Quick tips</h2>
+<h2>4. Auto polarity (drum mics)</h2>
+<div class="side">
+  <div class="crop" style="--x:12; --y:196; --w:400; --h:458; width: 46%"><img src="images/polarity.png" alt="The AUTO POLARITY dialog"></div>
+  <div>
+    <p>When several microphones hear the same drums (kick in and out, snare top and bottom, overheads, rooms), some can
+    be upside down against the others and thin out the low end when the tracks are mixed. Put OxLite first on each of
+    those tracks, then press <span class="ctl">AUTO</span> beside <span class="ctl">&Oslash;</span> on any of them:</p>
+    <ol>
+      <li>The dialog lists every OxLite in the project by its track&rsquo;s name, in the order they were added (when a project opens, usually the mixer&rsquo;s, left to right); the main output&rsquo;s (Stereo Out) is left out, since it is the whole mix. Drag the dialog by its title to see the panel behind it. Tick the ones to check (untick the bass)
+        and choose the <b>reference</b> (<span class="ctl">REF</span>): the track the others turn to match; it stays as
+        it is (only a stereo reference whose two sides are upside down against each other gets one side fixed).</li>
+      <li><span class="ctl">START</span>, and play the drums for about 10 seconds; only time with sound counts
+        (stopped or silent doesn&rsquo;t). Each row shows whether it hears sound, and after about 5 seconds its
+        proposal: <span class="ctl">NORMAL</span> or <span class="ctl">INVERT</span>. A stereo track shows two halves,
+        <span class="ctl">L</span> and <span class="ctl">R</span>: a lit half (<span class="ctl">&Oslash; L</span>,
+        <span class="ctl">&Oslash; R</span>) is a side that flips; both lit flip the whole track, one lit means its two
+        sides are upside down against each other, and a line under the table says so. A proposal changes only if the
+        new one holds for 3 seconds. The bar shows how sure it is. Choosing another <span class="ctl">REF</span> meanwhile
+        starts the listening again with it. Nothing changes the sound yet.</li>
+      <li><span class="ctl">APPLY</span> sets each track&rsquo;s polarity, without a click; your music app&rsquo;s undo
+        takes it back. <span class="ctl">CANCEL</span> changes nothing.</li>
+    </ol>
+  </div>
+</div>
+<p>A small amber light on <span class="ctl">AUTO</span> means auto polarity set that track. Where it wasn&rsquo;t
+sure (<span class="ctl">NOT SURE</span>, or no signal) it leaves the track as it was and puts a <b>red ring</b> round
+its <span class="ctl">&Oslash;</span>: listen to that one yourself. Clicking <span class="ctl">&Oslash;</span> is
+always your own choice and takes the light and the ring away. On a stereo track OxLite also checks its
+own two sides all the time, without the dialog: when one is upside down against the other, the half of <span class="ctl">&Oslash;</span> that fixes it <b>glows</b>, and the TONE display shades the low end where the two sides cancel, with a dashed line for what they would add up to and a key (<span class="ctl">&Oslash; R FIXES IT</span>) that makes the flip. Either side fixes the track itself; AUTO picks the one that also agrees with your other mics. The result is saved with the project and never changes
+by itself; presets never change a track&rsquo;s polarity. Only one check runs at a time.</p>
+<div class="tip"><b>Good to know.</b> OxLite listens to the sound coming into it, so put it first on the track (a plug-in
+before it that adds delay shifts what it hears). It compares the drums&rsquo; body (about 50&ndash;800 Hz). A mic
+placed much farther away (a room mic) can sound better flipped simply because it is late; the bar is lower then.
+A quiet track (SIGNAL reads <b>quiet</b>) is judged as surely as a loud one: the tracks are compared at a matched
+level, inside the check only.</div>
+<div class="tip"><b>OFFSET</b> shows how far each track sits in time from the reference, in milliseconds:
+<b>in time</b>, <b>early</b> or <b>late</b> (in amber from 1 ms). Microphones further from the drums hear them later
+(overheads about 3&ndash;4 ms after the close mics). The check works in two steps: it first finds, range by range,
+where a track hears the same drums as the reference (not spill, not the drum&rsquo;s own ring), then lines the two up
+by that offset and judges the polarity there. So the proposal is the mic&rsquo;s real polarity, however early or late
+it is; a delay still costs some low end in the mix, and only lining the tracks up in time can win that back. Where a
+track shares too little with the reference, OFFSET reads <b>mostly spill</b>; where its attacks and its low end
+disagree, <b>unclear</b>. OFFSET is a reading only: it changes nothing. A tom mic hears the kick and snare most of the
+time; once it has heard four hits of its own tom, those moments alone decide its answer. With fewer, it is judged by
+the spill around it (a line under the table says so): play a fill on that tom while it listens.
+Auto polarity is not available in the Windows version yet (AUTO is greyed).</div>
+
+<h2>5. Quick tips</h2>
 <ul>
   <li>Start from a preset for the source, then move COMP until the REDUCTION meter shows what you want.</li>
   <li>Set GATE last, with the track playing: raise it until the noise between notes goes, then back it off a little.</li>

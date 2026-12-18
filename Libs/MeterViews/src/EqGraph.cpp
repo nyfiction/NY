@@ -110,6 +110,52 @@ void EqGraph::setSpectrum (const std::vector<float>& freqs, const std::vector<fl
     repaint();
 }
 
+void EqGraph::clearHint()
+{
+    if (! hasHint) return;
+    hasHint = false;
+    hintLine.clear();
+    repaint();
+}
+
+void EqGraph::setHint (float lowHz, float highHz, const std::vector<float>& freqs, const std::vector<float>& db)
+{
+    const auto r = plotArea();
+    if (r.w <= 4 || freqs.size() < 2 || db.size() != freqs.size()) { clearHint(); return; }
+    // the line in dashes (5 on, 4 off, measured along it)
+    auto line = strokePath();
+    constexpr float on = 5.0f, period = 9.0f;
+    float walked = 0.0f;
+    ui::Point last {};
+    for (size_t i = 0; i < freqs.size(); ++i)
+    {
+        const ui::Point p { frequency.toX (freqs[i], r.x, r.w), std::clamp (spectrumScale.toY (db[i], r.y, r.h), r.y, r.bottom()) };
+        if (i > 0)
+        {
+            const float len = std::hypot (p.x - last.x, p.y - last.y);
+            for (float t = 0.0f; t < len;)
+            {
+                const float phase = std::fmod (walked + t, period);
+                const float step = std::min (len - t, phase < on ? on - phase : period - phase);
+                if (phase < on)
+                {
+                    const float a = t / len, b = (t + step) / len;
+                    line.moveTo ({ last.x + (p.x - last.x) * a, last.y + (p.y - last.y) * a });
+                    line.lineTo ({ last.x + (p.x - last.x) * b, last.y + (p.y - last.y) * b });
+                }
+                t += std::max (step, 0.01f);
+            }
+            walked += len;
+        }
+        last = p;
+    }
+    hintLine.setStroke (line, { .width = 1.6f, .cap = gw::LineCap::Butt, .join = gw::LineJoin::Round });
+    hintLowHz = lowHz;
+    hintHighHz = highHz;
+    hasHint = true;
+    repaint();
+}
+
 ui::Point EqGraph::handlePoint (const Handle& h) const
 {
     const auto r = plotArea();
@@ -181,6 +227,21 @@ void EqGraph::paint (ui::Graphics& g)
         g.fillPath (beforeFill);
         g.setColour (theme.spectrumAfter);
         g.fillPath (afterLine);
+    }
+    if (hasHint)   // (1.6.0) the band, then the dashed line
+    {
+        if (hintLowHz < hintHighHz)
+        {
+            const float x0 = frequency.toX (std::max (hintLowHz, frequency.lowHz), r.x, r.w);
+            const float x1 = frequency.toX (std::min (hintHighHz, frequency.highHz), r.x, r.w);
+            g.setColour (hintColour.withAlpha (0.10f));
+            g.fillRect ({ x0, r.y, x1 - x0, r.h });
+            g.setColour (hintColour.withAlpha (0.45f));
+            for (float x : { x0, x1 })
+                for (float y = r.y; y < r.bottom(); y += 5.0f) g.drawLine ({ x, y }, { x, std::min (y + 2.0f, r.bottom()) }, 1.0f);
+        }
+        g.setColour (hintColour);
+        g.fillPath (hintLine);
     }
     // the bands' own curves, then the whole response over a soft fill
     for (size_t i = 0; i < bandLines.size(); ++i)

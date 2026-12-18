@@ -1,5 +1,7 @@
 <!doctype html>
 <!--
+  0.15.0: images/polarity.png = test-output/panel-polarity-dialog.png (Ox with QUICK, 1488 x 706: the dialog box at
+  x 544, y 124, 400 x 458).
   Ox - Getting Started. Usage only (no installation: that is READ ME FIRST's job).
   Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
   (<build>/test-output/panel.png, panel-quick.png, panel-presets.png) next to it as images/*.png, and replaces
@@ -113,7 +115,7 @@ fast, <b>QUICK</b> mode runs the gate, compressor and level from three faders.</
 <ol class="legend">
   <li><b>Presets</b>: &lt; &gt;, the preset&rsquo;s name (click it for the browser) and <span class="ctl">SAVE</span>.
     Under it, the delay Ox adds (latency).</li>
-  <li><span class="ctl">INPUT</span>: polarity, trim and the input meter.</li>
+  <li><span class="ctl">INPUT</span>: polarity (&Oslash;, and <span class="ctl">AUTO</span>: auto polarity), trim and the input meter.</li>
   <li><span class="ctl">FILTERS</span>: high-pass and low-pass.</li>
   <li><span class="ctl">EQUALISER</span>: four bands with a live graph.</li>
   <li><span class="ctl">GATE</span>: silences (or turns down) what falls below its threshold.</li>
@@ -222,7 +224,10 @@ compressor (in the order set in OUTPUT) &rarr; drive &rarr; duck &rarr; limiter 
   <div class="crop" style="--x:33; --y:49; --w:244; --h:337; width: 34%"><img src="images/main.png" alt=""></div>
   <div>
     <ul>
-      <li><span class="ctl">&Oslash; INVERT</span>: flips the polarity, e.g. for a snare&rsquo;s bottom mic.
+      <li><span class="ctl">&Oslash;</span>: flips the polarity, e.g. for a snare&rsquo;s bottom mic. On a stereo track
+        it is two halves, <span class="ctl">&Oslash; L</span> and <span class="ctl">&Oslash; R</span>: each flips its
+        own side; both lit flip the whole track.
+        <span class="ctl">AUTO</span> checks several drum mics at once (section 4).
         <span class="ctl">TRIM</span>: &plusmn;24 dB before everything else; the meter beside it shows the level coming in.</li>
       <li><span class="ctl">HIGH-PASS</span> removes the low end below <span class="ctl">FREQ</span> (rumble, handling
         noise, mud); <span class="ctl">LOW-PASS</span> removes the top above it (hiss, harshness). Each has its own ON.</li>
@@ -323,7 +328,54 @@ compressor (in the order set in OUTPUT) &rarr; drive &rarr; duck &rarr; limiter 
 <div class="tip"><b>Latency.</b> Ox adds no delay unless the limiter is in Fast or Brickwall mode, or a filter uses the
 24 dB Vintage slope; LATENCY in the header says how much. Your music app makes up for it automatically.</div>
 
-<h2>4. Quick tips</h2>
+<h2>4. Auto polarity (drum mics)</h2>
+<div class="side">
+  <div class="crop" style="--x:544; --y:124; --w:400; --h:458; width: 46%"><img src="images/polarity.png" alt="The AUTO POLARITY dialog"></div>
+  <div>
+    <p>When several microphones hear the same drums (kick in and out, snare top and bottom, overheads, rooms), some can
+    be upside down against the others and thin out the low end when the tracks are mixed. Put Ox first on each of
+    those tracks, then press <span class="ctl">AUTO</span> beside <span class="ctl">&Oslash;</span> on any of them:</p>
+    <ol>
+      <li>The dialog lists every Ox in the project by its track&rsquo;s name, in the order they were added (when a project opens, usually the mixer&rsquo;s, left to right); the main output&rsquo;s (Stereo Out) is left out, since it is the whole mix. Drag the dialog by its title to see the panel behind it. Tick the ones to check (untick the bass)
+        and choose the <b>reference</b> (<span class="ctl">REF</span>): the track the others turn to match; it stays as
+        it is (only a stereo reference whose two sides are upside down against each other gets one side fixed).</li>
+      <li><span class="ctl">START</span>, and play the drums for about 10 seconds; only time with sound counts
+        (stopped or silent doesn&rsquo;t). Each row shows whether it hears sound, and after about 5 seconds its
+        proposal: <span class="ctl">NORMAL</span> or <span class="ctl">INVERT</span>. A stereo track shows two halves,
+        <span class="ctl">L</span> and <span class="ctl">R</span>: a lit half (<span class="ctl">&Oslash; L</span>,
+        <span class="ctl">&Oslash; R</span>) is a side that flips; both lit flip the whole track, one lit means its two
+        sides are upside down against each other, and a line under the table says so. A proposal changes only if the
+        new one holds for 3 seconds. The bar shows how sure it is. Choosing another <span class="ctl">REF</span> meanwhile
+        starts the listening again with it. Nothing changes the sound yet.</li>
+      <li><span class="ctl">APPLY</span> sets each track&rsquo;s polarity, without a click; your music app&rsquo;s undo
+        takes it back. <span class="ctl">CANCEL</span> changes nothing.</li>
+    </ol>
+  </div>
+</div>
+<p>A small amber light on <span class="ctl">AUTO</span> means auto polarity set that track. Where it wasn&rsquo;t
+sure (<span class="ctl">NOT SURE</span>, or no signal) it leaves the track as it was and puts a <b>red ring</b> round
+its <span class="ctl">&Oslash;</span>: listen to that one yourself. Clicking <span class="ctl">&Oslash;</span> is
+always your own choice and takes the light and the ring away. On a stereo track Ox also checks its
+own two sides all the time, without the dialog: when one is upside down against the other, the half of <span class="ctl">&Oslash;</span> that fixes it <b>glows</b>, and the EQ display shades the low end where the two sides cancel, with a dashed line for what they would add up to and a key (<span class="ctl">&Oslash; R FIXES IT</span>) that makes the flip. Either side fixes the track itself; AUTO picks the one that also agrees with your other mics. The result is saved with the project and never changes
+by itself; presets never change a track&rsquo;s polarity. Only one check runs at a time.</p>
+<div class="tip"><b>Good to know.</b> Ox listens to the sound coming into it, so put it first on the track (a plug-in
+before it that adds delay shifts what it hears). It compares the drums&rsquo; body (about 50&ndash;800 Hz). A mic
+placed much farther away (a room mic) can sound better flipped simply because it is late; the bar is lower then.
+A quiet track (SIGNAL reads <b>quiet</b>) is judged as surely as a loud one: the tracks are compared at a matched
+level, inside the check only.</div>
+<div class="tip"><b>OFFSET</b> shows how far each track sits in time from the reference, in milliseconds:
+<b>in time</b>, <b>early</b> or <b>late</b> (in amber from 1 ms). Microphones further from the drums hear them later
+(overheads about 3&ndash;4 ms after the close mics). The check works in two steps: it first finds, range by range,
+where a track hears the same drums as the reference (not spill, not the drum&rsquo;s own ring), then lines the two up
+by that offset and judges the polarity there. So the proposal is the mic&rsquo;s real polarity, however early or late
+it is; a delay still costs some low end in the mix, and only lining the tracks up in time can win that back. Where a
+track shares too little with the reference, OFFSET reads <b>mostly spill</b>; where its attacks and its low end
+disagree, <b>unclear</b>. OFFSET is a reading only: it changes nothing. A tom mic hears the kick and snare most of the
+time; once it has heard four hits of its own tom, those moments alone decide its answer. With fewer, it is judged by
+the spill around it (a line under the table says so): play a fill on that tom while it listens.
+Auto polarity is not available in the Windows version yet (AUTO is greyed).</div>
+
+<h2>5. Quick tips</h2>
 <ul>
   <li>Start from a preset for your source, then change one section at a time and switch it off and on to compare.</li>
   <li>Watch the compressor&rsquo;s gain reduction: 3&ndash;6 dB on loud parts is a lot already for most sources.</li>

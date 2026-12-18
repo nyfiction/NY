@@ -21,11 +21,11 @@ LITE=0
 if [[ "${1:-}" == "--lite" ]]; then LITE=1; shift; fi
 if (( LITE )); then
     PAGE="$ROOT/docs/guide/oxlite-getting-started.html"
-    PICTURES=("panel-lite.png:main.png" "panel-lite-presets.png:presets.png")
+    PICTURES=("panel-lite.png:main.png" "panel-lite-presets.png:presets.png" "panel-lite-polarity-dialog.png:polarity.png")
     OUT="${1:-$WORK/OxLite - Getting Started.pdf}"
 else
     PAGE="$ROOT/docs/guide/getting-started.html"
-    PICTURES=("panel.png:main.png" "panel-quick.png:quick.png" "panel-presets.png:presets.png")
+    PICTURES=("panel.png:main.png" "panel-quick.png:quick.png" "panel-presets.png:presets.png" "panel-polarity-dialog.png:polarity.png")
     OUT="${1:-$WORK/Ox - Getting Started.pdf}"
 fi
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

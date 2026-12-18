@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <optional>
 #include <tuple>
 
@@ -67,6 +68,7 @@ namespace colour
     const Color ink = Color::fromARGB (0xff0e0e0d);
     const Color led = Color::fromARGB (0xff7fd36b);
     const Color hot = Color::fromARGB (0xffff5a2a);   // Quick: the controls a fader is moving (Mug's pressure red)
+    const Color unsure = Color::fromARGB (0xffe0402f);   // (0.15.0) auto polarity wasn't sure: the ring round its key
 }
 
 ui::Font uiFont (float size, bool bold = false)
@@ -689,6 +691,155 @@ public:
     }
 };
 
+// (0.15.0, the owner: layout 1 of five, no menu) The polarity key. Mono: one Ø key. Stereo: two halves, Ø L | Ø R;
+// a lit half flips its side, both lit flip the whole track (onHalf does the click: Page::flipHalf). The live sides
+// check makes the half whose click fixes it glow (glow: 1 L, 2 R). A red ring: auto polarity wasn't sure about this
+// track. The component is `pad` larger than the key all round, for the glow and the ring.
+class PolarityKey final : public Synced
+{
+public:
+    static constexpr float pad = 6;
+    PolarityKey (Link invertLink, Link sideLink) : invert (invertLink), side (sideLink) { setInterceptsMouseClicks (true); }
+    Link invert, side;
+    std::function<bool()> stereo = [] { return false; };
+    std::function<bool()> unsure = [] { return false; };
+    std::function<int()> glow = [] { return 0; };
+    std::function<void()> onManual;
+    std::function<void (int)> onHalf;
+
+    void sync() override
+    {
+        const int now = (invert.plain() >= 0.5f ? 1 : 0) | (int) side.plain() << 1 | (stereo() ? 8 : 0) | (unsure() ? 16 : 0)
+                        | glow() << 5;
+        if (now != shown) { shown = now; repaint(); }
+    }
+    Rect key() const { const auto b = getLocalBounds(); return { pad, pad, b.w - 2 * pad, std::min (20.0f, b.h - 2 * pad) }; }
+    Rect half (int h) const { const auto k = key(); const float w = (k.w - 1) * 0.5f; return { h == 1 ? k.x : k.x + w + 1, k.y, w, k.h }; }
+    static void drawGlow (ui::Graphics& g, Rect r)
+    {
+        for (int i = 4; i >= 1; --i)
+        {
+            const float d = 1.4f * (float) i;
+            g.setColour (colour::amberLight.withAlpha (0.09f + 0.05f * (float) (4 - i)));
+            g.fillRoundedRect ({ r.x - d, r.y - d, r.w + 2 * d, r.h + 2 * d }, 4 + d);
+        }
+        g.setColour (Color::fromARGB (0xffffe2a0));
+        g.drawRoundedRect ({ r.x - 1, r.y - 1, r.w + 2, r.h + 2 }, 5, 1.3f);
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto k = key();
+        const bool on = invert.plain() >= 0.5f, st = stereo();
+        if (unsure())
+        {
+            g.setColour (colour::unsure.withAlpha (0.35f));
+            g.fillRoundedRect ({ k.x - 2.5f, k.y - 2.5f, k.w + 5, k.h + 5 }, 6);
+            g.setColour (colour::unsure);
+            g.drawRoundedRect ({ k.x - 1.5f, k.y - 1.5f, k.w + 3, k.h + 3 }, 5, 1.5f);
+        }
+        if (! st)
+        {
+            if (on) fillAmber (g, k, 4); else fillInk (g, k, 4);
+            g.setColour (on ? Color::black() : colour::cream);
+            g.setFont (uiFont (10.0f, true));
+            g.drawText ("\xC3\x98", k, ui::Justification::Centred);
+            return;
+        }
+        const int s = (int) side.plain(), lit[3] { 0, on && s != 2, on && s != 1 }, gl = glow();
+        for (int h = 1; h <= 2; ++h)
+        {
+            const auto r = half (h);
+            if (gl == h) drawGlow (g, r);
+            if (lit[h]) fillAmber (g, r, 4); else fillInk (g, r, 4);
+            g.setColour (lit[h] ? Color::black() : colour::cream);
+            g.setFont (uiFont (9.0f, true));
+            g.drawText (h == 1 ? "\xC3\x98 L" : "\xC3\x98 R", r, ui::Justification::Centred);
+        }
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (! key().contains (e.position)) return;
+        if (stereo()) { if (onHalf) onHalf (e.position.x < key().x + key().w * 0.5f ? 1 : 2); }
+        else
+        {
+            invert.setOnce (invert.plain() >= 0.5f ? 0.0f : 1.0f);
+            if (onManual) onManual();
+        }
+        sync();
+    }
+
+private:
+    int shown = -1;
+};
+
+// (0.15.0) AUTO: opens auto polarity's dialog. Dim (and does nothing) where auto polarity can't run (Windows, the
+// owner); a small amber light while this track's polarity is the one auto polarity set.
+class AutoKey final : public ui::Component
+{
+public:
+    std::function<bool()> usable = [] { return true; };
+    std::function<bool()> marked = [] { return false; };
+    std::function<void()> onClick;
+    float textSize = 8.5f;
+    AutoKey() { setInterceptsMouseClicks (true); }
+    void sync() { const int now = (usable() ? 1 : 0) | (marked() ? 2 : 0); if (now != shown) { shown = now; repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const Rect pill { 1, 0, b.w - 2, std::min (20.0f, b.h) };
+        const bool ok = usable();
+        fillInk (g, pill, 4);
+        g.setColour (ok ? colour::cream : colour::dimCream.withAlpha (0.45f));
+        g.setFont (uiFont (textSize, true));
+        g.drawText ("AUTO", { pill.x, pill.y, pill.w - (marked() && ok ? 5 : 0), pill.h }, ui::Justification::Centred);
+        if (ok && marked())
+        {
+            const Rect dot { pill.right() - 5, pill.y + 2.5f, 3, 3 };
+            g.setColour (colour::amberLight.withAlpha (0.45f)); fillCircle (g, { dot.x - 1, dot.y - 1, dot.w + 2, dot.h + 2 });
+            g.setColour (colour::amberLight); fillCircle (g, dot);
+        }
+    }
+    void mouseUp (const ui::MouseEvent& e) override
+    {
+        if (getLocalBounds().contains (e.position) && usable() && onClick) onClick();
+    }
+
+private:
+    int shown = -1;
+};
+
+// (0.15.0, the owner: option D) While the sides check hears a stereo track's L and R upside down against each other,
+// the EQ display shades where they cancel and draws (dashed) what they would add up to with the glowing half flipped;
+// this sits on it: "L + R CANCEL HERE" and a key that makes that flip ("Ø R FIXES IT"; on a one-side flip that turned
+// them, "Ø R OFF FIXES IT").
+class SidesHint final : public ui::Component
+{
+public:
+    int side = 2;            // the half whose click fixes it: 1 L, 2 R
+    bool undo = false;       // that half is lit (the click turns it off)
+    std::function<void()> onFix;
+    static constexpr float labelW = 92, gap = 4, h = 16;
+    SidesHint() { setInterceptsMouseClicks (true); }
+    std::string keyText() const { return std::string ("\xC3\x98 ") + (side == 1 ? "L" : "R") + (undo ? " OFF" : "") + " FIXES IT"; }
+    float keyW() const { return undo ? 92.0f : 74.0f; }
+    float width() const { return labelW + gap + keyW() + 6; }
+    Rect keyArea() const { return { labelW + gap, 3, keyW(), h }; }
+    void paint (ui::Graphics& g) override
+    {
+        const Rect label { 0, 3, labelW, h };
+        g.setColour (Color::fromARGB (0xe01b1a17)); g.fillRoundedRect (label, 3);
+        g.setColour (Color::fromARGB (0xff8a7a5a)); g.drawRoundedRect (label, 3, 1.0f);
+        g.setColour (Color::fromARGB (0xffffd98f)); g.setFont (uiFont (8.0f, true));
+        g.drawText ("L + R CANCEL HERE", label, ui::Justification::Centred);
+        const auto k = keyArea();
+        PolarityKey::drawGlow (g, k);
+        fillInk (g, k, 3);
+        g.setColour (colour::cream); g.setFont (uiFont (8.0f, true));
+        g.drawText (keyText(), k, ui::Justification::Centred);
+    }
+    void mouseUp (const ui::MouseEvent& e) override { if (keyArea().contains (e.position) && onFix) onFix(); }
+};
+
 // Wood end-cheeks (Mug's): a gradient plank and grain lines, built once for the plank's place
 struct WoodGrain
 {
@@ -1143,6 +1294,280 @@ struct OxEditor::Page final : ui::ComponentHost
         }
     };
 
+    // (0.15.0, the owner's design) Auto polarity's dialog: every Ox (OxLite: every OxLite) in the session by its track's
+    // name, ticks for who takes part, the reference (the user's choice), then START: play; the proposals show and settle;
+    // APPLY (after 10 s of playing) or CANCEL. Nothing changes the sound before APPLY.
+    struct PolarityDialog final : ui::Component
+    {
+        Page& page;
+        Rect box, start, cancel;
+        std::set<int> unticked;
+        int reference = -1, scroll = 0;
+        std::vector<PeerRow> rows;
+        static constexpr float rowH = 22, tableTop = 96, boxH = 458;
+        static constexpr int visibleRows = 11;
+        explicit PolarityDialog (Page& p) : page (p) { setInterceptsMouseClicks (true); }
+        AutoPolarity& engine() const { return page.plugin.autoPolarity(); }
+        bool listening() const { return engine().leading(); }
+        void open() { rows = engine().rows(); setVisible (true); toFront(); repaint(); }
+        void update() { rows = engine().rows(); repaint(); }
+        // (the owner) dragged by its title strip; kept inside the panel; where it was left stays while the panel is open
+        Point offset { 0, 0 }, grab { 0, 0 };
+        bool moving = false;
+        Rect titleStrip() const { return { box.x, box.y, box.w, 26 }; }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            box = centred (b.center(), 400, boxH);
+            offset.x = std::clamp (offset.x, b.x - box.x, std::max (0.0f, b.right() - box.right()));
+            offset.y = std::clamp (offset.y, b.y - box.y, std::max (0.0f, b.bottom() - box.bottom()));
+            box.x += offset.x; box.y += offset.y;
+            start = { box.right() - 24 - 100, box.bottom() - 38, 100, 24 };
+            cancel = { start.x - 12 - 100, start.y, 100, 24 };
+        }
+        std::string nameOf (const PeerRow& r) const
+        {
+            std::string n = r.name.empty() ? std::string (page.lite ? "OxLite " : "Ox ") + std::to_string (r.slot + 1) : r.name;
+            if (r.channels >= 2) n += " (stereo)";
+            return n;
+        }
+        bool startable() const
+        {
+            if (engine().otherSessionRunning() || reference < 0) return false;
+            bool refTicked = false; int ticked = 0;
+            for (const auto& r : rows) if (! unticked.count (r.slot)) { ++ticked; refTicked = refTicked || r.slot == reference; }
+            return refTicked && ticked >= 2;
+        }
+        bool appliable() const { return listening() && engine().listenedSeconds() >= 10.0f; }
+        void paint (ui::Graphics& g) override
+        {
+            g.setColour (Color::black (0.55f)); g.fillRect (getLocalBounds());
+            g.setColour (colour::module); g.fillRoundedRect (box, 8);
+            const Rect strip { box.x, box.y, box.w, 26 };
+            fillBeige (g, strip, 8);
+            g.setColour (colour::stripInk); g.setFont (uiFont (10.5f, true)); g.setLetterSpacing (2.0f);
+            g.drawText ("AUTO POLARITY", { box.x + 16, box.y, box.w - 32, 26 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::cream); g.setFont (uiFont (9.0f));
+            const bool on = listening();
+            const char* l1 = on ? "Play the drums. The proposals settle as it listens; nothing changes the" : "Tick the tracks to check and choose the reference (it stays as it is).";
+            const char* l2 = on ? "sound until APPLY (after 10 seconds of sound). OFFSET: ms from the reference." : "Press START and play the drums for about 10 seconds.";
+            g.drawText (l1, { box.x + 16, box.y + 36, box.w - 32, 13 }, ui::Justification::Left);
+            g.drawText (l2, { box.x + 16, box.y + 50, box.w - 32, 13 }, ui::Justification::Left);
+            // the table
+            // (the OFFSET column, the owner: a readout of how far each track sits in time from the reference)
+            const float cCheck = box.x + 20, cName = box.x + 50, cRef = box.x + 160, cSig = box.x + 188, cProp = box.x + 242,
+                        cOff = box.x + 306, cBar = box.x + 356;
+            g.setColour (colour::amber); g.setFont (uiFont (7.5f, true)); g.setLetterSpacing (0.8f);
+            const float hy = box.y + tableTop - 16;
+            for (const auto& [x, t] : { std::pair { cCheck - 8, "CHECK" }, std::pair { cName, "TRACK" }, std::pair { cRef - 2, "REF" },
+                                        std::pair { cSig, "SIGNAL" }, std::pair { cProp, "PROPOSAL" }, std::pair { cOff, "OFFSET" } })
+                g.drawText (t, { x, hy, 70, 12 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::dimCream.withAlpha (0.4f)); g.fillRect ({ box.x + 12, box.y + tableTop - 3, box.w - 24, 1 });
+            scroll = std::clamp (scroll, 0, std::max (0, (int) rows.size() - visibleRows));
+            for (int i = 0; i < visibleRows && i + scroll < (int) rows.size(); ++i)
+            {
+                const auto& r = rows[(size_t) (i + scroll)];
+                const float y = box.y + tableTop + (float) i * rowH;
+                const bool taking = on ? r.taking : ! unticked.count (r.slot);
+                const bool isRef = on ? r.reference : r.slot == reference;
+                g.setColour (colour::dimCream.withAlpha (0.18f)); g.fillRect ({ box.x + 12, y + rowH - 1, box.w - 24, 1 });
+                // check
+                const Rect tick { cCheck, y + 5, 11, 11 };
+                if (taking) { g.setColour (colour::amber); g.fillRoundedRect (tick, 2.5f); g.setColour (Color::black()); g.drawLine ({ tick.x + 2.5f, tick.y + 5.5f }, { tick.x + 4.8f, tick.y + 8 }, 1.4f); g.drawLine ({ tick.x + 4.8f, tick.y + 8 }, { tick.x + 8.8f, tick.y + 3 }, 1.4f); }
+                else { g.setColour (colour::cream.withAlpha (on ? 0.3f : 0.9f)); g.drawRoundedRect (tick, 2.5f, 1); }
+                // name
+                g.setColour (taking ? colour::cream : colour::dimCream); g.setFont (uiFont (9.5f, r.self));
+                std::string n = nameOf (r);
+                while (n.size() > 4 && g.measureText (n) > cRef - cName - 8) n = n.substr (0, n.size() - 4) + "...";
+                g.drawText (n, { cName, y, cRef - cName - 6, rowH }, ui::Justification::Left);
+                // reference
+                const Rect radio { cRef, y + 5, 11, 11 };
+                g.setColour (isRef ? colour::amber : colour::cream.withAlpha (on ? 0.3f : 0.9f));
+                if (isRef) { fillCircle (g, radio); g.setColour (colour::module); fillCircle (g, { radio.x + 3.5f, radio.y + 3.5f, 4, 4 }); }
+                else g.drawRoundedRect (radio, 5.5f, 1);
+                if (! on) continue;
+                if (! r.taking) { g.setColour (colour::dimCream); g.setFont (uiFont (8.5f)); g.drawText ("not checked", { cSig, y, 100, rowH }, ui::Justification::Left); continue; }
+                // signal
+                const bool quiet = r.proposal.valid && r.proposal.quiet;   // (decided at a matched level)
+                g.setColour (! r.signalNow ? colour::dimCream.withAlpha (0.4f) : quiet ? colour::amberLight : colour::led);
+                fillCircle (g, { cSig, y + 7.5f, 6, 6 });
+                g.setColour (quiet ? colour::amberLight : colour::cream); g.setFont (uiFont (9.0f));
+                char sec[16]; std::snprintf (sec, sizeof (sec), "%.1f s", r.seconds);
+                g.drawText (quiet ? std::string ("quiet") : std::string (sec), { cSig + 10, y, 50, rowH }, ui::Justification::Left);
+                // proposal
+                const auto& p = r.proposal;
+                const bool stereoRow = r.channels >= 2;
+                if (r.reference && (! stereoRow || ! p.valid))
+                { g.setColour (colour::dimCream); g.drawText ("reference", { cProp, y, 70, rowH }, ui::Justification::Left); continue; }
+                if (! p.valid) { g.setColour (colour::dimCream); g.drawText ("listening...", { cProp, y, 70, rowH }, ui::Justification::Left); continue; }
+                const Rect pill { cProp, y + 4, 58, 14 };
+                const bool split = stereoRow && p.side != 0 && p.invert;
+                if (stereoRow && p.hasSignal && (p.sure || split || r.reference))
+                {   // (the owner, option A) a stereo track: two halves, L and R; a lit half with Ø is a side that flips
+                    const bool flipL = p.invert && p.side != 2, flipR = p.invert && p.side != 1;
+                    for (int h = 0; h < 2; ++h)
+                    {
+                        const bool f = h == 0 ? flipL : flipR;
+                        const Rect half { pill.x + (float) h * 29.5f, pill.y, 28.5f, pill.h };
+                        g.setColour (f ? colour::amber : colour::dimCream.withAlpha (0.35f)); g.fillRoundedRect (half, 3);
+                        g.setColour (f ? Color::black() : colour::cream); g.setFont (uiFont (7.5f, true));
+                        g.drawText (std::string (f ? "\xC3\x98 " : "") + (h == 0 ? "L" : "R"), half, ui::Justification::Centred);
+                    }
+                }
+                else
+                {
+                    std::string label = "NORMAL"; Color fill = colour::dimCream.withAlpha (0.35f), text = colour::cream;
+                    if (! p.hasSignal) { label = "NO SIGNAL"; fill = colour::unsure; text = Color::white(); }
+                    else if (! p.sure && ! split) { label = "NOT SURE"; fill = colour::unsure; text = Color::white(); }
+                    else if (p.invert) { label = "INVERT"; fill = colour::amber; text = Color::black(); }
+                    g.setColour (fill); g.fillRoundedRect (pill, 3);
+                    g.setColour (text); g.setFont (uiFont (7.5f, true)); g.drawText (label, pill, ui::Justification::Centred);
+                }
+                if (r.reference)
+                {
+                    g.setColour (colour::dimCream); g.setFont (uiFont (8.5f));
+                    g.drawText ("reference", { cOff, y, cBar - cOff - 2, rowH }, ui::Justification::Left);
+                    continue;
+                }
+                // the offset: "in time", "3.1 early" / "3.1 late" (ms), or "?" when nothing lines up clearly
+                {
+                    // (not sure: why, in place of "?": mostly spill, or the attacks and the low end disagree)
+                    std::string off = ! p.sure && p.reason == 2 ? "mostly spill" : ! p.sure && p.reason == 3 ? "unclear" : "?";
+                    if (p.offsetKnown && p.reason != 2)
+                    {
+                        char t[24];
+                        if (std::abs (p.offsetMs) < 0.15f) std::snprintf (t, sizeof (t), "in time");
+                        else std::snprintf (t, sizeof (t), "%.1f %s", std::abs (p.offsetMs), p.offsetMs < 0.0f ? "early" : "late");
+                        off = t;
+                    }
+                    const bool far = p.offsetKnown && std::abs (p.offsetMs) >= 1.0f;   // (enough to turn the low end around)
+                    g.setColour (far ? colour::amberLight : colour::cream.withAlpha (p.offsetKnown ? 0.9f : 0.4f));
+                    g.setFont (uiFont (8.5f, far));
+                    g.drawText (off, { cOff, y, cBar - cOff - 2, rowH }, ui::Justification::Left);
+                }
+                const Rect bar { cBar, y + 8, 28, 6 };
+                g.setColour (Color::black (0.5f)); g.fillRoundedRect (bar, 2);
+                g.setColour (colour::amber); g.fillRoundedRect ({ bar.x, bar.y, bar.w * std::clamp (p.confidence, 0.0f, 1.0f), bar.h }, 2);
+            }
+            if ((int) rows.size() > visibleRows)
+            {
+                g.setColour (colour::dimCream); g.setFont (uiFont (8.0f));
+                g.drawText ("scroll for more (" + std::to_string (rows.size()) + " tracks)", { box.x + 16, box.y + tableTop + visibleRows * rowH, 200, 12 }, ui::Justification::Left);
+            }
+            // the state line
+            std::string state;
+            if (on)
+            {
+                char t[64]; std::snprintf (t, sizeof (t), "Listening: %.1f s.", engine().listenedSeconds()); state = t;
+                bool unsure = false, quietOnes = false;
+                for (const auto& r : rows)
+                {
+                    unsure = unsure || (r.taking && ! r.reference && r.proposal.valid && (! r.proposal.hasSignal || ! r.proposal.sure));
+                    quietOnes = quietOnes || (r.taking && r.proposal.valid && r.proposal.quiet);
+                }
+                if (unsure) state += " NOT SURE: left as it is, its \xC3\x98 gets a red ring.";
+                else if (quietOnes) state += " Quiet tracks are compared at a matched level.";
+            }
+            else if (engine().otherSessionRunning()) state = std::string ("Another ") + (page.lite ? "OxLite" : "Ox") + " is listening now: wait for it to finish.";
+            else if (reference < 0) state = "Choose the reference: the track the others turn to match.";
+            g.setColour (colour::dimCream); g.setFont (uiFont (8.5f));
+            g.drawText (state, { box.x + 16, box.bottom() - 62, box.w - 32, 14 }, ui::Justification::Left);
+            if (on)   // (the owner) the stereo tracks whose two sides are upside down against each other, in words
+            {
+                std::vector<std::string> notes;
+                for (const auto& r : rows)
+                {
+                    const auto& p = r.proposal;
+                    if (! r.taking || r.channels < 2 || ! p.valid || ! p.hasSignal || ! p.invert || p.side == 0) continue;
+                    std::string n = r.name.empty() ? std::string (page.lite ? "OxLite " : "Ox ") + std::to_string (r.slot + 1) : r.name;
+                    if (n.size() > 18) n = n.substr (0, 16) + "...";
+                    const char* side = p.side == 1 ? "L" : "R";
+                    const char* other = p.side == 1 ? "R" : "L";
+                    notes.push_back (n + ": its " + side + " side is upside down against its " + other + ". APPLY flips " + side + " only.");
+                }
+                if (notes.size() > 2) { notes.resize (1); notes.push_back ("... and more stereo tracks: their lit L / R halves flip."); }
+                // (the owner: a tom that is mostly other drums' spill) a few hits of its own heard, not enough to decide by
+                for (const auto& r : rows)
+                {
+                    const auto& p = r.proposal;
+                    if (notes.size() >= 2 || ! r.taking || r.reference || ! p.valid || ! p.hasSignal || p.fromOwnHits) continue;
+                    if (p.ownHits < 1 || p.ownHits > 3) continue;
+                    std::string n = r.name.empty() ? std::string (page.lite ? "OxLite " : "Ox ") + std::to_string (r.slot + 1) : r.name;
+                    if (n.size() > 18) n = n.substr (0, 16) + "...";
+                    notes.push_back (n + ": " + std::to_string (p.ownHits) + (p.ownHits == 1 ? " hit" : " hits")
+                                     + " of its own so far, judged by spill. Play a fill on it.");
+                }
+                g.setColour (colour::amberLight); g.setFont (uiFont (8.5f));
+                for (size_t i = 0; i < notes.size(); ++i)
+                    g.drawText (notes[i], { box.x + 16, box.bottom() - 90 + (float) i * 14, box.w - 32, 14 }, ui::Justification::Left);
+            }
+            // the buttons
+            const bool usable = on ? appliable() : startable();
+            for (const auto& [r, label, lit, ok] : { std::tuple { start, on ? "APPLY" : "START", true, usable }, std::tuple { cancel, "CANCEL", false, true } })
+            {
+                if (lit && ok) fillAmber (g, r, 5); else fillInk (g, r, 5);
+                g.setColour (lit && ok ? Color::black() : ok ? colour::cream : colour::dimCream.withAlpha (0.45f));
+                g.setFont (uiFont (9.5f, true)); g.drawText (label, r, ui::Justification::Centred);
+            }
+        }
+        bool mouseWheelMove (const ui::MouseEvent& e) override { scroll += e.wheelDelta.y > 0 ? -1 : 1; repaint(); return true; }
+        void mouseDown (const ui::MouseEvent& e) override
+        {
+            moving = titleStrip().contains (e.position);
+            grab = { e.position.x - offset.x, e.position.y - offset.y };
+        }
+        void mouseDrag (const ui::MouseEvent& e) override
+        {
+            if (! moving) return;
+            offset = { e.position.x - grab.x, e.position.y - grab.y };
+            resized();
+            repaint();
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (moving) { moving = false; return; }   // (a drag of the title: no click)
+            const bool on = listening();
+            if (cancel.contains (e.position)) { if (on) engine().cancel(); close(); return; }
+            if (start.contains (e.position))
+            {
+                if (on && appliable()) { engine().apply(); close(); }
+                else if (! on && startable())
+                {
+                    std::vector<int> slots;
+                    for (const auto& r : rows) if (! unticked.count (r.slot)) slots.push_back (r.slot);
+                    engine().start (slots, reference);
+                    update();
+                }
+                return;
+            }
+            if (! box.contains (e.position)) return;
+            const int i = (int) std::floor ((e.position.y - box.y - tableTop) / rowH) + scroll;
+            if (i < scroll || i >= (int) rows.size() || e.position.y < box.y + tableTop) return;
+            const int slot = rows[(size_t) i].slot;
+            const bool refColumn = e.position.x >= box.x + 152 && e.position.x < box.x + 180;
+            if (on)   // while it listens: only another reference, among the tracks taking part: listening starts again
+            {
+                if (refColumn && rows[(size_t) i].taking && ! rows[(size_t) i].reference) restartWith (slot);
+                return;
+            }
+            if (e.position.x < box.x + 44) { if (unticked.count (slot)) unticked.erase (slot); else unticked.insert (slot); }
+            else if (refColumn) reference = slot;
+            repaint();
+        }
+        void close() { setVisible (false); page.root.repaint(); }
+        // (the owner) a new reference while it listens: the same tracks, listening from the start again
+        void restartWith (int slot)
+        {
+            std::vector<int> slots;
+            for (const auto& r : rows) if (r.taking) slots.push_back (r.slot);
+            reference = slot;
+            engine().start (slots, slot);
+            update();
+        }
+    };
+
     OxPlugin& plugin;
     const bool lite = plugin.isLite();   // OxLite's panel (layoutLite): Quick only, with live displays
     mv::Theme theme = lite ? liteTheme() : oxTheme();
@@ -1157,6 +1582,12 @@ struct OxEditor::Page final : ui::ComponentHost
     Browser browser { *this };
     SavePrompt savePrompt { *this };
     DeletePrompt deletePrompt { *this };
+    PolarityDialog polarityDialog { *this };
+    AutoKey autoKey;
+    SidesHint sidesHint;
+    fx::SpectrumAnalyzer sidesSum { 12 };   // (the hint's dashed line)
+    std::vector<float> sidesL, sidesR, sidesMix;
+    PolarityKey* polarityKey = nullptr;
     // the preset in use: a factory one (index), a user one (its file), or none known; what it set everything to
     UserPresets userPresets;
     std::vector<UserPreset> userList;
@@ -1240,13 +1671,14 @@ struct OxEditor::Page final : ui::ComponentHost
                                { params[std::string (id)] = &param; });
         before.setTilt (3.0f); after.setTilt (3.0f);   // pink noise reads flat
         before.setFallRate (36.0f); after.setFallRate (36.0f);
+        sidesSum.setTilt (3.0f); sidesSum.setFallRate (36.0f);
         gatePeak.setFallRate (40.0f); limitPeak.setFallRate (40.0f); duckPeak.setFallRate (40.0f);
         if (lite) layoutLite(); else layout();
         setRootComponent (root);
         root.addAndMakeVisible (lockLayer);
         root.addAndMakeVisible (presetBar);
         for (ui::Component* c : { (ui::Component*) &confirm, (ui::Component*) &browser, (ui::Component*) &savePrompt,
-                                  (ui::Component*) &deletePrompt })
+                                  (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
         {
             root.addChildComponent (*c);
             c->setVisible (false);
@@ -1284,6 +1716,105 @@ struct OxEditor::Page final : ui::ComponentHost
         auto& t = add<Toggle> (path, r, caption);
         t.onText = onText;
         return t;
+    }
+    // (0.15.0) Ø (two halves on a stereo track) and AUTO
+    void polarityKeys (Rect keyArea, Rect autoArea)
+    {
+        auto c = std::make_unique<PolarityKey> (link ("Input/Polarity invert"), link ("Input/Polarity side"));
+        polarityKey = c.get();
+        root.addAndMakeVisible (*c);
+        constexpr float p = PolarityKey::pad;
+        c->setBounds ({ keyArea.x - p, keyArea.y - p, keyArea.w + 2 * p, keyArea.h + 2 * p });
+        c->stereo = [this] { return plugin.channels() >= 2; };
+        c->unsure = [this] { return plugin.polarityMark().unsure; };
+        c->glow = [this] { return fixingHalf(); };
+        c->onManual = [this] { plugin.notePolarityManual(); };
+        c->onHalf = [this] (int h) { flipHalf (h); };
+        controlFor["Input/Polarity invert"] = c.get();
+        controlFor["Input/Polarity side"] = c.get();
+        controls.push_back (std::move (c));
+        root.addAndMakeVisible (autoKey);
+        autoKey.setBounds (autoArea);
+        autoKey.textSize = autoArea.w < 28 ? 7.5f : 8.5f;
+        autoKey.usable = [this] { return plugin.autoPolarity().available(); };
+        autoKey.marked = [this] { return plugin.polarityMark().automatic; };
+        autoKey.onClick = [this] { openPolarityDialog(); };
+        sidesHint.onFix = [this] { if (const int h = fixingHalf()) flipHalf (h); };
+    }
+    // the half that would fix the sides check's mark: 0 none; a one-side flip that turned the sides: that half (off);
+    // sides upside down: R (either half fixes the track itself; AUTO's dialog picks against the other mics)
+    int fixingHalf()
+    {
+        const int mark = plugin.channels() >= 2 ? plugin.sidesMark() : 0;
+        if (mark == 0) return 0;
+        const int s = (int) link ("Input/Polarity side").plain();
+        return mark == 2 && link ("Input/Polarity invert").plain() >= 0.5f && s == 1 ? 1 : 2;
+    }
+    // a click on a half: that side's flip on or off (both on = the whole track; none = off, side back to Both)
+    void flipHalf (int h)
+    {
+        auto inv = link ("Input/Polarity invert"), side = link ("Input/Polarity side");
+        const bool on = inv.plain() >= 0.5f;
+        const int s = (int) side.plain();
+        bool l = on && s != 2, r = on && s != 1;
+        if (h == 1) l = ! l; else r = ! r;
+        const int next = l && r ? 0 : l ? 1 : r ? 2 : 0;
+        side.setOnce (side.param->toNormalized ((float) next));
+        inv.setOnce (l || r ? 1.0f : 0.0f);
+        plugin.notePolarityManual();
+        for (auto& c : controls) c->sync();
+    }
+    // the EQ display's hint (option D): only while the sides check marks this stereo track
+    void updateSidesHint (float seconds)
+    {
+        constexpr int n = 4096;   // (sidesSum's FFT size)
+        const int half = fixingHalf();
+        if ((int) sidesL.size() != n) { sidesL.assign (n, 0.0f); sidesR.assign (n, 0.0f); sidesMix.assign (n, 0.0f); }
+        if (half == 0 || plugin.readSides (sidesL.data(), sidesR.data(), n) != n)
+        {
+            if (eqGraph.hintShown()) { eqGraph.clearHint(); sidesSum.reset(); }
+            if (sidesHint.isVisible()) { sidesHint.setVisible (false); root.repaint(); }
+            return;
+        }
+        // the display's spectrum is (L + R) / 2 after the trim and the flips; with one side more flipped it would be
+        // (L - R) / 2 of the same
+        const float trim = fx::dbToGain (link ("Input/Trim").plain());
+        const bool on = link ("Input/Polarity invert").plain() >= 0.5f;
+        const int s = (int) link ("Input/Polarity side").plain();
+        const float sl = on && s != 2 ? -1.0f : 1.0f, sr = on && s != 1 ? -1.0f : 1.0f;
+        for (int i = 0; i < n; ++i) sidesMix[(size_t) i] = 0.5f * trim * (sl * sidesL[(size_t) i] - sr * sidesR[(size_t) i]);
+        sidesSum.analyse (sidesMix.data(), rate(), seconds);
+        // the band: up to 2 kHz, where that is 4 dB or more above what the track adds up to now
+        const auto& f = before.frequencies();
+        const auto& now = before.levelsDb();
+        const auto& fixed = sidesSum.levelsDb();
+        float lo = 0.0f, hi = 0.0f;
+        for (size_t i = 0; i < f.size() && i < now.size() && i < fixed.size() && f[i] <= 2000.0f; ++i)
+            if (fixed[i] > fx::SpectrumAnalyzer::floorDb + 6.0f && fixed[i] - now[i] >= 4.0f) { if (lo == 0.0f) lo = f[i]; hi = f[i]; }
+        eqGraph.setHint (lo, hi, f, fixed);
+        const bool undo = on && s == half;
+        if (! sidesHint.isVisible() || sidesHint.side != half || sidesHint.undo != undo)
+        {
+            sidesHint.side = half;
+            sidesHint.undo = undo;
+            const auto g = eqGraph.getBounds();
+            const auto r = eqGraph.plotArea();
+            const float w = sidesHint.width();
+            const float x0 = lo > 0.0f ? eqGraph.frequency.toX (lo, r.x, r.w) + 4.0f : r.x + 4.0f;
+            sidesHint.setBounds ({ g.x + std::clamp (x0, r.x + 2.0f, r.right() - w - 2.0f), g.y + r.y + 2.0f, w, SidesHint::h + 6 });
+            sidesHint.setVisible (true);
+            sidesHint.toFront();   // (above the display; the overlays stay above it)
+            for (ui::Component* c : { (ui::Component*) &lockLayer, (ui::Component*) &presetBar, (ui::Component*) &confirm, (ui::Component*) &browser,
+                                      (ui::Component*) &savePrompt, (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
+                if (c->isVisible()) c->toFront();
+            sidesHint.repaint();
+            root.repaint();
+        }
+    }
+    void openPolarityDialog()
+    {
+        browser.setVisible (false);
+        polarityDialog.open();
     }
     Module& module (const std::string& title, Rect r, const std::string& section = {})
     {
@@ -1325,7 +1856,7 @@ struct OxEditor::Page final : ui::ComponentHost
         const float wIn = 86;
         module ("INPUT", { x, rowA, wIn, hA });
         captions.push_back ({ "POLARITY", { x + pad, cyA, wIn - 2 * pad, 14 } });
-        toggle ("Input/Polarity invert", "", { x + 14, cyA + 16, wIn - 28, 20 }, "\xC3\x98 INVERT");
+        polarityKeys ({ x + 6, cyA + 16, 46, 20 }, { x + 55, cyA + 16, 25, 20 });   // (0.15.0: Ø L | Ø R and AUTO)
         knob ("Input/Trim", "TRIM", x + (wIn - kW) * 0.5f, knobsA);
         root.addAndMakeVisible (inMeter);
         root.addAndMakeVisible (inMeterR);
@@ -1358,6 +1889,8 @@ struct OxEditor::Page final : ui::ComponentHost
         const float bandCaption = eqKnobs - 18;
         root.addAndMakeVisible (eqGraph);
         eqGraph.setBounds ({ x + pad, cyA, wEq - 2 * pad, bandCaption - 6 - cyA });
+        root.addChildComponent (sidesHint);
+        sidesHint.setVisible (false);   // (shown by updateSidesHint)
         const char* bandNames[] = { "LOW", "LOW-MID", "HIGH-MID", "HIGH" };
         const char* bandIds[] = { "Low", "Low-mid", "High-mid", "High" };
         float bx = x + pad;
@@ -1581,7 +2114,9 @@ struct OxEditor::Page final : ui::ComponentHost
         reductionBottom = bottom;
         placeReductions (false);
         separators.push_back ({ L + 164, mTop + 10, 1, fH });
-        levelSwitch = &add<Segments> ("Output/Level mode", { R - 152, 13, 152, 22 }, "LEVEL", std::vector<std::string> { "MATCH", "LIFT" }, 40.0f);
+        // (0.15.0) LEVEL 22 points narrower, so Ø and AUTO fit between it and the title
+        levelSwitch = &add<Segments> ("Output/Level mode", { R - 130, 13, 130, 22 }, "LEVEL", std::vector<std::string> { "MATCH", "LIFT" }, 38.0f);
+        polarityKeys ({ R - 130 - 78, 14, 44, 20 }, { R - 130 - 31, 14, 25, 20 });
         {
             const char* params[] { "Gate", "Comp", "Gain" };
             const char* labels[] { "GATE", "COMP", "GAIN" };
@@ -1612,6 +2147,8 @@ struct OxEditor::Page final : ui::ComponentHost
         modules.push_back ({ "TONE", { L, tTop, cw, tH } });
         root.addAndMakeVisible (eqGraph);
         eqGraph.setBounds ({ L + 4, tTop + titleH + 4, cw - 8, tH - titleH - 8 - 34 });
+        root.addChildComponent (sidesHint);
+        sidesHint.setVisible (false);   // (shown by updateSidesHint)
         {
             const float y = tTop + tH - 32;
             auto& amount = add<HSlider> ("Drive/Drive", { L + 10, y, 164, 22 }, "DRIVE", 46.0f, 30.0f);
@@ -1677,6 +2214,7 @@ struct OxEditor::Page final : ui::ComponentHost
         lockLayer.setBounds ({ 0, 0, width, height });
         savePrompt.setBounds ({ 0, 0, width, height });
         deletePrompt.setBounds ({ 0, 0, width, height });
+        polarityDialog.setBounds ({ 0, 0, width, height });
         root.resized();
         root.repaint();
     }
@@ -2072,6 +2610,8 @@ struct OxEditor::Page final : ui::ComponentHost
             }
         if (quickPanelSwitch) quickPanelSwitch->sync();
         for (auto& c : controls) c->sync();
+        autoKey.sync();
+        if (polarityDialog.isVisible()) polarityDialog.update();
         const double f = fingerprint();
         if (plugin.loadCount() != seenLoads) { takeKeptPreset(); force = true; }
         if (plugin.currentProgram() != seenProgram)   // the host's preset menu chose one
@@ -2123,6 +2663,7 @@ struct OxEditor::Page final : ui::ComponentHost
         if (analyser == 3) eqGraph.clearSpectrum();
         else if (b1 || b2 || before.levelsDb().front() > fx::SpectrumAnalyzer::floorDb || after.levelsDb().front() > fx::SpectrumAnalyzer::floorDb)
             eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : before.levelsDb(), analyser == 2 ? none : after.levelsDb());
+        updateSidesHint (seconds);
 
         // the compressor: where the sound is on its curve, and how much it turns down
         auto& comp = strip.effect (compressor);
@@ -2349,6 +2890,48 @@ void OxEditor::useUserPresetFolder (const std::string& folder)
     p.seenLoads = -1;   // (a kept user preset is looked for in this folder)
 }
 std::pair<int, int> OxEditor::size() const { return { (int) ensurePage().width, (int) ensurePage().height }; }
+void OxEditor::openPolarityDialog (int reference)
+{
+    auto& p = ensurePage();
+    p.openPolarityDialog();
+    if (reference >= 0) p.polarityDialog.reference = reference;
+    p.polarityDialog.update();
+}
+void OxEditor::clickPolarityDialog (bool startOrApply)
+{
+    auto& p = ensurePage();
+    const auto r = startOrApply ? p.polarityDialog.start : p.polarityDialog.cancel;
+    ui::MouseEvent e;
+    e.position = r.center();
+    p.polarityDialog.mouseUp (e);
+}
+void OxEditor::clickPolarityReference (int slot)
+{
+    auto& p = ensurePage();
+    auto& d = p.polarityDialog;
+    d.update();
+    for (size_t i = 0; i < d.rows.size(); ++i)
+        if (d.rows[i].slot == slot)
+        {
+            ui::MouseEvent ev;
+            ev.position = { d.box.x + 166, d.box.y + d.tableTop + ((float) i - (float) d.scroll + 0.5f) * d.rowH };
+            d.mouseUp (ev);
+        }
+}
+std::array<float, 4> OxEditor::dragPolarityDialog (float dx, float dy)
+{
+    auto& d = ensurePage().polarityDialog;
+    ui::MouseEvent e;
+    e.position = { d.box.x + 200, d.box.y + 13 };
+    d.mouseDown (e);
+    e.position.x += dx; e.position.y += dy;
+    d.mouseDrag (e);
+    d.mouseUp (e);
+    return { d.box.x, d.box.y, (float) d.getLocalBounds().w, (float) d.getLocalBounds().h };
+}
+void OxEditor::clickPolarityHalf (int side) { ensurePage().flipHalf (side); }
+bool OxEditor::sidesHintShown() { auto& p = ensurePage(); return p.sidesHint.isVisible() && p.eqGraph.hintShown(); }
+void OxEditor::clickSidesHint() { auto& p = ensurePage(); if (p.sidesHint.isVisible() && p.sidesHint.onFix) p.sidesHint.onFix(); }
 bool OxEditor::showsParameter (const std::string& path) const
 {
     auto& p = ensurePage();

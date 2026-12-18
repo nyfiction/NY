@@ -1,5 +1,6 @@
 // Resonance EQ (1.11.0): see include/EffectsCore/ResonanceEq.h for what it is and where the sound comes from.
 #include "EffectsCore/ResonanceEq.h"
+#include "EffectsCore/PopGuard.h"
 #include "EffectsCore/ChannelStrip.h"
 #include "EffectsCore/Dsp.h"
 #include "Matched.h"
@@ -348,13 +349,14 @@ private:
 
 const std::vector<EffectInfo>& resonanceEffects()
 {
-    static const std::vector<EffectInfo> list { { "Resonance", "Resonance EQ" } };
+    static const std::vector<EffectInfo> list { { "Resonance", "Resonance EQ" }, { "Resonance", "Pop Guard" } };   // (Pop Guard: 1.12.0)
     return list;
 }
 
 std::unique_ptr<Effect> createResonanceEffect (const std::string& name)
 {
     if (name == "Resonance EQ") return std::make_unique<ResonanceEq>();
+    if (name == "Pop Guard") return createPopGuard();
     return nullptr;
 }
 } // namespace fx

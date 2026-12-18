@@ -79,6 +79,14 @@ static ParameterOptions bandOptions (int index, ParameterOptions o = {})
     return o;
 }
 
+std::string PopsParam::valueToText (float plain) const
+{
+    if (plain < 0.5f) return "off";
+    char buf[16];
+    std::snprintf (buf, sizeof (buf), "%.0f%%", plain);
+    return buf;
+}
+
 BandGroup::BandGroup (int index)
     : ParameterGroup (bandName (index)), band (index),
       on ("On", false, bandOptions (index)),
@@ -130,10 +138,11 @@ EeqParams::EeqParams()
     for (int k = 0; k < firstAddedBand; ++k) add (*bands[(size_t) k]);
     add (filters, main, learn, panel);
     for (int k = firstAddedBand; k < bandCount; ++k) add (*bands[(size_t) k]);   // (0.7.0: after the rest)
+    add (pops);   // (0.8.0: after those)
 }
 
 // ------------------------------------------------------------------------------------------------ the plug-in
-EeqPlugin::EeqPlugin() : effect (fx::createEffect ("Resonance EQ")), passes (fx::createEffect ("Channel EQ"))
+EeqPlugin::EeqPlugin() : effect (fx::createEffect ("Resonance EQ")), passes (fx::createEffect ("Channel EQ")), pops (fx::createEffect ("Pop Guard"))
 {
     before.prepare (8192);
     after.prepare (8192);
@@ -222,7 +231,10 @@ void EeqPlugin::applyParameters() noexcept
     e.set (Global::listen, (float) p.main.listen.getIndex());
     e.set (Global::output, p.main.output.get());
     for (int i = 0; i < (int) p.filters.owned.size(); ++i) passes->set (i, p.filters.owned[(size_t) i]->getValue());
+    pops->set (fx::pops::amount, popsWork() ? p.pops.fix.get() : 0.0f);
 }
+
+bool EeqPlugin::popsWork() const { return state.params.learn.source.getIndex() == (int) rs::Source::voice; }
 
 int EeqPlugin::latencySamples() const noexcept
 {
@@ -247,11 +259,12 @@ void EeqPlugin::prepare (const ProcessSpec& spec)
     applyParameters();
     effect->prepare (rate, std::max (1, spec.layout.getMainOutputChannels()), maxBlock);
     passes->prepare (rate, std::max (1, spec.layout.getMainOutputChannels()), maxBlock);
+    pops->prepare (rate, std::max (1, spec.layout.getMainOutputChannels()), maxBlock);
     reportedLatency = latencySamples();
     learning.prepare (rate);
 }
 
-void EeqPlugin::reset() noexcept { passes->reset(); effect->reset(); }
+void EeqPlugin::reset() noexcept { pops->reset(); passes->reset(); effect->reset(); }
 
 void EeqPlugin::process (ProcessContext& context) noexcept
 {
@@ -266,6 +279,7 @@ void EeqPlugin::process (ProcessContext& context) noexcept
     for (int pos = 0; pos < n; pos += maxBlock)   // (a host keeps to maxBlockSize; in pieces if not)
     {
         fx::Buffer audio (out.getChannelPointers(), ch, pos, std::min (maxBlock, n - pos));
+        pops->process (audio);     // (POPS off, or not Voice: untouched)
         passes->process (audio);   // (both off: untouched)
         effect->process (audio);
     }
@@ -363,6 +377,8 @@ int EeqPlugin::applyIfReady()
     state.learned = true;
     appliedRun = learnRuns;
     ++appliedRuns;
+    // (0.8.0) on Voice, pops heard: POPS on (LEARN cleared it to off first)
+    if (popsWork() && learning.popsHeard() >= Learner::popsForFix) setWithGesture (state.params.pops.fix, learnedPops);
     return std::max (1, applyFindings (findings, learning.releaseMs()));   // (none found: every band off; still "applied")
 }
 } // namespace eeq

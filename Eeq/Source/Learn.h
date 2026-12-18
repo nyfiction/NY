@@ -14,7 +14,9 @@
 
 #include <EffectsCore/Analysis.h>
 #include <ResonanceScan/Scan.h>
+#include <EffectsCore/PopGuard.h>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -61,6 +63,10 @@ public:
     rs::Recognition recognised() const;                    // what the sound is (General: recognised; else as set)
     bool takeReady (std::vector<rs::Finding>& findings);   // once, when ready: the result to apply
     double releaseMs() const;                              // (0.5.0) and the release it proposes with it (ms)
+    // (0.8.0) on Voice: the B / P pops it heard (EffectsCore's Pop Guard, listening as POPS 50% would); this many or
+    // more and LEARN turns POPS on
+    int popsHeard() const noexcept { return popCount.load (std::memory_order_relaxed); }
+    static constexpr int popsForFix = 3;
 
     // tests: the worker's steps run here, on the caller's thread, instead of on a thread of its own
     bool threadless = false;
@@ -72,7 +78,8 @@ private:
     std::atomic<bool> listening { false }, quit { false }, byItself { false }, wasTooShort { false };
     std::atomic<Phase> currentPhase { Phase::idle };
     std::atomic<double> heard { 0.0 };
-    std::atomic<int> hits { 0 };
+    std::atomic<int> hits { 0 }, popCount { 0 };
+    std::unique_ptr<fx::Effect> popEar;   // (0.8.0) the worker's: counts pops on Voice (nullptr otherwise)
     std::thread worker;
     rs::Scanner scanner;
     rs::Settings asked;
@@ -86,6 +93,7 @@ private:
     void step();                      // read what is new, analyse, publish, decide whether that is enough
     bool learnedEnough (const std::vector<rs::Finding>& now, const rs::Recognition&);
     void finish();
+    void countPops (int count);   // (0.8.0) the chunk just scanned, through the pop ear
     void join();
 };
 } // namespace eeq

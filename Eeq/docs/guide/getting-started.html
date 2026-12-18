@@ -83,7 +83,7 @@ values), keeping only its own settings, <span class="ctl">SOURCE</span> and <spa
 
 <h2>LEARN</h2>
 <div class="side">
-  <div class="crop" style="--x:840;--y:52;--w:168;--h:258;width:42mm"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:788;--y:52;--w:220;--h:258;width:55mm"><img src="images/main.png" alt=""></div>
   <div>
     <p><span class="ctl">SOURCE</span> tells LEARN what it is listening to: General, Voice, Acoustic guitar,
     Snare / Tom, Kick, Bass, Mix / Room. Each looks in its own range and cuts as deep as suits it. Under
@@ -91,8 +91,12 @@ values), keeping only its own settings, <span class="ctl">SOURCE</span> and <spa
     that; the note under the button tells you ("heard as Snare / Tom").</p>
     <p><span class="ctl">SENS</span> (sensitivity, 50-200%): higher finds more and smaller resonances, lower only the
     strongest.</p>
-    <p><span class="ctl">LEARN</span> starts listening; while it listens it reads <span class="ctl">STOP</span> and the
-    seconds heard: click it to finish early with what it has heard. LEARN stops by itself after about 8 seconds of
+    <p><span class="ctl">POPS</span> (Voice only): takes the thump out of B and P sounds sung too close to the
+    microphone, and leaves the voice alone between them. 0 is off; higher catches more pops and cuts them deeper. It
+    works only while SOURCE is Voice (otherwise it is dimmed and reads "Voice only"). LEARN on Voice turns it on
+    (50%) when it hears pops.</p>
+    <p><span class="ctl">LEARN</span> starts listening; while it listens it reads <span class="ctl">LEARNING...</span>
+    with a bar that fills: click it to finish early with what it has heard. LEARN stops by itself after about 8 seconds of
     steady sound, or a few clean hits of a drum (at most 20 seconds). If it heard too little, it says so and changes
     nothing.</p>
     <p>While it listens, the list under the button shows what it is finding: each frequency, what it is, and how deep
@@ -102,7 +106,7 @@ values), keeping only its own settings, <span class="ctl">SOURCE</span> and <spa
 
 <h3>LEARN ALL: every Eeq in the song at once</h3>
 <div class="side">
-  <div class="crop" style="--x:840;--y:52;--w:168;--h:258;width:42mm"><img src="images/learnall.png" alt=""></div>
+  <div class="crop" style="--x:788;--y:52;--w:220;--h:258;width:55mm"><img src="images/learnall.png" alt=""></div>
   <div>
     <p><span class="ctl">LEARN ALL</span> tells every Eeq in your song to learn at the same time, with their windows
     open or not: press it, then play the song. Each Eeq clears itself, works out what its track is, listens, stops by
@@ -117,7 +121,7 @@ values), keeping only its own settings, <span class="ctl">SOURCE</span> and <spa
 </div>
 
 <h2 class="page">The graph: RESONANCES</h2>
-<div class="crop" style="--x:160;--y:52;--w:672;--h:258"><img src="images/main.png" alt=""></div>
+<div class="crop" style="--x:160;--y:52;--w:620;--h:258"><img src="images/main.png" alt=""></div>
 <p>The live spectrum shows the sound before Eeq (the shaded area) and after it (the line), and the curve shows what Eeq
 does now, dynamic bands moving as they work. 0 dB is in the middle: the bands cut below it and boost above it.</p>
 <ul>

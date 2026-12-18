@@ -1,5 +1,5 @@
 #pragma once
-// ResonanceScan (1.8.0, 2026-12-17; made for Eeq): finds the narrow resonances in a sound that an engineer would find by
+// ResonanceScan (1.9.0, 2026-12-17; made for Eeq): finds the narrow resonances in a sound that an engineer would find by
 // EQ sweeping (boost a narrow band, sweep, listen for what jumps out), and proposes a narrow cut for each: ringing,
 // whistling, boxiness, muddy or boomy resonances. Pure analysis: no threads, no files, no allocation after start().
 //
@@ -78,6 +78,7 @@ struct Recognition
     double meanRiseDb = 0;             // how far the sound rose into them (over the quietest of the ~60 ms before)
     double bigRiseShare = 0;           // of those, how many rose 20 dB or more
     double struckScore = 0;            // 1.5 x the fall + a quarter of the rise: 14.8 or more is a drum
+    double pitchedShare = 0;           // (1.9.0) of those hits, how many have a voice's row of harmonics: 0.27 or more is no drum
 };
 
 // The average spectrum and its outline, for a display (log-spaced points)

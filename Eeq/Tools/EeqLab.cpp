@@ -204,10 +204,11 @@ int main (int argc, char** argv)
     {
         const auto& l = h.plugin.learner();
         const auto r = l.recognised();
-        std::printf ("  learned from %.1f s, %d clean hits%s; heard as %s (struck %.1f, low %.2f)\n",
+        std::printf ("  learned from %.1f s, %d clean hits%s; heard as %s (struck %.1f, low %.2f, pitched %.2f)\n",
                      l.secondsHeard(), l.hitsHeard(), l.stoppedByItself() ? ", stopped by itself" : "", rs::sourceName (r.source),
-                     r.struckScore, r.lowShare);
+                     r.struckScore, r.lowShare, r.pitchedShare);
         std::printf ("  release %.0f ms\n", h.get ("EQ/Release"));
+        if (source == (int) rs::Source::voice) std::printf ("  pops heard %d; POPS %s\n", l.popsHeard(), h.get ("Pops/Fix") > 0.0f ? "on" : "off");
     }
     for (int k = 0; k < eeq::bandCount; ++k)
     {
@@ -230,8 +231,8 @@ int main (int argc, char** argv)
             scan.add (ptr.data(), (int) ptr.size(), a.frames());
             {
                 const auto r = scan.recognised();
-                std::printf ("whole file: heard as %s (struck %.1f: fall %.1f dB, rise %.1f dB over %d hits; low %.2f; clean hits %d)\n", rs::sourceName (r.source),
-                             r.struckScore, r.meanFallDb, r.meanRiseDb, r.falls, r.lowShare, r.cleanHits);
+                std::printf ("whole file: heard as %s (struck %.1f: fall %.1f dB, rise %.1f dB over %d hits; low %.2f; pitched %.2f; clean hits %d)\n", rs::sourceName (r.source),
+                             r.struckScore, r.meanFallDb, r.meanRiseDb, r.falls, r.lowShare, r.pitchedShare, r.cleanHits);
             }
             std::printf ("candidates (%d hits):\n", scan.hits());
             for (const auto& f : scan.candidates())

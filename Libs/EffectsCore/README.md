@@ -49,6 +49,13 @@ Output. Matched bells in double precision, exact at their centre; no delay. `res
 parameter indices; `ResonanceView` reports each band's cut now and how far it stands out. Finding the resonances is
 not this effect's job: `DEV/Libs/ResonanceScan` analyses the sound and proposes the bands.
 
+## Pop Guard (1.12.0, `EffectsCore/PopGuard.h`)
+
+Made for Eeq's Voice mode (B and P sounds too close to the microphone); listed by `resonanceEffects()`. Finds a
+plosive's thump (a blast of air under 60 Hz, or a booming B far over the voice, each starting suddenly) and turns the
+low end down with two low shelves only while it lasts; Amount (0 = off) and Frequency. Between pops the output is the
+input, bit for bit; no delay. `PopView` reports the cut now and how many pops it has heard.
+
 ## Analysis for displays (1.8.0, `EffectsCore/Analysis.h`)
 
 `SampleTap` (audio thread writes a block, a window reads the newest samples; lock-free), `SpectrumAnalyzer` (levels in
@@ -141,7 +148,7 @@ presets find values: don't rename them once an app has saved presets.
 ## Building
 
 CMake (`add_subdirectory`, target `EffectsCore::EffectsCore`). Needs Signalsmith Stretch from `DEV/Libs/signalsmith`
-(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (575
+(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (585
 checks). Standalone: `cmake -S . -B ~/Library/Caches/NY\ Builds/EffectsCore && cmake --build ... --target EffectsCoreTests`.
 
 ## Where the sound comes from

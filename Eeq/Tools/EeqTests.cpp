@@ -315,7 +315,7 @@ int main()
         CHECK (missing == 0);
         h.plugin.learner().threadless = true;
         editor.pressLearn();
-        CHECK (editor.learnLabel().rfind ("STOP", 0) == 0);
+        CHECK (editor.learnLabel() == "LEARNING...");   // (0.8.0, the owner: not "STOP")
         auto a = resonant (48000 * 6, rate);   // (less than Learn needs to stop by itself: STOP below)
         h.run (a, 512, [&] (int pos) { if (pos % 2048 == 0) h.plugin.learner().workForTests(); if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
         editor.tick();
@@ -383,10 +383,17 @@ int main()
         CHECK (h.plugin.learner().phase() == eeq::Learner::Phase::idle);
         h.set ("Learn/Source", 0);
         editor.pressLearn();
-        CHECK (editor.learnLabel().rfind ("STOP", 0) == 0);
+        CHECK (editor.learnLabel() == "LEARNING...");   // (0.8.0, the owner: not "STOP")
         editor.pressClear();
         CHECK (editor.learnLabel() == "LEARN" && h.plugin.learner().phase() == eeq::Learner::Phase::idle);
         shot ("panel-cleared.png");
+        // (0.8.0) POPS: dim, "Voice only", outside Voice; lit on Voice
+        h.set ("Pops/Fix", 50);
+        editor.tick();
+        shot ("panel-pops-general.png");
+        h.set ("Learn/Source", 1);
+        editor.tick();
+        shot ("panel-pops-voice.png");
         std::printf ("  pictures: %s\n", dir.string().c_str());
     }
     // CLEAR while a Learn on its own thread is finishing, or has finished but is not applied yet: nothing comes back
@@ -585,6 +592,56 @@ int main()
         { Host e; CHECK (e.plugin.learnAll().available()); }
         CHECK (a.plugin.learnAll().overview().total == 3);
         eeq::LearnAll::busForTests.clear();
+    }
+
+    // (0.8.0, the owner: "vocalists singing B and P too close to the mic") POPS: its own parameter, off by default and
+    // after every older one; it acts only on Voice (the owner); LEARN on Voice turns it on when it hears pops and
+    // leaves it off on a voice without them; LEARN anywhere else, and CLEAR, put it off
+    {
+        // short sung syllables (130 Hz, ten harmonics), one every 0.6 s; with pops: a 35 Hz thump before each
+        auto voice = [&] (bool pops)
+        {
+            const int n = 48000 * 12;
+            std::vector<std::vector<float>> s (2, std::vector<float> ((size_t) n));
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = std::fmod (i / rate, 0.6);
+                double v = 0;
+                if (t >= 0.05 && t < 0.4)
+                    for (int k = 1; k <= 10; ++k) v += 0.08 / k * std::sin (2 * pi * 130.0 * k * i / rate) * std::min (1.0, (t - 0.05) / 0.01) * std::min (1.0, (0.4 - t) / 0.02);
+                if (pops && t < 0.05) v += 0.3 * std::sin (pi * t / 0.05) * std::sin (2 * pi * 35.0 * t);
+                s[0][(size_t) i] = s[1][(size_t) i] = (float) v;
+            }
+            return s;
+        };
+        Host h;
+        std::string last;
+        h.plugin.parameters().forEach ([&] (MakeASound::Parameter&, std::string_view id, std::string_view, bool, bool, auto) { last = std::string (id); });
+        CHECK (last == "Pops/Fix" && h.get ("Pops/Fix") == 0.0f);
+        CHECK (h.byPath["Pops/Fix"]->valueToText (0.0f) == "off" && h.byPath["Pops/Fix"]->valueToText (50.0f) == "50%");
+        // on General it does nothing (the sound bit for bit); on Voice it takes the thumps down
+        h.set ("Pops/Fix", 100);
+        auto in = voice (true), general = in, onVoice = in;
+        h.run (general, 512);
+        CHECK (general == in);
+        h.set ("Learn/Source", 1);
+        h.plugin.reset();
+        h.run (onVoice, 512);
+        const double before = rmsDb (in[0], 48000 * 3, 48000 * 3 + 2400), after = rmsDb (onVoice[0], 48000 * 3, 48000 * 3 + 2400);
+        std::printf ("  POPS 100%% on Voice: a thump %.1f dB -> %.1f dB\n", before, after);
+        CHECK (after < before - 8.0);
+        // LEARN on Voice
+        Host v, w, x;
+        v.learn (voice (true), 1);
+        std::printf ("  LEARN on Voice: %d pops heard, POPS %.0f\n", v.plugin.learner().popsHeard(), v.get ("Pops/Fix"));
+        CHECK (v.get ("Pops/Fix") == eeq::EeqPlugin::learnedPops);
+        w.learn (voice (false), 1);
+        CHECK (w.plugin.learner().popsHeard() == 0 && w.get ("Pops/Fix") == 0.0f);
+        x.set ("Pops/Fix", 70);
+        x.learn (voice (true), 0);   // (General: LEARN clears it; it is no Voice)
+        CHECK (x.get ("Pops/Fix") == 0.0f);
+        v.plugin.clearAll();
+        CHECK (v.get ("Pops/Fix") == 0.0f);
     }
 
     std::printf ("%d checks, %d failed\n", checks, failed);

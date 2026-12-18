@@ -19,6 +19,11 @@ constexpr int recogniseFalls = 4;
 constexpr double drumPeakDb = 9.0;   // (1.5.0) a drum peak this strong is no note either
 constexpr double drumRingDb = 8.0;   // (1.2.0; 1.5.0: 8, was 12) a drum ring this strong is no note
 constexpr double kickRingDb = 6.0;   // (1.8.0) on a kick: 6
+// (1.9.0, the owner: a singer's "boom poom" with its B and P pops was taken for a snare) a voice's syllables jump up and
+// fall away like hits, but at its loudest each has a row of evenly spaced harmonics: a strong peak in the cepstrum
+// (the spectrum of the log spectrum) at the note's period. Measured on the owner's examples: of a drum track's hits
+// (every kit mic, both takes, the buses) 7-29% show one this strong; of a voice struck like a drum 48% or more
+constexpr double pitchedDb = 13.0, pitchedShareFor = 0.4;
 constexpr double struckScoreFor = 14.8, kickLowShare = 0.5, kickFallDb = -11.0;    // a frequency counts for a hit only if the hit raised it this much (not a held note or bleed)
 constexpr double floorPower = 1.0e-9;   // -90 dB: "no sound around"
 
@@ -173,6 +178,12 @@ struct Scanner::Impl
     std::int64_t total = 0;
     int sinceLong = 0, sinceShort = 0;
     Analyser longFft, shortFft;
+    // (1.9.0) each short spectrum's harmonic row: how far its cepstrum's peak (a period of 2.5-14 ms: 70-400 Hz) stands
+    // over the cepstrum around it (dB)
+    std::unique_ptr<signalsmith::linear::Pow2FFT<double>> cepFft;
+    std::vector<std::complex<double>> cepIn, cepOut;
+    std::array<float, shortHistory> harmonicDb {};
+    int pitchedFalls = 0;
     double longBinHz = 1, shortBinHz = 1;
     int lowBin = 0, highBin = 0, shortLow = 0, shortHigh = 0;
 
@@ -212,6 +223,11 @@ struct Scanner::Impl
         while (rate / n > 3.5) n *= 2;               // ~3 Hz apart at any rate
         longFft.make (n, n / 8);
         shortFft.make (n / 4, n / 16);                 // ~85 ms, a new one every ~21 ms
+        cepFft = std::make_unique<signalsmith::linear::Pow2FFT<double>> ((size_t) shortFft.size);
+        cepIn.assign ((size_t) shortFft.size, {});
+        cepOut.assign ((size_t) shortFft.size, {});
+        harmonicDb.fill (0.0f);
+        pitchedFalls = 0;
         longBinHz = rate / n;
         shortBinHz = rate / (n / 4);
         const double top = std::min ((double) settings.highHz, rate * 0.45);
@@ -239,6 +255,7 @@ struct Scanner::Impl
         hitCount = 0;
         onsetCount = 0;
         fallFrom = -1; fallCount = 0; fastFalls = 0; fallSum = 0.0; riseSum = 0.0; bigRises = 0; fallLow = 0.0; fallAll = 0.0;
+        pitchedFalls = 0;
     }
 
     void add (const float* const* ch, int channels, int frames)
@@ -280,6 +297,32 @@ struct Scanner::Impl
         }
     }
 
+    // (1.9.0) the harmonic row of the short spectrum just made (shortPower)
+    double harmonicRow()
+    {
+        const int N = shortFft.size, B = shortFft.bins;
+        for (int k = 0; k < B; ++k)
+        {
+            const double v = std::log (shortPower[(size_t) k] + 1.0e-14);
+            cepIn[(size_t) k] = { v, 0.0 };
+            if (k > 0 && k < N - k) cepIn[(size_t) (N - k)] = { v, 0.0 };
+        }
+        cepFft->fft (cepIn.data(), cepOut.data());
+        const int lo = std::max (2, (int) (rate / 400.0)), hi = std::min (N / 2 - 1, (int) (rate / 70.0));
+        // a straight line through the cepstrum over that range (least squares); the peak over the line at the peak
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int best = lo;
+        for (int q = lo; q < hi; ++q)
+        {
+            const double y = std::abs (cepOut[(size_t) q].real());
+            sx += q; sy += y; sxx += (double) q * q; sxy += q * y;
+            if (y > std::abs (cepOut[(size_t) best].real())) best = q;
+        }
+        const double m = hi - lo, slope = (m * sxy - sx * sy) / std::max (1.0e-30, m * sxx - sx * sx), cut = (sy - slope * sx) / m;
+        const double base = cut + slope * best;
+        return base > 0.0 ? 20.0 * std::log10 (std::abs (cepOut[(size_t) best].real()) / base) : 0.0;
+    }
+
     void shortStep()
     {
         const int B = shortFft.bins;
@@ -292,6 +335,7 @@ struct Scanner::Impl
         for (int k = 0; k < B; ++k)
             h[k] = (float) toDb ((shortPower[(size_t) std::max (0, k - 1)] + shortPower[(size_t) k] + shortPower[(size_t) std::min (B - 1, k + 1)]) / 3.0);
         energy[(size_t) slot] = e;
+        harmonicDb[(size_t) slot] = (float) harmonicRow();
         // a hit: the sound jumps 9 dB over the quietest of the last three moments
         bool hit = false;
         if (shortFrame >= 3)
@@ -329,6 +373,7 @@ struct Scanner::Impl
                 fallLow += low; fallAll += all;   // (summed: the loud hits, the mic's own drum, count most)
             }
             if (fall <= -10.0) ++fastFalls;
+            if (harmonicDb[(size_t) (fallFrom % shortHistory)] >= pitchedDb) ++pitchedFalls;
             fallFrom = -1;
         }
         if (hit)
@@ -401,13 +446,14 @@ struct Scanner::Impl
         r.meanRiseDb = fallCount > 0 ? riseSum / fallCount : 0.0;
         r.bigRiseShare = fallCount > 0 ? (double) bigRises / fallCount : 0.0;
         r.lowShare = fallAll > 0.0 ? fallLow / fallAll : 0.0;
+        r.pitchedShare = fallCount > 0 ? (double) pitchedFalls / fallCount : 0.0;
         // struck: the sound jumps up and falls away fast, over and over (measured 2026-12-16 on the owner's kit, both
         // takes, and the Ox-tuning tracks: every drum mic and drum bus scores 15.2 or more, every voice, guitar, bass,
         // synth, piano and mix 14.3 or less, a lead vocal's phrases the closest). The fall counts most: a stick's
         // attack and a synth's both jump; only the drum drops 10-20 dB within ~100 ms
         r.struckScore = -1.5 * r.meanFallDb + 0.25 * r.meanRiseDb;
         r.source = Source::general;
-        if (r.falls >= recogniseFalls && r.struckScore >= struckScoreFor)
+        if (r.falls >= recogniseFalls && r.struckScore >= struckScoreFor && r.pitchedShare < pitchedShareFor)
             // a kick: most of its loud hits' energy under 120 Hz, and falling fast (a floor tom's mic hears the kick
             // loudly too, but its own hits ring on)
             r.source = r.lowShare >= kickLowShare && r.meanFallDb <= kickFallDb ? Source::kick : Source::snareTom;

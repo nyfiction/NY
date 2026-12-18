@@ -39,6 +39,7 @@ public:
     void showHelp (bool shown);
     void showModMatrix (bool shown);
     void clickBendOctave();   // test tool: the matrix's OCTAVE button (1.4.16)
+    float bendModeMargin() const;   // test tool: the narrowest space beside a SMOOTH / CHROMATIC / SCALE label (1.4.17)
     bool isHelpShown() const;
     void showAbout (bool shown);                       // the "i" button's About card
     bool isAboutShown() const;

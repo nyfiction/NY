@@ -11,4 +11,5 @@
 #include "EffectsCore/ChannelStrip.h"
 #include "EffectsCore/ResonanceEq.h"
 #include "EffectsCore/PopGuard.h"
+#include "EffectsCore/DeepBass.h"
 #include "EffectsCore/Analysis.h"

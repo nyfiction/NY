@@ -1,0 +1,186 @@
+<!doctype html>
+<!--
+  Deep - Getting Started. Usage only (no installation: that is READ ME FIRST's job).
+  Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
+  (<build>/test-output/panel-guide.png, panel-presets.png) next to it as images/main.png, presets.png (and docs/icon/deep-icon.png as images/icon.png), and replaces @VERSION@ with the version
+  from CMakeLists.txt.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1010 x 560 frame (0.5.0):
+  THE NOTE 32/946 (y 56, h 232); BASS 32/470, TONE 512/250, LEVEL 772/206 (y 298, h 252).
+  Rules (as Ox's, Eeq's and Mug Synth's guides): a Quick start first; no music-app names ("your music app"); presets
+  only as groups; nothing told apart by colour alone (the owner's colour vision); at most 10 pages.
+  KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deep - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 1010; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .icon { width: 13mm; height: 13mm; vertical-align: -3mm; margin-right: 4mm; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .name { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
+  h1 .sub { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 6px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot img { display: block; width: 100%; border-radius: 6px; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 6mm; align-items: flex-start; break-inside: avoid; margin: 2mm 0; }
+  .side > .crop { flex: none; }
+  .side > div:last-child { flex: 1; }
+  .page { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1><img class="icon" src="images/icon.png" alt=""><span class="ny">NY</span><span class="bar">|</span><span class="name">Deep</span><span class="sub">BASS SHAPER</span></h1>
+<div class="subtitle">Getting Started &middot; version @VERSION@</div>
+
+<p><b>Deep</b> follows every note of a bass line and gives it what it lacks: fuller lows, smoother mids, even loudness.
+It is made for sung bass (a voice put through an octaver), and good for bass guitar too.</p>
+
+<figure class="shot"><img src="images/main.png" alt="Deep">
+<figcaption>Deep on a sung C2: THE NOTE on top; BASS, TONE and LEVEL below.</figcaption></figure>
+
+<h2>Quick start</h2>
+<ol>
+  <li>Put Deep on the bass track in your music app, after the octaver if you use one there.</li>
+  <li><b>Sung bass:</b> start with the preset it opens with, Init. <b>Bass guitar:</b> click the preset's name at the top
+      and choose one under <span class="ctl">GUITAR</span>.</li>
+  <li>Play the part. Click <span class="ctl">MATCH</span>: after about three seconds Deep is as loud as the track was
+      without it, so switching it off and on compares the sound and not the loudness.</li>
+  <li>Adjust by ear. Not enough low end? Turn up <span class="ctl">SUB</span>. Too boomy?
+      <span class="ctl">BOOM</span>. Sounds like a synth? <span class="ctl">SMOOTH</span>.</li>
+</ol>
+<div class="tip">Rest the pointer on any control: the first time, a balloon says what it does.
+<span class="ctl">HELP</span>, at the top right, makes the balloons show every time.</div>
+
+<h2 class="page">THE NOTE</h2>
+<div class="crop" style="--x:32;--y:56;--w:946;--h:232"><img src="images/main.png" alt=""></div>
+<p>What Deep hears and what it does about it, live. On the left, the note being played. On the right, the twelve
+harmonics it is made of: 1 is the note itself (the fundamental, the real low end), the others give it body and
+character.</p>
+<ul>
+  <li>The <b>white line</b> is each harmonic before Deep, the <b>bar</b> is after it.</li>
+  <li>The <b>dashed line</b> is how the harmonics of a plucked string fall, evenly. SMOOTH works towards it.</li>
+  <li>With <span class="ctl">OCTAVE</span> on, one more bar at the left shows the note it adds.</li>
+</ul>
+<p>Between notes, or when there is no clear note (a breath, a slide, a click), Deep lets go and the bars dim. It needs a
+moment, about a twentieth of a second, to recognise a new note; a breathy start takes longer.</p>
+
+<h2>BASS</h2>
+<div class="side">
+  <div class="crop" style="--x:32;--y:298;--w:470;--h:252;width:88mm"><img src="images/main.png" alt=""></div>
+  <div>
+    <p>These work note by note: each note gets only what it needs.</p>
+    <p>Nothing is ever added below the low E of a four-string bass (41 Hz).</p>
+  </div>
+</div>
+<table>
+  <tr><th>Control</th><th>What it does</th></tr>
+  <tr><td>SUB</td><td>Lifts the fundamental of notes where it is weak. Notes that have enough are left alone.</td></tr>
+  <tr><td>BOOM</td><td>The opposite: holds down the fundamental of low notes that outweighs the rest of the note. Higher
+      holds more.</td></tr>
+  <tr><td>HARMONICS</td><td>Brings out harmonics 2 to 4: more body, and a line that can be heard on small speakers. Most
+      useful on higher notes.</td></tr>
+  <tr><td>SMOOTH</td><td>Takes away what an octaver leaves behind, a hard, synth-like edge: it fills the gaps between
+      harmonics, trims the bumps and turns the buzz down. The balance of bass and mids stays as it was. For bass guitar,
+      leave it off or low.</td></tr>
+  <tr><td>OCTAVE, FROM</td><td>Adds a note an octave below, for parts sung high. FROM is the lowest note that gets one
+      (E2 at the least, so that the added note is never below the low E).</td></tr>
+</table>
+
+<h2 class="page">TONE</h2>
+<div class="side">
+  <div class="crop" style="--x:512;--y:298;--w:250;--h:252;width:55mm"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li><span class="ctl">TONE</span>: the balance of bass and mids. To the left more bass, to the right more mids.</li>
+      <li><span class="ctl">LOW CUT</span>: removes rumble below this frequency.</li>
+      <li><span class="ctl">MUD</span>: turns the boxy range, around 420 Hz, down or up.</li>
+      <li><span class="ctl">HIGHS</span>: turns everything over about 2 kHz down or up: breath and consonants in a voice,
+          string noise in a bass.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>LEVEL</h2>
+<div class="side">
+  <div class="crop" style="--x:772;--y:298;--w:206;--h:252;width:48mm"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li><span class="ctl">EVEN NOTES</span>: makes loud and quiet notes alike in loudness. The
+          <span class="ctl">GR</span> meter shows how far it turns the sound down at each moment; the level this costs is
+          made up for, on average.</li>
+      <li><span class="ctl">OUTPUT</span>: the level out of Deep. A safety limiter after it stops peaks over -1 dB; when
+          it works, LIMITING shows over MATCH: turn OUTPUT down.</li>
+      <li><span class="ctl">MATCH</span>: sets OUTPUT so that Deep is as loud as the original. Click it and play: it
+          listens for three seconds (LISTENING), then sets it by itself (MATCHED). Click again while it listens to call
+          it off.</li>
+      <li>The number over MATCH is how much louder (+) or quieter (-) Deep is now, in LU (one LU is one dB of
+          loudness).</li>
+    </ul>
+  </div>
+</div>
+
+<h2 class="page">Presets</h2>
+<div class="side">
+  <div class="crop" style="--x:416;--y:8;--w:398;--h:544;width:78mm"><img src="images/presets.png" alt=""></div>
+  <div>
+    <p>Click the preset's name for the list, or step through it with <span class="ctl">&lt;</span> and
+    <span class="ctl">&gt;</span>. The tabs:</p>
+    <table>
+      <tr><td>NATURAL</td><td>light: the voice stays a voice</td></tr>
+      <tr><td>DEEP</td><td>more low end, rounder, smoother</td></tr>
+      <tr><td>CLEAR</td><td>tight, or clear on small speakers</td></tr>
+      <tr><td>OCTAVE</td><td>for parts sung high</td></tr>
+      <tr><td>FIX</td><td>boomy, breathy or uneven recordings</td></tr>
+      <tr><td>GUITAR</td><td>for bass guitar</td></tr>
+    </table>
+    <p>A star after the name means the settings have changed since it was chosen.</p>
+    <p><span class="ctl">SAVE</span> keeps the settings you have now under a name of yours. Your presets are at the foot of
+    the list; the x on one moves it to the Trash.</p>
+    <p>Presets keep the loudness about the same on average. For your own part, press
+    <span class="ctl">MATCH</span> after choosing one.</p>
+  </div>
+</div>
+
+<h2>Good to know</h2>
+<ul>
+  <li><b>Knobs:</b> drag to turn, hold Shift for fine steps, double-click for the starting value; the mouse wheel works
+      too.</li>
+  <li><b>One note at a time:</b> Deep follows a single line. On chords it can't tell which note to help.</li>
+  <li><b>Five-string basses:</b> notes below the low E are played, but SUB doesn't lift them.</li>
+  <li><b>Your music app's keys keep working</b> with Deep's window in front: the space bar still starts and stops it.</li>
+  <li><b>Everything is saved with your song</b>, and every knob can be automated in your music app.</li>
+  <li>Deep adds no delay to the sound.</li>
+</ul>
+
+<p style="color: var(--dim); font-size: 9pt; margin-top: 8mm">Deep was created by Nir Yaniv. It is built with
+MakeASound, the audio plug-in library by Eyal Amir, and his companion libraries, and with NY's EffectsCore, MeterViews
+and PresetViews.</p>
+
+</body>
+</html>

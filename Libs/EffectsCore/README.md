@@ -56,6 +56,16 @@ plosive's thump (a blast of air under 60 Hz, or a booming B far over the voice, 
 low end down with two low shelves only while it lasts; Amount (0 = off) and Frequency. Between pops the output is the
 input, bit for bit; no delay. `PopView` reports the cut now and how many pops it has heard.
 
+## Deep Bass (1.13.0, `EffectsCore/DeepBass.h`)
+
+Made for Deep (bass parts that were sung and put through an octaver); found by name, listed by `bassEffects()`, kept out
+of `builtInEffects()`. Follows the note from the low end and gives it what it lacks: Sub (lifts the fundamental),
+Boom (holds it down), Harmonics (2-4), Smooth (partials 2-12 towards a string's even fall, less between and over them, the mids' level against the
+bass kept),
+Octave (a sine an octave under high notes). Nothing is added under a four-string bass's low E. No delay to the sound; a note is
+usually known ~50 ms after it starts. `BassPitch` is the real-time pitch follower (32-190 Hz), usable alone;
+`DeepBassView` reports the note, its partials' levels and their gains now.
+
 ## Analysis for displays (1.8.0, `EffectsCore/Analysis.h`)
 
 `SampleTap` (audio thread writes a block, a window reads the newest samples; lock-free), `SpectrumAnalyzer` (levels in
@@ -148,7 +158,7 @@ presets find values: don't rename them once an app has saved presets.
 ## Building
 
 CMake (`add_subdirectory`, target `EffectsCore::EffectsCore`). Needs Signalsmith Stretch from `DEV/Libs/signalsmith`
-(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (585
+(MIT; header-only): an app's `signalsmith-stretch` target is used if there is one. Tests: `EffectsCoreTests` (650
 checks). Standalone: `cmake -S . -B ~/Library/Caches/NY\ Builds/EffectsCore && cmake --build ... --target EffectsCoreTests`.
 
 ## Where the sound comes from

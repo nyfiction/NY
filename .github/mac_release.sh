@@ -2,14 +2,14 @@
 # Makes an NY app's macOS release on THIS Mac and hands it to the GitHub pipeline (since 2026-12-15, the owner's
 # decision: GitHub's Apple Silicon Mac machines stopped starting for this account, so GitHub builds Windows only).
 #
-#   .github/mac_release.sh <app> [--no-dispatch]          app: wuv | wuvi | chop | mug | ox | jung | eeq
+#   .github/mac_release.sh <app> [--no-dispatch]          app: wuv | wuvi | chop | mug | ox | jung | eeq | deep
 #
 # 1. Checks out the app's release tag (<app>-v<version>, the version in <App>/CMakeLists.txt on main, unless
 #    NY_RELEASE_VERSION says otherwise) into a clean folder outside Drive: the build uses exactly the tagged code,
 #    never uncommitted files. The tag must already be pushed.
 # 2. Runs what GitHub's macOS job used to run there: build, tests, installer, guide, screenshot, and the pieces the
 #    Windows installer shares (guides, Chop's factory presets and credits, Jung's sample library).
-#    (Mug, Ox and Eeq: the auval / Stressor checks are not run here, because they install into this Mac: the app's own
+#    (Mug, Ox, Eeq and Deep: the auval / Stressor checks are not run here, because they install into this Mac: the app's own
 #    session runs them on its build before the release.)
 # 3. Packs those pieces as mac-pieces.tar.gz into a DRAFT release "<tag>-mac" on nyfiction/NY (drafts are not
 #    public), laid out as the old job's artifacts, replacing an older draft of the same app.
@@ -21,7 +21,7 @@
 # sample sources in Jung/Content/Imported of this checkout.
 set -euo pipefail
 
-APP="${1:?usage: .github/mac_release.sh <wuv|wuvi|chop|mug|ox|jung|eeq> [--no-dispatch]}"
+APP="${1:?usage: .github/mac_release.sh <wuv|wuvi|chop|mug|ox|jung|eeq|deep> [--no-dispatch]}"
 DISPATCH=1; [[ "${2:-}" == "--no-dispatch" ]] && DISPATCH=
 DEV="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="nyfiction/NY"
@@ -34,6 +34,7 @@ case "$APP" in
     ox)   DIR="Ox";        PROJ="Ox";        PREFIX="OX"   ;;
     jung) DIR="Jung";      PROJ="Jung";      PREFIX="JUNG" ;;
     eeq)  DIR="Eeq";       PROJ="Eeq";       PREFIX="EEQ"  ;;
+    deep) DIR="Deep";      PROJ="Deep";      PREFIX="DEEP" ;;
     *) echo "error: unknown app '$APP'" >&2; exit 1 ;;
 esac
 
@@ -97,6 +98,13 @@ case "$APP" in
         piece eeq-macos "$I"/Eeq-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/eeq-guide"
         Eeq/Tools/make_guide.sh "$PIECES/eeq-guide/Eeq - Getting Started.pdf" ;;
+    deep)
+        Deep/Tools/build.sh
+        cp "$B/test-output/panel-guide.png" "$B/test-output/screenshot.png"
+        Deep/Tools/make_installer.sh "$I"
+        piece deep-macos "$I"/Deep-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
+        mkdir -p "$PIECES/deep-guide"
+        Deep/Tools/make_guide.sh "$PIECES/deep-guide/Deep - Getting Started.pdf" ;;
     jung)
         [[ -d "$DEV/Jung/Content/Imported" ]] || { echo "error: no Jung/Content/Imported (the private sample sources)" >&2; exit 1; }
         mkdir -p Jung/Content; rm -rf Jung/Content/Imported; cp -R "$DEV/Jung/Content/Imported" Jung/Content/Imported

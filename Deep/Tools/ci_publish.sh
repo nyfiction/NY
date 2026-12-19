@@ -106,10 +106,10 @@ cat > "$README_FILE" <<EOF
 ![Deep](screenshot.png)
 
 **Deep** is a bass shaper for the Mac (Audio Unit) and Windows (VST3): it follows every note of a bass line and gives it
-what it lacks: fuller lows, smoother mids, even loudness. It is made for **sung bass** (a voice put through an octaver),
-and good for **bass guitar** too. A live display shows the note and its twelve harmonics before and after; **SMOOTH**
-takes away the octaver's synth-like edge, **MATCH** sets the level to the original's, and presets cover sung bass, parts
-sung high, troubled recordings and bass guitar.
+what it lacks: fuller lows, smoother mids, even loudness. A live display shows the note, its twelve harmonics and
+the spectrum, before and after; **SUB** lifts weak low notes, **BOOM** holds down the boomy ones, **SMOOTH** takes a hard,
+synth-like edge off the mids, and **MATCH** sets the level to the original's. Presets cover bass guitar, warm, deep and
+tight basses, troubled recordings, and sung bass too.
 
 ## Download
 

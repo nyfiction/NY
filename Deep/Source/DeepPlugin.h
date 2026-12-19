@@ -1,5 +1,5 @@
 // Deep as a plug-in (makeasound; Audio Unit on macOS, VST3 on Windows): BASS SHAPER: follows every note of a bass line
-// and gives it what it lacks. Made for sung bass (a voice through an octaver), good for bass guitar too. The sound is Chain.h's, every effect in it EffectsCore's. Identity: "NY: Deep", aufx Deep NYsy. No
+// and gives it what it lacks. The sound is Chain.h's, every effect in it EffectsCore's. Identity: "NY: Deep", aufx Deep NYsy. No
 // latency.
 //
 // Parameter ids are what songs keep ("Bass/Sub", "Tone/Mud"): never rename a group or a parameter, never remove one; add

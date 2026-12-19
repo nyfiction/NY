@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.24)
 
-# Deep (by NY): a bass shaper, note by note; made for parts that were sung and put through an octaver (2026-12-18). macOS: Apple Silicon
+# Deep (by NY): a bass shaper, note by note (2026-12-18). macOS: Apple Silicon
 # only, as the other NY plug-ins.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(Deep VERSION 0.6.0 LANGUAGES C CXX)
+project(Deep VERSION 0.6.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()

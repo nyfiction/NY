@@ -1,5 +1,16 @@
 # EffectsCore changelog
 
+## 1.13.0 (2026-12-18)
+`Deep Bass` (group "Bass", made for Deep, the owner's plug-in for bass parts that were sung and put through an octaver;
+`EffectsCore/DeepBass.h`, listed by the new bassEffects(), kept out of the apps' menus), additive: follows the note and
+gives it the part of a bass it lacks. Sub lifts a weak fundamental towards its strongest harmonic, Boom holds down one
+that outweighs its note, Harmonics brings partials 2-4 towards a real bass's balance, Smooth evens out what an octaver does
+to partials 2-12 (holes, bumps, a buzz that doesn't fall) and keeps the mids' level
+against the bass as it was, Octave adds a sine an octave under high notes. Nothing is added
+under a four-string bass's low E (41.2 Hz). No delay;
+nothing allocated in process(); all at 0 = the input bit for bit. `BassPitch`: the pitch follower on its own (32-190 Hz,
+real time). `DeepBassView`: the note and the gains now. Nothing else changed. Tests: 650.
+
 ## 1.12.0 (2026-12-17)
 `Pop Guard` (group "Resonance", made for Eeq's Voice mode, the owner: "vocalists singing B and P sounds too close to
 the mic"; `EffectsCore/PopGuard.h`, listed by resonanceEffects(), kept out of the apps' menus), additive: finds the

@@ -821,6 +821,215 @@ int main()
             CHECK (dynamic_cast<PopView&> (*e).reductionDb() < 0.1f);   // (let go since)
         }
     }
+    // 1.13.0 Deep Bass: the pitch is found from the low end (also under a much stronger second harmonic, at every
+    // rate); a missing fundamental is lifted to its target and one that is there is left alone; missing harmonics come
+    // back; the octave sounds only under high notes; all at 0 = the input bit for bit; silence and noise add nothing
+    {
+        CHECK (bassEffects().size() == 1 && createEffect ("Deep Bass") != nullptr);
+        auto note = [] (int n, double r, double f, std::vector<double> amps)
+        {
+            Buffer b (1, n);
+            for (int i = 0; i < n; ++i)
+            {
+                double v = 0;
+                for (size_t h = 0; h < amps.size(); ++h) v += amps[h] * std::sin (2 * pi * f * (double) (h + 1) * i / r + 0.7 * (double) h);
+                b.setSampleAt (0, i, (float) v);
+            }
+            return b;
+        };
+        auto levelAt = [] (const Buffer& b, double r, double f, int from, int n)   // dB of a sine at f (Hann window)
+        {
+            double re = 0, im = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double v = b.sampleAt (0, from + i) * (1 - std::cos (2 * pi * i / n));
+                re += v * std::cos (2 * pi * f * i / r); im += v * std::sin (2 * pi * f * i / r);
+            }
+            return 20 * std::log10 (2 * std::sqrt (re * re + im * im) / n + 1e-12);
+        };
+        auto deepBass = [] (double r, float sub, float harm, float oct)
+        {
+            auto e = createEffect ("Deep Bass");
+            e->set (deep::sub, sub); e->set (deep::boom, 0); e->set (deep::smooth, 0); e->set (deep::harmonics, harm); e->set (deep::octave, oct);
+            e->prepare (r, 1, 512);
+            return e;
+        };
+        for (double r : { 44100.0, 48000.0, 96000.0, 192000.0 })
+            for (double f : { 36.7, 55.0, 82.4, 123.5, 174.6 })
+            {
+                BassPitch p;
+                p.prepare (r);
+                const auto b = note ((int) (r * 0.5), r, f, { 0.04, 0.12, 0.08, 0.04 });   // the fundamental 9.5 dB under the 2nd
+                for (int i = 0; i < b.numFrames(); ++i) p.push (b.sampleAt (0, i));
+                CHECK (p.sounding() && std::abs (1200 * std::log2 (p.hz() / f)) < 10);
+            }
+        const int n = 96000;
+        {
+            // C2, its fundamental 9.5 dB under the 2nd harmonic: Sub 67 % brings it level, the rest stays
+            const Buffer in = note (n, rate, 65.4, { 0.04, 0.12, 0.08, 0.04 });
+            Buffer out (in);
+            auto e = deepBass (rate, 100.0f * 12 / 18, 0, 0);
+            runBlocks (*e, out, 512);
+            CHECK_NEAR (levelAt (out, rate, 65.4, 48000, 24000) - levelAt (in, rate, 65.4, 48000, 24000), 9.54, 0.7);
+            CHECK_NEAR (levelAt (out, rate, 130.8, 48000, 24000) - levelAt (in, rate, 130.8, 48000, 24000), 0.0, 0.5);
+            CHECK_NEAR (levelAt (out, rate, 196.2, 48000, 24000) - levelAt (in, rate, 196.2, 48000, 24000), 0.0, 0.5);
+            auto& v = dynamic_cast<DeepBassView&> (*e);
+            CHECK_NEAR (v.noteHz(), 65.4, 0.5);
+            CHECK_NEAR (v.liftDb (1), 9.54, 0.7);
+            CHECK_NEAR (v.partialDb (1), 20 * std::log10 (0.04), 0.5);
+            CHECK_NEAR (v.partialDb (2), 20 * std::log10 (0.12), 0.5);
+            // uneven blocks give the same samples
+            Buffer again (in);
+            auto e2 = deepBass (rate, 100.0f * 12 / 18, 0, 0);
+            runBlocks (*e2, again, 77);
+            bool same = true;
+            for (int i = 0; i < n; ++i) same = same && again.sampleAt (0, i) == out.sampleAt (0, i);
+            CHECK (same);
+        }
+        {
+            // a note with a strong fundamental: Sub leaves it; Harmonics raises its 2nd towards the fundamental
+            const Buffer in = note (n, rate, 98.0, { 0.2, 0.05, 0.02, 0.01 });
+            Buffer a (in), b (in), c (in);
+            auto e = deepBass (rate, 67, 0, 0);
+            runBlocks (*e, a, 512);
+            for (double f : { 98.0, 196.0, 294.0 }) CHECK_NEAR (levelAt (a, rate, f, 48000, 24000) - levelAt (in, rate, f, 48000, 24000), 0.0, 0.1);
+            auto h = deepBass (rate, 0, 50, 0);
+            runBlocks (*h, b, 512);
+            CHECK_NEAR (levelAt (b, rate, 196.0, 48000, 24000) - levelAt (in, rate, 196.0, 48000, 24000), 6.0, 0.8);
+            CHECK_NEAR (levelAt (b, rate, 98.0, 48000, 24000) - levelAt (in, rate, 98.0, 48000, 24000), 0.0, 0.3);
+            auto o = deepBass (rate, 0, 0, 50);
+            runBlocks (*o, c, 512);
+            CHECK_NEAR (levelAt (c, rate, 49.0, 48000, 24000), levelAt (in, rate, 98.0, 48000, 24000) - 6.0, 0.7);
+            // nothing is added under a four-string bass's low E (41.2 Hz): no octave of D2 or A1, no lift of D1
+            for (double f : { 55.0, 73.4 })
+            {
+                Buffer low = note (n, rate, f, { 0.2, 0.05, 0.02, 0.01 });
+                auto o2 = deepBass (rate, 0, 0, 100);
+                runBlocks (*o2, low, 512);
+                CHECK (levelAt (low, rate, f / 2, 48000, 24000) < -80);
+            }
+            const Buffer d1 = note (n, rate, 36.7, { 0.04, 0.12, 0.08, 0.04 });
+            Buffer kept (d1);
+            auto o3 = deepBass (rate, 100, 0, 0);
+            runBlocks (*o3, kept, 512);
+            CHECK_NEAR (levelAt (kept, rate, 36.7, 48000, 24000) - levelAt (d1, rate, 36.7, 48000, 24000), 0.0, 0.2);
+        }
+        {
+            // Boom: a fundamental 7.2 dB over the body of its note comes down to 50 % = level with it; a high note's stays
+            auto level = [&] (double f, float b)
+            {
+                const Buffer in = note (n, rate, f, { 0.24, 0.08, 0.06, 0.03 });
+                Buffer out (in);
+                auto e = deepBass (rate, 0, 0, 0);
+                e->set (deep::boom, b);
+                runBlocks (*e, out, 512);
+                return levelAt (out, rate, f, 48000, 24000) - levelAt (in, rate, f, 48000, 24000);
+            };
+            CHECK_NEAR (level (61.7, 50), -7.23, 0.8);
+            CHECK_NEAR (level (61.7, 25), -4.23, 0.8);
+            CHECK_NEAR (level (123.5, 100), 0.0, 0.1);
+        }
+        {
+            // Smooth: an octaver's holes (partials 4 and 7) fill, its bump (6) comes down, noise between the partials
+            // drops; a note that already falls evenly keeps its partials
+            auto smoothed = [&] (const Buffer& in, float amount)
+            {
+                Buffer out (in);
+                auto e = deepBass (rate, 0, 0, 0);
+                e->set (deep::smooth, amount);
+                runBlocks (*e, out, 512);
+                return out;
+            };
+            const double f = 65.4;
+            Buffer rough = note (n, rate, f, { 0.1, 0.1, 0.1, 0.01, 0.05, 0.06, 0.004, 0.04, 0.02 });
+            const Buffer even = smoothed (rough, 100);
+            auto change = [&] (int k) { return levelAt (even, rate, f * k, 48000, 24000) - levelAt (rough, rate, f * k, 48000, 24000); };
+            CHECK (change (4) - change (6) > 11.0 && change (7) - change (8) > 13.0);
+            CHECK_NEAR (change (1), 0.0, 0.5);
+            std::vector<double> string;
+            for (int k = 1; k <= 12; ++k) string.push_back (0.1 * std::pow (10.0, -12.0 * std::max (0.0, std::log2 (f * k / 150.0)) / 20));
+            const Buffer plain = note (n, rate, f, string), same = smoothed (plain, 100);
+            for (int k = 1; k <= 10; ++k) CHECK_NEAR (levelAt (same, rate, f * k, 48000, 24000) - levelAt (plain, rate, f * k, 48000, 24000), 0.0, 1.0);
+            Buffer gritty (plain);
+            std::mt19937 rng (4);
+            std::normal_distribution<float> hiss (0, 0.02f);
+            for (int i = 0; i < n; ++i) gritty.setSampleAt (0, i, gritty.sampleAt (0, i) + hiss (rng));
+            const Buffer clean = smoothed (gritty, 100);
+            auto high = [&] (const Buffer& b) { double p = 0; for (int i = 48001; i < n; ++i) { const double d = b.sampleAt (0, i) - b.sampleAt (0, i - 1); p += d * d; } return 10 * std::log10 (p); };
+            CHECK (high (clean) < high (gritty) - 8.0);
+            // the mids keep their level against the bass, whether Smooth would take from them or fill them
+            auto balance = [&] (const Buffer& b, double hz)
+            {
+                double bass = 0, mids = 0;
+                for (int k = 1; k <= 14; ++k)   // (a partial near the split, 330 Hz, counts partly as each: 48 dB an octave)
+                {
+                    const double p = std::pow (10.0, levelAt (b, rate, hz * k, 48000, 24000) / 10), up = 1.0 / (1.0 + std::pow (330.0 / (hz * k), 16));
+                    mids += p * up;
+                    bass += p * (1 - up);
+                }
+                return 10 * std::log10 (mids / bass);
+            };
+            const Buffer holes = note (n, rate, 60.0, { 0.1, 0.1, 0.1, 0.01, 0.05, 0.06, 0.004, 0.04, 0.02 });
+            const Buffer thin = note (n, rate, 60.0, { 0.2, 0.1, 0.08, 0.01, 0.006, 0.002, 0.002, 0.001, 0.001, 0.001 });
+            for (const Buffer* b : { &holes, &thin })
+                for (float amount : { 60.0f, 100.0f })
+                    CHECK_NEAR (balance (smoothed (*b, amount), 60.0), balance (*b, 60.0), 0.5);
+        }
+        {
+            const Buffer in = note (n, rate, 65.4, { 0.04, 0.12, 0.08, 0.04 });
+            Buffer out (in), quiet (1, n), noise (1, n);
+            auto off = deepBass (rate, 0, 0, 0);
+            runBlocks (*off, out, 512);
+            bool same = true;
+            for (int i = 0; i < n; ++i) same = same && out.sampleAt (0, i) == in.sampleAt (0, i);
+            CHECK (same);
+            auto e = deepBass (rate, 100, 100, 100);
+            runBlocks (*e, quiet, 512);
+            CHECK (quiet.peak (0, 0, n) == 0.0f);
+            std::mt19937 rng (3);
+            std::normal_distribution<float> hiss (0, 0.05f);
+            for (int i = 0; i < n; ++i) noise.setSampleAt (0, i, hiss (rng));
+            const double before = rmsDb (noise, 0, 0, n);
+            e->reset();
+            runBlocks (*e, noise, 512);
+            CHECK (rmsDb (noise, 0, 0, n) - before < 0.5);
+        }
+        {
+            // a line that jumps an octave and a fifth, with gaps: no click (no step bigger than the notes' own by much),
+            // and after the last note it lets go
+            Buffer in (1, n);
+            const double fs[] { 55.0, 110.0, 73.4, 110.0 };
+            for (int k = 0; k < 4; ++k)
+            {
+                const Buffer b = note (20000, rate, fs[k], { 0.04, 0.12, 0.08, 0.04 });
+                for (int i = 0; i < 20000; ++i)
+                    in.setSampleAt (0, k * 21000 + i, b.sampleAt (0, i) * (float) std::min ({ 1.0, i / 400.0, (19999 - i) / 400.0 }));
+            }
+            Buffer out (in);
+            auto e = deepBass (rate, 100, 50, 50);
+            runBlocks (*e, out, 512);
+            double most = 0, own = 0;
+            for (int i = 2; i < n; ++i)   // (the second difference: a click's, not a bass note's)
+            {
+                auto bend = [i] (const Buffer& b) { return std::abs (b.sampleAt (0, i) - 2.0 * b.sampleAt (0, i - 1) + b.sampleAt (0, i - 2)); };
+                most = std::max (most, bend (out));
+                own = std::max (own, bend (in));
+            }
+            CHECK (most < 2.0 * own);
+            if (most >= 2.0 * own) std::printf ("  bend %g against %g\n", most, own);
+            CHECK (out.peak (0, 93000, n - 93000) < 0.001f);
+        }
+        {
+            // stereo: each side gets its own fundamental back (the right half as loud), nothing from the other
+            Buffer in (2, n);
+            const Buffer b = note (n, rate, 65.4, { 0.04, 0.12, 0.08, 0.04 });
+            for (int i = 0; i < n; ++i) { in.setSampleAt (0, i, b.sampleAt (0, i)); in.setSampleAt (1, i, 0.5f * b.sampleAt (0, i)); }
+            auto e = createEffect ("Deep Bass");
+            e->prepare (rate, 2, 512);
+            runBlocks (*e, in, 512);
+            CHECK_NEAR (rmsDb (in, 0, 48000, n) - rmsDb (in, 1, 48000, n), 6.02, 0.05);
+        }
+    }
     // Channel Compressor: steady tones land on the static curve (feed-forward and feedback, peak and RMS); the key
     // input; Mix 0 is the dry sound exactly
     {
@@ -1033,6 +1242,7 @@ int main()
         auto all = builtInEffects();
         for (const auto& e : channelStripEffects()) all.push_back (e);
         for (const auto& e : resonanceEffects()) all.push_back (e);
+        for (const auto& e : bassEffects()) all.push_back (e);
         Buffer host = sine (2, 512, 300, rate, 0.8f), key = sine (2, 512, 90, rate, 0.5f);
         for (const auto& info : all)
         {

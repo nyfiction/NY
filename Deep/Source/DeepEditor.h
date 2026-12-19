@@ -1,0 +1,59 @@
+// Deep's panel on eacp (the owner chose mockup A, 2026-12-18: docs/mockups), in Eeq's and Ox's look. THE NOTE: the note
+// being sung and its twelve partials, before (a white line) and after (a bar), and the even fall of a plucked string
+// Smooth aims at (dashed). Under it BASS (Sub, Boom, Harmonics, Smooth; Octave and where it starts) | TONE (Tone: the
+// mids against the bass; Low cut, Mud, Highs) | LEVEL (Even, Output, meters, MATCH: Output set so the loudness is the
+// input's: pressed before 3 s were heard, it listens first). The first time the pointer rests on a control a balloon
+// says what it does (Help.h; HELP: every time). Every control writes the plug-in's parameters with host gestures; a 30 Hz timer keeps the panel in step;
+// every key goes on to the music app.
+#pragma once
+
+#include <MakeASound/Plugin/MakeASoundPlugin.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace deep
+{
+class DeepPlugin;
+
+class DeepEditor final : public MakeASound::Editor
+{
+public:
+    explicit DeepEditor (DeepPlugin& plugin);
+    ~DeepEditor() override;
+
+    eacp::Graphics::View& view() override;
+    MakeASound::EditorSize initialSize() const override;
+    void onAttached() override;
+    void onRemoved() override;
+
+    // ---- tests -------------------------------------------------------------------------------------------------
+    void tick (float seconds = 1.0f / 30.0f);             // one pass of the timer
+    void pressMatch();                                    // as a click on MATCH
+    std::string noteName() const;                         // what THE NOTE says ("C2"; "" = no note)
+    std::string loudnessText() const;                     // the line over MATCH
+    std::string matchLabel() const;                       // what is on the MATCH button
+    void hover (const std::string& control);              // the pointer rests on a control ("Bass/Sub"; "" = on none)
+    void pressHelp();                                     // as a click on HELP
+    void openPresets (bool open);                         // as a click on the preset's name
+    void chooseFactory (int index);                       // as a click on its line
+    void chooseUser (const std::string& name);
+    void stepPreset (int direction);                      // as < and >
+    bool savePreset (const std::string& name);            // as SAVE, a name, Return
+    void deletePreset (const std::string& name);          // as x, MOVE TO TRASH
+    void openSave();                                      // as SAVE
+    std::string presetTitle() const;                      // "Deep - Round", " *" after it once changed
+    static void useUserFolder (const std::string& folder, const std::string& trash);   // (never the user's own)
+    std::string balloonTitle() const;                     // the balloon showing ("" = none)
+    bool balloonFits() const;                             // its text inside its edges (after a snapshot)
+    bool showsParameter (const std::string& path) const;  // a control for "Bass/Sub"
+    std::vector<unsigned char> snapshotPNG (float scale);
+
+    struct Page;
+
+private:
+    DeepPlugin& plugin;
+    std::unique_ptr<Page> page;
+    Page& ensurePage() const;
+};
+} // namespace deep

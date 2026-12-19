@@ -1,0 +1,378 @@
+// Deep's offline tests: the plug-in driven as a host drives it. Run by Tools/build.sh.
+#include "DeepPlugin.h"
+#include "DeepEditor.h"
+#include "Help.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <new>
+
+static bool counting = false;
+static int allocations = 0;
+void* operator new (std::size_t n)
+{
+    if (counting) ++allocations;
+    if (void* p = std::malloc (n > 0 ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept { std::free (p); }
+
+static int checks = 0, failed = 0;
+#define CHECK(x) do { ++checks; if (! (x)) { ++failed; std::printf ("FAILED line %d: %s\n", __LINE__, #x); } } while (0)
+#define CHECK_NEAR(a, b, tol) do { ++checks; const double va = (a), vb = (b); if (! (std::abs (va - vb) <= (tol))) { ++failed; std::printf ("FAILED line %d: %s = %g, expected %g\n", __LINE__, #a, va, vb); } } while (0)
+constexpr double pi = 3.14159265358979323846;
+
+namespace
+{
+using Audio = std::vector<std::vector<float>>;
+
+struct Host
+{
+    deep::DeepPlugin plugin;
+    MakeASound::ProcessContext context;
+    double rate;
+    std::map<std::string, MakeASound::Parameter*> byPath;
+    explicit Host (int channels = 1, double r = 48000.0) : rate (r)
+    {
+        auto layout = plugin.getBusLayout();
+        layout.inputs[0].numChannels = layout.outputs[0].numChannels = channels;
+        CHECK (plugin.acceptsLayout (layout));
+        plugin.parameters().forEach ([this] (MakeASound::Parameter& p, std::string_view id, std::string_view, bool, bool, auto)
+                                     { byPath[std::string (id)] = &p; });
+        MakeASound::ProcessSpec spec;
+        spec.sampleRate = rate;
+        spec.maxBlockSize = 512;
+        spec.layout = layout;
+        plugin.prepare (spec);
+        context.prepare (layout);
+    }
+    void set (const std::string& path, float plain) { auto it = byPath.find (path); CHECK (it != byPath.end()); if (it != byPath.end()) it->second->setValue (plain); }
+    void neutral()   // everything that changes the sound off
+    {
+        for (const char* p : { "Bass/Sub", "Bass/Boom", "Bass/Harmonics", "Bass/Smooth", "Bass/Octave", "Tone/Mud", "Tone/Highs", "Tone/Tone", "Level/Even notes" }) set (p, 0);
+        set ("Tone/Low cut", 20);
+    }
+    Audio run (Audio ch, int block = 300, const std::function<void (int)>& between = {})
+    {
+        const int n = (int) ch[0].size(), c = (int) ch.size();
+        for (int pos = 0; pos < n; pos += block)
+        {
+            const int len = std::min (block, n - pos);
+            float* io[2] { ch[0].data() + pos, ch[(size_t) c - 1].data() + pos };
+            context.inputs[0] = MakeASound::Buffer (io, c, len);
+            context.outputs[0] = MakeASound::Buffer (io, c, len);
+            plugin.process (context);
+            if (between) between (pos);
+        }
+        return ch;
+    }
+};
+
+Audio note (double f, std::vector<double> amps, int channels = 1, int n = 96000, double rate = 48000)
+{
+    Audio a ((size_t) channels, std::vector<float> ((size_t) n));
+    for (int i = 0; i < n; ++i)
+    {
+        double v = 0;
+        for (size_t h = 0; h < amps.size(); ++h) v += amps[h] * std::sin (2 * pi * f * (double) (h + 1) * i / rate + 0.7 * (double) h);
+        for (auto& c : a) c[(size_t) i] = (float) v;
+    }
+    return a;
+}
+
+double levelAt (const std::vector<float>& x, double f, double rate = 48000)   // dB of a sine at f, the last 24000 samples
+{
+    double re = 0, im = 0;
+    const int n = 24000, from = (int) x.size() - n;
+    for (int i = 0; i < n; ++i)
+    {
+        const double v = x[(size_t) (from + i)] * (1 - std::cos (2 * pi * i / n));
+        re += v * std::cos (2 * pi * f * i / rate);
+        im += v * std::sin (2 * pi * f * i / rate);
+    }
+    return 20 * std::log10 (2 * std::sqrt (re * re + im * im) / n + 1e-12);
+}
+double peak (const Audio& a) { float p = 0; for (auto& c : a) for (float v : c) p = std::max (p, std::abs (v)); return p; }
+bool finite (const Audio& a) { for (auto& c : a) for (float v : c) if (! std::isfinite (v)) return false; return true; }
+} // namespace
+
+int main()
+{
+    // never the user's own presets
+    const std::filesystem::path userFolder = std::filesystem::path (DEEP_TEST_OUTPUT) / "user presets", trashFolder = std::filesystem::path (DEEP_TEST_OUTPUT) / "trash";
+    std::filesystem::remove_all (userFolder);
+    std::filesystem::remove_all (trashFolder);
+    std::filesystem::create_directories (trashFolder);
+    deep::DeepEditor::useUserFolder (userFolder.string(), trashFolder.string());
+    const std::vector<double> octaver { 0.03, 0.09, 0.08, 0.008, 0.03, 0.04, 0.004, 0.02 };   // an octaver's low note
+    {
+        // the parameters: the ids songs keep, the defaults = the settings the owner heard, how they read
+        Host h;
+        const deep::Settings d;
+        const std::map<std::string, float> expected { { "Bass/Sub", d.sub }, { "Bass/Boom", d.boom }, { "Bass/Harmonics", d.harmonics },
+            { "Bass/Smooth", d.smooth }, { "Bass/Octave", d.octave }, { "Bass/Octave from", d.octaveFrom }, { "Tone/Tone", d.tone },
+            { "Tone/Low cut", d.lowCut }, { "Tone/Mud", d.mud }, { "Tone/Highs", d.highs }, { "Level/Even notes", d.even }, { "Level/Output", d.output } };
+        CHECK (h.byPath.size() == expected.size());
+        for (auto& [path, value] : expected) { CHECK (h.byPath.count (path) == 1); if (h.byPath.count (path)) CHECK_NEAR (h.byPath[path]->getValue(), value, 0.01); }
+        CHECK (h.byPath["Bass/Sub"]->valueToText (67) == "67%" && h.byPath["Bass/Sub"]->valueToText (0) == "off");
+        CHECK (h.byPath["Tone/Mud"]->valueToText (-2) == "-2.0 dB" && h.byPath["Tone/Low cut"]->valueToText (35) == "35 Hz");
+        CHECK (h.byPath["Bass/Octave from"]->valueToText (82.4f) == "E2  82 Hz");
+        CHECK (h.plugin.latencySamples() == 0);
+        auto layout = h.plugin.getBusLayout();
+        layout.outputs[0].numChannels = 1;
+        CHECK (! h.plugin.acceptsLayout (layout));   // (stereo in, mono out)
+    }
+    {
+        // the whole of it on an octaver's note: the fundamental comes up against its harmonics, the hole at the 4th fills
+        Host h;
+        const auto in = note (65.4, octaver), out = h.run (in);
+        auto ratio = [] (const Audio& a, double f, double g) { return levelAt (a[0], f) - levelAt (a[0], g); };
+        CHECK (ratio (out, 65.4, 130.8) > ratio (in, 65.4, 130.8) + 6.0);
+        CHECK (ratio (out, 261.6, 196.2) > ratio (in, 261.6, 196.2) + 3.0);
+        CHECK (finite (out) && peak (out) <= 0.9);
+        // any block size gives the same sound
+        Host h2;
+        const auto again = h2.run (in, 64);
+        double worst = 0;
+        for (size_t i = 0; i < in[0].size(); ++i) worst = std::max (worst, (double) std::abs (again[0][i] - out[0][i]));
+        CHECK (worst < 1e-6);
+    }
+    {
+        // everything off: the level of every part stays; Tone turns the mids against the bass by what it says
+        const std::vector<double> flat { 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05 };
+        const auto in = note (100, flat);
+        Host h;
+        h.neutral();
+        const auto same = h.run (in);
+        for (double f : { 100.0, 300.0, 1000.0 }) CHECK_NEAR (levelAt (same[0], f), levelAt (in[0], f), 0.15);
+        for (float t : { -6.0f, 6.0f })
+        {
+            Host g;
+            g.neutral();
+            g.set ("Tone/Tone", t);
+            const auto out = g.run (in);
+            const double was = levelAt (in[0], 1200) - levelAt (in[0], 100), now = levelAt (out[0], 1200) - levelAt (out[0], 100);
+            CHECK_NEAR (now - was, t, 0.8);
+        }
+    }
+    {
+        // Output comes before the limiter: pushed hard, nothing passes -1 dBFS; silence stays silent
+        Host h (2);
+        h.set ("Level/Output", 12);
+        const auto loud = h.run (note (65.4, { 0.5, 0.3, 0.2 }, 2));
+        CHECK (finite (loud) && peak (loud) <= 0.892);
+        CHECK (loud[0] == loud[1]);
+        Host quiet;
+        CHECK (peak (quiet.run (Audio (1, std::vector<float> (48000)))) == 0.0);
+    }
+    {
+        // nothing allocates while it plays, every setting moving; every rate works
+        for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        {
+            Host h (2, rate);
+            auto a = note (65.4, octaver, 2, 60000, rate);
+            std::vector<MakeASound::Parameter*> all;
+            for (auto& [path, p] : h.byPath) all.push_back (p);
+            float* io[2] { a[0].data(), a[1].data() };
+            allocations = 0;
+            for (int pos = 0, k = 0; pos + 480 <= 60000; pos += 480, ++k)
+            {
+                for (size_t i = 0; i < all.size(); ++i)
+                    if (k > 40) all[i]->setValue (all[i]->minValue() + (all[i]->maxValue() - all[i]->minValue()) * (float) ((k * 7 + (int) i * 3) % 10) / 9.0f);
+                float* at[2] { io[0] + pos, io[1] + pos };
+                h.context.inputs[0] = MakeASound::Buffer (at, 2, 480);
+                h.context.outputs[0] = MakeASound::Buffer (at, 2, 480);
+                counting = true;
+                h.plugin.process (h.context);
+                counting = false;
+            }
+            CHECK (allocations == 0);
+            CHECK (finite (a) && peak (a) <= 1.0);
+        }
+    }
+    {
+        // the panel: a control for every parameter; the note and its name; MATCH brings the loudness to the input's
+        const std::filesystem::path helpFolder = std::filesystem::path (DEEP_TEST_OUTPUT) / "help";   // (never the user's own)
+        std::filesystem::remove_all (helpFolder);
+        deep::Help::shared().useFolder (helpFolder);
+        Host h;
+        deep::DeepEditor editor (h.plugin);
+        for (auto& [path, p] : h.byPath) { CHECK (editor.showsParameter (path)); if (! editor.showsParameter (path)) std::printf ("  no control for %s\n", path.c_str()); }
+        const std::filesystem::path dir = DEEP_TEST_OUTPUT;
+        std::filesystem::create_directories (dir);
+        auto shot = [&] (const char* name)
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000);
+            std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        };
+        shot ("panel-empty.png");
+        CHECK (editor.noteName().empty() && editor.loudnessText() == "- LU");
+        // MATCH before anything was heard: it listens, then sets OUTPUT by itself; a second click calls it off
+        CHECK (editor.matchLabel() == "MATCH");
+        editor.pressMatch();
+        CHECK (editor.matchLabel() == "LISTENING" && h.byPath["Level/Output"]->getValue() == 0.0f);
+        editor.pressMatch();
+        CHECK (editor.matchLabel() == "MATCH");
+        h.set ("Level/Output", -5);
+        editor.pressMatch();
+        shot ("panel-match-listening.png");
+        h.run (note (65.4, octaver, 1, 48000 * 4), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); });
+        CHECK (editor.matchLabel() != "LISTENING" && std::abs (h.byPath["Level/Output"]->getValue() + 5.0f) > 1.0f);
+        h.set ("Level/Output", -5);
+        // a setting changed while the music app is stopped: nothing is heard, so MATCH has nothing to go by
+        for (int i = 0; i < 200; ++i) editor.tick();
+        CHECK (editor.loudnessText() == "- LU" && editor.noteName().empty());
+        auto play = [&] (double f, int frames) { h.run (note (f, octaver, 1, frames), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); }); };
+        play (65.4, 48000 * 6);
+        CHECK (editor.noteName() == "C2");
+        const double off = std::atof (editor.loudnessText().c_str());
+        CHECK (std::abs (off) > 1.0);
+        editor.pressMatch();
+        CHECK_NEAR (h.byPath["Level/Output"]->getValue(), -5.0 - off, 0.11);
+        play (65.4, 48000 * 6);
+        CHECK (std::abs (std::atof (editor.loudnessText().c_str())) < 0.4);
+        shot ("panel.png");
+        {
+            // the guide's picture: a sung C2 as the owner's octaver leaves it (measured), Init, matched
+            Host g;
+            deep::DeepEditor guide (g.plugin);
+            std::vector<double> sung;
+            for (double db : { -5, -3, 0, -18, -11, -9, -24, -12, -17, -25, -21, -26 }) sung.push_back (0.12 * std::pow (10.0, db / 20.0));
+            auto sing = [&] (int frames) { g.run (note (65.4, sung, 1, frames), 320, [&] (int pos) { if (pos % 1600 == 0) guide.tick (1600.0f / 48000.0f); }); };
+            sing (48000 * 5);
+            guide.pressMatch();
+            sing (48000 * 5);
+            const auto png = guide.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000 && guide.noteName() == "C2");
+            std::ofstream (dir / "panel-guide.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        }
+        h.set ("Bass/Octave", 60);
+        play (98.0, 48000 * 4);
+        CHECK (editor.noteName() == "G2");
+        shot ("panel-octave.png");
+        h.run (Audio (1, std::vector<float> (48000)), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); });
+        CHECK (editor.noteName().empty());
+    }
+    {
+        // the balloons: every control has one whose text fits; each shows once, after a short rest; HELP shows them always
+        const std::filesystem::path dir = DEEP_TEST_OUTPUT, helpFolder = dir / "help";
+        std::filesystem::remove_all (helpFolder);
+        deep::Help::shared().useFolder (helpFolder);
+        Host h;
+        deep::DeepEditor editor (h.plugin);
+        auto rest = [&] (const std::string& c) { editor.hover (c); for (int i = 0; i < 15; ++i) editor.tick(); return editor.balloonTitle(); };
+        auto shot = [&] (const std::string& name)
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            if (! name.empty()) std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        };
+        for (auto& [path, p] : h.byPath) CHECK (deep::Help::find (path) != nullptr);
+        editor.hover ("Bass/Smooth");
+        editor.tick();
+        CHECK (editor.balloonTitle().empty());             // (only passing over it)
+        for (const auto& c : deep::Help::controls())
+        {
+            CHECK (rest (c) == deep::Help::find (c)->title);
+            shot (c == "Bass/Smooth" ? "panel-balloon.png" : c == "The note" ? "panel-balloon-note.png" : c == "Match" ? "panel-balloon-match.png" : c == "Help" ? "panel-balloon-help.png" : "");
+            CHECK (editor.balloonFits());
+            if (! editor.balloonFits()) std::printf ("  too long: %s\n", c.c_str());
+            editor.hover ("");
+            CHECK (editor.balloonTitle().empty());
+            CHECK (rest (c).empty());                      // the second time: none
+        }
+        {
+            deep::Help::shared().useFolder (helpFolder);   // (as a new session reads it)
+            deep::DeepEditor another (h.plugin);
+            another.hover ("Bass/Sub");
+            for (int i = 0; i < 15; ++i) another.tick();
+            CHECK (another.balloonTitle().empty());
+        }
+        editor.pressHelp();
+        CHECK (rest ("Bass/Sub") == "SUB" && (editor.hover (""), rest ("Bass/Sub")) == "SUB");
+        editor.pressHelp();
+        CHECK (rest ("Bass/Sub").empty());
+    }
+    {
+        // the factory presets: names apart, Init = the defaults, every value within its parameter's range, all different;
+        // each is kept by the parameters exactly; the host's menu lists and sets them
+        const auto& list = deep::factoryPresets();
+        Host h;
+        CHECK (list.size() == 15 && list[0].name == "Init" && h.plugin.equals (list[0].settings));
+        CHECK (h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            for (size_t k = 0; k < i; ++k) CHECK (list[k].name != list[i].name);
+            const auto values = deep::DeepPlugin::valuesOf (list[i].settings);
+            CHECK (values.size() == h.byPath.size());
+            for (const auto& [path, v] : values)
+            {
+                CHECK (h.byPath.count (path) == 1);
+                if (h.byPath.count (path)) CHECK (v >= h.byPath[path]->minValue() - 0.001f && v <= h.byPath[path]->maxValue() + 0.001f);
+            }
+            h.plugin.setCurrentProgram ((int) i);
+            CHECK (h.plugin.currentProgram() == (int) i && h.plugin.programName ((int) i) == list[i].name && h.plugin.equals (list[i].settings));
+            for (size_t k = 0; k < list.size(); ++k) CHECK (h.plugin.equals (list[k].settings) == (k == i));
+            const auto out = h.run (note (65.4, octaver));
+            CHECK (finite (out) && peak (out) <= 0.9);
+        }
+        // a song keeps the settings and the preset's name
+        h.plugin.setCurrentProgram (3);
+        const auto song = h.plugin.saveState ({});
+        Host other;
+        other.plugin.loadState (song, {});
+        CHECK (other.plugin.currentProgram() == 3 && other.plugin.presetSource().name == list[3].name && other.plugin.equals (list[3].settings));
+    }
+    {
+        // the panel's presets: the bar, changed settings marked, stepping round, the user's own saved, chosen, replaced,
+        // deleted to the trash
+        const std::filesystem::path dir = DEEP_TEST_OUTPUT;
+        Host h;
+        deep::DeepEditor editor (h.plugin);
+        auto shot = [&] (const char* name)
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000);
+            std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        };
+        CHECK (editor.presetTitle() == "Init");
+        editor.chooseFactory (3);
+        CHECK (editor.presetTitle() == "DEEP: Round" && h.plugin.currentProgram() == 3);
+        h.set ("Bass/Sub", 33);
+        CHECK (editor.presetTitle() == "DEEP: Round *");
+        CHECK (editor.savePreset ("My Bass/Test"));
+        CHECK (editor.presetTitle() == "USER: My Bass-Test" && std::filesystem::exists (userFolder / "My Bass-Test.deeppreset"));
+        CHECK (! editor.savePreset ("  "));
+        editor.stepPreset (1);
+        CHECK (editor.presetTitle() == "Init" && h.byPath["Bass/Sub"]->getValue() == 67.0f);
+        editor.stepPreset (-1);
+        CHECK (editor.presetTitle() == "GUITAR: Forward");
+        editor.chooseUser ("My Bass-Test");
+        CHECK (editor.presetTitle() == "USER: My Bass-Test" && h.byPath["Bass/Sub"]->getValue() == 33.0f && h.byPath["Tone/Tone"]->getValue() == -3.0f);
+        h.set ("Bass/Sub", 44);
+        CHECK (editor.presetTitle() == "USER: My Bass-Test *");
+        CHECK (editor.savePreset ("My Bass-Test") && editor.presetTitle() == "USER: My Bass-Test");
+        editor.openPresets (true);
+        shot ("panel-presets-user.png");
+        editor.hover ("Bass/Sub");
+        for (int i = 0; i < 15; ++i) editor.tick();
+        CHECK (editor.balloonTitle().empty());   // (no balloon over the list)
+        editor.openPresets (false);
+        editor.deletePreset ("My Bass-Test");
+        CHECK (! std::filesystem::exists (userFolder / "My Bass-Test.deeppreset") && std::filesystem::exists (trashFolder / "My Bass-Test.deeppreset"));
+        CHECK (h.byPath["Bass/Sub"]->getValue() == 44.0f);   // (the sound stays)
+        editor.chooseFactory (0);
+        editor.openPresets (true);
+        shot ("panel-presets.png");
+        editor.openPresets (false);
+        editor.openSave();
+        shot ("panel-save.png");
+    }
+    std::printf ("%d checks, %d failed\n", checks, failed);
+    return failed == 0 ? 0 : 1;
+}

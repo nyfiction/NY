@@ -14,6 +14,7 @@
 !/Ox/
 !/Wuvi/
 !/Eeq/
+!/Deep/
 
 # Shared libraries (Libs/makeasound is Eyal Amir's own repo: fetched by the build, not kept here)
 !/Libs/
@@ -57,3 +58,6 @@ build/
 /Ox/docs/*the reference strip*
 /Ox/docs/Quick tuning and presets.md
 /Ox/docs/makeasound - AU issues*
+# Deep: working pictures (the mockups, copies of the test pictures)
+/Deep/docs/mockups/
+/Deep/docs/panel*.png

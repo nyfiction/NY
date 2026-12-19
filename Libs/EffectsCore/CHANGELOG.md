@@ -1,5 +1,9 @@
 # EffectsCore changelog
 
+## 1.15.0 (2026-12-19)
+Deep Bass: Sub over 67 % raises the line Boom holds low notes to, fully at 100 % (with Boom at 75 % the knob did next to
+nothing from 67 % up). At 67 % and under, or with Boom off, the sound is the same bit for bit. Nothing else changed.
+
 ## 1.14.0 (2026-12-19)
 For displays, additive: `deep::liftsFor` (what Deep Bass decides for a note's partials; the effect calls it itself, moved out
 unchanged, its sound is the same bit for bit), `deep::responseDb` (what that does over frequency) and

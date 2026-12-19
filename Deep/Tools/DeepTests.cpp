@@ -474,6 +474,28 @@ int main (int argc, char** argv)
         for (const char* path : { "Bass/Sub", "Bass/Smooth", "Bass/Octave" }) CHECK (curveAt (silent, path, { 60 })[0] == 0.0f);
     }
     {
+        // Sub has an effect all the way round, also with Boom at work; and a stronger note never ends up under a weaker one
+        std::array<double, 12> levels {};
+        for (int k = 0; k < 12; ++k) levels[(size_t) k] = 20 * std::log10 (sung[(size_t) k]);
+        auto sub = [&] (double amount, double first = 0) { auto l = levels; l[0] += first; return l[0] + fx::deep::liftsFor (55, l, { amount, 0.75, 0.4, 0.6 }).all[0]; };
+        for (double a : { 0.7, 0.8, 0.9 }) CHECK (sub (a + 0.1) > sub (a) + 0.5);
+        CHECK (sub (1.0) > sub (0.67) + 4);
+        for (double a : { 0.3, 0.67, 0.8, 1.0 }) for (double up = -12; up < 18; up += 0.5) CHECK (sub (a, up + 0.5) >= sub (a, up) - 0.001);
+        // a section's graph is the sum of what its knobs do, for TONE (BASS's lean on each other)
+        deep::KnobEffect effect;
+        deep::Settings s;
+        s.tone = 4;
+        const std::vector<float> hz { 25, 60, 420, 1000, 8000 };
+        std::vector<float> whole, sum (hz.size(), 0.0f), one;
+        effect.curve ("Tone", s, {}, 0, 48000, hz, whole);
+        for (const char* path : { "Tone/Tone", "Tone/Low cut", "Tone/Mud", "Tone/Highs" })
+        {
+            effect.curve (path, s, {}, 0, 48000, hz, one);
+            for (size_t i = 0; i < hz.size(); ++i) sum[i] += one[i];
+        }
+        for (size_t i = 0; i < hz.size(); ++i) CHECK (std::abs (whole[i] - sum[i]) < 0.01f);
+    }
+    {
         // SPECTRUM in the panel: the curve comes while a knob is held, stays a moment, goes; it follows the note
         const std::filesystem::path dir = DEEP_TEST_OUTPUT;
         Host h;
@@ -486,7 +508,8 @@ int main (int argc, char** argv)
             std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         };
         sing (65.4);
-        CHECK (editor.litStrength() == 0.0f);
+        CHECK (editor.litStrength() == 0.0f && editor.litSection() == -1);
+        CHECK (editor.sectionChange (0, 4 * 65.4f) > 2 && editor.sectionChange (1, 5000) < -4 && editor.sectionChange (1, 20) < -6);   // (the graphs are there with no knob in hand)
         shot ("panel-spectrum.png");
         editor.turnKnob ("Bass/Smooth", 60);
         editor.tick();
@@ -505,6 +528,7 @@ int main (int argc, char** argv)
         editor.turnKnob ("Tone/Tone", 5);
         sing (65.4);
         CHECK (editor.knobChange (60) < -1.5f && editor.knobChange (2000) > 1.5f);
+        CHECK (editor.litSection() == 1);
         shot ("panel-spectrum-tone-mids.png");
         editor.turnKnob ("Tone/Tone", -5);
         sing (65.4);
@@ -520,7 +544,7 @@ int main (int argc, char** argv)
         shot ("panel-spectrum-sub-little.png");
         editor.turnKnob ("Bass/Sub", 90);
         sing (65.4);
-        CHECK (editor.knobChange (65.4f) > little + 1);
+        CHECK (editor.knobChange (65.4f) > little + 1 && editor.litSection() == 0);
         shot ("panel-spectrum-sub.png");
         sing (98.0);
         std::printf ("SUB at G2: %.2f dB at 98 Hz, %.2f at 65\n", editor.knobChange (98), editor.knobChange (65.4f));
@@ -533,6 +557,10 @@ int main (int argc, char** argv)
             shot (("panel-spectrum-" + std::string (name) + ".png").c_str());
             editor.letGo (path);
         }
+        for (int i = 0; i < 60; ++i) editor.tick (0.033f);
+        const auto idle = std::chrono::steady_clock::now();
+        for (int i = 0; i < 200; ++i) editor.tick (0.033f);
+        std::printf ("the panel's timer at rest: %.2f ms\n", std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - idle).count() / 200);
         const auto began = std::chrono::steady_clock::now();
         editor.turnKnob ("Bass/Smooth", 100);
         for (int i = 0; i < 200; ++i) editor.tick (0.033f);

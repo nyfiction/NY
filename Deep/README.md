@@ -1,8 +1,8 @@
 # Deep
 
 A bass shaper by NY, for the Mac (Audio Unit) and Windows (VST3): it follows every note of a bass line and gives it what
-it lacks: fuller lows, smoother mids, even loudness. Made for sung bass (a voice put through an octaver), and good for
-bass guitar too. Downloads: https://github.com/nyfiction/deep-releases
+it lacks: fuller lows, smoother mids, even loudness. For bass guitar and other bass parts, sung ones included.
+Downloads: https://github.com/nyfiction/deep-releases
 
 ## Layout
 

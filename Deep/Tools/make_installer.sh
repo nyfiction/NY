@@ -87,8 +87,8 @@ cat > "$WORK/resources/welcome.html" <<EOF
 <html><body style="font-family: -apple-system, Helvetica; font-size: 13px;">
 <h2>Deep $VERSION</h2>
 <p><b>Deep</b> is a bass shaper by NY, as an Audio Unit effect: it follows every note of a bass line and gives it what
-it lacks: fuller lows, smoother mids, even loudness. Made for sung bass (a voice through an octaver), and good for bass
-guitar too.</p>
+it lacks: fuller lows, smoother mids, even loudness. For bass guitar and other bass parts, sung
+ones included.</p>
 <p>This installs it into <code>/Library/Audio/Plug-Ins/Components</code> for all users. You will be asked for your
 Mac's password.</p>
 <p>Requires a Mac with Apple Silicon (M1 or later) and macOS 12 or later.</p>
@@ -138,8 +138,8 @@ Deep $VERSION - a bass shaper (Audio Unit effect) by NY
 =====================================================
 
 Deep follows every note of a bass line and gives it what it lacks: fuller lows,
-smoother mids, even loudness. Made for sung bass (a voice through an octaver),
-and good for bass guitar too.
+smoother mids, even loudness. For bass guitar and other bass parts, sung
+ones included.
 
 Requirements: a Mac with Apple Silicon (M1 or later), macOS 12 or later, and a
 music app that loads Audio Unit effects.
@@ -169,8 +169,8 @@ INSTALL
 USE
 ---
 On the bass track, add an Audio Unit effect:  NY > Deep
-It opens ready for sung bass. For bass guitar, click the preset's name at the top
-and choose one under GUITAR.
+For bass guitar, click the preset's name at the top and choose one under GUITAR.
+For sung bass, start with Init, the preset it opens with.
 
 Then open the guide (in this folder):
     "$GUIDE"  - the controls, the presets, MATCH

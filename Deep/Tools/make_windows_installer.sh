@@ -44,8 +44,8 @@ cat > "$FOLDER/READ ME FIRST.txt" <<TXT
 Deep $VERSION - a bass shaper (VST3 effect) by NY
 ===============================================
 
-Deep follows every note of a bass line and gives it what it lacks: fuller lows, smoother mids, even loudness. Made for
-sung bass (a voice through an octaver), and good for bass guitar too.
+Deep follows every note of a bass line and gives it what it lacks: fuller lows, smoother mids, even loudness. For bass
+guitar and other bass parts, sung ones included.
 
 Requirements: Windows 10 or 11, 64-bit (Intel / AMD, or Arm), and a music app that loads VST3 effects. One installer
 covers both kinds of PC.

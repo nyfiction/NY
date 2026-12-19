@@ -11,18 +11,18 @@ namespace fs = std::filesystem;
 static const std::map<std::string, HelpText>& texts()
 {
     static const std::map<std::string, HelpText> list {
-        { "The note", { "THE NOTE", { "The note being sung and its 12 harmonics.", "White line: before. Bar: after.", "Dashed: the even fall of a plucked string." } } },
+        { "The note", { "THE NOTE", { "The note being played, its 12 harmonics.", "White line: before. Bar: after.", "Dashed: the even fall of a plucked string." } } },
         { "Spectrum", { "SPECTRUM", { "The sound now, low to high.", "White line: before. Filled: after.", "Turn a knob: what it changes lights up." } } },
         { "Bass/Sub", { "SUB", { "Lifts a weak fundamental, note by note.", "Notes that have enough are left alone.", "Nothing is added below a bass's low E." } } },
         { "Bass/Boom", { "BOOM", { "Holds down low notes that are too boomy.", "Higher = held down more." } } },
         { "Bass/Harmonics", { "HARMONICS", { "Brings out harmonics 2-4: more body, and", "the bass is heard on small speakers." } } },
-        { "Bass/Smooth", { "SMOOTH", { "Takes away the octaver's synth-like buzz:", "fills gaps and trims bumps in the mids.", "The balance of bass and mids stays." } } },
+        { "Bass/Smooth", { "SMOOTH", { "Takes away a hard, synth-like buzz:", "fills gaps and trims bumps in the mids.", "The balance of bass and mids stays." } } },
         { "Bass/Octave", { "OCTAVE", { "Adds a note an octave below high notes.", "FROM sets where it starts." } } },
         { "Bass/Octave from", { "OCTAVE FROM", { "The lowest note that gets an octave.", "Works while OCTAVE is on." } } },
         { "Tone/Tone", { "TONE", { "The balance of bass and mids.", "Left: more bass. Right: more mids." } } },
         { "Tone/Low cut", { "LOW CUT", { "Removes rumble below this frequency.", "A bass's low E is 41 Hz." } } },
         { "Tone/Mud", { "MUD", { "Turns the boxy range around 420 Hz", "down or up." } } },
-        { "Tone/Highs", { "HIGHS", { "Turns breath and consonants (over 2 kHz)", "down or up." } } },
+        { "Tone/Highs", { "HIGHS", { "Turns string noise, breath (over 2 kHz)", "down or up." } } },
         { "Level/Even notes", { "EVEN NOTES", { "Makes loud and quiet notes alike in", "loudness. Higher = more alike." } } },
         { "Level/Output", { "OUTPUT", { "The level, before a safety limiter that", "stops peaks over -1 dB." } } },
         { "Meters", { "METERS", { "The level in and out. GR: how far EVEN", "NOTES turns the sound down now." } } },

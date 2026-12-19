@@ -27,6 +27,7 @@ struct Preset
     Service service = Service::youtube;
     std::string server;         // other: its rtmp:// or rtmps:// address (a known platform: empty = its own)
     int videoKbps = 0;          // 0 = Auto (the platform's recommendation)
+    std::string channel;        // for the chat: the channel's name, or a YouTube stream's link ("": asked when needed)
     bool operator== (const Preset&) const = default;
     std::string serverOrDefault() const { return server.empty() ? defaultServer (service) : server; }
 };
@@ -56,4 +57,17 @@ struct Url
     std::string tcUrl;          // the address as given, without a trailing /
 };
 bool parseUrl (const std::string&, Url&);
+
+// The chat (the owner, 2026-12-18): where it is, from what the user typed: a YouTube channel (@name, its address), a
+// YouTube stream (any of its links), a Twitch channel (its name or address)
+struct ChatPlace
+{
+    enum class Kind { none, youtubeChannel, youtubeVideo, twitchChannel } kind = Kind::none;
+    std::string id;             // "@name" or "channel/UC...", the video's id, the channel's name
+    bool operator== (const ChatPlace&) const = default;
+};
+ChatPlace chatPlace (Service, const std::string& typed);
+std::string chatAddress (const ChatPlace&, bool inBrowser = false);   // the chat's page (dark in Wuvi)
+std::string channelLivePage (const ChatPlace&);                       // a YouTube channel's page of its live stream
+std::string liveVideoId (const std::string& html);                    // that page's stream, if it's live now ("": none)
 } // namespace wuvi::streaming

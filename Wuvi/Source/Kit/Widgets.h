@@ -209,6 +209,8 @@ private:
     eacp::UI::TextEditor editor;
 };
 
+bool anyMenuOpen();   // (a native view over the window would cover it)
+
 // A pop-up menu (in the window; its items run actions, or report their ids)
 class PopupMenu
 {

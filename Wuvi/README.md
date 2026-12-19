@@ -53,6 +53,10 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   and bitrate for the platform (or choose a bitrate). Recording keeps working while streaming; the shot streaming
   stays chosen until the stream stops. Once it's live the dialog closes and the Stream button becomes Stop, with
   the time on air; at its left, the upload's speed and whether it keeps up.
+  **The chat**: with your channel's name in the Stream dialog, the stream's chat (YouTube, Twitch) shows beside the
+  shot while you're live, to read; Open in browser goes to it where you're signed in, to reply. The speech-bubble
+  button shows or hides it. An unlisted YouTube stream needs its link instead of the name; a private one's chat shows
+  only in the browser.
 - **Quitting** while recording or streaming asks first: "Stop recording and quit" saves the recording, then quits.
 - **Permissions**: macOS asks the first time Wuvi records the screen or the Mac's sound (Screen & System Audio
   Recording), a camera, or a microphone. Allow them; System Settings > Privacy & Security changes them later. A

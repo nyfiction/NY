@@ -20,11 +20,12 @@ ui::Box ShotView::pictureBox() const
 {
     auto* s = const_cast<App&> (app).currentShot();
     if (s == nullptr) return {};
-    const auto area = getLocalBox().reduced (14);
+    const auto area = getLocalBox().withTrimmedRight (atRight).reduced (14);
     const float aspect = (float) s->width / (float) s->height;
     float w = area.w, h = w / aspect;
     if (h > area.h) { h = area.h; w = h * aspect; }
-    return { std::round (area.getCentreX() - w / 2), std::round (area.getCentreY() - h / 2), std::round (w), std::round (h) };
+    // (with the chat beside it: at the left)
+    return { std::round (atRight > 0 ? area.x : area.getCentreX() - w / 2), std::round (area.getCentreY() - h / 2), std::round (w), std::round (h) };
 }
 
 double ShotView::scale() const

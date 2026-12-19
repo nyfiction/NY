@@ -55,7 +55,9 @@ class StreamDialog : public Overlay
 public:
     explicit StreamDialog (App&);
     static inline bool forChecks = false;   // (snapshots: never the user's presets)
+    static inline std::string checkServer;  // (the demo window: every stream goes here, whatever the platform)
     void open();
+    void keepChannel (const std::string& presetId, const std::string& channel);   // (corrected in the chat)
     void paint (ui::Painter&) override;
     void refreshStatus();        // while open (the window's timer): connecting, live, failed
     // Asks the window to start (preset, key) or stop
@@ -82,9 +84,9 @@ private:
     bool changingKey = false;
     std::string problem;                 // the last start's error
     ui::Label presetLabel { "Preset" }, nameLabel { "Name" }, serviceLabel { "Platform" }, serverLabel { "Server address" },
-              keyLabel { "Stream key" }, keySaved, qualityLabel { "Quality" }, note, status;
+              keyLabel { "Stream key" }, keySaved, channelLabel { "Your channel, for the chat (optional)" }, qualityLabel { "Quality" }, note, status;
     ui::ComboBox presetMenu, service, qualityMenu;
-    ui::TextField name, server, key;
+    ui::TextField name, server, key, channel;
     // a link under the stream key: the platform's page that shows it
     struct Link : ui::Label
     {

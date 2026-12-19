@@ -227,11 +227,38 @@ struct WuviApp
         const auto last = readState();
         std::error_code ec;
         const bool lastThere = ! last.project.empty() && fs::exists (last.project, ec);
+        // --demo-window [<rtmp url> [youtube|twitch <channel>]]: the window with the demo project (nothing of the user's
+        // read or kept), streaming to a test server, with that channel's chat: to try the chat by hand
+        demoWindow = has ("--demo-window");
+        if (demoWindow)
+        {
+            ChatWeb::onlySay = true;
+            keychain::useMemoryOnly();
+            StreamDialog::forChecks = true;
+            main = std::make_unique<MainComponent> (commands, fs::path(), false);
+            main->setProject (demoProject(), {});
+            StreamDialog::checkServer = value ("--demo-window");
+            std::error_code gone;
+            fs::remove (fs::temp_directory_path() / "wuvi-check-streams.json", gone);
+            // (with a channel: streams by itself; else from the Stream dialog, as the user does)
+            if (const auto url = value ("--demo-window"); ! url.empty() && args.back() != url)
+                ui::callAfter (1500, [this, url]
+                {
+                    streaming::Preset p;
+                    const auto at = std::find (args.begin(), args.end(), url) - args.begin();
+                    p.server = url;
+                    if (args.size() > (size_t) at + 1) p.service = streaming::serviceFrom (args[(size_t) at + 1]);
+                    if (args.size() > (size_t) at + 2) p.channel = args[(size_t) at + 2];
+                    std::string error;
+                    if (! main->startStream (p, "test", error)) std::cout << error << std::endl;
+                });
+        }
+        else
         main = std::make_unique<MainComponent> (commands, lastThere ? last.project : supportFolder() / "Project.wuvi", true);
-        if (! last.project.empty() && ! lastThere)
+        if (! demoWindow && ! last.project.empty() && ! lastThere)
             main->message ("The last project (" + last.project.filename().string() + ") isn't there any more: "
                            "the default project was opened");
-        main->restoreView (last.shot, last.gallery);
+        if (! demoWindow) main->restoreView (last.shot, last.gallery);
         commands.setTarget (main.get());
         ui::WindowSpec spec;
         spec.title = "Wuvi";
@@ -277,9 +304,11 @@ struct WuviApp
 
     void keepState()
     {
-        if (main == nullptr || window == nullptr) return;
+        if (main == nullptr || window == nullptr || demoWindow) return;
         writeState ({ main->projectFile(), main->shownShot(), window->stateString(), main->galleryShown() });
     }
+
+    bool demoWindow = false;
 
     void installMenus()
     {

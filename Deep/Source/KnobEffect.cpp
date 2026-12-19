@@ -26,15 +26,16 @@ void KnobEffect::curve (const std::string& path, const Settings& s, const NoteNo
         std::fill (db.begin(), db.end(), path == "Level/Output" ? s.output : s.even >= 0.5f ? evenDb : 0.0f);
         return;
     }
-    if (path.rfind ("Tone/", 0) == 0)
+    if (path.rfind ("Tone", 0) == 0)
     {
         auto off = s;
-        if (path == "Tone/Tone") off.tone = 0;
-        if (path == "Tone/Mud") off.mud = 0;
-        if (path == "Tone/Highs") off.highs = 0;
+        const bool all = path == "Tone";
+        if (all || path == "Tone/Tone") off.tone = 0;
+        if (all || path == "Tone/Mud") off.mud = 0;
+        if (all || path == "Tone/Highs") off.highs = 0;
         with.apply (s);
         without.apply (off);
-        without.set ("Clean/HPF", path == "Tone/Low cut" ? 0.0f : 1.0f);
+        without.set ("Clean/HPF", all || path == "Tone/Low cut" ? 0.0f : 1.0f);
         for (const size_t stage : { (size_t) 0, (size_t) 2 })   // Clean and Tone, the two EQs
             for (size_t i = 0; i < hz.size(); ++i)
             {
@@ -45,18 +46,17 @@ void KnobEffect::curve (const std::string& path, const Settings& s, const NoteNo
         return;
     }
     if (note.hz <= 0) return;
-    if (path == "Bass/Octave" || path == "Bass/Octave from")
-    {
-        if (note.hz < std::max (s.octaveFrom, 2 * lowE) * 0.972f) return;   // (half a semitone, as Deep Bass)
+    const bool whole = path == "Bass";
+    if ((whole || path == "Bass/Octave" || path == "Bass/Octave from") && note.hz >= std::max (s.octaveFrom, 2 * lowE) * 0.972f)   // (half a semitone, as Deep Bass)
         for (size_t i = 0; i < hz.size(); ++i)
         {
             const double off = (hz[i] / (0.5 * note.hz) - 1.0) / 0.3;
             db[i] = (float) (mostOctaveDb * s.octave / 100.0 * std::exp (-off * off));
         }
-        return;
-    }
+    if (path.rfind ("Bass/Octave", 0) == 0) return;
     const auto on = amounts (s);
     auto off = on;
+    if (whole) off = {};
     if (path == "Bass/Sub") off.sub = 0;
     if (path == "Bass/Boom") off.boom = 0;
     if (path == "Bass/Harmonics") off.harmonics = 0;
@@ -81,8 +81,8 @@ void KnobEffect::curve (const std::string& path, const Settings& s, const NoteNo
             if (std::abs (off1) < 4) sum += at[k] * std::exp (-off1 * off1);
         }
         const double over = std::clamp ((place - 12.5) / 2.0, 0.0, 1.0);
-        if (over > 0 && path == "Bass/Smooth") sum += over * over * (3 - 2 * over) * changeAt (hz[i]);
-        db[i] = (float) sum;
+        if (over > 0 && (whole || path == "Bass/Smooth")) sum += over * over * (3 - 2 * over) * changeAt (hz[i]);
+        db[i] += (float) sum;
     }
 }
 } // namespace deep

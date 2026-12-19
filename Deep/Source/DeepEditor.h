@@ -1,7 +1,7 @@
 // Deep's panel on eacp (the owner chose mockup A, 2026-12-18: docs/mockups), in Eeq's and Ox's look. THE NOTE: the note
 // being sung and its twelve partials, before (a white line) and after (a bar), and the even fall of a plucked string
-// Smooth aims at (dashed). SPECTRUM beside it: the sound before and after, live; while a knob is in hand, what it
-// does as a curve over it, and the sound swelling and sinking by it (KnobEffect.h). Under them BASS (Sub, Boom, Harmonics, Smooth; Octave and where it starts) | TONE (Tone: the
+// Smooth aims at (dashed). SPECTRUM beside it: the sound before and after, live, and over it what BASS
+// and TONE do as two graphs; a knob in hand lights its part, and the sound swells and sinks by it (KnobEffect.h). Under them BASS (Sub, Boom, Harmonics, Smooth; Octave and where it starts) | TONE (Tone: the
 // mids against the bass; Low cut, Mud, Highs) | LEVEL (Even, Output, meters, MATCH: Output set so the loudness is the
 // input's: pressed before 3 s were heard, it listens first). The first time the pointer rests on a control a balloon
 // says what it does (Help.h; HELP: every time). Every control writes the plug-in's parameters with host gestures; a 30 Hz timer keeps the panel in step;
@@ -37,7 +37,9 @@ public:
     void hover (const std::string& control);              // the pointer rests on a control ("Bass/Sub"; "" = on none)
     void turnKnob (const std::string& path, float plain); // as a drag: pressed, moved there, still held
     void letGo (const std::string& path);                 // the button released
-    float knobChange (float hz) const;                    // what SPECTRUM shows the knob in hand does there (dB)
+    float knobChange (float hz) const;                    // what SPECTRUM shows the knob in hand does there (dB),
+    float sectionChange (int section, float hz) const;    // and all of BASS (0) or TONE (1)
+    int litSection() const;                               // whose knob is in hand: 0 BASS, 1 TONE, -1 LEVEL's or none
     float litStrength() const;                            // how far SPECTRUM shows it: 1 while held, fading to 0 after
     void pressHelp();                                     // as a click on HELP
     void openPresets (bool open);                         // as a click on the preset's name

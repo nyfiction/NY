@@ -13,7 +13,7 @@
 //    +15 dB). A note that has it already is left alone, and one under a four-string bass's low E (41.2 Hz) is never lifted.
 //  - Boom: a fundamental under about E2 that outweighs the body of the note (partials 2-6 together) is held down (50 % =
 //    as strong as the body, 75 % = 3 dB under it, where real basses' low notes mostly sit; at most -10 dB; none from A2
-//    up). Sub never lifts past it.
+//    up). Sub lifts past it only over 67 %, all the way at 100 % (1.15.0).
 //  - Harmonics: partials 2-4 brought towards a real bass's balance under the fundamental (0, -5 and -10 dB), by this
 //    share of what is missing (at most +12 dB).
 //  - Octave: a sine an octave under notes above Octave from, in step with the fundamental, this share of its level;

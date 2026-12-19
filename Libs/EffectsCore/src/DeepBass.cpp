@@ -146,6 +146,7 @@ constexpr int step = 32;                   // samples between decisions
 constexpr double lowestNote = 41.2034;     // a four-string bass's low E: nothing is added under it
 constexpr double mostSubDb = 15.0, mostHarmonicDb = 12.0, mostBoomDb = 10.0;
 constexpr double balanceDb[4] { 0.0, 0.0, -5.0, -10.0 };   // a real bass's partials 2-4 under its fundamental
+constexpr double subAlone = 0.67;          // Sub over this goes past Boom (1.15.0: before, the knob did nothing from here up)
 constexpr double boomFullHz = 82.4, boomEndHz = 110.0;     // Boom: the whole of it under E2, none from A2 up
 // Smooth: a plucked string's partials fall evenly (the owner's basses: about 12 dB an octave from 150 Hz up); an
 // octaver leaves holes and bumps and a tail that doesn't fall
@@ -278,9 +279,11 @@ deep::Lifts deep::liftsFor (double hz, const std::array<double, 12>& is, const A
     double body = 0;   // partials 2-6 together
     for (size_t k = 1; k < 6; ++k) body += std::pow (10.0, (is[k] + want[k]) / 10.0);
     const double low = std::clamp (std::log2 (boomEndHz / hz) / std::log2 (boomEndHz / boomFullHz), 0.0, 1.0);
-    const double boomTo = 10.0 * std::log10 (body + tiny) - strongest + 6.0 - 12.0 * b;
+    double boomTo = 10.0 * std::log10 (body + tiny) - strongest + 6.0 - 12.0 * b;
     double subTo = -12.0 + 18.0 * s;
-    if (b > 0) subTo += low * std::min (0.0, boomTo - subTo);   // (Sub never asks for more than Boom leaves)
+    // Sub asks for no more than Boom leaves, up to subAlone; from there on it raises Boom's line with it, all the way at 100 %
+    boomTo += std::clamp ((s - subAlone) / (1.0 - subAlone), 0.0, 1.0) * std::max (0.0, subTo - boomTo);
+    if (b > 0) subTo += low * std::min (0.0, boomTo - subTo);
     if (s > 0 && over < subTo) want[0] = std::min (subTo - over, mostSubDb) * std::clamp (semitones (hz, lowestNote) + 1.5, 0.0, 1.0);
     else if (b > 0 && over > boomTo) want[0] = -std::min (over - boomTo, mostBoomDb) * low;
     return { want, evenWant };

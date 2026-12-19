@@ -1,11 +1,12 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer] [--no-sharpen]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer] [--no-sharpen] [--stream-dialog] [--stream-live <rtmp url> [--stream-stop]] [--quit ask|confirm|force]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
 #include "Core/ProjectFile.h"
+#include "Engine/Keychain.h"
 #include "Kit/FileDialogs.h"
 #include "Kit/Window.h"
 #include "UI/MainComponent.h"
@@ -249,8 +250,13 @@ struct WuviApp
         window->setTitle (main->windowTitle());
         main->onTitleChanged = [this] { window->setTitle (main->windowTitle()); installMenus(); };
         main->onStateChanged = [this] { keepState(); };
-        window->onClose = [this] { keepState(); main->saveNow(); eacp::Apps::quit(); };
-        window->onUnhandledKey = [this] (const ui::Key& k) { return commands.keyPressed (k); };
+        // quitting: never in the middle of a recording or a stream without asking (the owner, 2026-12-18). Cmd-Q, the
+        // app menu and the Dock come through the quit handler, the close button through onClose
+        main->onNeedsWindow = [this] { window->toFront(); };
+        main->onQuit = [this] { keepState(); main->saveNow(); eacp::Apps::quit(); };
+        eacp::Apps::setQuitHandler ([this] { return main == nullptr || main->mayQuit(); });
+        window->onClose = [this] { if (main->mayQuit()) main->onQuit(); };
+        window->onUnhandledKey = [this] (const ui::Key& k) { return main->keyPressed (k); };   // (its number keys, then the commands)
         installMenus();
         window->setVisible (true);
         ui::onOpenDocuments ([this] (std::vector<fs::path> files)
@@ -262,6 +268,8 @@ struct WuviApp
 
     ~WuviApp()
     {
+        eacp::Apps::setQuitHandler ({});
+        if (main != nullptr) main->finishForced();   // (a logout doesn't ask: the take is completed)
         if (main != nullptr && window != nullptr) { keepState(); main->saveNow(); }
         window.reset();
         main.reset();
@@ -315,6 +323,8 @@ struct WuviApp
         }
         std::error_code ec;
         fs::create_directories (png.parent_path(), ec);
+        keychain::useMemoryOnly();   // (never the user's stream keys or presets: macOS asked them at every check)
+        StreamDialog::forChecks = true;
         main = std::make_unique<MainComponent> (commands, fs::path(), false);
         commands.setTarget (main.get());
         float w = 1440, h = 940;
@@ -383,6 +393,28 @@ struct WuviApp
             if (has ("--source-dialog") && shot != nullptr && ! main->project().audio.empty()) main->editSource (main->project().audio.front().id);
             if (has ("--video-dialog") && shot != nullptr && shot->video.size() > 1) main->editSource (shot->video[1].id);
             if (has ("--shot-dialog")) main->shotDialog ({});
+            if (has ("--stream-dialog")) main->openStreamDialog();
+            // --stream-live <url>: streams to a test server from the open dialog (which then goes by itself), pictured
+            // 3 s later; --stream-stop: the Stream button pressed once more first
+            if (const auto url = value ("--stream-live"); ! url.empty())
+            {
+                main->openStreamDialog();
+                streaming::Preset p;
+                p.service = streaming::Service::other;
+                p.server = url;
+                std::string error;
+                const bool began = main->startStream (p, "test", error);
+                std::cout << "stream: " << (began ? "started" : error) << ", dialog " << (main->streamDialogShown() ? "shown" : "gone") << std::endl;
+                if (has ("--stream-stop")) ui::callAfter (2500, [this] { main->pressStream(); });
+            }
+            // --quit (with --recording and / or --stream-live): a quit request, as Cmd-Q makes it. ask: pictured; confirm:
+            // pictured, then its button pressed; force: a quit that can't be asked (a logout)
+            if (const auto how = value ("--quit"); ! how.empty())
+            {
+                eacp::Apps::setQuitHandler ([this] { return main->mayQuit(); });
+                main->onQuit = [this] { std::cout << "quit: after stopping, recording " << main->recording() << std::endl; finish (0); };
+                if (how != "force") ui::callAfter (value ("--stream-live").empty() ? 100 : 2500, [] { eacp::Apps::requestQuit(); });
+            }
             // --no-sharpen: every picture's sharpening off (to compare)
             if (has ("--no-sharpen"))
             {
@@ -417,8 +449,10 @@ struct WuviApp
                 a.firstChannel = 0;
                 main->editSource (a.id);
             }
-            ui::callAfter (300, [this, png]
+            ui::callAfter (value ("--stream-live").empty() ? 300 : 3500, [this, png]
             {
+                if (! value ("--stream-live").empty())
+                    std::cout << "stream: state " << (int) main->engine().streamStatus().state << ", dialog " << (main->streamDialogShown() ? "shown" : "gone") << std::endl;
                 main->pumpPreviews();
                 main->resized();
                 bool ok = false;
@@ -446,6 +480,12 @@ struct WuviApp
                 }
                 else ok = ui::snapshot (*main, png, 2.0f);
                 std::cout << (ok ? "wrote " : "failed: ") << png.string() << std::endl;
+                if (const auto how = value ("--quit"); ! how.empty())
+                {
+                    std::cout << "quit: question " << (main->quitQuestion().isVisible() ? "shown" : "not shown") << ", recording " << main->recording() << std::endl;
+                    if (how == "confirm") { main->quitQuestion().press(); return; }
+                    if (how == "force") { finish (0); return; }
+                }
                 if (main->recording())
                 {
                     main->toggleRecord();

@@ -186,6 +186,14 @@ ui::Box LookPanel::cell (int i) const
     return { 12 + c * (tw + gap), top + r * row, tw, th };
 }
 
+void LookPanel::setMatching (bool on)
+{
+    if (! on && ! matching) return;
+    matching = on;
+    ++spin;
+    repaint();
+}
+
 void LookPanel::paint (ui::Painter& g)
 {
     auto* shot = app.currentShot();
@@ -199,7 +207,24 @@ void LookPanel::paint (ui::Painter& g)
     g.setColour (cameraCount() >= 2 ? colours::textSoft : colours::faint);
     g.setFont (uiFont (12, true));
     g.drawText ("Match cameras", { nameX, 40, 120, 18 });
-    if (cameraCount() < 2)
+    if (matching && cameraCount() >= 2)
+    {
+        // working it out (finding the faces can take a second on a slower Mac): a turning arc, "Matching..."
+        const float x = nameX + ui::textWidth ("Match cameras", uiFont (12, true)) + 10, cy = 49, r = 6;
+        g.setColour (colours::accent);
+        ui::PathBuilder arc;
+        const double start = spin * 0.35;
+        for (int i = 0; i <= 16; ++i)
+        {
+            const double a = start + 4.4 * i / 16.0;
+            const ui::Point p { x + r + r * (float) std::cos (a), cy + r * (float) std::sin (a) };
+            if (i == 0) arc.moveTo (p); else arc.lineTo (p);
+        }
+        g.strokePath (arc, 1.8f);
+        g.setFont (uiFont (11.5f));
+        g.drawText ("Matching\xE2\x80\xA6", { x + 2 * r + 6, 41, 80, 16 });
+    }
+    else if (cameraCount() < 2)
     {
         g.setColour (colours::faint);
         g.setFont (uiFont (10.5f));

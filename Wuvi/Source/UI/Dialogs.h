@@ -89,6 +89,30 @@ private:
     const AudioChoice* selectedAudio() const;
 };
 
+// Quitting while recording or streaming (the owner, 2026-12-18): asks first. "Stop recording and quit" stops what runs,
+// waits for the files to be complete, then quits. Return does nothing here (a stray key must not end a take); Escape
+// is Cancel
+class QuitDialog : public Overlay
+{
+public:
+    QuitDialog();
+    void open (bool recording, bool streaming);
+    void show (bool recording, bool streaming);   // (what runs now: the words follow it)
+    void finishing();                             // (stopped, the file being completed: nothing left to choose)
+    bool isFinishing() const { return waiting; }
+    void press() { confirm(); }
+    std::function<void()> onStopAndQuit;
+    void paint (ui::Painter&) override;
+    bool keyPressed (const ui::Key&) override;
+private:
+    float cardHeight() const override { return 172; }
+    void layoutCard (ui::Box) override;
+    void confirm() override { if (! waiting && onStopAndQuit) onStopAndQuit(); }
+    std::string title;
+    ui::Label text;
+    bool waiting = false;
+};
+
 class ShotDialog : public Overlay
 {
 public:

@@ -31,6 +31,9 @@ public:
     // The picture scaled so its longest side is `longestSide` pixels
     void renderPreview (const Shot&, const std::vector<Frame>& frames, int longestSide, eacp::Graphics::Image& out,
                         const ShotLook* = nullptr);
+    // The picture at the shot's own size, written as a PNG file (false and `error` if it couldn't be)
+    bool writePng (const Shot&, const std::vector<Frame>& frames, const std::string& file, std::string& error,
+                   const ShotLook* = nullptr);
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;

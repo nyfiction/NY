@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.3.3 LANGUAGES C CXX)
+project(Wuvi VERSION 0.4.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -81,7 +81,8 @@ add_library(WuviCore STATIC
     Source/Core/Json.cpp
     Source/Core/ProjectFile.cpp
     Source/Core/Naming.cpp
-    Source/Core/Align.cpp)
+    Source/Core/Align.cpp
+    Source/Core/Streaming.cpp)
 target_include_directories(WuviCore PUBLIC Source)
 target_compile_features(WuviCore PUBLIC cxx_std_20)
 target_compile_options(WuviCore PRIVATE ${WUVI_OPTIMISE} -Wall -Wextra)
@@ -99,14 +100,17 @@ add_library(WuviEngine STATIC
     Source/Engine/ShotWriter.mm
     Source/Engine/AudioSources.cpp
     Source/Engine/Channels.cpp
-    Source/Engine/AudioUnits.cpp)
+    Source/Engine/AudioUnits.cpp
+    Source/Engine/Rtmp.mm
+    Source/Engine/StreamEncoder.mm
+    Source/Engine/Keychain.mm)
 target_include_directories(WuviEngine PUBLIC Source)
 target_link_libraries(WuviEngine
     PUBLIC WuviCore eacp-core eacp-graphics EffectsCore::EffectsCore MakeASoundHosting MakeASoundHostedEditor
     PRIVATE eacp-camera MakeASound::Devices AudioInputsMS::AudioInputs
             "-framework ScreenCaptureKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
             "-framework CoreImage" "-framework Metal" "-framework AppKit" "-framework CoreAudio" "-framework Accelerate"
-            "-framework AudioToolbox")
+            "-framework AudioToolbox" "-framework VideoToolbox" "-framework Network" "-framework Security" "-framework Vision")
 target_compile_options(WuviEngine PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> ${WUVI_OPTIMISE})
 
 # Wuvi's UI kit: a copy of Wuv's (Source/Kit), on eacp's component UI
@@ -143,6 +147,7 @@ add_executable(Wuvi MACOSX_BUNDLE
     Source/UI/SourcesPanel.cpp
     Source/UI/MixerPanel.cpp
     Source/UI/BigMixer.cpp
+    Source/UI/StreamDialog.cpp
     Source/UI/PluginView.cpp
     Source/UI/GalleryView.cpp
     Source/UI/Dialogs.cpp
@@ -168,5 +173,5 @@ add_executable(WuviTests Tests/WuviTests.mm)
 set_target_properties(WuviTests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/WuviTests_artefacts/Release"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/WuviTests_artefacts/Release")
-target_link_libraries(WuviTests PRIVATE WuviEngine WuviCore "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+target_link_libraries(WuviTests PRIVATE WuviEngine WuviCore "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation" "-framework ImageIO")
 target_compile_options(WuviTests PRIVATE -fobjc-arc ${WUVI_OPTIMISE})

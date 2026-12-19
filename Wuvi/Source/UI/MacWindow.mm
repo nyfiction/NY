@@ -11,4 +11,10 @@ void letWindowsBelowKeepDrawing (void* handle)
     // (its own colour, nearly solid: the content draws over it anyway)
     w.backgroundColor = [NSColor colorWithSRGBRed: 0.106 green: 0.114 blue: 0.133 alpha: 0.999];
 }
+
+void runMainLoopUntil (const std::function<bool()>& done, double seconds)
+{
+    const auto end = CFAbsoluteTimeGetCurrent() + seconds;
+    while (! done() && CFAbsoluteTimeGetCurrent() < end) CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.05, false);
+}
 } // namespace wuvi

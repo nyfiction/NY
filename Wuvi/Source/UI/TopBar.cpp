@@ -41,9 +41,9 @@ void RecordButton::paint (ui::Painter& g)
     const auto b = getLocalBox().reduced (2.f, 2.f);
     const float r = 9;
     // a soft red glow, then the button: red, softly raised
-    g.setColour (colours::danger.withAlpha (0.16f));
+    g.setColour (colours::record.withAlpha (0.14f));
     g.fillRoundedRect (b.expanded (2.f), r + 2);
-    ui::drawRaised (g, b, r, recording ? ui::shade (colours::recordTop, 1.20f) : colours::record, ui::argb (0xffe86a6a), over, false);
+    ui::drawRaised (g, b, r, recording ? ui::shade (colours::recordTop, 1.20f) : colours::record, colours::recordEdge, over, false);
     const float d = 14;
     const auto label = std::string (recording ? "STOP" : "RECORD");   // (capitals: the owner's design, 2026-12-14)
     const auto font = uiFont (16, true);

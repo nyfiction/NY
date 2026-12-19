@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.24)
 # only, as the other NY plug-ins.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(Deep VERSION 0.5.0 LANGUAGES C CXX)
+project(Deep VERSION 0.6.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -77,12 +77,12 @@ makeasound_add_plugin(Deep
     VST3_BUNDLE_ID com.NY.Deep.vst3
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
-    SOURCES Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/UserPresets.cpp)
+    SOURCES Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/Affected.cpp Source/UserPresets.cpp)
 target_link_libraries(Deep PUBLIC DeepSound MakeASoundPluginUI MeterViews PresetViews)
 target_link_libraries(Deep PRIVATE HostKeys)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(Deep PUBLIC DEEP_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host). Not shipped.
-add_executable(DeepTests Tools/DeepTests.cpp Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/UserPresets.cpp)
+add_executable(DeepTests Tools/DeepTests.cpp Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/Affected.cpp Source/UserPresets.cpp)
 target_link_libraries(DeepTests PRIVATE DeepSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys)
 target_compile_definitions(DeepTests PRIVATE DEEP_VERSION_STRING="${PROJECT_VERSION}" DEEP_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")

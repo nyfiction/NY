@@ -1,10 +1,12 @@
 #include "DeepEditor.h"
 #include "DeepPlugin.h"
+#include "Affected.h"
 #include "Help.h"
 #include "UserPresets.h"
 
 #include <HostKeys/HostKeys.h>
 #include <MeterViews/Meters.h>
+#include <MeterViews/Scale.h>
 #include <PresetViews/PresetViews.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
@@ -167,6 +169,8 @@ public:
     std::string label;
     float radius;
     std::function<bool()> idle;     // its setting does nothing now: drawn dim
+    bool held = false;              // the knob SPECTRUM is showing, while it is in hand
+    std::function<void (bool held)> onTurn;   // pressed (true) and let go (false; also a wheel step, a double-click)
 
     static constexpr float top = 11.0f;                  // over the ring (the ticks)
     static float heightFor (float r) { return top + 2 * r + 46; }
@@ -216,6 +220,11 @@ public:
             g.setColour (colour::plateBottom.withAlpha (0.6f));
             fillCircle (g, centred (c, radius * 2 + 18, radius * 2 + 18));
         }
+        if (held)   // the knob in hand: ringed in the colour its frequencies have in SPECTRUM
+        {
+            g.setColour (colour::amber);
+            g.drawRoundedRect (centred (c, radius * 2 + 20, radius * 2 + 20), radius + 10, 1.6f);
+        }
         g.setColour (shownIdle ? colour::dimCream : colour::cream);
         g.setFont (uiFont (10.5f, true));
         g.drawText (label, { -6, c.y + radius + 14, w + 12, 13 }, ui::Justification::Centred);
@@ -223,7 +232,7 @@ public:
         g.setFont (uiFont (10.5f));
         g.drawText (link.text(), { -8, c.y + radius + 29, w + 16, 14 }, ui::Justification::Centred);
     }
-    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); repaint(); }
+    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); if (onTurn) onTurn (true); repaint(); }
     void mouseDrag (const ui::MouseEvent& e) override
     {
         if (! dragging) return;
@@ -231,11 +240,12 @@ public:
         link.set (dragStart + ((e.position.x - downPos.x) - (e.position.y - downPos.y)) / span);
         sync();
     }
-    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
-    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); if (onTurn) onTurn (false); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); if (onTurn) onTurn (false); sync(); }
     bool mouseWheelMove (const ui::MouseEvent& e) override
     {
         link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f));
+        if (onTurn) onTurn (false);
         sync();
         return true;
     }
@@ -335,19 +345,19 @@ public:
         g.setColour (colour::moduleEdge);
         g.drawRoundedRect (b, 4, 1);
 
-        const float nameW = 136;
+        const float nameW = 96;
         const bool now = ! name.empty();
         g.setColour (now ? colour::amber : colour::dimCream.withAlpha (0.5f));
-        g.setFont (uiFont (46.0f, true));
-        g.drawText (now ? name : "-", { 0, b.h * 0.5f - 44, nameW, 54 }, ui::Justification::Centred);
-        g.setFont (uiFont (11.5f));
+        g.setFont (uiFont (34.0f, true));
+        g.drawText (now ? name : "-", { 4, b.h * 0.5f - 32, nameW, 42 }, ui::Justification::Centred);
+        g.setFont (uiFont (10.5f));
         g.setColour (now ? colour::cream : colour::dimCream);
         char buf[48];
         if (now) std::snprintf (buf, sizeof (buf), "%.1f Hz", hz);
         else std::snprintf (buf, sizeof (buf), "%s", any ? "no clear note" : "play the part");
-        g.drawText (buf, { 0, b.h * 0.5f + 14, nameW, 16 }, ui::Justification::Centred);
+        g.drawText (buf, { 4, b.h * 0.5f + 12, nameW, 16 }, ui::Justification::Centred);
 
-        const Rect plot { nameW + 30, 14, b.w - nameW - 44, b.h - 36 };
+        const Rect plot { nameW + 28, 20, b.w - nameW - 38, b.h - 42 };
         constexpr float topDb = 4.0f, floorDb = -36.0f;
         auto y = [&] (float db) { return plot.y + plot.h * (topDb - std::clamp (db, floorDb, topDb)) / (topDb - floorDb); };
         g.setFont (uiFont (9.0f));
@@ -368,7 +378,7 @@ public:
             g.setColour (colour::dimCream);
             g.drawText (label, { r.x - 8, plot.bottom() + 4, r.w + 16, 13 }, ui::Justification::Centred);
         };
-        if (octaveShown) bar (0, octaveDb, colour::cream, "octave");
+        if (octaveShown) bar (0, octaveDb, colour::cream, "oct");
         for (int k = 0; k < partials; ++k)
         {
             bar (k + extra, after[(size_t) k], k == 0 ? colour::amber : teal, std::to_string (k + 1));
@@ -388,8 +398,114 @@ public:
         // the key, top right (the bars there are low)
         g.setFont (uiFont (9.0f));
         g.setColour (colour::dimCream);
-        g.drawText ("line = before    bar = after    dashed = an even, string-like fall", { plot.right() - 400, 3, 400, 12 }, ui::Justification::Right);
+        g.drawText ("line = before    bar = after    dashed = even fall", { plot.right() - 300, 5, 300, 12 }, ui::Justification::Right);
     }
+};
+
+// ------------------------------------------------------------------------------------------------ SPECTRUM
+// Before (a white line) and after (filled), live. While a knob is turned, the frequencies it changes are drawn again in
+// amber over the rest, which goes dim: lighter as well as another colour (the owner's colour vision).
+class SpectrumView final : public Synced
+{
+public:
+    SpectrumView() { setInterceptsMouseClicks (true); }
+    Affected lit;
+    float strength = 0.0f;      // 1: a knob is held; 0: nothing is lit
+
+    void setLevels (const std::vector<float>& hz, const std::vector<float>& before, const std::vector<float>& after)
+    {
+        const auto r = plot();
+        auto at = [&] (size_t i, const std::vector<float>& db)
+        { return Point { axis.toX (hz[i], r.x, r.w), std::clamp (scale.toY (db[i], r.y, r.h), r.y, r.bottom()) }; };
+        auto a = path(), b = path(), fill = path();
+        fill.moveTo ({ r.x, r.bottom() });
+        for (size_t i = 0; i < hz.size(); ++i)
+        {
+            if (i == 0) { a.moveTo (at (i, after)); b.moveTo (at (i, before)); }
+            else { a.lineTo (at (i, after)); b.lineTo (at (i, before)); }
+            fill.lineTo (at (i, after));
+        }
+        fill.lineTo ({ r.right(), r.bottom() });
+        fill.close();
+        const auto stroke = [] (float w) { return eacp::GPUWidgets::StrokeStyle { .width = w, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round }; };
+        afterLine.setStroke (a, stroke (1.3f));
+        beforeLine.setStroke (b, stroke (1.0f));
+        afterFill.setPath (fill);
+        drawn = true;
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const auto r = plot();
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, 4, 1);
+        g.setFont (uiFont (9.0f));
+        for (const float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        {
+            const float x = axis.toX (hz, r.x, r.w);
+            g.setColour (Color::fromARGB (0xff2b3032));
+            g.fillRect ({ x, r.y, 1, r.h });
+            g.setColour (colour::dimCream);
+            g.drawText (mv::frequencyLabel (hz), { x - 16, r.bottom() + 4, 32, 13 }, ui::Justification::Centred);
+        }
+        for (const int db : { -40, -60, -80 })
+        {
+            const float y = scale.toY ((float) db, r.y, r.h);
+            g.setColour (Color::fromARGB (0xff2b3032));
+            g.fillRect ({ r.x, y, r.w, 1 });
+            g.setColour (colour::dimCream);
+            g.drawText (std::to_string (db), { r.x - 28, y - 7, 24, 14 }, ui::Justification::Right);
+        }
+        const float s = lit.ranges.empty() ? 0.0f : strength;   // (nothing to light: the rest stays as it is)
+        if (drawn)
+        {
+            g.saveState();
+            g.reduceClipRegion (r);
+            g.setColour (teal.withAlpha (0.5f - 0.3f * s));
+            g.fillPath (afterFill);
+            g.setColour (teal.withAlpha (1.0f - 0.55f * s));
+            g.fillPath (afterLine);
+            g.restoreState();
+            if (s > 0.0f)
+                for (const auto& [low, high] : lit.ranges)
+                {
+                    const float x0 = axis.toX (std::max (low, axis.lowHz), r.x, r.w), x1 = axis.toX (std::min (high, axis.highHz), r.x, r.w);
+                    if (x1 <= x0) continue;
+                    g.saveState();
+                    g.reduceClipRegion ({ x0, r.y, x1 - x0, r.h });
+                    g.setColour (colour::amber.withAlpha (0.12f * s));
+                    g.fillRect (r);
+                    g.setColour (colour::amber.withAlpha (0.88f * s));
+                    g.fillPath (afterFill);
+                    g.setColour (Color::fromARGB (0xffffe2b0).withAlpha (s));
+                    g.fillPath (afterLine);
+                    g.restoreState();
+                }
+            g.saveState();
+            g.reduceClipRegion (r);
+            g.setColour (Color::white (0.85f - 0.3f * s));
+            g.fillPath (beforeLine);
+            g.restoreState();
+        }
+        if (strength > 0.0f && ! lit.text.empty())
+        {
+            g.setColour (colour::amber.withAlpha (strength));
+            g.setFont (uiFont (10.5f, true));
+            g.drawText (lit.text, { r.x, 4, r.w, 14 }, ui::Justification::Left);
+        }
+        g.setColour (colour::dimCream.withAlpha (lit.text.size() > 34 ? 1.0f - strength : 1.0f));   // (a long text needs the room)
+        g.setFont (uiFont (9.0f));
+        g.drawText ("line = before    filled = after", { r.right() - 200, 5, 200, 12 }, ui::Justification::Right);
+    }
+private:
+    static eacp::GPUWidgets::Path path() { eacp::GPUWidgets::Path p; p.setFlatness (0.02f); return p; }
+    Rect plot() const { const auto b = getLocalBounds(); return { 32, 22, b.w - 42, b.h - 42 }; }
+    mv::FrequencyAxis axis;
+    mv::DbAxis scale { -20.0f, -92.0f };   // (tilted 3 dB an octave: a bass track's strongest partials read about -30 to -45)
+    ui::PathShape afterFill { *this }, afterLine { *this }, beforeLine { *this };
+    bool drawn = false;
 };
 } // namespace
 
@@ -411,6 +527,15 @@ struct DeepEditor::Page final : ui::ComponentHost
     std::map<std::string, Synced*> controlFor;
     std::vector<Module> modules;
     NoteView noteView;
+    SpectrumView spectrum;
+    std::unique_ptr<fx::SpectrumAnalyzer> inSpectrum, outSpectrum;
+    double spectrumRate = 0.0;
+    // the knob being turned ("" = none lately), and since when it has been let go
+    std::string turning;
+    bool held = false;
+    float letGoFor = 0.0f, toneWas = 0.0f;
+    int toneDirection = 0;
+    static constexpr float litStays = 1.0f, litFades = 0.4f;
     mv::Theme theme = meterTheme();
     mv::LevelMeter inMeter { theme }, outMeter { theme };
     mv::GainReductionMeter evenMeter { theme };
@@ -486,6 +611,7 @@ struct DeepEditor::Page final : ui::ComponentHost
         root.addAndMakeVisible (*k);
         k->setBounds ({ cx - w * 0.5f, cy - r - Knob::top, w, Knob::heightFor (r) });
         controlFor[path] = k.get();
+        k->onTurn = [this, path] (bool down) { knobTurned (path, down); };
         knobs.push_back (std::move (k));
         return *knobs.back();
     }
@@ -493,9 +619,13 @@ struct DeepEditor::Page final : ui::ComponentHost
     void layout()
     {
         const float L = cheekW + margin;
-        modules.push_back ({ "THE NOTE", { L, topRow, innerW, topH } });
+        // (the owner: the two top sections line up with the bottom ones: THE NOTE over BASS, SPECTRUM over TONE and LEVEL)
+        modules.push_back ({ "THE NOTE", { L, topRow, bassW, topH } });
         root.addAndMakeVisible (noteView);
-        noteView.setBounds ({ L + pad, topRow + titleH + 6, innerW - 2 * pad, topH - titleH - 6 - pad });
+        noteView.setBounds ({ L + pad, topRow + titleH + 6, bassW - 2 * pad, topH - titleH - 6 - pad });
+        const float spectrumX = L + bassW + gap, spectrumW = innerW - bassW - gap;
+        root.addAndMakeVisible (spectrum);
+        spectrum.setBounds ({ spectrumX + pad, topRow + titleH + 6, spectrumW - 2 * pad, topH - titleH - 6 - pad });
 
         modules.push_back ({ "BASS", { L, bottomRow, bassW, bottomH } });
         const float step = bassW / 4.0f;
@@ -584,11 +714,13 @@ struct DeepEditor::Page final : ui::ComponentHost
             c->setVisible (false);
         }
         listUserPresets();
+        modules.push_back ({ "SPECTRUM", { spectrumX, topRow, spectrumW, topH } });   // (last: paintPanel counts on the others' places)
 
         // the balloons: every control, and over them all the balloon itself
         addHelp ("Presets", presetBar);
         for (auto& [path, c] : controlFor) addHelp (path, *c);
         addHelp ("The note", noteView);
+        addHelp ("Spectrum", spectrum);
         addHelp ("Meters", meterArea);
         addHelp ("Match", match);
         addHelp ("Help", helpKey);
@@ -769,6 +901,42 @@ struct DeepEditor::Page final : ui::ComponentHost
         return f;
     }
 
+    // ---------------------------------------------------------------- SPECTRUM
+    void knobTurned (const std::string& path, bool down)
+    {
+        if (turning != path || (down && ! held)) toneDirection = 0;
+        turning = path;
+        held = down;
+        for (auto& k : knobs)
+            if (const bool mine = down && controlFor[path] == k.get(); mine != k->held) { k->held = mine; k->repaint(); }
+        letGoFor = 0.0f;
+    }
+    void updateSpectrum (float seconds)
+    {
+        const double rate = plugin.sampleRate();
+        if (rate != spectrumRate || inSpectrum == nullptr)
+        {
+            spectrumRate = rate;
+            const int order = std::clamp (13 + (int) std::lround (std::log2 (rate / 48000.0)), 12, 15);   // (~6 Hz apart at any rate)
+            inSpectrum = std::make_unique<fx::SpectrumAnalyzer> (order, 300);
+            outSpectrum = std::make_unique<fx::SpectrumAnalyzer> (order, 300);
+            for (auto* a : { inSpectrum.get(), outSpectrum.get() }) { a->setTilt (3.0f); a->setFallRate (36.0f); }
+        }
+        if (seconds > 0)
+        {
+            inSpectrum->update (plugin.before, rate, seconds);
+            outSpectrum->update (plugin.after, rate, seconds);
+            spectrum.setLevels (inSpectrum->frequencies(), inSpectrum->levelsDb(), outSpectrum->levelsDb());
+        }
+        // what the turned knob changes, following the note; lit while it is held and a moment after
+        const float tone = link ("Tone/Tone").plain();
+        if (std::abs (tone - toneWas) > 0.04f) { toneDirection = tone > toneWas ? 1 : -1; toneWas = tone; }
+        if (! held && ! turning.empty() && (letGoFor += seconds) > litStays + litFades) turning.clear();
+        spectrum.strength = turning.empty() ? 0.0f : held ? 1.0f : std::clamp (1.0f - (letGoFor - litStays) / litFades, 0.0f, 1.0f);
+        spectrum.lit = turning.empty() ? Affected {} : affectedBy (turning, plugin.settings(), noteView.any ? noteView.hz : 0.0f, toneDirection);
+        spectrum.repaint();
+    }
+
     // ---------------------------------------------------------------- the timer
     static std::string nameOf (float hz)
     {
@@ -810,6 +978,7 @@ struct DeepEditor::Page final : ui::ComponentHost
             noteView.octaveDb = o > 1e-4f ? noteView.before[0] + 20.0f * std::log10 (o) : -120.0f;
         }
         noteView.repaint();
+        updateSpectrum (seconds);
 
         // the meters
         if (seconds > 0)
@@ -954,6 +1123,15 @@ std::string DeepEditor::noteName() const { return ensurePage().noteView.name; }
 std::string DeepEditor::loudnessText() const { return ensurePage().loudness; }
 std::string DeepEditor::matchLabel() const { return ensurePage().match.text; }
 void DeepEditor::hover (const std::string& control) { ensurePage().hover (control); }
+void DeepEditor::turnKnob (const std::string& path, float plain)
+{
+    auto& p = ensurePage();
+    if (! p.held || p.turning != path) p.knobTurned (path, true);
+    p.link (path).setPlain (plain);
+}
+void DeepEditor::letGo (const std::string& path) { ensurePage().knobTurned (path, false); }
+std::string DeepEditor::litText() const { return ensurePage().spectrum.lit.text; }
+float DeepEditor::litStrength() const { return ensurePage().spectrum.strength; }
 void DeepEditor::pressHelp() { ensurePage().pressHelp(); }
 void DeepEditor::openPresets (bool open) { ensurePage().openPresets (open); }
 void DeepEditor::chooseFactory (int index) { ensurePage().chooseFactory (index); }

@@ -1,6 +1,7 @@
 // Deep's panel on eacp (the owner chose mockup A, 2026-12-18: docs/mockups), in Eeq's and Ox's look. THE NOTE: the note
 // being sung and its twelve partials, before (a white line) and after (a bar), and the even fall of a plucked string
-// Smooth aims at (dashed). Under it BASS (Sub, Boom, Harmonics, Smooth; Octave and where it starts) | TONE (Tone: the
+// Smooth aims at (dashed). SPECTRUM beside it: the sound before and after, live; while a knob is turned, the frequencies
+// it changes are lit (Affected.h). Under them BASS (Sub, Boom, Harmonics, Smooth; Octave and where it starts) | TONE (Tone: the
 // mids against the bass; Low cut, Mud, Highs) | LEVEL (Even, Output, meters, MATCH: Output set so the loudness is the
 // input's: pressed before 3 s were heard, it listens first). The first time the pointer rests on a control a balloon
 // says what it does (Help.h; HELP: every time). Every control writes the plug-in's parameters with host gestures; a 30 Hz timer keeps the panel in step;
@@ -34,6 +35,10 @@ public:
     std::string loudnessText() const;                     // the line over MATCH
     std::string matchLabel() const;                       // what is on the MATCH button
     void hover (const std::string& control);              // the pointer rests on a control ("Bass/Sub"; "" = on none)
+    void turnKnob (const std::string& path, float plain); // as a drag: pressed, moved there, still held
+    void letGo (const std::string& path);                 // the button released
+    std::string litText() const;                          // what SPECTRUM says is lit ("" = nothing)
+    float litStrength() const;                            // 1 while a knob is held, fading to 0 after
     void pressHelp();                                     // as a click on HELP
     void openPresets (bool open);                         // as a click on the preset's name
     void chooseFactory (int index);                       // as a click on its line

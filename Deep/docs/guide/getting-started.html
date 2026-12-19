@@ -2,10 +2,11 @@
 <!--
   Deep - Getting Started. Usage only (no installation: that is READ ME FIRST's job).
   Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the panel pictures the tests write
-  (<build>/test-output/panel-guide.png, panel-presets.png) next to it as images/main.png, presets.png (and docs/icon/deep-icon.png as images/icon.png), and replaces @VERSION@ with the version
+  (<build>/test-output/panel-guide.png, panel-presets.png, panel-spectrum-smooth.png) next to it as images/main.png,
+  presets.png, lit.png (and docs/icon/deep-icon.png as images/icon.png), and replaces @VERSION@ with the version
   from CMakeLists.txt.
-  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1010 x 560 frame (0.5.0):
-  THE NOTE 32/946 (y 56, h 232); BASS 32/470, TONE 512/250, LEVEL 772/206 (y 298, h 252).
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1010 x 560 frame (0.6.0):
+  THE NOTE 32/470, SPECTRUM 512/466 (y 56, h 232); BASS 32/470, TONE 512/250, LEVEL 772/206 (y 298, h 252).
   Rules (as Ox's, Eeq's and Mug Synth's guides): a Quick start first; no music-app names ("your music app"); presets
   only as groups; nothing told apart by colour alone (the owner's colour vision); at most 10 pages.
   KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
@@ -62,7 +63,7 @@
 It is made for sung bass (a voice put through an octaver), and good for bass guitar too.</p>
 
 <figure class="shot"><img src="images/main.png" alt="Deep">
-<figcaption>Deep on a sung C2: THE NOTE on top; BASS, TONE and LEVEL below.</figcaption></figure>
+<figcaption>Deep on a sung C2: THE NOTE and SPECTRUM on top; BASS, TONE and LEVEL below.</figcaption></figure>
 
 <h2>Quick start</h2>
 <ol>
@@ -78,10 +79,13 @@ It is made for sung bass (a voice put through an octaver), and good for bass gui
 <span class="ctl">HELP</span>, at the top right, makes the balloons show every time.</div>
 
 <h2 class="page">THE NOTE</h2>
-<div class="crop" style="--x:32;--y:56;--w:946;--h:232"><img src="images/main.png" alt=""></div>
-<p>What Deep hears and what it does about it, live. On the left, the note being played. On the right, the twelve
-harmonics it is made of: 1 is the note itself (the fundamental, the real low end), the others give it body and
-character.</p>
+<div class="side">
+  <div class="crop" style="--x:32;--y:56;--w:470;--h:232;width:88mm"><img src="images/main.png" alt=""></div>
+  <div>
+    <p>What Deep hears and what it does about it, live: the note being played, and the twelve harmonics it is made of.
+    1 is the note itself (the fundamental, the real low end), the others give it body and character.</p>
+  </div>
+</div>
 <ul>
   <li>The <b>white line</b> is each harmonic before Deep, the <b>bar</b> is after it.</li>
   <li>The <b>dashed line</b> is how the harmonics of a plucked string fall, evenly. SMOOTH works towards it.</li>
@@ -90,7 +94,19 @@ character.</p>
 <p>Between notes, or when there is no clear note (a breath, a slide, a click), Deep lets go and the bars dim. It needs a
 moment, about a twentieth of a second, to recognise a new note; a breathy start takes longer.</p>
 
-<h2>BASS</h2>
+<h2>SPECTRUM</h2>
+<div class="side">
+  <div class="crop" style="--x:512;--y:56;--w:466;--h:232;width:88mm"><img src="images/lit.png" alt=""></div>
+  <div>
+    <p>The whole sound, from low (left) to high (right), live: the <b>white line</b> is before Deep, the <b>filled
+    shape</b> after it.</p>
+    <p><b>Turn a knob, and the frequencies it changes light up</b> while the rest goes dim; a line of text at the top
+    names them. The knobs of BASS work on the note being played, so what they light moves with it. TONE lights the side
+    you turn towards.</p>
+  </div>
+</div>
+
+<h2 class="page">BASS</h2>
 <div class="side">
   <div class="crop" style="--x:32;--y:298;--w:470;--h:252;width:88mm"><img src="images/main.png" alt=""></div>
   <div>
@@ -112,7 +128,7 @@ moment, about a twentieth of a second, to recognise a new note; a breathy start 
       (E2 at the least, so that the added note is never below the low E).</td></tr>
 </table>
 
-<h2 class="page">TONE</h2>
+<h2>TONE</h2>
 <div class="side">
   <div class="crop" style="--x:512;--y:298;--w:250;--h:252;width:55mm"><img src="images/main.png" alt=""></div>
   <div>
@@ -126,7 +142,7 @@ moment, about a twentieth of a second, to recognise a new note; a breathy start 
   </div>
 </div>
 
-<h2>LEVEL</h2>
+<h2 class="page">LEVEL</h2>
 <div class="side">
   <div class="crop" style="--x:772;--y:298;--w:206;--h:252;width:48mm"><img src="images/main.png" alt=""></div>
   <div>
@@ -145,7 +161,7 @@ moment, about a twentieth of a second, to recognise a new note; a breathy start 
   </div>
 </div>
 
-<h2 class="page">Presets</h2>
+<h2>Presets</h2>
 <div class="side">
   <div class="crop" style="--x:416;--y:8;--w:398;--h:544;width:78mm"><img src="images/presets.png" alt=""></div>
   <div>
@@ -167,7 +183,7 @@ moment, about a twentieth of a second, to recognise a new note; a breathy start 
   </div>
 </div>
 
-<h2>Good to know</h2>
+<h2 class="page">Good to know</h2>
 <ul>
   <li><b>Knobs:</b> drag to turn, hold Shift for fine steps, double-click for the starting value; the mouse wheel works
       too.</li>

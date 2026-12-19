@@ -1,6 +1,7 @@
 // Deep's offline tests: the plug-in driven as a host drives it. Run by Tools/build.sh.
 #include "DeepPlugin.h"
 #include "DeepEditor.h"
+#include "Affected.h"
 #include "Help.h"
 #include <cmath>
 #include <cstdio>
@@ -372,6 +373,72 @@ int main()
         editor.openPresets (false);
         editor.openSave();
         shot ("panel-save.png");
+    }
+    {
+        // what each knob lights in SPECTRUM: every parameter has a text; BASS's follow the note
+        Host h;
+        const deep::Settings s;
+        for (auto& [path, p] : h.byPath)
+        {
+            CHECK (! deep::affectedBy (path, s, 65.4f, 0).text.empty());
+            for (const auto& [low, high] : deep::affectedBy (path, s, 98.0f, 0).ranges) CHECK (low >= 19.9f && high <= 20001.0f && low < high);
+        }
+        auto covers = [&] (const char* path, float note, int direction, float hz)
+        {
+            for (const auto& [low, high] : deep::affectedBy (path, s, note, direction).ranges) if (hz >= low && hz <= high) return true;
+            return false;
+        };
+        CHECK (covers ("Bass/Sub", 65.4f, 0, 65.4f) && ! covers ("Bass/Sub", 65.4f, 0, 130.8f));
+        CHECK (deep::affectedBy ("Bass/Sub", s, 36.7f, 0).ranges.empty());         // under the low E: never lifted
+        CHECK (covers ("Bass/Boom", 65.4f, 0, 65.4f) && deep::affectedBy ("Bass/Boom", s, 123.5f, 0).ranges.empty());
+        for (int k = 1; k <= 5; ++k) CHECK (covers ("Bass/Harmonics", 65.4f, 0, 65.4f * (float) k) == (k >= 2 && k <= 4));
+        CHECK (! covers ("Bass/Smooth", 65.4f, 0, 65.4f) && covers ("Bass/Smooth", 65.4f, 0, 130.8f) && covers ("Bass/Smooth", 65.4f, 0, 3000.0f));
+        CHECK (covers ("Bass/Octave", 98.0f, 0, 49.0f) && deep::affectedBy ("Bass/Octave", s, 65.4f, 0).ranges.empty());
+        CHECK (covers ("Tone/Tone", 0, -1, 60) && ! covers ("Tone/Tone", 0, -1, 1000));
+        CHECK (! covers ("Tone/Tone", 0, 1, 60) && covers ("Tone/Tone", 0, 1, 1000));
+        CHECK (deep::affectedBy ("Bass/Sub", s, 0, 0).ranges.empty());             // no note heard yet
+    }
+    {
+        // SPECTRUM in the panel: lit while a knob is held, then fading; TONE the side it is turned towards
+        const std::filesystem::path dir = DEEP_TEST_OUTPUT;
+        Host h;
+        deep::DeepEditor editor (h.plugin);
+        std::vector<double> sung;
+        for (double db : { -5, -3, 0, -18, -11, -9, -24, -12, -17, -25, -21, -26 }) sung.push_back (0.12 * std::pow (10.0, db / 20.0));
+        auto sing = [&] (double f) { h.run (note (f, sung, 1, 48000), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); }); };
+        auto shot = [&] (const char* name)
+        {
+            const auto png = editor.snapshotPNG (2.0f);
+            CHECK (png.size() > 1000);
+            std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        };
+        sing (65.4);
+        CHECK (editor.litText().empty() && editor.litStrength() == 0.0f);
+        shot ("panel-spectrum.png");
+        editor.turnKnob ("Bass/Smooth", 80);
+        editor.tick();
+        CHECK (editor.litText().rfind ("SMOOTH", 0) == 0 && editor.litStrength() == 1.0f);
+        shot ("panel-spectrum-smooth.png");
+        editor.letGo ("Bass/Smooth");
+        for (int i = 0; i < 15; ++i) editor.tick();
+        CHECK (editor.litStrength() == 1.0f);          // half a second after: still lit
+        for (int i = 0; i < 22; ++i) editor.tick();
+        CHECK (editor.litStrength() > 0.0f && editor.litStrength() < 1.0f);
+        for (int i = 0; i < 20; ++i) editor.tick();
+        CHECK (editor.litStrength() == 0.0f && editor.litText().empty());
+        editor.turnKnob ("Tone/Tone", 2);
+        editor.tick();
+        CHECK (editor.litText().find ("mids") != std::string::npos && editor.litText().find ("bass") == std::string::npos);
+        shot ("panel-spectrum-tone-mids.png");
+        editor.turnKnob ("Tone/Tone", -1);
+        editor.tick();
+        CHECK (editor.litText().find ("the bass") != std::string::npos);
+        shot ("panel-spectrum-tone-bass.png");
+        editor.letGo ("Tone/Tone");
+        editor.turnKnob ("Bass/Sub", 90);
+        sing (98.0);
+        CHECK (editor.litText().find ("98 Hz") != std::string::npos);   // (it follows the note)
+        shot ("panel-spectrum-sub.png");
     }
     std::printf ("%d checks, %d failed\n", checks, failed);
     return failed == 0 ? 0 : 1;

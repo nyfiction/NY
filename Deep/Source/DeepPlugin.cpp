@@ -24,7 +24,12 @@ std::string TextParam::valueToText (float plain) const
     return std::string (buf) + (unit == "%" ? "" : " ") + unit;
 }
 
-DeepPlugin::DeepPlugin() { chain.apply (settings()); }
+DeepPlugin::DeepPlugin()
+{
+    before.prepare (tapSize);
+    after.prepare (tapSize);
+    chain.apply (settings());
+}
 
 BusLayout DeepPlugin::getBusLayout() const
 {
@@ -192,6 +197,9 @@ void DeepPlugin::process (ProcessContext& context) noexcept
     auto& out = context.mainOutput();
     const int n = out.getNumSamples(), ch = out.getNumChannels();
     if (ch <= 0 || n <= 0) return;
+    const float* left = out.getChannelPointers()[0];
+    const float* right = ch > 1 ? out.getChannelPointers()[1] : nullptr;
+    before.push (left, right, n);
     for (int pos = 0; pos < n; pos += maxBlock)   // (a host keeps to maxBlockSize; in pieces if not)
     {
         fx::Buffer audio (out.getChannelPointers(), ch, pos, std::min (maxBlock, n - pos));
@@ -201,6 +209,7 @@ void DeepPlugin::process (ProcessContext& context) noexcept
         outLoudness.process (audio);
         notePeak (outPeak, audio);
     }
+    after.push (left, right, n);
     framesPlayed.fetch_add (n, std::memory_order_relaxed);
 }
 } // namespace deep

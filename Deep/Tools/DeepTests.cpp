@@ -1,7 +1,10 @@
 // Deep's offline tests: the plug-in driven as a host drives it. Run by Tools/build.sh.
 #include "DeepPlugin.h"
 #include "DeepEditor.h"
-#include "Affected.h"
+#include "KnobEffect.h"
+#include "Wav.h"
+#include <tuple>
+#include <chrono>
 #include "Help.h"
 #include <cmath>
 #include <cstdio>
@@ -102,8 +105,32 @@ double peak (const Audio& a) { float p = 0; for (auto& c : a) for (float v : c) 
 bool finite (const Audio& a) { for (auto& c : a) for (float v : c) if (! std::isfinite (v)) return false; return true; }
 } // namespace
 
-int main()
+// DeepTests look <in.wav> <seconds in>: what the panel shows of a real track with each knob in hand (pictures beside the tests')
+static int look (const char* file, double from)
 {
+    wav::Audio in;
+    if (! wav::readWav (file, in)) return 1;
+    Host h;
+    deep::DeepEditor editor (h.plugin);
+    Audio part;
+    const int start = (int) (from * in.rate), n = (int) (2.0 * in.rate);
+    for (const auto& [path, value, name] : { std::tuple { "Bass/Sub", 90.0f, "sub" }, { "Bass/Boom", 90.0f, "boom" }, { "Bass/Harmonics", 70.0f, "harmonics" }, { "Bass/Smooth", 60.0f, "smooth" },
+                                             { "Tone/Tone", 5.0f, "tone" }, { "Tone/Highs", -12.0f, "highs" }, { "Tone/Mud", -7.0f, "mud" }, { "Level/Even notes", 70.0f, "even" } })
+    {
+        part.assign (1, std::vector<float> (in.ch[0].begin() + start, in.ch[0].begin() + start + n));
+        editor.turnKnob (path, value);
+        h.run (part, 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); });
+        const auto png = editor.snapshotPNG (2.0f);
+        std::ofstream (std::filesystem::path (DEEP_TEST_OUTPUT) / ("look-" + std::string (name) + ".png"), std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        editor.letGo (path);
+        for (const auto& [p, v] : deep::DeepPlugin::valuesOf ({})) h.set (p, v);
+    }
+    return 0;
+}
+
+int main (int argc, char** argv)
+{
+    if (argc == 4 && std::string (argv[1]) == "look") return look (argv[2], std::atof (argv[3]));
     // never the user's own presets
     const std::filesystem::path userFolder = std::filesystem::path (DEEP_TEST_OUTPUT) / "user presets", trashFolder = std::filesystem::path (DEEP_TEST_OUTPUT) / "trash";
     std::filesystem::remove_all (userFolder);
@@ -374,38 +401,84 @@ int main()
         editor.openSave();
         shot ("panel-save.png");
     }
+    const std::vector<double> sung = []
     {
-        // what each knob lights in SPECTRUM: every parameter has a text; BASS's follow the note
-        Host h;
-        const deep::Settings s;
-        for (auto& [path, p] : h.byPath)
+        std::vector<double> v;
+        for (double db : { -5, -3, 0, -18, -11, -9, -24, -12, -17, -25, -21, -26 }) v.push_back (0.12 * std::pow (10.0, db / 20.0));
+        return v;
+    }();
+    {
+        // what SPECTRUM shows a knob does is what is heard: the curve against the sound with the knob as it is and off
+        deep::KnobEffect effect;
+        auto curveAt = [&] (Host& h, const std::string& path, std::vector<float> hz, float evenDb = 0)
         {
-            CHECK (! deep::affectedBy (path, s, 65.4f, 0).text.empty());
-            for (const auto& [low, high] : deep::affectedBy (path, s, 98.0f, 0).ranges) CHECK (low >= 19.9f && high <= 20001.0f && low < high);
-        }
-        auto covers = [&] (const char* path, float note, int direction, float hz)
-        {
-            for (const auto& [low, high] : deep::affectedBy (path, s, note, direction).ranges) if (hz >= low && hz <= high) return true;
-            return false;
+            auto& v = h.plugin.sound().view();
+            deep::NoteNow n { v.noteHz(), {}, v.balanceDb() };
+            for (int k = 0; k < 12; ++k) n.levelsDb[(size_t) k] = v.partialDb (k + 1);
+            std::vector<float> db;
+            effect.curve (path, h.plugin.settings(), n, evenDb, 48000, hz, db);
+            return db;
         };
-        CHECK (covers ("Bass/Sub", 65.4f, 0, 65.4f) && ! covers ("Bass/Sub", 65.4f, 0, 130.8f));
-        CHECK (deep::affectedBy ("Bass/Sub", s, 36.7f, 0).ranges.empty());         // under the low E: never lifted
-        CHECK (covers ("Bass/Boom", 65.4f, 0, 65.4f) && deep::affectedBy ("Bass/Boom", s, 123.5f, 0).ranges.empty());
-        for (int k = 1; k <= 5; ++k) CHECK (covers ("Bass/Harmonics", 65.4f, 0, 65.4f * (float) k) == (k >= 2 && k <= 4));
-        CHECK (! covers ("Bass/Smooth", 65.4f, 0, 65.4f) && covers ("Bass/Smooth", 65.4f, 0, 130.8f) && covers ("Bass/Smooth", 65.4f, 0, 3000.0f));
-        CHECK (covers ("Bass/Octave", 98.0f, 0, 49.0f) && deep::affectedBy ("Bass/Octave", s, 65.4f, 0).ranges.empty());
-        CHECK (covers ("Tone/Tone", 0, -1, 60) && ! covers ("Tone/Tone", 0, -1, 1000));
-        CHECK (! covers ("Tone/Tone", 0, 1, 60) && covers ("Tone/Tone", 0, 1, 1000));
-        CHECK (deep::affectedBy ("Bass/Sub", s, 0, 0).ranges.empty());             // no note heard yet
+        struct Case { const char* path; float value, off; double note; };
+        for (const auto& c : { Case { "Bass/Sub", 90, 0, 65.4 }, Case { "Bass/Boom", 90, 0, 55 }, Case { "Bass/Harmonics", 80, 0, 98 }, Case { "Bass/Smooth", 60, 0, 65.4 },
+                               Case { "Bass/Smooth", 100, 0, 98 }, Case { "Tone/Tone", 6, 0, 65.4 }, Case { "Tone/Tone", -6, 0, 65.4 }, Case { "Tone/Mud", -8, 0, 98 },
+                               Case { "Tone/Highs", -12, 0, 190 }, Case { "Level/Output", -7, 0, 65.4 } })
+        {
+            Host on, off;
+            auto amps = sung;
+            if (std::string (c.path) == "Bass/Boom") amps[0] *= 8;
+            if (std::string (c.path) == "Bass/Harmonics") amps[0] *= 4;
+            for (auto* h : { &on, &off }) { h->set ("Level/Even notes", 0); if (std::string (c.path) == "Bass/Boom") h->set ("Bass/Sub", 0); }
+            if (std::string (c.path) == "Tone/Mud" || std::string (c.path) == "Tone/Highs")   // (they come before BASS, which makes up for part of them: their own work here)
+                for (auto* h : { &on, &off }) for (const char* k : { "Bass/Sub", "Bass/Boom", "Bass/Harmonics", "Bass/Smooth" }) h->set (k, 0);
+            on.set (c.path, c.value);
+            off.set (c.path, c.off);
+            const auto a = on.run (note (c.note, amps)), b = off.run (note (c.note, amps));
+            std::vector<float> hz;
+            for (int k = 1; k <= 12; ++k) hz.push_back ((float) (c.note * k));
+            const auto shown = curveAt (on, c.path, hz);
+            double worst = 0, most = 0;
+            for (int k = 1; k <= 12; ++k)
+            {
+                const double heard = levelAt (a[0], c.note * k) - levelAt (b[0], c.note * k);
+                worst = std::max (worst, std::abs (heard - shown[(size_t) k - 1]));
+                most = std::max (most, std::abs (heard));
+            }
+            std::printf ("%s %.0f at %.1f Hz: changes up to %.1f dB, shown within %.2f dB\n", c.path, c.value, c.note, most, worst);
+            CHECK (most > 2.0);      // (the case does something)
+            CHECK (worst < 1.0);
+        }
+        Host h;
+        h.run (note (65.4, sung));
+        for (auto& [path, p] : h.byPath)   // every knob has a curve, but for those this note needs nothing from
+        {
+            if (path == "Tone/Tone") h.set (path, 3);
+            if (path == "Level/Output") h.set (path, 3);
+            float most = 0;
+            std::vector<float> hz;
+            for (float f = 20; f < 20000; f *= 1.01f) hz.push_back (f);
+            for (float d : curveAt (h, path, hz, -2)) { CHECK (std::isfinite (d)); most = std::max (most, std::abs (d)); }
+            const bool none = path.rfind ("Bass/Octave", 0) == 0 || path == "Bass/Boom" || path == "Bass/Harmonics";   // (this note has no boom, and harmonics enough)
+            if (none != (most < 0.05f)) std::printf ("%s: %.2f dB\n", path.c_str(), most);
+            CHECK (none == (most < 0.05f));
+        }
+        CHECK (std::abs (curveAt (h, "Level/Even notes", { 100 }, -2)[0] + 2) < 0.01f);
+        h.set ("Level/Even notes", 0);
+        CHECK (curveAt (h, "Level/Even notes", { 100 }, -2)[0] == 0.0f);
+        Host high;
+        high.set ("Bass/Octave", 50);
+        high.run (note (98, sung));
+        const auto octave = curveAt (high, "Bass/Octave", { 49, 98 });
+        CHECK (std::abs (octave[0] - 6) < 0.01f && std::abs (octave[1]) < 0.1f);
+        Host silent;   // no note heard yet: nothing to show, and no harm
+        for (const char* path : { "Bass/Sub", "Bass/Smooth", "Bass/Octave" }) CHECK (curveAt (silent, path, { 60 })[0] == 0.0f);
     }
     {
-        // SPECTRUM in the panel: lit while a knob is held, then fading; TONE the side it is turned towards
+        // SPECTRUM in the panel: the curve comes while a knob is held, stays a moment, goes; it follows the note
         const std::filesystem::path dir = DEEP_TEST_OUTPUT;
         Host h;
         deep::DeepEditor editor (h.plugin);
-        std::vector<double> sung;
-        for (double db : { -5, -3, 0, -18, -11, -9, -24, -12, -17, -25, -21, -26 }) sung.push_back (0.12 * std::pow (10.0, db / 20.0));
-        auto sing = [&] (double f) { h.run (note (f, sung, 1, 48000), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); }); };
+        auto sing = [&] (double f, int frames = 48000) { h.run (note (f, sung, 1, frames), 320, [&] (int pos) { if (pos % 1600 == 0) editor.tick (1600.0f / 48000.0f); }); };
         auto shot = [&] (const char* name)
         {
             const auto png = editor.snapshotPNG (2.0f);
@@ -413,32 +486,59 @@ int main()
             std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         };
         sing (65.4);
-        CHECK (editor.litText().empty() && editor.litStrength() == 0.0f);
+        CHECK (editor.litStrength() == 0.0f);
         shot ("panel-spectrum.png");
-        editor.turnKnob ("Bass/Smooth", 80);
+        editor.turnKnob ("Bass/Smooth", 60);
         editor.tick();
-        CHECK (editor.litText().rfind ("SMOOTH", 0) == 0 && editor.litStrength() == 1.0f);
+        CHECK (editor.litStrength() > 0.0f && editor.litStrength() < 1.0f);   // (it slides in)
+        sing (65.4);
+        CHECK (editor.litStrength() == 1.0f);
+        CHECK (editor.knobChange (4 * 65.4f) > 2 && editor.knobChange (3 * 65.4f) < -0.5f && std::abs (editor.knobChange (65.4f)) < 2);
         shot ("panel-spectrum-smooth.png");
         editor.letGo ("Bass/Smooth");
         for (int i = 0; i < 15; ++i) editor.tick();
-        CHECK (editor.litStrength() == 1.0f);          // half a second after: still lit
+        CHECK (editor.litStrength() == 1.0f);          // half a second after: still there
         for (int i = 0; i < 22; ++i) editor.tick();
         CHECK (editor.litStrength() > 0.0f && editor.litStrength() < 1.0f);
         for (int i = 0; i < 20; ++i) editor.tick();
-        CHECK (editor.litStrength() == 0.0f && editor.litText().empty());
-        editor.turnKnob ("Tone/Tone", 2);
-        editor.tick();
-        CHECK (editor.litText().find ("mids") != std::string::npos && editor.litText().find ("bass") == std::string::npos);
+        CHECK (editor.litStrength() == 0.0f && editor.knobChange (4 * 65.4f) == 0.0f);
+        editor.turnKnob ("Tone/Tone", 5);
+        sing (65.4);
+        CHECK (editor.knobChange (60) < -1.5f && editor.knobChange (2000) > 1.5f);
         shot ("panel-spectrum-tone-mids.png");
-        editor.turnKnob ("Tone/Tone", -1);
-        editor.tick();
-        CHECK (editor.litText().find ("the bass") != std::string::npos);
+        editor.turnKnob ("Tone/Tone", -5);
+        sing (65.4);
+        CHECK (editor.knobChange (60) > 1.5f && editor.knobChange (2000) < -1.5f);
         shot ("panel-spectrum-tone-bass.png");
+        editor.turnKnob ("Tone/Tone", 0);
+        sing (65.4);
+        CHECK (std::abs (editor.knobChange (60)) < 0.01f);   // (at its middle: nothing)
         editor.letGo ("Tone/Tone");
+        editor.turnKnob ("Bass/Sub", 20);
+        sing (65.4);
+        const float little = editor.knobChange (65.4f);
+        shot ("panel-spectrum-sub-little.png");
         editor.turnKnob ("Bass/Sub", 90);
-        sing (98.0);
-        CHECK (editor.litText().find ("98 Hz") != std::string::npos);   // (it follows the note)
+        sing (65.4);
+        CHECK (editor.knobChange (65.4f) > little + 1);
         shot ("panel-spectrum-sub.png");
+        sing (98.0);
+        std::printf ("SUB at G2: %.2f dB at 98 Hz, %.2f at 65\n", editor.knobChange (98), editor.knobChange (65.4f));
+        CHECK (editor.knobChange (98) > 1 && editor.knobChange (65.4f) < 0.7f * editor.knobChange (98));   // (it follows the note)
+        editor.letGo ("Bass/Sub");
+        for (const auto& [path, name] : { std::pair { "Level/Even notes", "even" }, { "Tone/Low cut", "lowcut" }, { "Tone/Highs", "highs" }, { "Bass/Harmonics", "harmonics" } })
+        {
+            editor.turnKnob (path, std::string (name) == "harmonics" ? 80.0f : std::string (name) == "highs" ? -12.0f : 70.0f);
+            sing (98.0);
+            shot (("panel-spectrum-" + std::string (name) + ".png").c_str());
+            editor.letGo (path);
+        }
+        const auto began = std::chrono::steady_clock::now();
+        editor.turnKnob ("Bass/Smooth", 100);
+        for (int i = 0; i < 200; ++i) editor.tick (0.033f);
+        const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - began).count() / 200;
+        std::printf ("the panel's timer with a knob in hand: %.2f ms\n", ms);
+        CHECK (ms < 12);
     }
     std::printf ("%d checks, %d failed\n", checks, failed);
     return failed == 0 ? 0 : 1;

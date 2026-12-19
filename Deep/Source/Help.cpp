@@ -12,7 +12,7 @@ static const std::map<std::string, HelpText>& texts()
 {
     static const std::map<std::string, HelpText> list {
         { "The note", { "THE NOTE", { "The note being played, its 12 harmonics.", "White line: before. Bar: after.", "Dashed: the even fall of a plucked string." } } },
-        { "Spectrum", { "SPECTRUM", { "The sound now, low to high.", "White line: before. Filled: after.", "Turn a knob: what it changes lights up." } } },
+        { "Spectrum", { "SPECTRUM", { "The sound now, low to high.", "White line: before. Filled: after.", "Hold a knob: what it does to the sound." } } },
         { "Bass/Sub", { "SUB", { "Lifts a weak fundamental, note by note.", "Notes that have enough are left alone.", "Nothing is added below a bass's low E." } } },
         { "Bass/Boom", { "BOOM", { "Holds down low notes that are too boomy.", "Higher = held down more." } } },
         { "Bass/Harmonics", { "HARMONICS", { "Brings out harmonics 2-4: more body, and", "the bass is heard on small speakers." } } },

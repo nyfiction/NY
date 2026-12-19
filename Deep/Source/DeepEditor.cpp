@@ -1,7 +1,7 @@
 #include "DeepEditor.h"
 #include "DeepPlugin.h"
-#include "Affected.h"
 #include "Help.h"
+#include "KnobEffect.h"
 #include "UserPresets.h"
 
 #include <HostKeys/HostKeys.h>
@@ -220,7 +220,7 @@ public:
             g.setColour (colour::plateBottom.withAlpha (0.6f));
             fillCircle (g, centred (c, radius * 2 + 18, radius * 2 + 18));
         }
-        if (held)   // the knob in hand: ringed in the colour its frequencies have in SPECTRUM
+        if (held)   // the knob in hand: ringed
         {
             g.setColour (colour::amber);
             g.drawRoundedRect (centred (c, radius * 2 + 20, radius * 2 + 20), radius + 10, 1.6f);
@@ -403,40 +403,72 @@ public:
 };
 
 // ------------------------------------------------------------------------------------------------ SPECTRUM
-// Before (a white line) and after (filled), live. While a knob is turned, the frequencies it changes are drawn again in
-// amber over the rest, which goes dim: lighter as well as another colour (the owner's colour vision).
+// Before (a white line) and after (filled), live. While a knob is in hand (the owner, 2026-12-19: no numbers or labels)
+// a strip slides in on top with what the knob does as a curve, and the sound under it swells and sinks by it, larger
+// than life: what the knob adds is light and solid, what it takes away hatched (not told apart by hue: the owner's
+// colour vision). Let go, all of it settles back.
 class SpectrumView final : public Synced
 {
 public:
-    SpectrumView() { setInterceptsMouseClicks (true); }
-    Affected lit;
-    float strength = 0.0f;      // 1: a knob is held; 0: nothing is lit
-
-    void setLevels (const std::vector<float>& hz, const std::vector<float>& before, const std::vector<float>& after)
+    SpectrumView()
     {
+        setInterceptsMouseClicks (true);
+        for (int i = 0; i < 700; ++i) stripHz.push_back (axis.lowHz * std::pow (axis.highHz / axis.lowHz, (float) i / 699.0f));
+        stripDb.assign (stripHz.size(), 0.0f);
+    }
+    float strength = 0.0f;                 // 1: a knob is in hand; 0: the plain spectrum
+    std::vector<float> stripHz, stripDb;   // the knob's curve
+
+    // hz / before / after: the analysers'; change: the knob's curve at the same frequencies
+    void setLevels (const std::vector<float>& hz, const std::vector<float>& before, const std::vector<float>& after, const std::vector<float>& change)
+    {
+        const float s = strength;
+        scale.topDb = -20.0f + 9.0f * s;   // (room for the sound to swell into)
         const auto r = plot();
-        auto at = [&] (size_t i, const std::vector<float>& db)
-        { return Point { axis.toX (hz[i], r.x, r.w), std::clamp (scale.toY (db[i], r.y, r.h), r.y, r.bottom()) }; };
-        auto a = path(), b = path(), fill = path();
-        fill.moveTo ({ r.x, r.bottom() });
+        std::vector<Point> beforeAt, now, without;
         for (size_t i = 0; i < hz.size(); ++i)
         {
-            if (i == 0) { a.moveTo (at (i, after)); b.moveTo (at (i, before)); }
-            else { a.lineTo (at (i, after)); b.lineTo (at (i, before)); }
-            fill.lineTo (at (i, after));
+            const float x = axis.toX (hz[i], r.x, r.w);
+            auto y = [&] (float db) { return std::clamp (scale.toY (db, r.y, r.h), r.y, r.bottom()); };
+            // from "without the knob" to what it does, drawn over: not where there is no sound to change
+            const float there = std::clamp ((after[i] - scale.bottomDb) / 10.0f, 0.0f, 1.0f);
+            const float d = s * there * (i < change.size() ? change[i] : 0.0f);
+            beforeAt.push_back ({ x, y (before[i]) });
+            without.push_back ({ x, y (after[i] - d) });
+            now.push_back ({ x, y (after[i] + 2.2f * curbed (d)) });
         }
-        fill.lineTo ({ r.right(), r.bottom() });
-        fill.close();
-        const auto stroke = [] (float w) { return eacp::GPUWidgets::StrokeStyle { .width = w, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round }; };
-        afterLine.setStroke (a, stroke (1.3f));
-        beforeLine.setStroke (b, stroke (1.0f));
-        afterFill.setPath (fill);
+        nowLine.setStroke (line (now), stroke (1.3f));
+        beforeLine.setStroke (line (beforeAt), stroke (1.0f));
+        withoutLine.setStroke (s > 0 ? line (without) : path(), stroke (0.8f));
+        std::vector<Point> lower;
+        for (size_t i = 0; i < now.size(); ++i) lower.push_back ({ now[i].x, std::max (now[i].y, without[i].y) });
+        auto p = line (lower);
+        p.lineTo ({ r.right(), r.bottom() });
+        p.lineTo ({ r.x, r.bottom() });
+        p.close();
+        fill.setPath (p);
+        added.setPath (s > 0 ? between (now, without) : path());
+        taken.setStroke (s > 0 ? hatch (without, now) : path(), stroke (1.1f));
+
+        // the strip
+        const float mid = stripMid();
+        std::vector<Point> curve, zero;
+        for (size_t i = 0; i < stripHz.size() && s > 0; ++i)
+        {
+            const float x = axis.toX (stripHz[i], r.x, r.w);
+            curve.push_back ({ x, mid - (0.5f * stripH - 4) * s * std::tanh (stripDb[i] / 6.0f) });
+            zero.push_back ({ x, mid });
+        }
+        stripLine.setStroke (s > 0 ? line (curve) : path(), stroke (1.8f));
+        stripAdded.setPath (s > 0 ? between (curve, zero) : path());
+        stripTaken.setStroke (s > 0 ? hatch (zero, curve) : path(), stroke (1.1f));
         drawn = true;
     }
     void paint (ui::Graphics& g) override
     {
         const auto b = getLocalBounds();
         const auto r = plot();
+        const float s = strength;
         g.setColour (Color::fromARGB (0xff14181a));
         g.fillRoundedRect (b, 4);
         g.setColour (colour::moduleEdge);
@@ -450,61 +482,134 @@ public:
             g.setColour (colour::dimCream);
             g.drawText (mv::frequencyLabel (hz), { x - 16, r.bottom() + 4, 32, 13 }, ui::Justification::Centred);
         }
-        for (const int db : { -40, -60, -80 })
+        for (const int db : { -40, -60, -80 })   // (drawn over, the heights are no levels: the scale goes)
         {
             const float y = scale.toY ((float) db, r.y, r.h);
-            g.setColour (Color::fromARGB (0xff2b3032));
+            g.setColour (Color::fromARGB (0xff2b3032).withAlpha (1.0f - s));
             g.fillRect ({ r.x, y, r.w, 1 });
-            g.setColour (colour::dimCream);
+            g.setColour (colour::dimCream.withAlpha (1.0f - s));
             g.drawText (std::to_string (db), { r.x - 28, y - 7, 24, 14 }, ui::Justification::Right);
         }
-        const float s = lit.ranges.empty() ? 0.0f : strength;   // (nothing to light: the rest stays as it is)
         if (drawn)
         {
             g.saveState();
             g.reduceClipRegion (r);
-            g.setColour (teal.withAlpha (0.5f - 0.3f * s));
-            g.fillPath (afterFill);
-            g.setColour (teal.withAlpha (1.0f - 0.55f * s));
-            g.fillPath (afterLine);
-            g.restoreState();
-            if (s > 0.0f)
-                for (const auto& [low, high] : lit.ranges)
-                {
-                    const float x0 = axis.toX (std::max (low, axis.lowHz), r.x, r.w), x1 = axis.toX (std::min (high, axis.highHz), r.x, r.w);
-                    if (x1 <= x0) continue;
-                    g.saveState();
-                    g.reduceClipRegion ({ x0, r.y, x1 - x0, r.h });
-                    g.setColour (colour::amber.withAlpha (0.12f * s));
-                    g.fillRect (r);
-                    g.setColour (colour::amber.withAlpha (0.88f * s));
-                    g.fillPath (afterFill);
-                    g.setColour (Color::fromARGB (0xffffe2b0).withAlpha (s));
-                    g.fillPath (afterLine);
-                    g.restoreState();
-                }
-            g.saveState();
-            g.reduceClipRegion (r);
-            g.setColour (Color::white (0.85f - 0.3f * s));
-            g.fillPath (beforeLine);
+            g.setColour (teal.withAlpha (0.5f - 0.15f * s));
+            g.fillPath (fill);
+            if (s > 0)
+            {
+                g.setColour (light.withAlpha (s));
+                g.fillPath (added);
+                g.setColour (colour::cream.withAlpha (0.8f * s));
+                g.fillPath (taken);
+            }
+            g.setColour (teal.withAlpha (1.0f - s));
+            if (s < 1) g.fillPath (nowLine);
+            g.setColour (Color::white (s));
+            if (s > 0) g.fillPath (nowLine);
+            g.setColour (colour::cream.withAlpha (0.45f * s));   // where it would be without the knob
+            if (s > 0) g.fillPath (withoutLine);
+            g.setColour (Color::white (0.85f * (1.0f - s)));
+            if (s < 1) g.fillPath (beforeLine);
             g.restoreState();
         }
-        if (strength > 0.0f && ! lit.text.empty())
+        if (drawn && s > 0)
         {
-            g.setColour (colour::amber.withAlpha (strength));
-            g.setFont (uiFont (10.5f, true));
-            g.drawText (lit.text, { r.x, 4, r.w, 14 }, ui::Justification::Left);
+            g.saveState();
+            g.reduceClipRegion ({ r.x, 1, r.w, b.h - 2 });
+            g.setColour (Color::fromARGB (0xff3a4043).withAlpha (s));
+            g.fillRect ({ r.x, r.y - 6, r.w, 1 });
+            g.setColour (Color::white (0.35f * s));
+            g.fillRect ({ r.x, stripMid() - 0.5f, r.w, 1 });
+            g.setColour (light.withAlpha (s));
+            g.fillPath (stripAdded);
+            g.setColour (colour::cream.withAlpha (0.8f * s));
+            g.fillPath (stripTaken);
+            g.setColour (Color::white (s));
+            g.fillPath (stripLine);
+            g.restoreState();
         }
-        g.setColour (colour::dimCream.withAlpha (lit.text.size() > 34 ? 1.0f - strength : 1.0f));   // (a long text needs the room)
-        g.setFont (uiFont (9.0f));
-        g.drawText ("line = before    filled = after", { r.right() - 200, 5, 200, 12 }, ui::Justification::Right);
+        if (s < 1)
+        {
+            g.setColour (colour::dimCream.withAlpha (1.0f - s));
+            g.setFont (uiFont (9.0f));
+            g.drawText ("line = before    filled = after", { r.right() - 200, 5, 200, 12 }, ui::Justification::Right);
+        }
     }
 private:
-    static eacp::GPUWidgets::Path path() { eacp::GPUWidgets::Path p; p.setFlatness (0.02f); return p; }
-    Rect plot() const { const auto b = getLocalBounds(); return { 32, 22, b.w - 42, b.h - 42 }; }
+    using Path = eacp::GPUWidgets::Path;
+    static constexpr float stripH = 54.0f;
+    const Color light = Color::fromARGB (0xffffd28a);
+    static Path path() { Path p; p.setFlatness (0.02f); return p; }
+    static eacp::GPUWidgets::StrokeStyle stroke (float w) { return { .width = w, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round }; }
+    static float curbed (float db) { return 9.0f * std::tanh (db / 9.0f); }   // (a large change stays inside the picture)
+    Rect plot() const { const auto b = getLocalBounds(); const float top = 22.0f + (stripH - 8.0f) * strength; return { 32, top, b.w - 42, b.h - 20 - top }; }
+    float stripMid() const { return 6.0f + 0.5f * stripH - (1.0f - strength) * 0.5f * stripH; }
+    static Path line (const std::vector<Point>& at)
+    {
+        auto p = path();
+        for (size_t i = 0; i < at.size(); ++i) { if (i == 0) p.moveTo (at[i]); else p.lineTo (at[i]); }
+        return p;
+    }
+    // where upper lies over lower: the area, piece by piece (both have the same x's)
+    static Path between (const std::vector<Point>& upper, const std::vector<Point>& lower)
+    {
+        auto p = path();
+        for (size_t i = 0; i < upper.size();)
+        {
+            if (lower[i].y - upper[i].y < 0.25f) { ++i; continue; }
+            size_t end = i;
+            while (end < upper.size() && lower[end].y - upper[end].y >= 0.25f) ++end;
+            const size_t from = i > 0 ? i - 1 : i, to = std::min (end, upper.size() - 1);   // (to the points where they meet)
+            p.moveTo (lower[from]);
+            for (size_t k = from; k <= to; ++k) p.lineTo ({ upper[k].x, std::min (upper[k].y, lower[k].y) });
+            for (size_t k = to + 1; k-- > from;) p.lineTo (lower[k]);
+            p.close();
+            i = end;
+        }
+        return p;
+    }
+    // the same area in slanted lines
+    static Path hatch (const std::vector<Point>& upper, const std::vector<Point>& lower)
+    {
+        auto p = path();
+        if (upper.size() < 2) return p;
+        constexpr float apart = 5.0f, stepX = 1.0f;
+        const float x0 = upper.front().x, x1 = upper.back().x;
+        std::vector<float> top, bottom;   // at every pixel across
+        size_t k = 0;
+        float highest = 1e9f, lowest = -1e9f;
+        for (float x = x0; x <= x1; x += stepX)
+        {
+            while (k + 2 < upper.size() && upper[k + 1].x < x) ++k;
+            const float t = std::clamp ((x - upper[k].x) / std::max (1e-3f, upper[k + 1].x - upper[k].x), 0.0f, 1.0f);
+            top.push_back (upper[k].y + t * (upper[k + 1].y - upper[k].y));
+            bottom.push_back (lower[k].y + t * (lower[k + 1].y - lower[k].y));
+            if (bottom.back() - top.back() > 0.5f) { highest = std::min (highest, top.back()); lowest = std::max (lowest, bottom.back()); }
+        }
+        if (highest > lowest) return p;
+        const int n = (int) top.size();
+        for (float c = std::floor (highest / apart) * apart; c < lowest + (float) n; c += apart)   // y = c - (x - x0)
+        {
+            int began = -1;
+            for (int i = std::max (0, (int) (c - lowest) - 1), last = std::min (n, (int) (c - highest) + 2); i <= last; ++i)
+            {
+                const float y = c - (float) i;
+                const bool in = i < last && y > top[(size_t) i] && y < bottom[(size_t) i];
+                if (in && began < 0) began = i;
+                if (! in && began >= 0)
+                {
+                    if (i - began > 1) { p.moveTo ({ x0 + (float) began, c - (float) began }); p.lineTo ({ x0 + (float) (i - 1), c - (float) (i - 1) }); }
+                    began = -1;
+                }
+            }
+        }
+        return p;
+    }
     mv::FrequencyAxis axis;
     mv::DbAxis scale { -20.0f, -92.0f };   // (tilted 3 dB an octave: a bass track's strongest partials read about -30 to -45)
-    ui::PathShape afterFill { *this }, afterLine { *this }, beforeLine { *this };
+    ui::PathShape fill { *this }, nowLine { *this }, beforeLine { *this }, withoutLine { *this }, added { *this }, taken { *this };
+    ui::PathShape stripLine { *this }, stripAdded { *this }, stripTaken { *this };
     bool drawn = false;
 };
 } // namespace
@@ -533,9 +638,11 @@ struct DeepEditor::Page final : ui::ComponentHost
     // the knob being turned ("" = none lately), and since when it has been let go
     std::string turning;
     bool held = false;
-    float letGoFor = 0.0f, toneWas = 0.0f;
-    int toneDirection = 0;
-    static constexpr float litStays = 1.0f, litFades = 0.4f;
+    float letGoFor = 0.0f;
+    static constexpr float litComes = 0.12f, litStays = 1.0f, litFades = 0.4f;
+    KnobEffect knobEffect;
+    std::vector<float> change, target;   // the knob's curve at the analysers' frequencies; where a curve is heading
+    float evenNow = 0.0f;                // what Even notes does now, its make-up included
     mv::Theme theme = meterTheme();
     mv::LevelMeter inMeter { theme }, outMeter { theme };
     mv::GainReductionMeter evenMeter { theme };
@@ -904,7 +1011,6 @@ struct DeepEditor::Page final : ui::ComponentHost
     // ---------------------------------------------------------------- SPECTRUM
     void knobTurned (const std::string& path, bool down)
     {
-        if (turning != path || (down && ! held)) toneDirection = 0;
         turning = path;
         held = down;
         for (auto& k : knobs)
@@ -926,14 +1032,40 @@ struct DeepEditor::Page final : ui::ComponentHost
         {
             inSpectrum->update (plugin.before, rate, seconds);
             outSpectrum->update (plugin.after, rate, seconds);
-            spectrum.setLevels (inSpectrum->frequencies(), inSpectrum->levelsDb(), outSpectrum->levelsDb());
         }
-        // what the turned knob changes, following the note; lit while it is held and a moment after
-        const float tone = link ("Tone/Tone").plain();
-        if (std::abs (tone - toneWas) > 0.04f) { toneDirection = tone > toneWas ? 1 : -1; toneWas = tone; }
-        if (! held && ! turning.empty() && (letGoFor += seconds) > litStays + litFades) turning.clear();
-        spectrum.strength = turning.empty() ? 0.0f : held ? 1.0f : std::clamp (1.0f - (letGoFor - litStays) / litFades, 0.0f, 1.0f);
-        spectrum.lit = turning.empty() ? Affected {} : affectedBy (turning, plugin.settings(), noteView.any ? noteView.hz : 0.0f, toneDirection);
+        // what the knob in hand does, following the note: there while it is held and a moment after
+        if (! held && ! turning.empty() && (letGoFor += seconds) > litStays + litFades)
+        {
+            turning.clear();   // (the next knob's curve grows out of nothing)
+            std::fill (spectrum.stripDb.begin(), spectrum.stripDb.end(), 0.0f);
+            std::fill (change.begin(), change.end(), 0.0f);
+        }
+        if (held) spectrum.strength = std::min (1.0f, spectrum.strength + seconds / litComes);
+        else if (turning.empty()) spectrum.strength = 0.0f;
+        else spectrum.strength = std::min (spectrum.strength, std::clamp (1.0f - (letGoFor - litStays) / litFades, 0.0f, 1.0f));
+        const auto settings = plugin.settings();
+        if (auto* level = dynamic_cast<fx::DynamicsView*> (plugin.sound().stages()[3].effect.get()))
+        {
+            const float gain = silentFor > 0.2f ? 0.0f : level->gainDb() + Chain::makeupFor (settings.even);
+            evenNow = gain + std::exp (-seconds / 0.08f) * (evenNow - gain);
+        }
+        if (! turning.empty())
+        {
+            auto& v = plugin.sound().view();
+            NoteNow note { noteView.any ? noteView.hz : 0.0f, {}, v.balanceDb() };
+            for (int k = 0; k < partials; ++k) note.levelsDb[(size_t) k] = v.partialDb (k + 1);
+            const float keep = spectrum.strength <= 0.0f ? 0.0f : std::exp (-seconds / 0.05f);
+            auto follow = [&] (const std::vector<float>& hz, std::vector<float>& db)
+            {
+                knobEffect.curve (turning, settings, note, evenNow, rate, hz, target);
+                db.resize (hz.size(), 0.0f);
+                for (size_t i = 0; i < db.size(); ++i) db[i] = target[i] + keep * (db[i] - target[i]);
+            };
+            follow (spectrum.stripHz, spectrum.stripDb);
+            follow (inSpectrum->frequencies(), change);
+        }
+        if (! inSpectrum->levelsDb().empty() && (seconds > 0 || ! turning.empty()))
+            spectrum.setLevels (inSpectrum->frequencies(), inSpectrum->levelsDb(), outSpectrum->levelsDb(), change);
         spectrum.repaint();
     }
 
@@ -1130,7 +1262,13 @@ void DeepEditor::turnKnob (const std::string& path, float plain)
     p.link (path).setPlain (plain);
 }
 void DeepEditor::letGo (const std::string& path) { ensurePage().knobTurned (path, false); }
-std::string DeepEditor::litText() const { return ensurePage().spectrum.lit.text; }
+float DeepEditor::knobChange (float hz) const
+{
+    auto& s = ensurePage().spectrum;
+    size_t near = 0;
+    for (size_t i = 0; i < s.stripHz.size(); ++i) if (std::abs (s.stripHz[i] - hz) < std::abs (s.stripHz[near] - hz)) near = i;
+    return s.stripDb[near];
+}
 float DeepEditor::litStrength() const { return ensurePage().spectrum.strength; }
 void DeepEditor::pressHelp() { ensurePage().pressHelp(); }
 void DeepEditor::openPresets (bool open) { ensurePage().openPresets (open); }

@@ -64,7 +64,8 @@ Boom (holds it down), Harmonics (2-4), Smooth (partials 2-12 towards a string's 
 bass kept),
 Octave (a sine an octave under high notes). Nothing is added under a four-string bass's low E. No delay to the sound; a note is
 usually known ~50 ms after it starts. `BassPitch` is the real-time pitch follower (32-190 Hz), usable alone;
-`DeepBassView` reports the note, its partials' levels and their gains now.
+`DeepBassView` reports the note, its partials' levels and their gains now. `deep::liftsFor` (the effect's own decision for a
+note) and `deep::responseDb` (its curve over frequency) are for drawing what a setting does (1.14.0).
 
 ## Analysis for displays (1.8.0, `EffectsCore/Analysis.h`)
 

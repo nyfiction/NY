@@ -1,10 +1,11 @@
-// Deep Bass (1.13.0): see include/EffectsCore/DeepBass.h for what it is and how it decides.
+// Deep Bass (1.13.0; liftsFor and responseDb 1.14.0): see include/EffectsCore/DeepBass.h for what it is and how it decides.
 #include "EffectsCore/DeepBass.h"
 #include "EffectsCore/Dsp.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <vector>
 
 namespace fx
@@ -239,6 +240,69 @@ struct Shelf
     }
 };
 
+} // namespace
+
+// what each partial is to be turned up or down by (the effect's own decision; a display asks it too)
+deep::Lifts deep::liftsFor (double hz, const std::array<double, 12>& is, const Amounts& amounts)
+{
+    const auto [s, b, h, even] = amounts;
+    std::array<double, partials> want {};
+    // Smooth first: partials 2 up towards an even fall from the strongest of the first three
+    const double top = std::max ({ is[0], is[1], is[2] });
+    for (size_t k = 1; k < partials && even > 0; ++k)
+    {
+        const double f = hz * (double) (k + 1), fall = evenFallDb * std::max (0.0, std::log2 (f / evenFromHz));
+        want[k] = even * std::clamp (top - fall - is[k], -mostShaveDb, k < 3 ? 0.0 : mostFillDb);
+    }
+    // but the mids' partials (over splitHz) only share out what they have: the even fall is moved up or down until
+    // they add up to what they were (twice: one near the split moves only partly)
+    for (int round = 0; round < 2 && even > 0; ++round)
+    {
+        double was = tiny * tiny, now = tiny * tiny;
+        std::array<double, partials> share {};
+        for (size_t k = 1; k < partials; ++k)
+        {
+            share[k] = 1.0 / (1.0 + std::pow (splitHz / (hz * (double) (k + 1)), 16.0));
+            was += share[k] * std::pow (10.0, is[k] / 10.0);
+            now += share[k] * std::pow (10.0, (is[k] + want[k]) / 10.0);
+        }
+        const double move = 10.0 * std::log10 (was / now);
+        for (size_t k = 1; k < partials; ++k) want[k] += move * share[k];
+    }
+    const auto evenWant = want;
+    // then Harmonics, from what that leaves
+    for (size_t k = 1; k < 4 && h > 0; ++k)
+        want[k] += std::clamp (h * (is[0] + balanceDb[k] - is[k] - want[k]), 0.0, mostHarmonicDb);
+    // then the fundamental against them: Sub lifts a weak one (never a note under the low E), Boom holds a strong one
+    const double strongest = std::max ({ is[1] + want[1], is[2] + want[2], is[3] + want[3] }), over = is[0] - strongest;
+    double body = 0;   // partials 2-6 together
+    for (size_t k = 1; k < 6; ++k) body += std::pow (10.0, (is[k] + want[k]) / 10.0);
+    const double low = std::clamp (std::log2 (boomEndHz / hz) / std::log2 (boomEndHz / boomFullHz), 0.0, 1.0);
+    const double boomTo = 10.0 * std::log10 (body + tiny) - strongest + 6.0 - 12.0 * b;
+    double subTo = -12.0 + 18.0 * s;
+    if (b > 0) subTo += low * std::min (0.0, boomTo - subTo);   // (Sub never asks for more than Boom leaves)
+    if (s > 0 && over < subTo) want[0] = std::min (subTo - over, mostSubDb) * std::clamp (semitones (hz, lowestNote) + 1.5, 0.0, 1.0);
+    else if (b > 0 && over > boomTo) want[0] = -std::min (over - boomTo, mostBoomDb) * low;
+    return { want, evenWant };
+}
+
+double deep::responseDb (double freq, double hz, const std::array<double, 12>& lifts, double smoothAmount, double shelf)
+{
+    using Complex = std::complex<double>;
+    const double cut = 1.0 - std::pow (10.0, -gritDb * smoothAmount / 20.0);
+    const Complex under = 1.0 / Complex (1.0, freq / tailHz);
+    Complex sum = 1.0 + cut * (-1.0 + (1.0 - cut) * (under - 1.0));
+    for (size_t k = 0; k < partials; ++k)
+    {
+        const double u = (freq - hz * (double) (k + 1)) / (halfwidth * hz);   // (each partial's low-pass, round its own frequency)
+        const Complex pass = 1.0 / (Complex (1.0, u) * Complex (1.0 - u * u, u));
+        sum += (std::pow (10.0, lifts[k] / 20.0) - 1.0 + cut) * pass;
+    }
+    return 20.0 * std::log10 (std::abs (sum) + tiny) + shelf * freq * freq / (freq * freq + shelfHz * shelfHz);
+}
+
+namespace
+{
 double approach (double seconds, double rate) { return std::exp (-1.0 / (seconds * rate)); }
 
 class DeepBass final : public Effect, public DeepBassView
@@ -294,6 +358,7 @@ public:
         counter = 0;
         shownHz.store (0.0f);
         shownOctave.store (0.0f);
+        shownShelf.store (0.0f);
     }
 
     void process (Buffer& block) override
@@ -392,6 +457,7 @@ public:
     float noteHz() const override { return shownHz.load (std::memory_order_relaxed); }
     float liftDb (int partial) const override { return partial >= 1 && partial <= partials ? shown[(size_t) partial - 1].load (std::memory_order_relaxed) : 0.0f; }
     float partialDb (int partial) const override { return partial >= 1 && partial <= partials ? heardDb[(size_t) partial - 1].load (std::memory_order_relaxed) : -120.0f; }
+    float balanceDb() const override { return shownShelf.load (std::memory_order_relaxed); }
     float octaveNow() const override { return shownOctave.load (std::memory_order_relaxed); }
 
 private:
@@ -412,7 +478,7 @@ private:
     double levelKeep = 0, liftUp = 0, liftDown = 0, glide = 0, presenceUp = 0, presenceDown = 0, letGo = 0;
     bool changing = false, running = false;
     int counter = 0;
-    std::atomic<float> shownHz { 0.0f }, shownOctave { 0.0f };
+    std::atomic<float> shownHz { 0.0f }, shownOctave { 0.0f }, shownShelf { 0.0f };
     std::array<std::atomic<float>, partials> shown {}, heardDb {};
 
     bool adding() const
@@ -465,44 +531,9 @@ private:
         auto db = [] (double v) { return 20.0 * std::log10 (v + tiny); };
         const bool note = pitch.sounding() && ! changing;
         const double s = get (sub) / 100.0, b = get (boom) / 100.0, h = get (harmonics) / 100.0, even = get (smooth) / 100.0;
-        std::array<double, partials> is, want {};
+        std::array<double, partials> is;
         for (size_t k = 0; k < partials; ++k) is[k] = db (levels[k]);
-        // Smooth first: partials 2 up towards an even fall from the strongest of the first three
-        const double top = std::max ({ is[0], is[1], is[2] });
-        for (size_t k = 1; k < partials && even > 0; ++k)
-        {
-            const double f = hz * (double) (k + 1), fall = evenFallDb * std::max (0.0, std::log2 (f / evenFromHz));
-            want[k] = even * std::clamp (top - fall - is[k], -mostShaveDb, k < 3 ? 0.0 : mostFillDb);
-        }
-        // but the mids' partials (over splitHz) only share out what they have: the even fall is moved up or down until
-        // they add up to what they were (twice: one near the split moves only partly)
-        for (int round = 0; round < 2 && even > 0; ++round)
-        {
-            double was = tiny * tiny, now = tiny * tiny;
-            std::array<double, partials> share {};
-            for (size_t k = 1; k < partials; ++k)
-            {
-                share[k] = 1.0 / (1.0 + std::pow (splitHz / (hz * (double) (k + 1)), 16.0));
-                was += share[k] * std::pow (10.0, is[k] / 10.0);
-                now += share[k] * std::pow (10.0, (is[k] + want[k]) / 10.0);
-            }
-            const double move = 10.0 * std::log10 (was / now);
-            for (size_t k = 1; k < partials; ++k) want[k] += move * share[k];
-        }
-        const auto evenWant = want;
-        // then Harmonics, from what that leaves
-        for (size_t k = 1; k < 4 && h > 0; ++k)
-            want[k] += std::clamp (h * (is[0] + balanceDb[k] - is[k] - want[k]), 0.0, mostHarmonicDb);
-        // then the fundamental against them: Sub lifts a weak one (never a note under the low E), Boom holds a strong one
-        const double strongest = std::max ({ is[1] + want[1], is[2] + want[2], is[3] + want[3] }), over = is[0] - strongest;
-        double body = 0;   // partials 2-6 together
-        for (size_t k = 1; k < 6; ++k) body += std::pow (10.0, (is[k] + want[k]) / 10.0);
-        const double low = std::clamp (std::log2 (boomEndHz / hz) / std::log2 (boomEndHz / boomFullHz), 0.0, 1.0);
-        const double boomTo = 10.0 * std::log10 (body + tiny) - strongest + 6.0 - 12.0 * b;
-        double subTo = -12.0 + 18.0 * s;
-        if (b > 0) subTo += low * std::min (0.0, boomTo - subTo);   // (Sub never asks for more than Boom leaves)
-        if (s > 0 && over < subTo) want[0] = std::min (subTo - over, mostSubDb) * std::clamp (semitones (hz, lowestNote) + 1.5, 0.0, 1.0);
-        else if (b > 0 && over > boomTo) want[0] = -std::min (over - boomTo, mostBoomDb) * low;
+        const auto [want, evenWant] = liftsFor (hz, is, { s, b, h, even });
         for (size_t k = 0; k < partials; ++k)
         {
             const double w = want[k];
@@ -534,6 +565,7 @@ private:
             shelfDb = std::abs (shelfDb) < 0.01 ? 0.0 : glide * shelfDb;
         }
         design.set (rate, shelfHz, shelfDb);
+        shownShelf.store ((float) shelfDb, std::memory_order_relaxed);
         dryCutStep = (1.0 - std::pow (10.0, -gritDb * even / 20.0) - dryCut) / step;
         // the octave: only where it is the low E or higher
         const double above = std::clamp (semitones (hz, std::max ((double) get (octaveFrom), 2.0 * lowestNote)) + 0.5, 0.0, 1.0);

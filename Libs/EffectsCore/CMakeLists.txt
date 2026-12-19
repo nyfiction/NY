@@ -13,7 +13,7 @@
 #     target_link_libraries(MyApp PRIVATE EffectsCore::EffectsCore)
 
 cmake_minimum_required(VERSION 3.22)
-project(EffectsCore VERSION 1.13.0 LANGUAGES C CXX)
+project(EffectsCore VERSION 1.14.0 LANGUAGES C CXX)
 
 if(NOT TARGET signalsmith-stretch)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../signalsmith" "${CMAKE_BINARY_DIR}/EffectsCore-signalsmith")

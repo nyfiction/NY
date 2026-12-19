@@ -1,5 +1,10 @@
 # EffectsCore changelog
 
+## 1.14.0 (2026-12-19)
+For displays, additive: `deep::liftsFor` (what Deep Bass decides for a note's partials; the effect calls it itself, moved out
+unchanged, its sound is the same bit for bit), `deep::responseDb` (what that does over frequency) and
+`DeepBassView::balanceDb()` (Smooth's shelf now). Nothing else changed.
+
 ## 1.13.0 (2026-12-18)
 `Deep Bass` (group "Bass", made for Deep, the owner's plug-in for bass parts that were sung and put through an octaver;
 `EffectsCore/DeepBass.h`, listed by the new bassEffects(), kept out of the apps' menus), additive: follows the note and

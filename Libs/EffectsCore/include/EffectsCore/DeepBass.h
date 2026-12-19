@@ -28,6 +28,7 @@
 #pragma once
 
 #include "EffectsCore/Effect.h"
+#include <array>
 
 namespace fx
 {
@@ -62,6 +63,7 @@ public:
     virtual float noteHz() const = 0;             // 0: no note now
     virtual float liftDb (int partial) const = 0; // partials 1-12: its gain now (dB)
     virtual float partialDb (int partial) const = 0;   // partials 1-12: its level in the input (dBFS; the last note's while none sounds)
+    virtual float balanceDb() const = 0;          // the shelf that keeps the mids' level while Smooth works (dB, over 330 Hz)
     virtual float octaveNow() const = 0;          // 0-1: how far the octave is in
 };
 
@@ -71,5 +73,13 @@ std::unique_ptr<Effect> createDeepBass();
 namespace deep
 {
 enum Param { sub, boom, harmonics, smooth, octave, octaveFrom, count };
+
+// For a display (1.14.0): what Deep Bass decides for a note, and what that does over the whole range. The effect calls
+// liftsFor itself, so a picture drawn from it is what is heard once the gains have settled.
+struct Amounts { double sub = 0, boom = 0, harmonics = 0, smooth = 0; };          // 0-1
+struct Lifts { std::array<double, 12> all {}, smooth {}; };                        // dB for partials 1-12; smooth: Smooth's own part
+Lifts liftsFor (double noteHz, const std::array<double, 12>& levelsDb, const Amounts&);
+// dB at freq, for a note at noteHz: the partials' lifts, what Smooth takes from between and over them, and its shelf
+double responseDb (double freq, double noteHz, const std::array<double, 12>& liftsDb, double smooth, double shelfDb);
 }
 } // namespace fx

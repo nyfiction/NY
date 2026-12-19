@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.4.0 LANGUAGES C CXX)
+project(Wuvi VERSION 0.5.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -148,6 +148,8 @@ add_executable(Wuvi MACOSX_BUNDLE
     Source/UI/MixerPanel.cpp
     Source/UI/BigMixer.cpp
     Source/UI/StreamDialog.cpp
+    Source/UI/ChatPanel.cpp
+    Source/UI/ChatWeb.mm
     Source/UI/PluginView.cpp
     Source/UI/GalleryView.cpp
     Source/UI/Dialogs.cpp
@@ -164,7 +166,7 @@ set_target_properties(Wuvi PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Wuvi_artefacts/Release"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Wuvi_artefacts/Release")
 target_compile_options(Wuvi PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> ${WUVI_OPTIMISE})
-target_link_libraries(Wuvi PRIVATE WuviKit WuviEngine WuviCore "-framework Carbon")   # (Carbon: the input sources, for the font list)
+target_link_libraries(Wuvi PRIVATE WuviKit WuviEngine WuviCore "-framework Carbon" "-framework WebKit")   # (Carbon: the input sources, for the font list)
 add_custom_command(TARGET Wuvi POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_BUNDLE_CONTENT_DIR:Wuvi>/Resources/Licences.txt")
 

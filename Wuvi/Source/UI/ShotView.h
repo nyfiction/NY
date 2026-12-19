@@ -19,6 +19,8 @@ public:
     LayerDialog& layerDialog() { return dialog; }
     std::function<void()> onPlaceDialog;
     ui::Box pictureBox() const;        // where the picture is drawn
+    void setRoomAtRight (float w) { if (w != atRight) { atRight = w; repaint(); } }   // (the chat: the picture goes to the left)
+    float roomAtRight() const { return atRight; }
     void paint (ui::Painter&) override;
     void paintOverChildren (ui::Painter&) override {}
     void resized() override;
@@ -30,6 +32,7 @@ public:
     bool keyPressed (const ui::Key&) override;
 private:
     App& app;
+    float atRight = 0;
     LayerDialog dialog;
     std::string selected, hovered;
     enum class Drag { none, move, corner } drag = Drag::none;

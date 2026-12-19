@@ -110,7 +110,7 @@ StreamDialog::StreamDialog (App& a) : app (a)
     setUpButtons();
     okButton.setButtonText ("Start Streaming");
     okButton.setColours (colours::stream, colours::stream, ui::argb (0xffffffff), ui::argb (0xffffffff));
-    for (auto* l : { &presetLabel, &nameLabel, &serviceLabel, &serverLabel, &keyLabel, &qualityLabel })
+    for (auto* l : { &presetLabel, &nameLabel, &serviceLabel, &serverLabel, &keyLabel, &channelLabel, &qualityLabel })
     {
         l->setColour (colours::muted);
         l->setFont (uiFont (12));
@@ -124,7 +124,7 @@ StreamDialog::StreamDialog (App& a) : app (a)
     status.setFont (uiFont (12, true));
     status.setWrapping (true);
     for (auto* c : std::initializer_list<ui::Component*> { &keySaved, &note, &status, &presetMenu, &service, &qualityMenu, &name,
-                                                           &server, &key, &getKey, &changeKey, &saveButton, &deleteButton })
+                                                           &server, &key, &channel, &getKey, &changeKey, &saveButton, &deleteButton })
         addAndMakeVisible (*c);
     service.addItem (serviceName (Service::youtube), 1);
     service.addItem (serviceName (Service::twitch), 2);
@@ -155,6 +155,7 @@ StreamDialog::StreamDialog (App& a) : app (a)
     qualityMenu.onChange = [this] { if (! filling) edited(); };
     name.onTextChange = [this] { if (! filling) edited(); };
     server.onTextChange = [this] { if (! filling) edited(); };
+    channel.onTextChange = [this] { if (! filling) edited(); };
     key.onTextChange = [this] { if (! filling) { typedKey = key.getText(); edited(); } };
     getKey.onClick = [this]
     {
@@ -189,6 +190,14 @@ void StreamDialog::savePresets()
     if (! streaming::save (presets, presetsFile(), error)) app.message ("The stream presets couldn't be saved: " + error);
 }
 
+void StreamDialog::keepChannel (const std::string& presetId, const std::string& typed)
+{
+    auto all = streaming::load (presetsFile());
+    for (auto& p : all) if (p.id == presetId) p.channel = typed;
+    std::string error;
+    if (! presetId.empty() && ! streaming::save (all, presetsFile(), error)) app.message ("The channel couldn't be saved: " + error);
+}
+
 void StreamDialog::open()
 {
     centreCard();
@@ -213,6 +222,7 @@ void StreamDialog::choosePreset (int index)
     name.setText (p.name);
     service.setSelectedId (p.service == Service::youtube ? 1 : p.service == Service::twitch ? 2 : 3);
     server.setText (p.server);
+    channel.setText (p.channel);
     const auto saved = keychain::savedKey (p.id);   // (not the key itself: that can make macOS ask)
     hasKey = saved.there;
     savedEnd = saved.end;
@@ -230,6 +240,7 @@ Preset StreamDialog::fromFields() const
     p.name = name.getText().empty() ? p.name : name.getText();
     p.service = service.getSelectedId() == 2 ? Service::twitch : service.getSelectedId() == 3 ? Service::other : Service::youtube;
     p.server = p.service == Service::other ? server.getText() : std::string();
+    p.channel = channel.getText();
     const int q = qualityMenu.getSelectedId();
     p.videoKbps = q >= 2 && q - 2 < (int) std::size (bitrates) ? bitrates[q - 2] : 0;
     return p;
@@ -250,6 +261,9 @@ void StreamDialog::showFields()
     const bool other = p.service == Service::other;
     server.setVisible (other);
     serverLabel.setVisible (other);
+    channel.setVisible (! other);
+    channelLabel.setVisible (! other);
+    channel.setPlaceholder (p.service == Service::twitch ? "The channel's name" : "@name (an unlisted stream: its link, each time)");
     getKey.setVisible (! other);
     getKey.setText (p.service == Service::twitch ? "Where is my key? Open Twitch's stream settings"
                                                  : "Where is my key? Open YouTube Studio's Stream page");
@@ -308,7 +322,7 @@ void StreamDialog::refreshStatus()
     using State = Engine::StreamStatus::State;
     const bool on = s.state != State::off && s.state != State::failed;
     okButton.setButtonText (on ? "Stop Streaming" : "Start Streaming");
-    for (auto* c : std::initializer_list<ui::Component*> { &presetMenu, &name, &service, &server, &key, &changeKey, &qualityMenu, &saveButton, &deleteButton })
+    for (auto* c : std::initializer_list<ui::Component*> { &presetMenu, &name, &service, &server, &key, &channel, &changeKey, &qualityMenu, &saveButton, &deleteButton })
         c->setEnabled (! on);
     if (! on) saveButton.setEnabled (changed());
     std::string text;
@@ -335,7 +349,7 @@ void StreamDialog::refreshStatus()
 
 float StreamDialog::cardHeight() const
 {
-    return 52 + 60 + 60 + 60 + (server.isVisible() ? 60 : 0) + 60 + (getKey.isVisible() ? 26 : 0) + 60 + 86 + 40 + 60;
+    return 52 + 60 + 60 + 60 + (server.isVisible() ? 60 : 0) + 60 + (getKey.isVisible() ? 26 : 0) + (channel.isVisible() ? 60 : 0) + 60 + 86 + 40 + 60;
 }
 
 void StreamDialog::layoutCard (ui::Box c)
@@ -372,6 +386,12 @@ void StreamDialog::layoutCard (ui::Box c)
         y += 26;
     }
     y += 8;
+    if (channel.isVisible())
+    {
+        channelLabel.setBounds (c.x + m, y, w, 14);
+        channel.setBounds (c.x + m, y + 17, w, 30);
+        y += 60;
+    }
     qualityLabel.setBounds (c.x + m, y, w, 14);
     qualityMenu.setBounds (c.x + m, y + 17, w, 30);
     y += 60;

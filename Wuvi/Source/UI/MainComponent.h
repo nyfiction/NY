@@ -6,6 +6,7 @@
 #include "App.h"
 #include "Dialogs.h"
 #include "StreamDialog.h"
+#include "ChatPanel.h"
 #include "GalleryView.h"
 #include "Kit/Menus.h"
 #include "MixerPanel.h"
@@ -74,7 +75,7 @@ public:
     ui::Box shotToWindow (const Layer&) override;
     double shotScale() override;
     // The window's content view (NSView), for the text editor
-    void attachNativeView (void* view) { textEditor.attach (view); }
+    void attachNativeView (void* view) { textEditor.attach (view); chat.web().attach (view); }
     bool keepWritingOnResize = false;
     void showColourPicker (bool background);   // (the text panel's; public for the snapshot mode)   // (the snapshot mode: its off-screen render resizes the window)
     void message (const std::string&) override;
@@ -144,6 +145,13 @@ private:
     std::string streamShot;      // the shot streaming (it stays chosen)
     void updateStream();
     void stopStream();
+    ChatPanel chat;              // (beside the shot, while streaming)
+    ChatButton chatButton;
+    streaming::Service chatService = streaming::Service::other;
+    std::string chatChannel, chatPreset;
+    bool chatWanted = false;
+    void showChat (bool);
+    void chatTick();
     bool streamWasLive = false, streamLost = false;   // (what was told)
     ui::Label time, count;
     ShotView shotView;

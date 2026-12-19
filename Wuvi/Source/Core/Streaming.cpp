@@ -56,6 +56,7 @@ std::vector<Preset> load (const std::filesystem::path& file)
         p.name = pj["name"].str ("Stream");
         p.service = serviceFrom (pj["service"].str());
         p.server = pj["server"].str();
+        p.channel = pj["channel"].str();
         p.videoKbps = std::clamp (pj["videoKbps"].integer (0), 0, 60000);
         if (! p.id.empty()) out.push_back (std::move (p));
     }
@@ -67,7 +68,7 @@ bool save (const std::vector<Preset>& presets, const std::filesystem::path& file
     json::Array list;
     for (const auto& p : presets)
         list.push_back (json::Object { { "id", p.id }, { "name", p.name }, { "service", toString (p.service) },
-                                       { "server", p.server }, { "videoKbps", p.videoKbps } });
+                                       { "server", p.server }, { "videoKbps", p.videoKbps }, { "channel", p.channel } });
     std::error_code ec;
     std::filesystem::create_directories (file.parent_path(), ec);
     std::ofstream out (file, std::ios::binary | std::ios::trunc);
@@ -132,5 +133,75 @@ bool parseUrl (const std::string& in, Url& u)
     u.host = hostPort;
     u.tcUrl = s;
     return ! u.host.empty() && ! u.app.empty() && u.port > 0 && u.port < 65536;
+}
+
+namespace
+{
+bool idChar (char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; }
+std::string idAfter (const std::string& s, const std::string& mark)   // the id right after `mark` ("" if not there)
+{
+    const auto at = s.find (mark);
+    if (at == std::string::npos) return {};
+    auto end = at + mark.size();
+    while (end < s.size() && idChar (s[end])) ++end;
+    return s.substr (at + mark.size(), end - at - mark.size());
+}
+} // namespace
+
+ChatPlace chatPlace (Service service, const std::string& typed)
+{
+    using Kind = ChatPlace::Kind;
+    std::string t;
+    for (char c : typed) if ((unsigned char) c > ' ') t += c;   // (no spaces in a name or a link)
+    if (t.empty() || service == Service::other) return {};
+    if (service == Service::twitch)
+    {
+        auto name = t.find ("twitch.tv/") != std::string::npos ? idAfter (t, t.find ("/popout/") != std::string::npos ? "/popout/" : "twitch.tv/") : t;
+        if (! name.empty() && name[0] == '@') name.erase (0, 1);
+        for (auto& c : name) { if (! idChar (c)) return {}; if (c >= 'A' && c <= 'Z') c = (char) (c + 32); }
+        return name.empty() ? ChatPlace {} : ChatPlace { Kind::twitchChannel, name };
+    }
+    // a stream's link (the viewers' page, the short one, the live control room): its 11-character id
+    if (t.find ("youtu") != std::string::npos)
+        for (const char* mark : { "?v=", "&v=", "youtu.be/", "/live/", "/video/", "/embed/" })
+            if (const auto id = idAfter (t, mark); id.size() == 11) return { Kind::youtubeVideo, id };
+    if (const auto id = idAfter (t, "/channel/"); id.size() > 10) return { Kind::youtubeChannel, "channel/" + id };
+    if (t.rfind ("UC", 0) == 0 && t.size() == 24) return { Kind::youtubeChannel, "channel/" + t };
+    if (const auto at = t.find ('@'); at != std::string::npos) t = t.substr (at + 1);
+    else if (t.find ('/') != std::string::npos) return {};
+    t = t.substr (0, t.find_first_of ("/?#"));
+    if (t.empty() || t.find_first_of ("\"<>\\&%") != std::string::npos) return {};
+    return { Kind::youtubeChannel, "@" + t };
+}
+
+std::string chatAddress (const ChatPlace& p, bool inBrowser)
+{
+    if (p.kind == ChatPlace::Kind::youtubeVideo)
+        return "https://www.youtube.com/live_chat?is_popout=1" + std::string (inBrowser ? "" : "&dark_theme=1") + "&v=" + p.id;
+    if (p.kind == ChatPlace::Kind::twitchChannel)
+        return "https://www.twitch.tv/popout/" + p.id + "/chat" + (inBrowser ? "" : "?darkpopout");
+    return {};
+}
+
+std::string channelLivePage (const ChatPlace& p)
+{
+    if (p.kind != ChatPlace::Kind::youtubeChannel) return {};
+    std::string out = "https://www.youtube.com/";   // (a name may be in any alphabet: percent-encoded)
+    for (const char c : p.id)
+    {
+        if (idChar (c) || c == '@' || c == '/' || c == '.') { out += c; continue; }
+        char b[8];
+        std::snprintf (b, sizeof b, "%%%02X", (unsigned) (unsigned char) c);
+        out += b;
+    }
+    return out + "/live";
+}
+
+std::string liveVideoId (const std::string& html)
+{
+    // (a channel that isn't live gives its own page, or a scheduled stream's: neither says "isLiveNow":true)
+    if (html.find ("\"isLiveNow\":true") == std::string::npos) return {};
+    const auto id = idAfter (html, "<link rel=\"canonical\" href=\"https://www.youtube.com/watch?v=");
+    return id.size() == 11 ? id : std::string();
 }
 } // namespace wuvi::streaming

@@ -50,6 +50,17 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     addAndMakeVisible (shotButton);
     addChildComponent (streamHealth);
     streamHealth.setVisible (false);
+    chatButton.onClick = [this] { chatWanted = ! chat.isVisible(); showChat (chatWanted); };
+    chatButton.setTooltip ("Shows or hides the stream's chat beside the shot");
+    addChildComponent (chatButton);
+    chatButton.setVisible (false);
+    shotView.addChildComponent (chat);
+    chat.onChannel = [this] (const std::string& c)
+    {
+        // (kept for the next stream; a link is only this one's)
+        if (streaming::chatPlace (chatService, c).kind != streaming::ChatPlace::Kind::youtubeVideo) streamDialog.keepChannel (chatPreset, c);
+    };
+    chat.setVisible (false);
     streamDialog.onStart = [this] (const streaming::Preset& p, const std::string& key, std::string& error) { return startStream (p, key, error); };
     streamDialog.onStop = [this] { stopStream(); };
     record.onClick = [this] { toggleRecord(); };
@@ -512,7 +523,7 @@ bool MainComponent::startStream (const streaming::Preset& p, const std::string& 
     const auto q = streaming::autoQuality (p.service, shot->width, shot->height, proj.settings.fps, p.videoKbps);
     Engine::StreamSettings set;
     set.shotId = shot->id;
-    set.url = p.serverOrDefault();
+    set.url = StreamDialog::checkServer.empty() ? p.serverOrDefault() : StreamDialog::checkServer;
     set.key = key;
     set.width = q.width;
     set.height = q.height;
@@ -521,6 +532,9 @@ bool MainComponent::startStream (const streaming::Preset& p, const std::string& 
     set.audioKbps = q.audioKbps;
     if (! eng->startStreaming (set, error)) return false;
     streamShot = shot->id;
+    chatService = p.service;
+    chatChannel = p.channel;
+    chatPreset = p.id;
     syncEngine();
     updateStream();
     return true;
@@ -577,6 +591,33 @@ void MainComponent::stopAndQuit()
     }
 }
 
+void MainComponent::showChat (bool on)
+{
+    if (on != chat.isVisible() || (on ? ChatPanel::width + 8 : 0.f) != shotView.roomAtRight()) endTextEditing();   // (the picture moves)
+    chat.setVisible (on);
+    chatButton.on = on;
+    chatButton.repaint();
+    shotView.setRoomAtRight (on ? ChatPanel::width + 8 : 0.f);
+    updatePreviewSizes();
+    chatTick();
+    shotView.repaint();
+}
+
+// The chat's page is a native view, always over what Wuvi draws: it goes while a dialog or a menu is open over it
+void MainComponent::chatTick()
+{
+    if (! chatButton.isVisible()) return;
+    const ui::Box at { shotView.getX() + chat.getX(), shotView.getY() + chat.getY(), chat.getWidth(), chat.getHeight() };
+    auto over = [&] (const ui::Component& c, float dx, float dy)
+    {
+        return c.isVisible() && ! ui::Box { c.getX() + dx, c.getY() + dy, c.getWidth(), c.getHeight() }.getIntersection (at).isEmpty();
+    };
+    const bool covered = gallery || sourceDialog.isVisible() || shotDialogView.isVisible() || streamDialog.isVisible() || quitDialog.isVisible()
+                       || ui::anyMenuOpen() || over (shotView.layerDialog(), 0, 0)
+                       || over (textPanel, shotView.getX(), shotView.getY()) || over (colourPicker, shotView.getX(), shotView.getY());
+    chat.tick ({ at.x, at.y }, covered);
+}
+
 void MainComponent::stopStream()
 {
     eng->stopStreaming();
@@ -629,6 +670,18 @@ void MainComponent::updateStream()
     }
     else { streamDropped = 0; streamDroppedAt = -1e9; }
     if (on != streamHealth.isVisible()) { streamHealth.setVisible (on); resized(); repaint(); }
+    // the chat (the owner, 2026-12-18): from the moment the stream is live until it stops; hidden at first if there's
+    // no channel to look for (its button shows it, and it asks)
+    const bool chatting = chatService != streaming::Service::other && (s.state == State::live || (on && chatButton.isVisible()));
+    if (chatting != chatButton.isVisible())
+    {
+        chatButton.setVisible (chatting);
+        if (chatting) chat.start (chatService, chatChannel); else chat.stop();
+        chatWanted = chatting && ! chatChannel.empty();
+        showChat (chatWanted);
+        resized();
+        repaint();
+    }
     // on air: the dialog goes by itself (the owner, 2026-12-18); what it told is in the button's tooltip
     if (s.state == State::live)
     {
@@ -726,6 +779,7 @@ void MainComponent::timerCallback()
         if (any) changed (false);
         if (! told.empty()) message ("Lined up the inputs (from what they heard in common): " + told + " later than the earliest");
     }
+    if (slow) chatTick();
     if (slow && ticks % 10 == 0) updateStream();
     if (noteUntil > 0 && now() > noteUntil) { noteUntil = 0; note.clear(); repaint(); }
     if (saveAt > 0 && now() > saveAt) save();
@@ -1049,6 +1103,11 @@ void MainComponent::resized()
         streamHealth.setBounds (rx - healthW, a.y + (headerH - recordH) / 2, healthW, recordH);
         rx -= healthW + 14;
     }
+    if (chatButton.isVisible())
+    {
+        chatButton.setBounds (rx - shotW, a.y + (headerH - recordH) / 2, shotW, recordH);
+        rx -= shotW + 12;
+    }
     shotButton.setBounds (rx - shotW, a.y + (headerH - recordH) / 2, shotW, recordH);
     rx -= shotW + 14;
     time.setBounds (rx - timeW, a.y + (headerH - 28) / 2, timeW, 28);
@@ -1057,6 +1116,7 @@ void MainComponent::resized()
     const float bodyY = a.y + headerH + gapY;
     const float viewH = a.getBottom() - bodyY - gapY - bottomH - projectLabelH;
     shotView.setBounds (a.x, bodyY, a.w, viewH);
+    chat.setBounds (a.w - ChatPanel::width - 8, 8, ChatPanel::width, std::max (0.f, viewH - 16));
     // the bottom bar: sources, the mixer, and the shot's camera look at the right; their widths dragged (kept within
     // what each needs, the mixer at least minMixer; it scrolls); the values kept as they are, so a wider window gives
     // them back

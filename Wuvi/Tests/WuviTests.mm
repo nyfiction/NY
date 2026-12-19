@@ -1883,10 +1883,29 @@ static void testStreaming()
     fs::remove (file, ec);
     auto presets = load (file);
     CHECK (presets.size() == 2 && presets[0].service == Service::youtube && presets[1].service == Service::twitch);
-    presets.push_back ({ "p9", "My server", Service::other, "rtmp://example.org/live", 3500 });
+    presets.push_back ({ "p9", "My server", Service::other, "rtmp://example.org/live", 3500, "@me" });
     std::string error;
     CHECK (save (presets, file, error) && load (file) == presets);
     fs::remove (file, ec);
+
+    // the chat's place, from what's typed; a channel's live page
+    {
+        using Kind = ChatPlace::Kind;
+        const auto yt = [] (const char* s) { return chatPlace (Service::youtube, s); };
+        CHECK (yt ("@SomeChannel") == (ChatPlace { Kind::youtubeChannel, "@SomeChannel" }) && yt (" SomeChannel ") == yt ("https://www.youtube.com/@SomeChannel/streams"));
+        for (const char* l : { "https://www.youtube.com/watch?v=abcDEF123_-&t=3", "https://youtu.be/abcDEF123_-?si=abc", "https://www.youtube.com/live/abcDEF123_-",
+                               "https://studio.youtube.com/video/abcDEF123_-/livestreaming" })
+            CHECK (yt (l) == (ChatPlace { Kind::youtubeVideo, "abcDEF123_-" }));
+        CHECK (yt ("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv").id == "channel/UCabcdefghijklmnopqrstuv");
+        CHECK (yt ("").kind == Kind::none && yt ("https://example.org/x").kind == Kind::none && yt ("\"><b>").kind == Kind::none);
+        CHECK (channelLivePage (yt ("@SomeChannel")) == "https://www.youtube.com/@SomeChannel/live" && channelLivePage (yt ("@\xD7\xA9")) == "https://www.youtube.com/@%D7%A9/live");
+        const auto tw = [] (const char* s) { return chatPlace (Service::twitch, s); };
+        CHECK (tw ("SomeChannel") == (ChatPlace { Kind::twitchChannel, "somechannel" }) && tw ("https://www.twitch.tv/somechannel?x=1") == tw ("somechannel") && tw ("a b/c").kind == Kind::none);
+        CHECK (chatPlace (Service::other, "x").kind == Kind::none);
+        const std::string page = "<link rel=\"canonical\" href=\"https://www.youtube.com/watch?v=abcDEF123_-\">";
+        CHECK (liveVideoId (page + "\"isLiveNow\":true") == "abcDEF123_-" && liveVideoId (page).empty() && liveVideoId ("\"isLiveNow\":true").empty());
+        CHECK (chatAddress (yt ("https://youtu.be/abcDEF123_-")) == "https://www.youtube.com/live_chat?is_popout=1&dark_theme=1&v=abcDEF123_-");
+    }
 
     // a whole stream, to a server here
     TestServer server;

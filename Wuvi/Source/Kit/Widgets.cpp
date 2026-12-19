@@ -282,6 +282,12 @@ std::vector<std::shared_ptr<eacp::UI::PopupMenu>>& openMenus()   // kept alive w
 }
 } // namespace
 
+bool anyMenuOpen()
+{
+    for (const auto& m : openMenus()) if (m->isShowing()) return true;
+    return false;
+}
+
 PopupMenu::PopupMenu() : menu (std::make_shared<eacp::UI::PopupMenu>()) {}
 
 void PopupMenu::addItem (int id, std::string text, bool enabled, bool ticked) { menu->addItem (id, std::move (text), enabled, ticked); }

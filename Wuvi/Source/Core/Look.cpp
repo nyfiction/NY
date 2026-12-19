@@ -48,7 +48,7 @@ bool isSkin (const Rgb& p)
         && p[0] >= p[1] && p[1] >= p[2] * 0.9 && (p[0] - p[2]) < 0.55 * p[0];
 }
 
-Stats measure (const std::vector<Rgb>& pixels, int cols)
+Stats measure (const std::vector<Rgb>& pixels, int cols, Face face)
 {
     Stats s;
     if (pixels.empty()) return s;
@@ -127,6 +127,47 @@ Stats measure (const std::vector<Rgb>& pixels, int cols)
                 for (int c = 0; c < 3; ++c) s.clothes[c] = sum[c] / (double) std::max<size_t> (1, cnt);
                 s.hasClothes = true;
             }
+        }
+    }
+    // a face found by its shape: the skin is its middle (cheeks, nose, forehead: the middle 60 % across, 20-75 % down),
+    // the lit half of it; the clothes from half a face below its chin, two faces down, a face and a half wide
+    const int rows = cols > 0 ? (int) pixels.size() / cols : 0;
+    if (face.valid() && cols > 0 && rows > 0)
+    {
+        auto cell = [&] (double fx, double fy) { return std::pair<int, int> { (int) std::floor (fx * cols), (int) std::floor (fy * rows) }; };
+        std::vector<const Rgb*> mid;
+        const auto [mx0, my0] = cell (face.x + face.w * 0.2, face.y + face.h * 0.2);
+        const auto [mx1, my1] = cell (face.x + face.w * 0.8, face.y + face.h * 0.75);
+        for (int y = std::max (0, my0); y <= std::min (rows - 1, my1); ++y)
+            for (int x = std::max (0, mx0); x <= std::min (cols - 1, mx1); ++x) mid.push_back (&pixels[(size_t) y * (size_t) cols + (size_t) x]);
+        if (! mid.empty())
+        {
+            std::sort (mid.begin(), mid.end(), [] (const Rgb* a, const Rgb* b) { return luma (*a) > luma (*b); });
+            const size_t n = std::max<size_t> (1, mid.size() / 2);
+            Rgb sum {};
+            for (size_t k = 0; k < n; ++k) for (int c = 0; c < 3; ++c) sum[c] += (*mid[k])[c];
+            for (int c = 0; c < 3; ++c) s.skin[c] = sum[c] / (double) n;
+            s.skinShare = std::max (0.01, face.w * face.h);
+        }
+        const double cx = face.x + face.w / 2;
+        const auto [x0, y0] = cell (cx - face.w * 0.75, face.y + face.h * 1.5);
+        const auto [x1, y1] = cell (cx + face.w * 0.75, face.y + face.h * 3.5);
+        std::vector<const Rgb*> below;
+        for (int y = std::max (0, y0); y <= std::min (rows - 1, y1); ++y)
+            for (int x = std::max (0, x0); x <= std::min (cols - 1, x1); ++x)
+            {
+                const auto& p = pixels[(size_t) y * (size_t) cols + (size_t) x];
+                if (luma (p) < 0.85) below.push_back (&p);
+            }
+        s.hasClothes = false;
+        if (below.size() >= 4)
+        {
+            std::sort (below.begin(), below.end(), [] (const Rgb* a, const Rgb* b) { return luma (*a) < luma (*b); });
+            Rgb sum {};
+            size_t cnt = 0;
+            for (size_t k = below.size() / 4; k < below.size() - below.size() / 4; ++k, ++cnt) for (int c = 0; c < 3; ++c) sum[c] += (*below[k])[c];
+            for (int c = 0; c < 3; ++c) s.clothes[c] = sum[c] / (double) std::max<size_t> (1, cnt);
+            s.hasClothes = true;
         }
     }
     const auto k = (size_t) std::floor (0.98 * (double) (lumas.size() - 1));
@@ -228,8 +269,85 @@ double ColourFix::tone (double l) const
     return clamp01 (y);
 }
 
-Rgb ColourFix::apply (const Rgb& in) const
+Rgb Range::apply (const Rgb& in) const
 {
+    if (none()) return in;
+    Rgb c = clamp01 (in);
+    const double l = luma (c);
+    if (l > 1e-5)
+    {
+        // the brightness: a gamma, then a soft S around the middle (contrast() keeps black and white), the colour kept
+        double y = std::pow (l, gamma);
+        if (contrast != 1) y = look::contrast (y, contrast);
+        for (auto& v : c) v *= y / l;
+    }
+    c = saturate (c, saturation);
+    if (const double lo = std::min ({ c[0], c[1], c[2] }); lo < 0)
+    {
+        const double y = luma (c), t = y / std::max (1e-9, y - lo);
+        c = { y + (c[0] - y) * t, y + (c[1] - y) * t, y + (c[2] - y) * t };
+    }
+    if (const double hi = std::max ({ c[0], c[1], c[2] }); hi > 1) c = { c[0] / hi, c[1] / hi, c[2] / hi };
+    return clamp01 (c);
+}
+
+Range evenOut (const std::vector<Rgb>& pixels, int cols, Face face)
+{
+    Range r;
+    if (pixels.size() < 16) return r;
+    std::vector<double> l, chroma;
+    l.reserve (pixels.size());
+    chroma.reserve (pixels.size());
+    for (const auto& p : pixels)
+    {
+        l.push_back (luma (p));
+        chroma.push_back (std::max ({ p[0], p[1], p[2] }) - std::min ({ p[0], p[1], p[2] }));
+    }
+    std::sort (l.begin(), l.end());
+    std::sort (chroma.begin(), chroma.end());
+    auto at = [] (const std::vector<double>& v, double q) { return v[std::min (v.size() - 1, (size_t) (q * (double) v.size()))]; };
+    // what leads: a face (its lit half's brightness toward 0.62; its colour strength, red over blue, toward 0.2), else
+    // the picture (its middle toward 0.45; its strong colours, the 90 % chroma, toward 0.32); each half way, capped
+    const Stats st = face.valid() ? measure (pixels, cols, face) : Stats {};
+    double now, want, strength, wantStrength;
+    if (face.valid())
+    {
+        now = std::clamp (luma (st.skin), 0.05, 0.97);
+        want = 0.62;
+        strength = std::max (0.0, (st.skin[0] - st.skin[2]) / std::max (0.05, st.skin[0]));
+        wantStrength = 0.2;
+    }
+    else
+    {
+        now = std::clamp (at (l, 0.5), 0.05, 0.95);
+        want = 0.45;
+        strength = std::max (0.01, at (chroma, 0.9));
+        wantStrength = 0.32;
+    }
+    const double target = std::exp (std::log (now) + 0.5 * (std::log (want) - std::log (now)));
+    r.gamma = std::clamp (std::log (target) / std::log (now), 0.88, 1.15);
+    // the colour strength: only when it's out of the usual band (a face 0.1 .. 0.3, a picture 0.2 .. 0.45), toward
+    // the band's edge; never raised for a face that leans blue (that would strengthen the cast)
+    (void) wantStrength;
+    const double lowEdge = face.valid() ? 0.1 : 0.2, highEdge = face.valid() ? 0.3 : 0.45;
+    const bool blueFace = face.valid() && st.skin[2] > st.skin[0];
+    if (strength > highEdge) r.saturation = std::clamp (std::pow (highEdge / strength, 0.5), 0.88, 1.0);
+    else if (strength < lowEdge && ! blueFace) r.saturation = std::clamp (std::pow (lowEdge / strength, 0.5), 1.0, 1.12);
+    // contrast: the spread of the brightness (5 % .. 95 %) toward 0.7, half way
+    const double spread = std::max (0.05, at (l, 0.95) - at (l, 0.05));
+    r.contrast = std::clamp (std::pow (0.7 / spread, 0.5), 0.92, 1.1);
+    // (more contrast lifts the brights: never with a bright face - it would undo bringing it down)
+    if (face.valid() && now > 0.7) r.contrast = std::min (r.contrast, 1.0);
+    auto snap = [] (double& v) { if (std::abs (v - 1) < 0.015) v = 1; };
+    snap (r.gamma);
+    snap (r.contrast);
+    snap (r.saturation);
+    return r;
+}
+
+Rgb ColourFix::apply (const Rgb& in0) const
+{
+    const Rgb in = range.apply (in0);
     const Rgb b { in[0] * balance[0], in[1] * balance[1], in[2] * balance[2] };
     const double l = luma (b), y = tone (l);
     Rgb out = l > 1e-5 ? Rgb { b[0] * y / l, b[1] * y / l, b[2] * y / l } : Rgb { y, y, y };
@@ -265,6 +383,8 @@ Stats ColourFix::apply (const Stats& s) const
 
 bool ColourFix::same (const ColourFix& o, double t) const
 {
+    if (std::abs (range.gamma - o.range.gamma) > t || std::abs (range.contrast - o.range.contrast) > t
+        || std::abs (range.saturation - o.range.saturation) > t) return false;
     for (size_t c = 0; c < 3; ++c)
         if (std::abs (balance[c] - o.balance[c]) > t) return false;
     if (curve.size() != o.curve.size() || tints.size() != o.tints.size()) return false;
@@ -350,8 +470,11 @@ int matchReference (const std::vector<Stats>& stats, int previous)
         const auto& s = stats[i];
         if (! s.valid) continue;
         const Rgb& c = hasSkin (s) ? s.skin : s.mean;
+        // (2026-12-18: a face lit blue by a window is not "cool and good": the skin's distance from a pale natural warmth,
+        // 0.15, either way, counts against - a warm cast as before, a blue one too)
         const double warmth = (c[0] - c[2]) / std::max (0.05, luma (c));
-        scores[i] = 0.5 * std::min (1.0, luma (s.sd) / std::max (0.05, luma (s.mean))) - warmth - (s.high > 0.97 ? 0.1 : 0.0);
+        const double off = hasSkin (s) ? std::abs (warmth - 0.15) : std::max (0.0, warmth);
+        scores[i] = 0.5 * std::min (1.0, luma (s.sd) / std::max (0.05, luma (s.mean))) - off - (s.high > 0.97 ? 0.1 : 0.0);
         if (scores[i] > bestScore) { bestScore = scores[i]; best = (int) i; }
     }
     if (previous >= 0 && previous < (int) stats.size() && stats[(size_t) previous].valid && bestScore - scores[(size_t) previous] < 0.05)

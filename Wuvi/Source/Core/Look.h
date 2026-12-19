@@ -34,15 +34,34 @@ struct Stats
     double skinShare = 0;
     bool valid = false;
 };
-Stats measure (const std::vector<Rgb>& pixels, int cols = 0);   // cols: the pixels are a grid, row by row
+// Where a face is, found by its shape (macOS's face finder; 0..1 of the picture, from its top-left): Match's skin is
+// then the face's own (the owner's take, 2026-12-18: a face lit blue by a window, the room warm - by colour alone the
+// warm ceiling was taken for the skin)
+struct Face { double x = 0, y = 0, w = 0, h = 0; bool valid() const { return w > 0 && h > 0; } };
+Stats measure (const std::vector<Rgb>& pixels, int cols = 0, Face face = {});   // cols: the pixels are a grid, row by row
 Stats blend (const Stats& old, const Stats& now, double k);   // (smoothing: k of the new)
 
 // x * balance (white balance; grey keeps its brightness), then its brightness l: a MIDTONE lift
 // l + lift * l * (1 - l)^2 (most at a third, none at black or white: the owner, 2026-12-13, "not for colours that
 // are too bright, but for midtones"), then contrast around mid with a soft shoulder / toe only if that passes 1 / 0;
 // the colour kept; then saturation
+// A camera evened out on its own before Match compares it (the owner, 2026-12-18: "before trying to equalize the
+// images, do an initial pass of max/min brightness and max/min saturation"). DELICATE (the owner's take the same
+// day: levels, a balance per channel and a curve through the face made both cameras look very odd - "only
+// brightness / contrast and saturation +/-"): one brightness (a gamma, 0.88 .. 1.15), one contrast (a soft S around
+// the middle, 0.92 .. 1.1) and one saturation (0.88 .. 1.12), each pixel keeping its colour's direction
+struct Range
+{
+    double gamma = 1, contrast = 1, saturation = 1;
+    bool none() const { return gamma == 1 && contrast == 1 && saturation == 1; }
+    Rgb apply (const Rgb&) const;
+};
+// From a grid of the picture's pixels; with a face (found by its shape), its brightness and colour strength lead
+Range evenOut (const std::vector<Rgb>& pixels, int cols = 0, Face face = {});
+
 struct ColourFix
 {
+    Range range;   // first (Match: the camera evened out on its own), then the rest
     Rgb balance { 1, 1, 1 };
     double gain = 1;   // (<= 1: a picture brought DOWN, evenly: safe, nothing passes white; up is the lift's job)
     double lift = 0, mid = 0.46, contrast = 1, saturation = 1;
@@ -66,7 +85,7 @@ ColourFix partly (const ColourFix&, double k);
 inline ColourFix lightFix (const Stats& s) { return partly (autoFix (s), 0.5); }
 
 // Match (the owner, 2026-12-14; a switch of its own under Look's, for two or more cameras): no automatic fix; the
-// camera that looks best (the coolest skin, then the most contrast; see matchReference) is kept as it is and every
+// camera that looks best (the skin nearest a pale natural warmth - neither orange nor blue -, then the most contrast; see matchReference) is kept as it is and every
 // other camera is brought to it: its skin's colour and brightness (the whole picture's if a camera shows no skin,
 // colour then only half way: one camera's red wall is not another's cast) and its contrast
 // (previous: the reference so far, kept unless another camera now scores clearly better: no flipping between two)

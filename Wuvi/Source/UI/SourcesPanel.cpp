@@ -30,7 +30,7 @@ SourcesPanel::SourcesPanel (App& a, Kind k) : app (a), kind (k)
     plusAudio.onClick = [this] { addAudio(); };
     plusVideo.setTooltip ("Add a display, an app, a window or a camera to this shot");
     plusAudio.setTooltip ("Add an audio input, the Mac's sound or one app's sound: each is its own track in the file");
-    setTooltip ("Drag a picture's row up or down: the top one is in front in the shot");
+    setTooltip ("Drag a picture's row up or down: the top one is in front in the shot. Its number's key (1 .. 9, 0) turns it on / off");
     plusText.onClick = [this] { addText(); };
     plusText.setTooltip ("Add a text (a title): double-click it in the picture to write it");
     for (auto* b : { &plusVideo, &plusAudio, &plusText })
@@ -74,7 +74,14 @@ std::vector<SourcesPanel::Row> SourcesPanel::rows() const
     };
     // (the list's top is the front: the shot's last video source)
     if (kind == Kind::pictures && shot != nullptr)
-        for (auto v = shot->video.rbegin(); v != shot->video.rend(); ++v) add (v->id, true, v->name, v->kind == VideoKind::text, ! v->layer.visible);
+        {
+        int key = 0;
+        for (auto v = shot->video.rbegin(); v != shot->video.rend(); ++v)
+        {
+            add (v->id, true, v->name, v->kind == VideoKind::text, ! v->layer.visible);
+            if (++key <= 10) out.back().key = key;
+        }
+    }
     if (kind == Kind::sounds)
         for (const auto& a : app.project().audio) add (a.id, false, a.name, false, a.mute);
     return out;
@@ -124,10 +131,17 @@ void SourcesPanel::paint (ui::Painter& g)
         g.setColour (r.muted ? colours::chrome : colours::muted);
         g.setFont (uiFont (10, true));
         g.drawText ("M", r.mute, ui::Align::centred);
+        // a picture's key (the owner, 2026-12-18): 1 .. 9, 0 turn it on / off, as this M; a small number in its tag
+        if (r.video && r.key > 0)
+        {
+            g.setColour (r.muted ? colours::faint : colours::textSoft);
+            g.setFont (ui::monoFont (9.5f));
+            g.drawText (std::to_string (r.key % 10), { r.mute.getRight() + 1, r.box.y + rowH / 2 - 7, 10, 14 }, ui::Align::centred);
+        }
         {
             // the kind: an outlined tag in its colour
             const auto kc = r.text ? colours::textSource : r.video ? colours::accentLight : colours::amber;
-            const ui::Box tag { r.mute.getRight() + 6, r.box.y + rowH / 2 - 9, 44, 18 };
+            const ui::Box tag { r.mute.getRight() + (r.video ? 13 : 6), r.box.y + rowH / 2 - 9, 44, 18 };
             g.setColour (kc.withAlpha (0.12f));
             g.fillRoundedRect (tag, 4);
             g.setColour (kc.withAlpha (0.55f));
@@ -137,7 +151,7 @@ void SourcesPanel::paint (ui::Painter& g)
             g.drawText (r.text ? "TEXT" : r.video ? "VIDEO" : "AUDIO", tag, ui::Align::centred);
         }
         const bool problem = ! app.engine().problem (r.id).empty();
-        float nx = r.mute.getRight() + 6 + 50;
+        float nx = r.mute.getRight() + (r.video ? 13 : 6) + 50;
         if (problem)
         {
             g.setColour (colours::danger);

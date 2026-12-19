@@ -11,6 +11,9 @@
 #include "AudioUnits.h"
 #include "Capture.h"
 #include "Channels.h"
+#include "Rtmp.h"
+#include "StreamEncoder.h"
+#include "Core/Streaming.h"
 #include "Compositor.h"
 #include "Engine.h"
 #include "ShotWriter.h"
@@ -20,6 +23,7 @@
 #include <AudioInputsMS/Recorder.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
+#import <Vision/Vision.h>
 #include <array>
 #include <chrono>
 #include <fstream>
@@ -126,6 +130,53 @@ struct Recording
     std::atomic<bool> masterMono { false };
     std::atomic<float> masterPeak { 0.0f };
 };
+
+// A live stream (the owner, 2026-12-18): one shot's picture and the project's Mix (after the Master), encoded and sent
+struct LiveStream
+{
+    Engine::StreamSettings settings;
+    streaming::Url url;
+    double startHost = 0;
+    std::shared_ptr<RtmpClient> client;
+    std::unique_ptr<StreamVideoEncoder> video;
+    std::unique_ptr<StreamAudioEncoder> audio;
+    std::mutex configLock;
+    FlvBody videoConfig, audioConfig;          // kept: sent again after a reconnection
+    std::atomic<bool> running { false };       // encoders on (published at least once)
+    std::atomic<bool> needKey { true };
+    std::atomic<int> dropped { 0 };
+    std::atomic<int> state { (int) Engine::StreamStatus::State::connecting };
+    std::string message;                       // (main thread)
+    double lastVideo = -1;                     // (render thread)
+    CVPixelBufferPoolRef pool = nullptr;
+    // its Mix: the project's sources lined up from its start, then its own Master
+    std::vector<TrackFeed> tracks;
+    std::int64_t mixDone = 0;
+    std::unique_ptr<ChannelChain> master;
+    std::vector<std::pair<std::shared_ptr<fx::Effect>, std::shared_ptr<fx::Effect>>> masterPlugins;
+    std::atomic<double> masterGain { 1.0 };
+    std::atomic<bool> masterMono { false };
+    std::atomic<float> masterPeak { 0.0f };
+    // the sending rate
+    std::int64_t lastSent = 0;
+    double lastSentAt = 0, kbps = 0;
+    ~LiveStream() { if (pool != nullptr) CVPixelBufferPoolRelease (pool); }
+};
+
+// The shot drawn at another size (its layers scaled with it): what a stream smaller than the shot shows
+Shot scaledShot (const Shot& shot, int width, int height)
+{
+    Shot s = shot;
+    const double kx = (double) width / std::max (1, shot.width), ky = (double) height / std::max (1, shot.height);
+    s.width = width;
+    s.height = height;
+    for (auto& v : s.video)
+    {
+        v.layer.x *= kx; v.layer.w *= kx;
+        v.layer.y *= ky; v.layer.h *= ky;
+    }
+    return s;
+}
 } // namespace
 
 class MacEngine final : public Engine
@@ -167,6 +218,7 @@ public:
 
     ~MacEngine() override
     {
+        stopStreaming();
         monitor.stop();
         if (channelTimer != nullptr) { dispatch_source_cancel (channelTimer); channelTimer = nullptr; }
         dispatch_sync (channelQueue, ^{});
@@ -232,7 +284,7 @@ public:
         std::vector<RenderShot> next;
         for (const auto& shot : p.shots)
         {
-            const bool needed = shot.active || shown.count (shot.id) > 0;
+            const bool needed = shot.active || shown.count (shot.id) > 0 || (live != nullptr && live->settings.shotId == shot.id);
             if (! needed) continue;
             RenderShot rs;
             rs.shot = shot;
@@ -418,6 +470,22 @@ public:
                     recording->masterGain.store (p.master.mute ? 0.0 : std::pow (10.0, p.master.gainDb / 20.0));
                     recording->masterMono.store (p.master.mono);
                 }
+            }
+            if (live != nullptr && live->running.load())
+            {
+                for (auto& t : live->tracks)
+                    for (const auto& a : p.audio)
+                        if (a.id == t.audioId)
+                        {
+                            t.gain.store (std::pow (10.0, a.gainDb / 20.0));
+                            t.mute.store (a.mute);
+                            const auto [pl, pr] = panGains (a.strip.pan);
+                            t.left.store (pl);
+                            t.right.store (pr);
+                        }
+                if (live->master != nullptr) live->master->set (p.master.strip);
+                live->masterGain.store (p.master.mute ? 0.0 : std::pow (10.0, p.master.gainDb / 20.0));
+                live->masterMono.store (p.master.mono);
             }
             renderShots = std::move (next);
         }
@@ -1101,6 +1169,249 @@ public:
         return true;
     }
 
+    // ---------------------------------------------------------------- live streaming
+    bool startStreaming (const StreamSettings& settings, std::string& error) override
+    {
+        if (live != nullptr) { error = "Already streaming"; return false; }
+        auto st = std::make_shared<LiveStream>();
+        st->settings = settings;
+        if (! streaming::parseUrl (settings.url, st->url)) { error = "The server's address isn't an rtmp:// or rtmps:// address"; return false; }
+        if (settings.key.empty()) { error = "There's no stream key"; return false; }
+        {
+            std::lock_guard l (lock);
+            live = st;
+        }
+        connect (st);
+        return true;
+    }
+
+    void connect (std::shared_ptr<LiveStream> st)
+    {
+        auto client = std::make_shared<RtmpClient>();
+        {
+            std::lock_guard l (st->configLock);
+            st->client = client;
+        }
+        RtmpClient::Metadata meta;
+        meta.width = st->settings.width;
+        meta.height = st->settings.height;
+        meta.fps = st->settings.fps;
+        meta.videoKbps = st->settings.videoKbps;
+        meta.audioKbps = st->settings.audioKbps;
+        meta.sampleRate = project.settings.sampleRate;
+        std::weak_ptr<LiveStream> weak = st;
+        auto stillHere = alive;
+        client->start (st->url, st->settings.key, meta,
+            [this, weak, stillHere]
+            {
+                dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load()) if (auto s = weak.lock()) published (s); });
+            },
+            [this, weak, stillHere] (std::string why)
+            {
+                dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load()) if (auto s = weak.lock()) streamFailed (s, why); });
+            });
+    }
+
+    // The server took the stream (the first time, or again after a reconnection): the encoders start (or the kept
+    // configurations go again, and a key frame next)
+    void published (const std::shared_ptr<LiveStream>& st)
+    {
+        if (st != live) return;
+        st->state = (int) StreamStatus::State::live;
+        st->message.clear();
+        if (st->running.load())
+        {
+            std::lock_guard l (st->configLock);
+            if (! st->videoConfig.empty()) st->client->sendVideo (0, st->videoConfig);
+            if (! st->audioConfig.empty()) st->client->sendAudio (0, st->audioConfig);
+            st->needKey = true;
+            return;
+        }
+        const auto& set = st->settings;
+        st->startHost = hostNow();
+        // its Mix: every source lined up from now (their learned delays), after its channel, then its own Master
+        for (const auto& a : project.audio)
+        {
+            TrackFeed tf;
+            tf.audioId = a.id;
+            tf.alignable = a.kind == AudioKind::input || (a.kind == AudioKind::testTone && (a.device.rfind ("noise", 0) == 0 || a.device.rfind ("synth", 0) == 0));
+            if (auto it = feeds.find (a.id); it != feeds.end()) tf.feed = it->second;
+            tf.channels = a.channels;
+            tf.gain.store (std::pow (10.0, a.gainDb / 20.0));
+            tf.mute.store (a.mute);
+            const auto [pl, pr] = panGains (a.strip.pan);
+            tf.left.store (pl);
+            tf.right.store (pr);
+            if (auto stage = stageOf (a.id); stage != nullptr) { tf.out = stage->out; tf.latency = stage->chain.latency(); }
+            if (const auto* ring = tf.feed.ring.get())
+            {
+                const auto now = ring->hasClock() ? std::min (ring->indexAt (st->startHost), ring->written()) : ring->written();
+                if (tf.alignable && a.alignMs >= 0.5 && project.settings.alignAudio)
+                    tf.skip = (std::int64_t) std::llround (a.alignMs / 1000.0 * ring->rate());
+                tf.ringStart = now + tf.skip;
+            }
+            st->tracks.push_back (tf);
+        }
+        st->master = std::make_unique<ChannelChain>();
+        st->master->prepare (project.settings.sampleRate, 2, 4096);
+        st->master->set (project.master.strip);
+        {
+            std::vector<std::shared_ptr<fx::Effect>> copies;
+            std::vector<bool> on;
+            for (const auto& slot : project.master.strip.plugins)
+            {
+                const auto it = plugins.find (slot.id);
+                if (it == plugins.end()) continue;
+                std::string why;
+                std::shared_ptr<fx::Effect> copy (createAudioUnitEffect (slot.identifier, why));
+                if (copy == nullptr) continue;
+                copy->setState (it->second->getState());
+                st->masterPlugins.push_back ({ it->second, copy });
+                copies.push_back (copy);
+                on.push_back (slot.on);
+            }
+            st->master->setPlugins (std::move (copies), std::move (on));
+        }
+        st->masterGain.store (project.master.mute ? 0.0 : std::pow (10.0, project.master.gainDb / 20.0));
+        st->masterMono.store (project.master.mono);
+        // the encoders: what they make goes to whichever client is sending now
+        LiveStream* raw = st.get();
+        auto deliver = [raw] (bool video, std::uint32_t ms, FlvBody body, bool config)
+        {
+            std::lock_guard l (raw->configLock);
+            if (config) (video ? raw->videoConfig : raw->audioConfig) = body;
+            if (raw->client == nullptr) return;
+            if (video) raw->client->sendVideo (ms, std::move (body));
+            else raw->client->sendAudio (ms, std::move (body));
+        };
+        st->video = std::make_unique<StreamVideoEncoder> (set.width, set.height, set.fps, set.videoKbps,
+                                                          [deliver] (std::uint32_t ms, FlvBody b, bool c) { deliver (true, ms, std::move (b), c); });
+        st->audio = std::make_unique<StreamAudioEncoder> (project.settings.sampleRate, set.audioKbps,
+                                                          [deliver] (std::uint32_t ms, FlvBody b, bool c) { deliver (false, ms, std::move (b), c); });
+        if (! st->video->ok() || ! st->audio->ok())
+        {
+            streamFailed (st, "The Mac's encoder couldn't start");
+            return;
+        }
+        NSDictionary* attrs = @{ (id) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+                                 (id) kCVPixelBufferWidthKey: @(set.width), (id) kCVPixelBufferHeightKey: @(set.height),
+                                 (id) kCVPixelBufferIOSurfacePropertiesKey: @{} };
+        CVPixelBufferPoolCreate (nullptr, nullptr, (__bridge CFDictionaryRef) attrs, &st->pool);
+        st->running = true;
+        // its sound: every 20 ms, on the drain queue
+        streamTimer = dispatch_source_create (DISPATCH_SOURCE_TYPE_TIMER, 0, 0, drainQueue);
+        dispatch_source_set_timer (streamTimer, dispatch_time (DISPATCH_TIME_NOW, 0), 20 * NSEC_PER_MSEC, 2 * NSEC_PER_MSEC);
+        std::weak_ptr<LiveStream> weak = st;
+        const double rate = project.settings.sampleRate;
+        dispatch_source_set_event_handler (streamTimer, ^{ @autoreleasepool { if (auto s = weak.lock()) streamSound (*s, rate); } });
+        dispatch_resume (streamTimer);
+    }
+
+    void streamFailed (const std::shared_ptr<LiveStream>& st, const std::string& why)
+    {
+        if (st != live) return;
+        st->message = why;
+        if (! st->running.load())
+        {
+            // never got on air: say why and stop there (the dialog shows it)
+            st->state = (int) StreamStatus::State::failed;
+            return;
+        }
+        // on air before: try again every 3 s (the picture and sound wait), until it works or it's stopped
+        st->state = (int) StreamStatus::State::reconnecting;
+        std::weak_ptr<LiveStream> weak = st;
+        auto stillHere = alive;
+        dispatch_after (dispatch_time (DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (! stillHere->load()) return;
+            if (auto s = weak.lock(); s != nullptr && s == live) connect (s);
+        });
+    }
+
+    void stopStreaming() override
+    {
+        std::shared_ptr<LiveStream> st;
+        {
+            std::lock_guard l (lock);
+            st = std::move (live);
+            live.reset();
+        }
+        if (streamTimer != nullptr) { dispatch_source_cancel (streamTimer); streamTimer = nullptr; }
+        dispatch_sync (drainQueue, ^{});
+        if (st == nullptr) return;
+        st->running = false;
+        if (st->video != nullptr) st->video->flush();
+        std::lock_guard l (st->configLock);
+        if (st->client != nullptr) st->client->stop();
+    }
+
+    StreamStatus streamStatus() override
+    {
+        StreamStatus s;
+        auto st = live;
+        if (st == nullptr) return s;
+        s.state = (StreamStatus::State) st->state.load();
+        s.message = st->message;
+        s.dropped = st->dropped.load();
+        if (st->running.load()) s.seconds = hostNow() - st->startHost;
+        std::shared_ptr<RtmpClient> client;
+        {
+            std::lock_guard l (st->configLock);
+            client = st->client;
+        }
+        if (client != nullptr)
+        {
+            const double now = hostNow();
+            const auto sent = client->sent();
+            if (st->lastSentAt > 0 && now - st->lastSentAt >= 1.0)
+            {
+                const double k = (double) (sent - st->lastSent) * 8.0 / 1000.0 / (now - st->lastSentAt);
+                st->kbps = st->kbps > 0 ? st->kbps + 0.5 * (k - st->kbps) : k;
+                st->lastSent = sent;
+                st->lastSentAt = now;
+            }
+            else if (st->lastSentAt <= 0) { st->lastSent = sent; st->lastSentAt = now; }
+        }
+        s.kbps = st->kbps;
+        return s;
+    }
+
+    // (render thread) one picture into the stream: dropped while the upload is more than 2 s behind (then a key frame)
+    void streamPicture (LiveStream& st, const RenderShot& rs, const std::vector<Frame>& frames, const ShotLook& look, double seconds)
+    {
+        if (seconds < 0 || st.pool == nullptr || st.video == nullptr) return;
+        std::shared_ptr<RtmpClient> client;
+        {
+            std::lock_guard l (st.configLock);
+            client = st.client;
+        }
+        const double perSecond = (st.settings.videoKbps + st.settings.audioKbps) * 1000.0 / 8.0;
+        if (client == nullptr || ! client->publishing() || client->backlog() > perSecond * 2)
+        {
+            ++st.dropped;
+            st.needKey = true;
+            return;
+        }
+        if (seconds <= st.lastVideo) seconds = st.lastVideo + 0.001;
+        CVPixelBufferRef pb = nullptr;
+        if (CVPixelBufferPoolCreatePixelBuffer (nullptr, st.pool, &pb) != kCVReturnSuccess || pb == nullptr) return;
+        compositor.render (scaledShot (rs.shot, st.settings.width, st.settings.height), frames, pb, &look);
+        st.video->encode (pb, seconds, st.needKey.exchange (false));
+        st.lastVideo = seconds;
+        CVPixelBufferRelease (pb);
+    }
+
+    // (drain queue) the stream's sound: its Mix, then its Master, into the AAC encoder
+    void streamSound (LiveStream& st, double rate)
+    {
+        if (! st.running.load() || st.audio == nullptr) return;
+        std::vector<float> left, right;
+        const int n = mixNext (st.tracks, rate, st.mixDone, hostNow() - st.startHost, left, right);
+        if (n <= 0) return;
+        applyMaster (st.master.get(), st.masterPlugins, (float) st.masterGain.load(), st.masterMono.load(), st.masterPeak, left, right, n);
+        st.audio->push (left.data(), right.data(), n);
+        st.mixDone += n;
+    }
+
     // ---------------------------------------------------------------- monitoring
     void setMonitorShot (const std::string& id) override
     {
@@ -1329,21 +1640,43 @@ private:
     }
 
     // The render thread, once a frame
+    struct StillRequest { std::string shot; std::filesystem::path file; std::function<void (bool, std::string)> done; double asked = 0; };
+    void takeScreenshot (const std::string& shotId, const std::filesystem::path& file,
+                         std::function<void (bool, std::string)> done) override
+    {
+        std::lock_guard l (lock);
+        stills.push_back ({ shotId, file, std::move (done), hostNow() });
+    }
+
+    // (render thread) a screenshot's answer, on the main thread
+    void answerStill (StillRequest& r, bool ok, std::string error)
+    {
+        auto done = std::move (r.done);
+        r.done = nullptr;   // (answered: once)
+        auto stillHere = alive;
+        dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load() && done) done (ok, error); });
+    }
+
     void tick()
     {
         std::vector<RenderShot> shots;
         Recording* rec = nullptr;
+        std::shared_ptr<LiveStream> stream;
+        std::vector<StillRequest> asked;
         double t = 0;
         const double host = hostNow();
         {
             std::lock_guard l (lock);
+            asked.swap (stills);
             shots = renderShots;
             rec = recording.get();
+            stream = live;
             if (rec != nullptr) t = host - rec->startHost;
         }
         ++ticks;
         const bool many = shots.size() > 2;
         std::map<VideoCapture*, Frame> taken;   // a capture used by several shots: its frame taken once
+        busyNow = 0;
         const double period = 1.0 / std::max (1, timerFps);
         for (auto& rs : shots)
         {
@@ -1398,6 +1731,17 @@ private:
                     CVPixelBufferRelease (pb);
                 }
             }
+            // screenshots of this shot: its picture as the file has it
+            for (auto& r : asked)
+                if (r.done && r.shot == rs.shot.id)
+                {
+                    std::string error;
+                    const bool ok = compositor.writePng (rs.shot, frames, r.file.string(), error, &look);
+                    answerStill (r, ok, error);
+                }
+            // the live stream: this shot's picture at the stream's size, at its time from the stream's start
+            if (stream != nullptr && stream->running.load() && rs.shot.id == stream->settings.shotId)
+                streamPicture (*stream, rs, frames, look, (pictureHost > 0 ? pictureHost : host) - stream->startHost);
             // the Look panel's thumbnails: the main camera every 5 s (and at once for a shot that has none yet); never
             // while recording (the owner, 2026-12-14: much less often, and not while recording)
             bool firstOne = false;
@@ -1425,6 +1769,20 @@ private:
             }
         }
         std::erase_if (ages, [&] (const auto& e) { return taken.count (e.first) == 0; });   // (captures gone)
+        matchBusy = busyNow > 0;
+        // screenshots of a shot not drawn: asked again at the next picture, for up to 2 s
+        std::vector<StillRequest> later;
+        for (auto& r : asked)
+            if (r.done)
+            {
+                if (host - r.asked < 2) later.push_back (std::move (r));
+                else answerStill (r, false, "the shot isn't being drawn");
+            }
+        if (! later.empty())
+        {
+            std::lock_guard l (lock);
+            for (auto& r : later) stills.push_back (std::move (r));
+        }
     }
 
     // The drain thread: new sound into the tracks
@@ -1448,12 +1806,12 @@ private:
     // one stereo track at the project's rate (a source at another rate is resampled, linearly), then the Master (its
     // chain, mono switch, fader); the same mix into every writer (the sound is the project's). As much as every
     // running source can give; with none running, silence to keep time.
-    void drainMix (Recording& rec, double upTo)
+    // The Mix's next samples from `tracks` (each from its lined-up start, after its channel, at its fader and pan,
+    // unless muted), at rate R, from sample `done`: as much as every running source can give (with none running,
+    // silence up to `upTo` seconds, to keep time). Returns how many (0: none yet).
+    static int mixNext (std::vector<TrackFeed>& tracks, double R, std::int64_t done, double upTo,
+                        std::vector<float>& left, std::vector<float>& right)
     {
-        if (rec.writers.empty()) return;
-        auto& tracks = rec.tracks[0];
-        const double R = rec.mixRate;
-        const auto done = rec.mixWritten[0];
         std::int64_t can = std::numeric_limits<std::int64_t>::max();
         bool anyRunning = false;
         for (const auto& t : tracks)
@@ -1467,9 +1825,11 @@ private:
         }
         if (! anyRunning) can = (std::int64_t) (upTo * R) - done;
         can = std::min<std::int64_t> (can, (std::int64_t) R * 2);
-        if (can <= 0) return;
+        if (can <= 0) return 0;
         const int n = (int) can;
-        std::vector<float> left ((size_t) n, 0.0f), right ((size_t) n, 0.0f), a, b;
+        left.assign ((size_t) n, 0.0f);
+        right.assign ((size_t) n, 0.0f);
+        std::vector<float> a, b;
         for (auto& t : tracks)
         {
             const auto* ring = readRing (t);
@@ -1511,25 +1871,40 @@ private:
             }
             t.written = (std::int64_t) std::floor ((done + n) * ratio);
         }
-        // the Master
-        if (rec.master != nullptr)
+        return n;
+    }
+
+    // The Master on a stretch of the Mix: its chain (its plug-ins' settings followed from the live ones), mono, fader
+    static void applyMaster (ChannelChain* chain, std::vector<std::pair<std::shared_ptr<fx::Effect>, std::shared_ptr<fx::Effect>>>& plugins,
+                             float gain, bool mono, std::atomic<float>& peakOut, std::vector<float>& left, std::vector<float>& right, int n)
+    {
+        if (chain != nullptr)
         {
-            for (auto& [live, copy] : rec.masterPlugins) copyPluginParameters (*live, *copy);
+            for (auto& [live, copy] : plugins) copyPluginParameters (*live, *copy);
             float* both[2] = { left.data(), right.data() };
-            std::lock_guard l (rec.master->lock);
-            rec.master->process (both, 2, n);
+            std::lock_guard l (chain->lock);
+            chain->process (both, 2, n);
         }
-        const float mg = (float) rec.masterGain.load();
-        const bool mono = rec.masterMono.load();
         float peak = 0.0f;
         for (int j = 0; j < n; ++j)
         {
             if (mono) left[(size_t) j] = right[(size_t) j] = 0.5f * (left[(size_t) j] + right[(size_t) j]);
-            left[(size_t) j] *= mg;
-            right[(size_t) j] *= mg;
+            left[(size_t) j] *= gain;
+            right[(size_t) j] *= gain;
             peak = std::max (peak, std::max (std::abs (left[(size_t) j]), std::abs (right[(size_t) j])));
         }
-        if (peak > rec.masterPeak.load()) rec.masterPeak.store (peak);
+        if (peak > peakOut.load()) peakOut.store (peak);
+    }
+
+    // Mix: every source summed into one stereo track at the project's rate, then the Master; the same mix into every
+    // writer (the sound is the project's)
+    void drainMix (Recording& rec, double upTo)
+    {
+        if (rec.writers.empty()) return;
+        std::vector<float> left, right;
+        const int n = mixNext (rec.tracks[0], rec.mixRate, rec.mixWritten[0], upTo, left, right);
+        if (n <= 0) return;
+        applyMaster (rec.master.get(), rec.masterPlugins, (float) rec.masterGain.load(), rec.masterMono.load(), rec.masterPeak, left, right, n);
         const float* ptrs[2] = { left.data(), right.data() };
         for (size_t w = 0; w < rec.writers.size(); ++w)
         {
@@ -1618,6 +1993,9 @@ private:
     mutable std::mutex lock;
     std::vector<RenderShot> renderShots;
     std::unique_ptr<Recording> recording;
+    std::shared_ptr<LiveStream> live;   // (under `lock` for the render thread)
+    std::vector<StillRequest> stills;   // screenshots asked for (under `lock`)
+    dispatch_source_t streamTimer = nullptr;
     std::atomic<bool> recordingFlag { false };
     std::mutex previewLock;
     std::map<std::string, std::pair<eacp::Graphics::Image, std::uint64_t>> previews;
@@ -1627,11 +2005,134 @@ private:
 
     // render thread
     Compositor compositor;
-    std::map<std::string, std::map<std::string, look::Stats>> lookStats;
-    std::map<std::string, std::string> matchRefs;   // shot id -> the camera Match keeps as it is   // shot id -> camera's video id -> its colour
+    // Match, held (per shot): the cameras it was worked out for, their pictures summed while it's worked out, then
+    // the result (each camera's stats after evening out, its fix, the reference)
+    struct Held
+    {
+        std::string key;
+        std::map<std::string, std::vector<look::Rgb>> sums;
+        std::map<std::string, int> counts;
+        int waited = 0;
+        bool frozen = false;
+        std::vector<look::Stats> list;
+        std::vector<size_t> which;
+        std::vector<look::ColourFix> fixes;
+        int reference = -1;
+        // worked out away from the render thread (finding the faces takes 0.2-0.6 s on an M1 Ultra, the first time
+        // most): the job's inputs (each camera's averaged pixels and a picture to find its face in), then its result
+        struct Job
+        {
+            std::vector<size_t> which;
+            std::vector<std::vector<look::Rgb>> pixels;
+            std::vector<Frame> pictures;
+            std::atomic<bool> done { false };
+            std::vector<look::Stats> list;
+            std::vector<look::ColourFix> fixes;
+            int reference = -1;
+        };
+        std::shared_ptr<Job> job;
+    };
+    std::map<std::string, Held> held;   // (the render thread's)
+    int busyNow = 0;                     // (the render thread's: shots whose Match is being worked out, this tick)
+    std::atomic<bool> matchBusy { false };
+    bool matching() const override { return matchBusy.load(); }
 
-    // A shot's camera colour (Core/Look): each camera's picture measured every 2 s (a 64 x 36 grid of it, smoothed).
-    // Match (on by itself, or because Look is on): the best-looking camera kept, the others brought to it. Look on:
+    // The face in a picture, by its shape (macOS's face finder: the largest one), 0..1 from the top-left
+    static look::Face findFace (const Frame& f)
+    {
+        look::Face face;
+        if (! f) return face;
+        @autoreleasepool
+        {
+            VNDetectFaceRectanglesRequest* req = [VNDetectFaceRectanglesRequest new];
+            VNImageRequestHandler* h = [[VNImageRequestHandler alloc] initWithCVPixelBuffer: f.get() options: @{}];
+            if (! [h performRequests: @[req] error: nil]) return face;
+            double best = 0;
+            for (VNFaceObservation* o in req.results)
+            {
+                const CGRect b = o.boundingBox;   // (0..1, from the bottom-left)
+                if (b.size.width * b.size.height > best)
+                {
+                    best = b.size.width * b.size.height;
+                    face = { b.origin.x, 1 - b.origin.y - b.size.height, b.size.width, b.size.height };
+                }
+            }
+        }
+        return face;
+    }
+    // What Match found and decided, for a look afterwards (~/Library/Logs/Wuvi/Match <date>.json, only the last 10
+    // kept): each camera's face, its evening out, its stats after it, Match's curve and tints, and its averaged 64 x 36
+    // grid (so the working out can be repeated away from the cameras)
+    static void logMatch (const Held::Job& job, const std::vector<look::Face>& faces, const std::vector<look::Range>& ranges)
+    {
+        const char* home = std::getenv ("HOME");
+        const char* other = std::getenv ("WUVI_LOG_DIR");
+        if (home == nullptr && other == nullptr) return;
+        std::error_code ec;
+        const auto dir = other != nullptr ? std::filesystem::path (other) : std::filesystem::path (home) / "Library" / "Logs" / "Wuvi";
+        std::filesystem::create_directories (dir, ec);
+        auto rgb = [] (const look::Rgb& c) { char b[64]; std::snprintf (b, sizeof b, "[%.3f,%.3f,%.3f]", c[0], c[1], c[2]); return std::string (b); };
+        std::string j = "{\"reference\":" + std::to_string (job.reference) + ",\"cameras\":[";
+        for (size_t k = 0; k < job.list.size(); ++k)
+        {
+            const auto& f = faces[k];
+            const auto& r = ranges[k];
+            const auto& st = job.list[k];
+            const auto& fx = job.fixes[k];
+            char b[512];
+            std::snprintf (b, sizeof b, "%s{\"face\":[%.3f,%.3f,%.3f,%.3f],\"gamma\":%.3f,\"contrast\":%.3f,\"saturation\":%.3f,\"skinShare\":%.3f,",
+                           k > 0 ? "," : "", f.x, f.y, f.w, f.h, r.gamma, r.contrast, r.saturation, st.skinShare);
+            j += b;
+            j += "\"skin\":" + rgb (st.skin) + ",\"clothes\":" + rgb (st.clothes) + ",\"mean\":" + rgb (st.mean) + ",\"curve\":[";
+            for (size_t i = 0; i < fx.curve.size(); ++i) { std::snprintf (b, sizeof b, "%s[%.3f,%.3f]", i ? "," : "", fx.curve[i][0], fx.curve[i][1]); j += b; }
+            j += "],\"tints\":[";
+            for (size_t i = 0; i < fx.tints.size(); ++i) j += (i ? "," : "") + std::string ("[") + std::to_string (fx.tints[i].first) + "," + rgb (fx.tints[i].second) + "]";
+            j += "],\"grid\":[";
+            for (size_t i = 0; i < job.pixels[k].size(); ++i) j += (i ? "," : "") + rgb (job.pixels[k][i]);
+            j += "]}";
+        }
+        j += "]}\n";
+        const auto stamp = naming::takeFolderName (std::chrono::system_clock::now());
+        std::ofstream (dir / ("Match " + stamp.substr (std::min<size_t> (5, stamp.size())) + ".json")) << j;
+        // only the last 10
+        std::vector<std::filesystem::path> logs;
+        for (const auto& e : std::filesystem::directory_iterator (dir, ec))
+            if (e.path().filename().string().rfind ("Match ", 0) == 0) logs.push_back (e.path());
+        std::sort (logs.begin(), logs.end());
+        for (size_t i = 0; i + 10 < logs.size(); ++i) std::filesystem::remove (logs[i], ec);
+    }
+    // (a background queue) Match worked out: each camera evened out on its own (by its face, when one is found), then
+    // the cameras matched
+    static void workOutMatch (Held::Job& job)
+    {
+        std::vector<look::Range> ranges;
+        std::vector<look::Face> faces;
+        const bool several = job.pixels.size() >= 2;
+        for (size_t k = 0; k < job.pixels.size(); ++k)
+        {
+            auto px = job.pixels[k];
+            const auto face = several ? findFace (job.pictures[k]) : look::Face {};
+            const auto r = several ? look::evenOut (px, sampleCols, face) : look::Range {};
+            for (auto& q : px) q = r.apply (q);
+            job.list.push_back (look::measure (px, sampleCols, face));
+            ranges.push_back (r);
+            faces.push_back (face);
+        }
+        job.fixes.assign (job.list.size(), {});
+        job.reference = job.list.size() == 1 ? 0 : -1;
+        if (several)
+        {
+            job.reference = look::matchReference (job.list);
+            job.fixes = look::matchCameras (job.list, job.reference);
+        }
+        for (size_t k = 0; k < job.fixes.size(); ++k) job.fixes[k].range = ranges[k];
+        job.pictures.clear();
+        if (several) logMatch (job, faces, ranges);
+        job.done = true;
+    }
+
+    // A shot's camera colour (Core/Look): worked out once when it's turned on (see Held), from a 64 x 36 grid of each
+    // camera's picture. Match (on by itself, or because Look is on): the best-looking camera kept, the others brought to it. Look on:
     // then one light correction for all (measured on that reference camera), then the preset. Cameras only (and test
     // patterns).
     ShotLook lookOf (const RenderShot& rs, const std::vector<Frame>& frames, double pictureHost, const Recording* rec)
@@ -1641,40 +2142,88 @@ private:
         const auto& cl = rs.look;
         // (Disco / Jazz run on their own too, the owner 2026-12-15: then the cameras keep their colour, only the moves)
         const bool colourOn = cl.lookOn || cl.matchOn, beatOn = cl.beat != "off";
-        if (! colourOn) lookStats.erase (shot.id);
+        if (! colourOn) held.erase (shot.id);
         if (! colourOn && ! beatOn) { beats.erase (shot.id); return out; }
         out.on = true;
         out.colour = colourOn;
         out.preset = cl.lookOn ? cl.look : std::string ("natural");
-        auto& stats = lookStats[shot.id];
-        const bool measureNow = ticks % 60 == 1 || stats.empty();
-        std::vector<look::Stats> list;
-        std::vector<size_t> which;
+        // the cameras (and test patterns; a sample picture standing in for a screen is a screen)
+        std::vector<size_t> cams;
+        std::string key;
         for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
         {
             const auto& v = shot.video[i];
             if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
-            if (v.device.rfind ("picture:screen|", 0) == 0) continue;   // a sample picture standing in for a screen
-            if (! colourOn) { list.push_back ({}); which.push_back (i); continue; }   // (the moves only)
-            if (measureNow && frames[i])
-                if (const auto s = sample (frames[i]); s.valid) stats[v.id] = look::blend (stats[v.id], s, 0.35);
-            const auto it = stats.find (v.id);
-            if (it == stats.end()) continue;
-            list.push_back (it->second);
-            which.push_back (i);
+            if (v.device.rfind ("picture:screen|", 0) == 0) continue;
+            cams.push_back (i);
+            key += v.id + "|" + v.device + "|" + std::to_string (v.modeW) + "x" + std::to_string (v.modeH) + ";";
         }
-        std::vector<look::ColourFix> fixes (list.size());
-        int reference = list.size() == 1 ? 0 : -1;
-        if (list.size() >= 2 && colourOn)   // (Match: on by itself, or with Look)
+        std::vector<look::Stats> list;
+        std::vector<size_t> which;
+        std::vector<look::ColourFix> fixes;
+        int reference = -1;
+        if (! colourOn)
         {
-            // Match: the best-looking camera kept, the others brought to it (kept as the reference while it stays best)
-            int previous = -1;
-            if (const auto r = matchRefs.find (shot.id); r != matchRefs.end())
-                for (size_t k = 0; k < which.size(); ++k) if (shot.video[which[k]].id == r->second) previous = (int) k;
-            const int ref = look::matchReference (list, previous);
-            if (ref >= 0) matchRefs[shot.id] = shot.video[which[(size_t) ref]].id;
-            fixes = look::matchCameras (list, ref);
-            reference = ref;
+            which = cams;   // (the moves only)
+            list.resize (cams.size());
+            fixes.resize (cams.size());
+        }
+        else
+        {
+            // worked out ONCE (the owner, 2026-12-18: "calculate the matching once, then apply until match cameras is
+            // off"): over the first half second (4 looks, 4 pictures apart, averaged; the sums and the sums only: a few ms) each camera is evened out on its own
+            // (look::evenOut: its darks, brights, middle and colour strength), then Match compares the evened pictures;
+            // the result is held until Match / Look is turned off or the cameras change (another camera, device or size)
+            auto& h = held[shot.id];
+            if (h.key != key) h = Held { key };
+            if (! h.frozen && h.job == nullptr && ticks % 4 == 0)
+            {
+                bool all = true;
+                for (auto i : cams)
+                {
+                    const auto& id = shot.video[i].id;
+                    if (frames[i])
+                        if (auto px = samplePixels (frames[i]); ! px.empty())
+                        {
+                            auto& sum = h.sums[id];
+                            if (sum.size() != px.size()) { sum.assign (px.size(), {}); h.counts[id] = 0; }
+                            for (size_t k = 0; k < px.size(); ++k) for (size_t c = 0; c < 3; ++c) sum[k][c] += px[k][c];
+                            ++h.counts[id];
+                        }
+                    if (h.counts[id] < 4) all = false;
+                }
+                ++h.waited;
+                // all seen 4 times; or after about 2 s, those that were seen (a camera with no picture is left as it is)
+                if (h.job == nullptr && (all || (h.waited >= 15 && ! h.sums.empty())))
+                {
+                    auto job = std::make_shared<Held::Job>();
+                    for (auto i : cams)
+                    {
+                        const auto& id = shot.video[i].id;
+                        const int n = h.counts[id];
+                        if (n <= 0) continue;
+                        auto px = h.sums[id];
+                        for (auto& q : px) for (auto& c : q) c /= n;
+                        job->which.push_back (i);
+                        job->pixels.push_back (std::move (px));
+                        job->pictures.push_back (frames[i]);
+                    }
+                    h.job = job;
+                    h.sums.clear();
+                    dispatch_async (dispatch_get_global_queue (QOS_CLASS_USER_INITIATED, 0), ^{ workOutMatch (*job); });
+                }
+            }
+            if (! h.frozen && h.job != nullptr && h.job->done.load())
+            {
+                h.list = h.job->list;
+                h.which = h.job->which;
+                h.fixes = h.job->fixes;
+                h.reference = h.job->reference;
+                h.frozen = true;
+                h.job.reset();
+            }
+            if (! h.frozen) ++busyNow;
+            if (h.frozen) { list = h.list; which = h.which; fixes = h.fixes; reference = h.reference; }
         }
         if (cl.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
         if (cl.lookOn) out.adjust = { cl.lookBrightness, cl.lookContrast, cl.lookHue, cl.lookSaturation };
@@ -1827,12 +2376,14 @@ private:
         return out;
     }
     // A frame's colour, from a grid of its pixels (BGRA)
-    static look::Stats sample (const Frame& f)
+    static constexpr int sampleCols = 64;
+    // a 64 x 36 grid of the picture's pixels (a face and the clothes below it, even in a small camera)
+    static std::vector<look::Rgb> samplePixels (const Frame& f)
     {
         CVPixelBufferRef pb = f.get();
         if (pb == nullptr || CVPixelBufferGetPixelFormatType (pb) != kCVPixelFormatType_32BGRA) return {};
         std::vector<look::Rgb> px;
-        constexpr int cols = 64, rows = 36;   // (a face and the clothes below it, even in a small camera)
+        constexpr int cols = sampleCols, rows = 36;   // (a face and the clothes below it, even in a small camera)
         px.reserve (cols * rows);
         CVPixelBufferLockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
         const auto* base = (const std::uint8_t*) CVPixelBufferGetBaseAddress (pb);
@@ -1846,7 +2397,7 @@ private:
                     px.push_back ({ p[2] / 255.0, p[1] / 255.0, p[0] / 255.0 });
                 }
         CVPixelBufferUnlockBaseAddress (pb, kCVPixelBufferLock_ReadOnly);
-        return look::measure (px, cols);
+        return px;
     }
     struct Age { double mean = -2; double lastTime = -1; };   // a capture's frames' age on arrival (s; -2: not yet)
     std::map<VideoCapture*, Age> ages;

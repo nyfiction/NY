@@ -700,6 +700,73 @@ const std::pair<int, int> shotSizes[] = { { 1920, 1080 }, { 1280, 720 }, { 2560,
 const char* shotSizeNames[] = { "HD", "720p", "1440p", "4K UHD", "Vertical (9:16)", "Portrait (4:5)", "Square" };
 } // namespace
 
+QuitDialog::QuitDialog()
+{
+    setUpButtons();
+    okButton.setColours (colours::record, colours::record, ui::argb (0xffffffff), ui::argb (0xffffffff));
+    text.setFont (uiFont (13));
+    text.setColour (colours::textSoft);
+    text.setWrapping (true);
+    addAndMakeVisible (text);
+}
+
+void QuitDialog::open (bool recording, bool streaming)
+{
+    centreCard();
+    waiting = false;
+    cancelButton.setEnabled (true);
+    okButton.setEnabled (true);
+    show (recording, streaming);
+    setVisible (true);
+    toFront();
+    resized();
+}
+
+void QuitDialog::show (bool recording, bool streaming)
+{
+    if (waiting) return;
+    title = recording && streaming ? "Wuvi is recording and streaming" : recording ? "Wuvi is recording" : "Wuvi is streaming";
+    text.setText (recording && streaming ? "Are you sure you want to quit? The recording will be saved, and the stream will end for its viewers."
+                  : recording            ? "Are you sure you want to quit? What was recorded so far will be saved."
+                                         : "Are you sure you want to quit? The stream will end for its viewers.");
+    okButton.setButtonText (recording && streaming ? "Stop recording, streaming and quit" : recording ? "Stop recording and quit" : "Stop streaming and quit");
+    resized();
+    repaint();
+}
+
+void QuitDialog::finishing()
+{
+    waiting = true;
+    title = "Saving the recording\xE2\x80\xA6";
+    text.setText ("Wuvi quits as soon as the file is complete.");
+    cancelButton.setEnabled (false);
+    okButton.setEnabled (false);
+    repaint();
+}
+
+void QuitDialog::layoutCard (ui::Box c)
+{
+    const float m = 22, w = std::min (c.w - 2 * m - 90, ui::textWidth (okButton.getButtonText(), uiFont (13, true)) + 36);
+    text.setBounds (c.x + m, c.y + 52, c.w - 2 * m, 44);
+    okButton.setBounds (c.getRight() - m - w, c.getBottom() - 50, w, 32);
+    cancelButton.setBounds (c.getRight() - m - w - 10 - 80, c.getBottom() - 50, 80, 32);
+}
+
+void QuitDialog::paint (ui::Painter& g)
+{
+    Overlay::paint (g);
+    const auto c = card();
+    g.setColour (colours::text);
+    g.setFont (uiFont (16, true));
+    g.drawText (title, { c.x + 22, c.y + 18, c.w - 44, 22 });
+}
+
+bool QuitDialog::keyPressed (const ui::Key& k)
+{
+    if (k.key == ui::Key::escape && ! waiting) cancel();
+    return true;
+}
+
 ShotDialog::ShotDialog (App& a) : app (a)
 {
     setUpButtons();

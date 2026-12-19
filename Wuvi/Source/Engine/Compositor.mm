@@ -183,4 +183,20 @@ void Compositor::renderPreview (const Shot& shot, const std::vector<Frame>& fram
                        format: kCIFormatRGBA8 colorSpace: impl->colourSpace];
     }
 }
+
+bool Compositor::writePng (const Shot& shot, const std::vector<Frame>& frames, const std::string& file, std::string& error,
+                           const ShotLook* look)
+{
+    @autoreleasepool
+    {
+        CIImage* img = [impl->compose (shot, frames, look) imageByCroppingToRect: CGRectMake (0, 0, shot.width, shot.height)];
+        NSURL* url = [NSURL fileURLWithPath: [NSString stringWithUTF8String: file.c_str()]];
+        NSError* e = nil;
+        if ([impl->context writePNGRepresentationOfImage: img toURL: url format: kCIFormatRGBA8 colorSpace: impl->colourSpace
+                                                 options: @{} error: &e])
+            return true;
+        error = e != nil ? std::string (e.localizedDescription.UTF8String) : "the picture couldn't be written";
+        return false;
+    }
+}
 } // namespace wuvi

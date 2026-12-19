@@ -3,6 +3,7 @@
 #include "Core/FrameRates.h"
 #include "Core/Geometry.h"
 #include "Core/Naming.h"
+#include "MacWindow.h"
 #include "Core/ProjectFile.h"
 #include "Kit/FileDialogs.h"
 #include <chrono>
@@ -15,7 +16,7 @@ namespace
 constexpr float bottomH = 210, headerH = 48, gapY = 12;
 // the line above the bottom bar: WHOLE PROJECT (0.3.0: the sound, the mixer and Look are the same in every shot)
 constexpr float projectLabelH = 22;
-constexpr float recordW = 150, recordH = 42, timeW = 118, countW = 70;
+constexpr float recordW = 150, recordH = 42, shotW = 42, healthW = 106, timeW = 118, countW = 70;
 
 std::string clock (double s)
 {
@@ -42,6 +43,15 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     }
     if (! proj.shots.empty()) current = proj.shots.front().id;
 
+    streamButton.onClick = [this] { pressStream(); };
+    addAndMakeVisible (streamButton);
+    shotButton.onClick = [this] { screenshot(); };
+    shotButton.setTooltip ("Screenshot: saves the shot shown as a picture (PNG, at the shot's size) in the recordings folder");
+    addAndMakeVisible (shotButton);
+    addChildComponent (streamHealth);
+    streamHealth.setVisible (false);
+    streamDialog.onStart = [this] (const streaming::Preset& p, const std::string& key, std::string& error) { return startStream (p, key, error); };
+    streamDialog.onStop = [this] { stopStream(); };
     record.onClick = [this] { toggleRecord(); };
     record.setTooltip ("Records every active shot, each into its own file (Cmd-R)");
     addAndMakeVisible (record);
@@ -92,6 +102,9 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     shotView.layerDialog().onMoved = [this] { updateOwnCover(); };
     addChildComponent (sourceDialog);
     addChildComponent (shotDialogView);
+    addChildComponent (streamDialog);
+    addChildComponent (quitDialog);
+    quitDialog.onStopAndQuit = [this] { stopAndQuit(); };
     shotView.addChildComponent (textPanel);   // (over the picture, as the layer dialog is)
     shotView.addChildComponent (colourPicker);
     colourPicker.setVisible (false);
@@ -105,6 +118,8 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     galleryView.setVisible (false);
     sourceDialog.setVisible (false);
     shotDialogView.setVisible (false);
+    streamDialog.setVisible (false);
+    quitDialog.setVisible (false);
     textPanel.setVisible (false);
     updateRates();
     syncEngine();
@@ -259,6 +274,12 @@ void MainComponent::textTyped()
 
 void MainComponent::selectShot (const std::string& id)
 {
+    // the shot streaming stays chosen (the owner, 2026-12-18)
+    if (! streamShot.empty() && id != streamShot)
+    {
+        message ("Streaming \"" + (proj.findShot (streamShot) != nullptr ? proj.findShot (streamShot)->name : std::string()) + "\": stop the stream to show another shot");
+        return;
+    }
     if (id != current)
     {
         endTextEditing();
@@ -342,6 +363,23 @@ void MainComponent::shotDialog (const std::string& id)
 {
     shotDialogView.setBounds (getLocalBox());
     shotDialogView.open (id);
+}
+
+// The Screenshot button: the shot shown, as the file would have it, a PNG at its size in the recordings folder
+void MainComponent::screenshot()
+{
+    const auto* shot = proj.findShot (current);
+    if (shot == nullptr) { message ("Choose a shot first"); return; }
+    const auto base = proj.settings.folder.empty() ? naming::defaultFolder() : std::filesystem::path (proj.settings.folder);
+    std::error_code ec;
+    std::filesystem::create_directories (base, ec);
+    const auto file = naming::stillFile (base, std::chrono::system_clock::now(), *shot);
+    eng->takeScreenshot (shot->id, file, [this, file] (bool ok, std::string error)
+    {
+        if (! ok) { message ("The screenshot wasn't saved: " + error); return; }
+        lastTake = file;
+        message ("Saved " + file.filename().string() + ". Cmd-Shift-R shows it in Finder.");
+    });
 }
 
 void MainComponent::message (const std::string& m)
@@ -466,6 +504,169 @@ void MainComponent::pumpPreviews()
     }
 }
 
+// Live streaming (the owner, 2026-12-18): the shot shown, its size and rate worked out for the platform
+bool MainComponent::startStream (const streaming::Preset& p, const std::string& key, std::string& error)
+{
+    auto* shot = currentShot();
+    if (shot == nullptr || gallery) { error = "Show the shot to stream first (Shot, not Gallery)"; return false; }
+    const auto q = streaming::autoQuality (p.service, shot->width, shot->height, proj.settings.fps, p.videoKbps);
+    Engine::StreamSettings set;
+    set.shotId = shot->id;
+    set.url = p.serverOrDefault();
+    set.key = key;
+    set.width = q.width;
+    set.height = q.height;
+    set.fps = q.fps;
+    set.videoKbps = q.videoKbps;
+    set.audioKbps = q.audioKbps;
+    if (! eng->startStreaming (set, error)) return false;
+    streamShot = shot->id;
+    syncEngine();
+    updateStream();
+    return true;
+}
+
+bool MainComponent::streamOn() const
+{
+    using State = Engine::StreamStatus::State;
+    const auto s = eng->streamStatus().state;
+    return s == State::connecting || s == State::live || s == State::reconnecting;
+}
+
+bool MainComponent::mayQuit()
+{
+    if (! recording() && ! streamOn() && ! completing) return true;
+    endTextEditing();   // (its native editor would be over the question)
+    if (onNeedsWindow) onNeedsWindow();
+    if (! quitDialog.isVisible())
+    {
+        quitDialog.setBounds (getLocalBox());
+        quitDialog.open (recording(), streamOn());
+    }
+    if (! recording() && ! streamOn())   // (only a file being completed: nothing to ask)
+    {
+        quitWhenDone = true;
+        quitDialog.finishing();
+    }
+    return false;
+}
+
+void MainComponent::finishForced()
+{
+    quitWhenDone = false;
+    if (streamOn()) stopStream();
+    if (recording()) toggleRecord();
+    if (completing) runMainLoopUntil ([this] { return ! completing; }, 8);
+}
+
+void MainComponent::stopAndQuit()
+{
+    // the recording first: its file is completed, then it quits (toggleRecord); a stream alone ends at once
+    const bool file = recording() || completing;
+    if (file)
+    {
+        quitWhenDone = true;
+        quitDialog.finishing();
+        if (recording()) toggleRecord();
+    }
+    if (streamOn()) stopStream();
+    if (! file)
+    {
+        quitDialog.setVisible (false);
+        if (onQuit) onQuit();
+    }
+}
+
+void MainComponent::stopStream()
+{
+    eng->stopStreaming();
+    streamShot.clear();
+    updateStream();
+    refreshAll();
+}
+
+void MainComponent::pressStream()
+{
+    const auto s = eng->streamStatus();
+    using State = Engine::StreamStatus::State;
+    if (s.state == State::off || s.state == State::failed) { openStreamDialog(); return; }
+    stopStream();
+    message (s.seconds >= 1 ? "The stream stopped after " + clock (s.seconds) : std::string ("The stream stopped"));
+}
+
+// The Stream button and the dialog follow the stream; a stream that never got on air is cleared (its reason shown)
+void MainComponent::updateStream()
+{
+    const auto s = eng->streamStatus();
+    using State = Engine::StreamStatus::State;
+    const bool on = s.state == State::connecting || s.state == State::live || s.state == State::reconnecting;
+    std::string text;
+    if (s.state == State::connecting || s.state == State::reconnecting) text = "STOP";   // (StreamHealth says which)
+    else if (s.state == State::live)
+    {
+        const int t = (int) s.seconds;
+        char b[32];
+        std::snprintf (b, sizeof b, "STOP %d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+        text = b;
+    }
+    if (on != streamButton.live || text != streamButton.liveText)
+    {
+        streamButton.live = on;
+        streamButton.liveText = text;
+        streamButton.repaint();
+    }
+    // the upload, at the Stop button's left (the row's other controls move left for it)
+    if (on)
+    {
+        if (s.dropped > streamDropped) streamDroppedAt = now();
+        streamDropped = (int) s.dropped;
+        const bool slow = now() - streamDroppedAt < 10;
+        char mbps[32];
+        std::snprintf (mbps, sizeof mbps, "%.1f Mbps", s.kbps / 1000.0);
+        if (s.state == State::live)
+            streamHealth.set (mbps, slow ? "Upload too slow" : s.dropped > 0 ? "OK (" + std::to_string (s.dropped) + " skipped)" : std::string ("Upload OK"), slow);
+        else streamHealth.set (s.state == State::connecting ? "Connecting" : "No connection", s.state == State::connecting ? "" : "Trying again", s.state != State::connecting);
+    }
+    else { streamDropped = 0; streamDroppedAt = -1e9; }
+    if (on != streamHealth.isVisible()) { streamHealth.setVisible (on); resized(); repaint(); }
+    // on air: the dialog goes by itself (the owner, 2026-12-18); what it told is in the button's tooltip
+    if (s.state == State::live)
+    {
+        if (streamDialog.isVisible()) streamDialog.setVisible (false);
+        if (! streamWasLive) message ("The stream is live. Stop (next to Record) ends it");
+        else if (streamLost) message ("The stream is live again");
+        streamWasLive = true;
+        streamLost = false;
+        char b[160];
+        std::snprintf (b, sizeof b, "Stops the stream. Sending %.1f Mbps", s.kbps / 1000.0);
+        streamButton.setTooltip (b + (s.dropped > 0 ? "; " + std::to_string (s.dropped) + " pictures left out: the upload is slow" : std::string()));
+    }
+    else if (s.state == State::reconnecting)
+    {
+        if (! streamLost) message ("The stream's connection was lost, trying again: " + s.message);
+        streamLost = true;
+        streamButton.setTooltip ("Stops the stream. The connection was lost: trying again");
+    }
+    else
+    {
+        if (! on) streamWasLive = streamLost = false;
+        streamButton.setTooltip (on ? "Stops connecting" : "Streams the shot shown live (YouTube, Twitch, or another RTMP server)");
+    }
+    if (s.state == State::failed && ! streamDialog.isVisible())
+    {
+        message ("The stream didn't start: " + s.message);
+        eng->stopStreaming();
+    }
+    if (s.state == State::off || s.state == State::failed) streamShot.clear();
+    streamDialog.refreshStatus();
+    // the question follows what runs; nothing any more (the stream failed): it goes
+    if (quitDialog.isVisible() && ! quitDialog.isFinishing())
+    {
+        if (recording() || on) quitDialog.show (recording(), on);
+        else quitDialog.setVisible (false);
+    }
+}
+
 void MainComponent::timerCallback()
 {
     // the previews every time (60 a second: the engine draws at the frame rate, so a new one shows sooner); the rest
@@ -496,6 +697,7 @@ void MainComponent::timerCallback()
         LookSource src;
         if (eng->takeLookSource (current, src, lookSequences[current])) lookPanel.setSource (src);
     }
+    lookPanel.setMatching (eng->matching());
     if (anyNew && gallery) galleryView.repaint();
     if (anyNew && ticks % 6 == 0) list.repaint();
     if (! gallery || bigMixer.isOpen()) mixer.meters();
@@ -524,6 +726,7 @@ void MainComponent::timerCallback()
         if (any) changed (false);
         if (! told.empty()) message ("Lined up the inputs (from what they heard in common): " + told + " later than the earliest");
     }
+    if (slow && ticks % 10 == 0) updateStream();
     if (noteUntil > 0 && now() > noteUntil) { noteUntil = 0; note.clear(); repaint(); }
     if (saveAt > 0 && now() > saveAt) save();
 }
@@ -554,8 +757,10 @@ void MainComponent::toggleRecord()
 {
     if (recording())
     {
+        completing = true;
         eng->stopRecording ([this] (RecordResult r)
         {
+            completing = false;
             refreshAll();
             if (! r.error.empty()) message ("Recording stopped with a problem: " + r.error);
             else
@@ -565,6 +770,12 @@ void MainComponent::toggleRecord()
                                                         : "Saved " + std::to_string (r.files.size()) + " files in " + lastTake.filename().string();
                 if (r.droppedFrames > 0) text += " (" + std::to_string (r.droppedFrames) + " frames dropped: the encoder was busy)";
                 message (text + ". Cmd-Shift-R shows it in Finder." + (r.syncNote.empty() ? std::string() : " " + r.syncNote));
+            }
+            if (quitWhenDone)
+            {
+                quitWhenDone = false;
+                quitDialog.setVisible (false);
+                if (r.error.empty() && onQuit) onQuit();   // (a problem with the file: Wuvi stays, and says so)
             }
         });
         refreshAll();
@@ -701,7 +912,26 @@ bool MainComponent::perform (int id)
     }
 }
 
-bool MainComponent::keyPressed (const ui::Key& k) { return commands.keyPressed (k); }
+bool MainComponent::keyPressed (const ui::Key& k)
+{
+    if (quitDialog.isVisible()) return quitDialog.keyPressed (k);
+    // 1 .. 9, 0 (the owner, 2026-12-18): the shown shot's pictures on / off, numbered as the Pictures list shows them
+    // (1 = its top row, the front); as each row's M. Not while a dialog is open or a text is being written.
+    if (k.key >= '0' && k.key <= '9' && ! k.mods.isAnyModifierKeyDown() && ! gallery && editingText.empty()
+        && ! sourceDialog.isVisible() && ! shotDialogView.isVisible() && ! streamDialog.isVisible())
+    {
+        auto* shot = currentShot();
+        const int n = k.key == '0' ? 10 : k.key - '0';
+        if (shot != nullptr && n <= (int) shot->video.size())
+        {
+            auto& v = shot->video[shot->video.size() - (size_t) n];
+            v.layer.visible = ! v.layer.visible;
+            changed (true);
+            return true;
+        }
+    }
+    return commands.keyPressed (k);
+}
 
 // ------------------------------------------------------------------------------------------ drawing and layout
 ui::Box MainComponent::mainArea() const
@@ -726,12 +956,29 @@ void MainComponent::paint (ui::Painter& g)
         // the bottom bar is the whole project's: said above it, and framed (amber: the sound's colour)
         const float by = sources.getY();
         const float ly = by - projectLabelH - 4;
-        drawHeading (g, "WHOLE PROJECT", { a.x + 2, ly + 3, 130, 14 }, colours::amber);
-        g.setColour (colours::textSoft);
-        g.setFont (uiFont (12));
-        g.drawText ("Sound, mixer and look are the same in every shot", { a.x + 122, ly + 2, 400, 16 });
-        g.setColour (colours::amber.withAlpha (0.35f));
-        g.fillRect (a.x + 430, ly + 10, std::max (0.f, a.w - 430), 1);
+        // a message takes the rest of that line (2026-12-18: Screenshot and Stream left it no room beside Record), or
+        // all of it when it's long
+        const bool said = ! note.empty();
+        const bool longNote = said && ui::textWidth (note, uiFont (12.5f, true)) > a.w - 430;
+        if (! longNote)
+        {
+            drawHeading (g, "WHOLE PROJECT", { a.x + 2, ly + 3, 130, 14 }, colours::amber);
+            g.setColour (colours::textSoft);
+            g.setFont (uiFont (12));
+            g.drawText ("Sound, mixer and look are the same in every shot", { a.x + 122, ly + 2, 400, 16 });
+        }
+        if (said)
+        {
+            const float nx = longNote ? a.x + 2 : a.x + 430;
+            g.setColour (colours::amber);
+            g.setFont (uiFont (12.5f, true));
+            g.drawText (note, { nx, ly + 1, std::max (0.f, a.getRight() - nx), 18 }, longNote ? ui::Align::left : ui::Align::right);
+        }
+        else
+        {
+            g.setColour (colours::amber.withAlpha (0.35f));
+            g.fillRect (a.x + 430, ly + 10, std::max (0.f, a.w - 430), 1);
+        }
     }
     // the time: red digits in a dark well
     ui::drawWell (g, time.getBox().expanded (0, 4), 6, ui::argb (0xff121314), colours::line);
@@ -741,13 +988,15 @@ void MainComponent::paint (ui::Painter& g)
     {
         g.setColour (colours::text);
         g.setFont (uiFont (17, true));
-        g.drawText (shot->name, { x, a.y, 360, headerH });
-        const float nw = std::min (360.f, g.textWidth (shot->name));
+        // (up to the shot count: streaming pushes it left)
+        const float room = std::max (0.f, count.getX() + countW - 8 - g.textWidth (count.getText()) - 8 - x);
+        const float nw = std::min ({ 360.f, room, g.textWidth (shot->name) + 1 });
+        if (nw > 50 || nw > g.textWidth (shot->name)) g.drawText (shot->name, { x, a.y, nw, headerH });   // (no room: its name is in the list)
         g.setColour (colours::muted);
         g.setFont (uiFont (13));
         std::string info = sizeText (shot->width, shot->height);
         if (! shot->active) info += "  \xC2\xB7  inactive (won't record)";
-        g.drawText (info, { x + nw + 12, a.y + 1, 320, headerH });
+        if (room - nw - 12 > 60) g.drawText (info, { x + nw + 12, a.y + 1, std::min (320.f, room - nw - 12), headerH });
     }
     else if (gallery)
     {
@@ -755,7 +1004,7 @@ void MainComponent::paint (ui::Painter& g)
         g.setFont (uiFont (13));
         g.drawText ("Every active shot. Each records into its own file.", { x, a.y, 420, headerH });
     }
-    if (! note.empty())
+    if (gallery && ! note.empty())
     {
         g.setColour (colours::amber);
         g.setFont (uiFont (12.5f));
@@ -792,7 +1041,16 @@ void MainComponent::resized()
     // the right end of the shot row: "3 shots", the time, Record
     float rx = a.getRight();
     record.setBounds (rx - recordW, a.y + (headerH - recordH) / 2, recordW, recordH);
-    rx -= recordW + 14;
+    rx -= recordW + 12;
+    streamButton.setBounds (rx - recordW, a.y + (headerH - recordH) / 2, recordW, recordH);
+    rx -= recordW + 12;
+    if (streamHealth.isVisible())
+    {
+        streamHealth.setBounds (rx - healthW, a.y + (headerH - recordH) / 2, healthW, recordH);
+        rx -= healthW + 14;
+    }
+    shotButton.setBounds (rx - shotW, a.y + (headerH - recordH) / 2, shotW, recordH);
+    rx -= shotW + 14;
     time.setBounds (rx - timeW, a.y + (headerH - 28) / 2, timeW, 28);
     rx -= timeW + 10;
     count.setBounds (rx - countW, a.y + (headerH - 20) / 2, countW, 20);
@@ -825,6 +1083,8 @@ void MainComponent::resized()
     }
     galleryView.setBounds (a.x, bodyY, a.w, a.getBottom() - bodyY);
     sourceDialog.setBounds (getLocalBox());
+    streamDialog.setBounds (getLocalBox());
+    quitDialog.setBounds (getLocalBox());
     shotDialogView.setBounds (getLocalBox());
     updatePreviewSizes();
     // Wuvi's own window as a source: the picture (or the gallery) is a still in it, else it would show itself

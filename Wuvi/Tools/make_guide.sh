@@ -7,7 +7,7 @@
 # tones, no device names, no permissions needed), taken now, so they always match the app:
 #   main.png (the window, a title on the shot), layer.png (a layer's dialog), text.png (writing a title),
 #   look.png (the Look panel), gallery.png (the Gallery), newshot.png (the New shot dialog), mixer.png (the big
-#   mixer).
+#   mixer), stream.png (the Live stream dialog).
 # main.png is also the release screenshot (screenshot.png next to the guide's page). The page and pictures go to
 # <build>/guide/page, @VERSION@ is replaced, and headless Google Chrome prints it. Nothing temporary goes into Drive.
 # Default output: <build>/guide/Wuvi - Getting Started.pdf
@@ -40,6 +40,7 @@ snap look --look orangeTeal
 snap gallery --gallery
 snap mixer --big-mixer
 snap newshot --shot-dialog
+snap stream --stream-dialog
 cp "$WORK/page/images/main.png" "$WORK/screenshot.png"
 
 # the snapshots are photographs now (the sample pictures): JPEG copies keep the PDF small (PNG made it 21 MB)

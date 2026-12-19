@@ -19,6 +19,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
   it closes it. A picture made smaller is sharpened a little (its Edit dialog's Sharpness: Auto, or your amount).
   A camera opens in a 16:9 size; its Edit dialog's Picture size chooses another.
+  The keys 1 .. 9 and 0 turn the shot's pictures on and off (each row shows its number).
   The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
   change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
@@ -46,6 +47,13 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Recording**: the format (MOV or MP4; H.264, HEVC or ProRes 422), the frame rate and the sound format are on the
   top bar. Press Record; each active shot becomes a file in the recordings folder (~/Movies/Wuvi unless you choose
   another): one shot, its file named with the date and time; several, a folder for the take. The Gallery tab shows all the shots side by side.
+- **Live streaming**: Stream (left of Record) sends the shot shown, with the project's sound after the Master, to
+  YouTube, Twitch or another RTMP server. Choose a preset, paste the stream key once (the link under it opens the
+  page that shows it; Wuvi keeps it in the Mac's Keychain), and Start Streaming. Wuvi works out the size, frame rate
+  and bitrate for the platform (or choose a bitrate). Recording keeps working while streaming; the shot streaming
+  stays chosen until the stream stops. Once it's live the dialog closes and the Stream button becomes Stop, with
+  the time on air; at its left, the upload's speed and whether it keeps up.
+- **Quitting** while recording or streaming asks first: "Stop recording and quit" saves the recording, then quits.
 - **Permissions**: macOS asks the first time Wuvi records the screen or the Mac's sound (Screen & System Audio
   Recording), a camera, or a microphone. Allow them; System Settings > Privacy & Security changes them later. A
   source's Edit dialog opens the right page if one is missing.

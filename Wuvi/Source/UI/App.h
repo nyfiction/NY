@@ -33,9 +33,15 @@ namespace colours
     inline const ui::Color accentLight = ui::argb (0xff7fe3d0);
     inline const ui::Color amber       = ui::argb (0xffffb547);   // audio sources
     inline const ui::Color danger      = ui::argb (0xffff5a5a);   // recording, problems
-    inline const ui::Color record      = ui::argb (0xffc93434);   // the Record button (a gradient from recordTop)
-    inline const ui::Color recordTop   = ui::argb (0xffe04747);
+    // the shot row's buttons, calm (the owner, 2026-12-18: less saturated, fitting each other): Record a muted brick
+    // red, Stream a muted slate violet, Screenshot graphite
+    inline const ui::Color record      = ui::argb (0xff9c4545);   // the Record button (a gradient from recordTop)
+    inline const ui::Color recordTop   = ui::argb (0xffb05656);
+    inline const ui::Color recordEdge  = ui::argb (0xffc27c7c);
     inline const ui::Color recordBg    = ui::argb (0xff3a2226);
+    inline const ui::Color stream      = ui::argb (0xff5c5a8e);   // the Stream button (slate violet, from streamTop)
+    inline const ui::Color streamTop   = ui::argb (0xff706ea2);
+    inline const ui::Color streamEdge  = ui::argb (0xff9290be);
     inline const ui::Color mixStrip    = ui::argb (0xff23302f);
     inline const ui::Color power       = ui::argb (0xff3ad47e);   // a shot that's on (green, glowing)
     inline const ui::Color led         = ui::argb (0xffff3b3b);   // the time's digits

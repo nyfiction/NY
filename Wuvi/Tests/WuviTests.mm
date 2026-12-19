@@ -14,6 +14,15 @@
 #include "Engine/Channels.h"
 #include "Engine/Compositor.h"
 #include "Engine/AudioUnits.h"
+#include "Engine/Rtmp.h"
+#include "Core/Streaming.h"
+#import <VideoToolbox/VideoToolbox.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <ImageIO/ImageIO.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <thread>
 #include <EffectsCore/Effect.h>
 #import <AVFoundation/AVFoundation.h>
 #include <array>
@@ -443,6 +452,7 @@ static void testNaming()
     CHECK (one.files.size() == 1 && one.files[0] == "/nowhere/Same 2026-12-17 14.05.12.mov" && one.place == one.files[0]);
     const auto two = naming::takeFiles ("/nowhere", when, { &a, &b }, Container::mov);
     CHECK (two.files.size() == 2 && two.place == "/nowhere/Wuvi 2026-12-17 14.05.12" && two.files[1] == "/nowhere/Wuvi 2026-12-17 14.05.12/Same 2.mov");
+    CHECK (naming::stillFile ("/nowhere", when, a) == "/nowhere/Same 2026-12-17 14.05.12.png");
 }
 
 // Camera colour (Core/Look): a dark, blue-cast picture is brightened and neutralised; a second camera with a warm
@@ -450,6 +460,76 @@ static void testNaming()
 // Match (2026-12-14): the camera with the cooler skin is the reference and stays as it is; in the other, the face's
 // skin and the clothes below it are brought near the reference's; a dark red wall isn't skin; the face and the clothes
 // are found on a grid; one camera alone is left as it is
+// Evening out (2026-12-18, the owner's two cameras): DELICATE (the owner's take: a balance per channel and a curve
+// through the face looked very odd) - one brightness, one contrast, one saturation, small. A near-white face is
+// brought down a little, a warm colourful one calmed a little; no pixel moves far; a picture already fine is left
+static void testEvenOut()
+{
+    std::cout << "== evening out ==" << std::endl;
+    using namespace look;
+    auto camera = [] (Rgb room, Rgb face)
+    {
+        std::vector<Rgb> px;
+        for (int y = 0; y < 36; ++y)
+            for (int x = 0; x < 64; ++x)
+            {
+                const double k = 0.3 + 1.2 * (((x * 7 + y * 13) % 10) / 10.0);
+                Rgb c { room[0] * k, room[1] * k, room[2] * k };
+                if (x >= 28 && x < 36 && y >= 8 && y < 20) c = face;
+                px.push_back ({ std::clamp (c[0], 0.0, 1.0), std::clamp (c[1], 0.0, 1.0), std::clamp (c[2], 0.0, 1.0) });
+            }
+        return px;
+    };
+    const Face face { 28 / 64.0, 8 / 36.0, 8 / 64.0, 12 / 36.0 };
+    const auto lumaOf = [] (const Rgb& c) { return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; };
+    const auto bright = camera ({ 0.55, 0.40, 0.36 }, { 0.86, 0.88, 0.92 }), warm = camera ({ 0.40, 0.30, 0.27 }, { 0.80, 0.58, 0.44 });
+    const auto rb = evenOut (bright, 64, face), rw = evenOut (warm, 64, face);
+    std::cout << "  bright: gamma " << rb.gamma << " contrast " << rb.contrast << " saturation " << rb.saturation
+              << "; warm: gamma " << rw.gamma << " contrast " << rw.contrast << " saturation " << rw.saturation << std::endl;
+    CHECK (rb.gamma > 1 && rb.gamma <= 1.15);                    // (the near-white face down, a little)
+    CHECK (rw.saturation < 1 && rw.saturation >= 0.88);          // (the colourful face calmed, a little)
+    for (const auto* r : { &rb, &rw })
+        for (const auto& px : { bright, warm })
+            for (size_t i = 0; i < px.size(); i += 37)
+            {
+                const auto o = r->apply (px[i]);
+                for (size_t c = 0; c < 3; ++c) CHECK (std::abs (o[c] - px[i][c]) < 0.13);   // (no pixel moves far)
+            }
+    CHECK (lumaOf (rb.apply ({ 0.86, 0.88, 0.92 })) < lumaOf ({ 0.86, 0.88, 0.92 }));
+    // no colour cast added: a grey stays grey
+    const auto g = rw.apply ({ 0.5, 0.5, 0.5 });
+    CHECK (std::abs (g[0] - g[2]) < 1e-6 && std::abs (g[0] - g[1]) < 1e-6);
+}
+
+// Match worked out once (2026-12-18, the owner): turned on, "matching" for a moment, then held (no more work)
+static void testMatchHeld()
+{
+    std::cout << "== Match held ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Two", 1280, 720);
+    auto a = pattern (p, "1280x720"), b = pattern (p, "640x360");
+    geometry::fit (a, s.width, s.height);
+    geometry::fit (b, 640, 360);
+    s.video.push_back (a);
+    s.video.push_back (b);
+    p.settings.cameraLook.matchOn = true;
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    engine->setPreviewSize (s.id, 640);
+    bool sawBusy = false, done = false;
+    double took = 0;
+    for (int i = 0; i < 60 && ! done; ++i)
+    {
+        runFor (0.05);
+        if (engine->matching()) sawBusy = true;
+        else if (sawBusy) { done = true; took = (i + 1) * 0.05; }
+    }
+    std::cout << "  worked out in about " << took << " s" << std::endl;
+    CHECK (sawBusy && done && took < 2.5);
+    runFor (0.5);
+    CHECK (! engine->matching());   // (held: not worked out again)
+}
+
 static void testMatch()
 {
     std::cout << "== Match ==" << std::endl;
@@ -1512,6 +1592,343 @@ static void testChannelsInFiles (const fs::path& out)
     }
 }
 
+// Live streaming (2026-12-18): the presets and what Wuvi works out, then a whole stream from the engine to a small
+// RTMP server here (the handshake, connect, publish with the key, the metadata, then every picture decoded by the
+// Mac's H.264 decoder at the stream's size and the sound decoded from AAC, the test tone at its level)
+namespace
+{
+struct TestServer
+{
+    int listener = -1, port = 0;
+    std::thread thread;
+    // what it saw
+    std::string app, key, publishType;
+    int metaW = 0, metaH = 0, decoded = 0, decodedW = 0, decodedH = 0, videoFrames = 0, audioPackets = 0, keyFrames = 0;
+    bool videoTimesRise = true, audioTimesRise = true, sawAsc = false;
+    double toneLevel = 0;
+    std::atomic<bool> stop { false };
+
+    bool open()
+    {
+        listener = socket (AF_INET, SOCK_STREAM, 0);
+        sockaddr_in a {};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+        a.sin_port = 0;
+        if (bind (listener, (sockaddr*) &a, sizeof a) != 0 || listen (listener, 1) != 0) return false;
+        socklen_t len = sizeof a;
+        getsockname (listener, (sockaddr*) &a, &len);
+        port = ntohs (a.sin_port);
+        thread = std::thread ([this] { run(); });
+        return true;
+    }
+    void close()
+    {
+        stop = true;
+        if (thread.joinable()) thread.join();
+        ::close (listener);
+    }
+    static bool readExactly (int fd, std::uint8_t* p, size_t n)
+    {
+        while (n > 0) { const auto r = recv (fd, p, n, 0); if (r <= 0) return false; p += r; n -= (size_t) r; }
+        return true;
+    }
+    static void sendAll (int fd, const std::vector<std::uint8_t>& b) { size_t at = 0; while (at < b.size()) { const auto r = ::send (fd, b.data() + at, b.size() - at, 0); if (r <= 0) return; at += (size_t) r; } }
+    void reply (int fd, const std::string& name, double txn, const std::vector<std::uint8_t>& rest, std::uint32_t sid = 0)
+    {
+        std::vector<std::uint8_t> body;
+        rtmp::putString (body, name);
+        rtmp::putNumber (body, txn);
+        body.insert (body.end(), rest.begin(), rest.end());
+        std::vector<std::uint8_t> out;
+        rtmp::writeMessage (out, 3, 20, sid, 0, body, 128);
+        sendAll (fd, out);
+    }
+    void run()
+    {
+        timeval tv { 0, 200000 };
+        setsockopt (listener, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        int fd = -1;
+        for (int i = 0; i < 50 && fd < 0 && ! stop; ++i) fd = accept (listener, nullptr, nullptr);
+        if (fd < 0) return;
+        timeval rt { 0, 200000 };
+        setsockopt (fd, SOL_SOCKET, SO_RCVTIMEO, &rt, sizeof rt);
+        std::vector<std::uint8_t> c0c1 (1537);
+        if (! readExactly (fd, c0c1.data(), c0c1.size())) { ::close (fd); return; }
+        std::vector<std::uint8_t> s012 (1 + 1536 + 1536, 7);
+        s012[0] = 3;
+        std::copy (c0c1.begin() + 1, c0c1.end(), s012.begin() + 1 + 1536);   // S2 = C1
+        sendAll (fd, s012);
+        std::vector<std::uint8_t> c2 (1536);
+        if (! readExactly (fd, c2.data(), c2.size())) { ::close (fd); return; }
+        rtmp::ChunkReader reader;
+        std::vector<std::uint8_t> in;
+        std::int64_t lastV = -1, lastA = -1;
+        CMVideoFormatDescriptionRef fmt = nullptr;
+        VTDecompressionSessionRef vt = nullptr;
+        AudioConverterRef aac = nullptr;
+        std::vector<float> pcm;
+        while (! stop)
+        {
+            std::uint8_t buf[65536];
+            const auto r = recv (fd, buf, sizeof buf, 0);
+            if (r == 0) break;
+            if (r < 0) continue;
+            in.insert (in.end(), buf, buf + r);
+            std::vector<rtmp::ChunkReader::Message> msgs;
+            if (! reader.read (in, msgs)) break;
+            for (auto& m : msgs)
+            {
+                if (m.type == 20)
+                {
+                    std::vector<rtmp::Amf> v;
+                    if (! rtmp::readAll (m.body.data(), m.body.size(), v) || v.size() < 2) continue;
+                    const auto& name = v[0].str;
+                    if (name == "connect" && v.size() > 2)
+                    {
+                        if (const auto* a = v[2]["app"]) app = a->str;
+                        std::vector<std::uint8_t> rest;
+                        rtmp::putNull (rest);
+                        rtmp::Amf code;
+                        code.type = rtmp::Amf::string;
+                        code.str = "NetConnection.Connect.Success";
+                        rtmp::putObject (rest, { { "code", code } });
+                        reply (fd, "_result", v[1].num, rest);
+                    }
+                    else if (name == "createStream")
+                    {
+                        std::vector<std::uint8_t> rest;
+                        rtmp::putNull (rest);
+                        rtmp::putNumber (rest, 1);
+                        reply (fd, "_result", v[1].num, rest);
+                    }
+                    else if (name == "publish" && v.size() > 4)
+                    {
+                        key = v[3].str;
+                        publishType = v[4].str;
+                        std::vector<std::uint8_t> rest;
+                        rtmp::putNull (rest);
+                        rtmp::Amf code;
+                        code.type = rtmp::Amf::string;
+                        code.str = "NetStream.Publish.Start";
+                        rtmp::putObject (rest, { { "code", code } });
+                        reply (fd, "onStatus", 0, rest, 1);
+                    }
+                }
+                else if (m.type == 18)
+                {
+                    std::vector<rtmp::Amf> v;
+                    if (rtmp::readAll (m.body.data(), m.body.size(), v) && v.size() >= 3)
+                    {
+                        if (const auto* w = v[2]["width"]) metaW = (int) w->num;
+                        if (const auto* h = v[2]["height"]) metaH = (int) h->num;
+                    }
+                }
+                else if (m.type == 9 && m.body.size() > 5)
+                {
+                    const auto& b = m.body;
+                    if (b[1] == 0)
+                    {
+                        // the AVC decoder configuration record: its SPS and PPS
+                        size_t at = 5 + 5;
+                        const size_t spsLen = ((size_t) b[at + 1] << 8) | b[at + 2];
+                        const std::uint8_t* sps = b.data() + at + 3;
+                        at += 3 + spsLen;
+                        const size_t ppsLen = ((size_t) b[at + 1] << 8) | b[at + 2];
+                        const std::uint8_t* pps = b.data() + at + 3;
+                        const uint8_t* sets[2] = { sps, pps };
+                        const size_t sizes[2] = { spsLen, ppsLen };
+                        if (fmt != nullptr) CFRelease (fmt);
+                        CMVideoFormatDescriptionCreateFromH264ParameterSets (nullptr, 2, sets, sizes, 4, &fmt);
+                        if (fmt != nullptr && vt == nullptr) VTDecompressionSessionCreate (nullptr, fmt, nullptr, nullptr, nullptr, &vt);
+                        continue;
+                    }
+                    ++videoFrames;
+                    if (b[0] == 0x17) ++keyFrames;
+                    if ((std::int64_t) m.ms < lastV) videoTimesRise = false;
+                    lastV = m.ms;
+                    if (vt == nullptr) continue;
+                    CMBlockBufferRef block = nullptr;
+                    CMBlockBufferCreateWithMemoryBlock (nullptr, nullptr, b.size() - 5, nullptr, nullptr, 0, b.size() - 5, 0, &block);
+                    CMBlockBufferReplaceDataBytes (b.data() + 5, block, 0, b.size() - 5);
+                    CMSampleBufferRef sample = nullptr;
+                    const size_t sizeOne = b.size() - 5;
+                    CMSampleBufferCreateReady (nullptr, block, fmt, 1, 0, nullptr, 1, &sizeOne, &sample);
+                    __block int w = 0, h = 0;
+                    const OSStatus st = VTDecompressionSessionDecodeFrameWithOutputHandler (vt, sample, 0, nullptr,
+                        ^(OSStatus status, VTDecodeInfoFlags, CVImageBufferRef image, CMTime, CMTime) {
+                            if (status == noErr && image != nullptr) { w = (int) CVPixelBufferGetWidth (image); h = (int) CVPixelBufferGetHeight (image); }
+                        });
+                    VTDecompressionSessionWaitForAsynchronousFrames (vt);
+                    if (st == noErr && w > 0) { ++decoded; decodedW = w; decodedH = h; }
+                    CFRelease (sample);
+                    CFRelease (block);
+                }
+                else if (m.type == 8 && m.body.size() > 2)
+                {
+                    const auto& b = m.body;
+                    if (b[1] == 0)
+                    {
+                        sawAsc = b.size() == 4 && b[2] == 0x11 && b[3] == 0x90;   // AAC-LC, 48 kHz, stereo
+                        AudioStreamBasicDescription src {}, dst {};
+                        src.mSampleRate = 48000; src.mFormatID = kAudioFormatMPEG4AAC; src.mFormatFlags = kMPEG4Object_AAC_LC;
+                        src.mChannelsPerFrame = 2; src.mFramesPerPacket = 1024;
+                        dst.mSampleRate = 48000; dst.mFormatID = kAudioFormatLinearPCM; dst.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+                        dst.mChannelsPerFrame = 2; dst.mBitsPerChannel = 32; dst.mFramesPerPacket = 1; dst.mBytesPerFrame = dst.mBytesPerPacket = 8;
+                        AudioConverterNew (&src, &dst, &aac);
+                        continue;
+                    }
+                    ++audioPackets;
+                    if ((std::int64_t) m.ms < lastA) audioTimesRise = false;
+                    lastA = m.ms;
+                    if (aac == nullptr) continue;
+                    struct Feed { const std::uint8_t* p; UInt32 n; bool given; AudioStreamPacketDescription d; } feedOne { b.data() + 2, (UInt32) (b.size() - 2), false, {} };
+                    float out[2048];
+                    AudioBufferList list {};
+                    list.mNumberBuffers = 1;
+                    list.mBuffers[0].mNumberChannels = 2;
+                    list.mBuffers[0].mData = out;
+                    list.mBuffers[0].mDataByteSize = sizeof out;
+                    UInt32 frames = 1024;
+                    AudioConverterFillComplexBuffer (aac, [] (AudioConverterRef, UInt32* count, AudioBufferList* l, AudioStreamPacketDescription** desc, void* ref) -> OSStatus
+                    {
+                        auto* f = (Feed*) ref;
+                        if (f->given) { *count = 0; return 1; }
+                        f->given = true;
+                        l->mNumberBuffers = 1;
+                        l->mBuffers[0].mData = (void*) f->p;
+                        l->mBuffers[0].mDataByteSize = f->n;
+                        l->mBuffers[0].mNumberChannels = 2;
+                        f->d = { 0, 0, f->n };
+                        if (desc != nullptr) *desc = &f->d;
+                        *count = 1;
+                        return noErr;
+                    }, &feedOne, &frames, &list, nullptr);
+                    for (UInt32 i = 0; i < frames; ++i) pcm.push_back (out[i * 2]);
+                }
+            }
+        }
+        if (pcm.size() > 48000) toneLevel = ::toneLevel (std::vector<float> (pcm.end() - 48000, pcm.end()), 440);
+        if (vt != nullptr) { VTDecompressionSessionInvalidate (vt); CFRelease (vt); }
+        if (fmt != nullptr) CFRelease (fmt);
+        if (aac != nullptr) AudioConverterDispose (aac);
+        ::close (fd);
+    }
+};
+} // namespace
+
+// The Screenshot button (2026-12-18): the shot's picture at its own size, as a PNG; a shot not drawn: an answer, no file
+static void testScreenshot (const fs::path& out)
+{
+    std::cout << "== screenshot ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Still", 1280, 720);
+    auto v = pattern (p, "1280x720");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    engine->setPreviewSize (s.id, 640);
+    runFor (0.4);
+    const auto file = out / "Still.png";
+    std::error_code ec;
+    fs::remove (file, ec);
+    int answers = 0;
+    bool ok = false, missingOk = true;
+    engine->takeScreenshot (s.id, file, [&] (bool o, std::string) { ok = o; ++answers; });
+    engine->takeScreenshot ("no-such-shot", out / "None.png", [&] (bool o, std::string) { missingOk = o; ++answers; });
+    for (int i = 0; i < 40 && answers < 2; ++i) runFor (0.1);
+    CHECK (answers == 2 && ok && ! missingOk && ! fs::exists (out / "None.png"));
+    CGImageSourceRef src = CGImageSourceCreateWithURL ((__bridge CFURLRef) [NSURL fileURLWithPath: [NSString stringWithUTF8String: file.c_str()]], nullptr);
+    CGImageRef img = src != nullptr ? CGImageSourceCreateImageAtIndex (src, 0, nullptr) : nullptr;
+    CHECK (img != nullptr && CGImageGetWidth (img) == 1280 && CGImageGetHeight (img) == 720);
+    if (img != nullptr)
+    {
+        // not black: the test pattern's bars
+        std::vector<std::uint8_t> px (1280 * 720 * 4);
+        CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+        CGContextRef c = CGBitmapContextCreate (px.data(), 1280, 720, 8, 1280 * 4, cs, kCGImageAlphaPremultipliedLast);
+        CGContextDrawImage (c, CGRectMake (0, 0, 1280, 720), img);
+        double sum = 0;
+        for (size_t i = 0; i < px.size(); i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+        CHECK (sum / (1280.0 * 720 * 3) > 40);
+        CGContextRelease (c);
+        CGColorSpaceRelease (cs);
+        CGImageRelease (img);
+    }
+    if (src != nullptr) CFRelease (src);
+    std::cout << "  " << file.filename().string() << ": " << (ok ? "written" : "missing") << std::endl;
+}
+
+static void testStreaming()
+{
+    std::cout << "== live streaming ==" << std::endl;
+    using namespace streaming;
+    // what Wuvi works out
+    const auto yt = autoQuality (Service::youtube, 1920, 1080, 30);
+    CHECK (yt.width == 1920 && yt.height == 1080 && yt.videoKbps == 6000 && yt.audioKbps == 160);
+    const auto tw4k = autoQuality (Service::twitch, 3840, 2160, 60);
+    CHECK (tw4k.width == 1920 && tw4k.height == 1080 && tw4k.videoKbps == 6000);
+    const auto vert = autoQuality (Service::twitch, 1080, 1920, 30);
+    CHECK (vert.width == 1080 && vert.height == 1920 && vert.videoKbps == 4500);
+    CHECK (autoQuality (Service::youtube, 3840, 2160, 30).width == 3840 && autoQuality (Service::youtube, 1920, 1080, 30, 9000).videoKbps == 9000);
+    CHECK (yt.describe() == "1920 \xC3\x97 1080, 30 fps, 6 Mbps");
+    Url u;
+    CHECK (parseUrl (defaultServer (Service::youtube), u) && u.tls && u.host == "a.rtmps.youtube.com" && u.port == 443 && u.app == "live2");
+    CHECK (parseUrl ("rtmp://example.org/live/", u) && ! u.tls && u.port == 1935 && u.app == "live" && u.tcUrl == "rtmp://example.org/live");
+    CHECK (! parseUrl ("https://example.org/live", u) && ! parseUrl ("rtmp://example.org", u));
+    // the presets file: the built-in two when there's none; kept as written
+    const auto file = fs::temp_directory_path() / "wuvi-tests-streams.json";
+    std::error_code ec;
+    fs::remove (file, ec);
+    auto presets = load (file);
+    CHECK (presets.size() == 2 && presets[0].service == Service::youtube && presets[1].service == Service::twitch);
+    presets.push_back ({ "p9", "My server", Service::other, "rtmp://example.org/live", 3500 });
+    std::string error;
+    CHECK (save (presets, file, error) && load (file) == presets);
+    fs::remove (file, ec);
+
+    // a whole stream, to a server here
+    TestServer server;
+    CHECK (server.open());
+    Project p;
+    auto& s = p.addShot ("Live", 1280, 720);
+    auto v = pattern (p, "1280x720");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    p.audio.push_back (tone (p, "440", "Tone"));   // (-12 dBFS: 0.251)
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    runFor (0.4);
+    Engine::StreamSettings set;
+    set.shotId = s.id;
+    set.url = "rtmp://127.0.0.1:" + std::to_string (server.port) + "/live";
+    set.key = "test-key-123";
+    set.width = 640;
+    set.height = 360;
+    set.fps = 30;
+    set.videoKbps = 1500;
+    CHECK (engine->startStreaming (set, error));
+    for (int i = 0; i < 40 && engine->streamStatus().state != Engine::StreamStatus::State::live; ++i) runFor (0.05);
+    CHECK (engine->streamStatus().state == Engine::StreamStatus::State::live);
+    runFor (3.0);
+    const auto status = engine->streamStatus();
+    engine->stopStreaming();
+    runFor (0.8);
+    server.close();
+    std::cout << "  app '" << server.app << "', key '" << server.key << "' (" << server.publishType << "), metadata "
+              << server.metaW << "x" << server.metaH << "; " << server.videoFrames << " pictures (" << server.keyFrames << " key), "
+              << server.decoded << " decoded at " << server.decodedW << "x" << server.decodedH << "; " << server.audioPackets
+              << " sound packets, the tone at " << server.toneLevel << " (0.251); sending " << (int) status.kbps << " kbps, "
+              << status.dropped << " dropped" << std::endl;
+    CHECK (server.app == "live" && server.key == "test-key-123" && server.publishType == "live");
+    CHECK (server.metaW == 640 && server.metaH == 360);
+    CHECK (server.videoFrames >= 60 && server.decoded == server.videoFrames && server.decodedW == 640 && server.decodedH == 360);
+    CHECK (server.keyFrames >= 2 && server.videoTimesRise && server.audioTimesRise);
+    CHECK (server.sawAsc && server.audioPackets >= 100);
+    CHECK (near (server.toneLevel, 0.251, 0.03));
+}
+
 // Text elements (the owner, 2026-12-13): drawn into the file where their layer is (white letters, the picture around
 // them untouched), kept in the project file, placed by Auto Arrange
 static void testText (const fs::path& out)
@@ -1768,6 +2185,7 @@ int main (int argc, char** argv)
         testNaming();
         testLook();
         testMatch();
+        testEvenOut();
         testAlign();
         {
             // the monitor opens the default output and runs (with nothing to play: silent)
@@ -1798,6 +2216,9 @@ int main (int argc, char** argv)
         testChannels();
         testPluginSlot();
         testChannelsInFiles (out);
+        testStreaming();
+        testScreenshot (out);
+        testMatchHeld();
         testText (out);
         testAlignment (out, true);
         testAlignment (out, false);

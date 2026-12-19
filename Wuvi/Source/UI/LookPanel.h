@@ -16,6 +16,8 @@ public:
     void refresh();
     // A new picture of the shot's main camera (from the engine): the thumbnails are made again from it
     void setSource (const LookSource&);
+    // Match being worked out (from the engine, every tick): "Matching..." and a turning arc after its name
+    void setMatching (bool on);
     void paint (ui::Painter&) override;
     void resized() override;
     void mouseUp (const ui::Mouse&) override;
@@ -31,6 +33,8 @@ private:
     float contentRight() const;                  // (where the knobs' column begins)
     std::vector<eacp::Graphics::Image> thumbs;   // one per look (look::presets() order)
     bool live = false;                           // (from a camera; else the sample scene)
+    bool matching = false;
+    int spin = 0;                                // (the arc's turn)
     std::string sourceShot;                      // (the shot the live thumbnails show)
     int cameraCount() const;
     // the Look panel's settings: the project's, every shot the same (the owner, 2026-12-15)

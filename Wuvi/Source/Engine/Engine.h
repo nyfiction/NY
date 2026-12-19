@@ -118,6 +118,8 @@ public:
     virtual void sync (const Project&, const std::set<std::string>& shown) = 0;
     // The previews' size (the longest side, pixels) for a shot on screen
     virtual void setPreviewSize (const std::string& shotId, int longestSide) = 0;
+    // Match being worked out (just turned on, or the cameras changed: about a second; the Look panel shows it)
+    virtual bool matching() const = 0;
     // The latest preview of a shot, if newer than `sequence` (which is updated); straight RGBA
     virtual bool takePreview (const std::string& shotId, eacp::Graphics::Image& out, std::uint64_t& sequence) = 0;
     // The latest LookSource of a shot on screen with a camera, if newer than `sequence` (which is updated)
@@ -177,10 +179,34 @@ public:
     virtual float takeMonitorPeak() = 0;
     virtual std::string monitorProblem() const = 0;
 
+    // ---- live streaming (the owner, 2026-12-18): one shot, over RTMP ----
+    struct StreamSettings
+    {
+        std::string shotId;
+        std::string url, key;                 // the server's address and the stream key
+        int width = 1920, height = 1080, fps = 30, videoKbps = 6000, audioKbps = 160;
+    };
+    struct StreamStatus
+    {
+        enum class State { off, connecting, live, reconnecting, failed } state = State::off;
+        std::string message;                  // failed / reconnecting: why
+        double seconds = 0;                   // live for
+        double kbps = 0;                      // sent, the last few seconds
+        int dropped = 0;                      // pictures left out because the upload couldn't keep up
+    };
+    // Starts connecting (false and `error` at once if it can't even begin); streamStatus follows it
+    virtual bool startStreaming (const StreamSettings&, std::string& error) = 0;
+    virtual void stopStreaming() = 0;
+    virtual StreamStatus streamStatus() = 0;
+
     // ---- recording ----
     // Every active shot into its own file in the recordings folder `base` (created): one shot, its file there with the
     // date and time in its name; several, a take folder (naming::takeFiles). False and `error` if it can't start.
     virtual bool startRecording (const std::filesystem::path& base, std::string& error) = 0;
+    // A screenshot of a shot being drawn (the one shown): its picture at the shot's own size, as the file would have
+    // it, written as a PNG to `file` at the next picture; `done` (main thread): true, or false and why
+    virtual void takeScreenshot (const std::string& shotId, const std::filesystem::path& file,
+                                 std::function<void (bool, std::string)> done) = 0;
     // Where the last recording went: its take folder, or its lone file (empty: none yet)
     virtual std::filesystem::path lastTake() const = 0;
     // Stops; `done` runs on the main thread once every file is complete

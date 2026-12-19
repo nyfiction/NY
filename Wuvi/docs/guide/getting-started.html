@@ -66,7 +66,7 @@ video for one place and a vertical one for another, from the same take.</p>
     <span class="ctl">Start from</span> (or <i>Vertical Desktop and Cam</i>) and press <span class="ctl">Create</span>.
     It comes with your main display, your first camera, your microphone and the Mac's sound, already arranged.</li>
   <li><b>Allow it</b>: the first time, macOS asks whether Wuvi may record the screen and the Mac's sound, the camera
-    and the microphone. Allow each one (more in section 8).</li>
+    and the microphone. Allow each one (more in section 9).</li>
   <li><b>Arrange it</b>: drag the pictures, or open a picture's small icon and press
     <span class="ctl">Auto Arrange</span> (section 3).</li>
   <li><b>Record</b>: press <span class="ctl">Record</span>, then <span class="ctl">Stop</span>. Each active shot is
@@ -80,7 +80,7 @@ video for one place and a vertical one for another, from the same take.</p>
     <img src="images/main.png" alt="The Wuvi window">
     <div class="callout" style="left: 2.6%; top: 13%">1</div>
     <div class="callout" style="left: 18.3%; top: 10.6%">2</div>
-    <div class="callout" style="left: 86%; top: 10.6%">3</div>
+    <div class="callout" style="left: 87.4%; top: 7.4%">3</div>
     <div class="callout" style="left: 35.3%; top: 3%">4</div>
     <div class="callout" style="left: 59%; top: 44%">5</div>
     <div class="callout" style="left: 32.3%; top: 18.5%">6</div>
@@ -95,14 +95,16 @@ video for one place and a vertical one for another, from the same take.</p>
   <li><b>Shots</b>: the active ones record, the inactive ones don't; the round button switches. Click a shot to
     show it.</li>
   <li><b>Shot / Gallery</b>: one shot large, or all of them side by side.</li>
-  <li><b>Record</b>, the time and how many shots will record.</li>
+  <li><b>Record</b> and <b>Stream</b> (section 8), the <b>screenshot</b> button (the shot as a PNG in the
+    recordings folder), the time and how many shots will record.</li>
   <li><b>The format</b> of the files: container and video codec, the frame rate, the sound format, and
     <span class="ctl">Tracks</span> (section 5).</li>
   <li><b>The shot</b>: what will be recorded, live. Drag a picture to move it; drag a corner to resize it.</li>
   <li><b>A picture's icon</b>: opens its layer dialog (section 3).</li>
   <li><b>The shot's pictures</b>, under the shots, titled with the shot's name: <span class="ctl">Edit</span> changes
     what each one captures; <span class="ctl">M</span> (at the left) takes it out of the shot. The top one is in
-    front; drag a row up or down to change the order.</li>
+    front; drag a row up or down to change the order. The keys <kbd>1</kbd> to <kbd>9</kbd> and <kbd>0</kbd> turn the
+    pictures on and off: each row shows its number.</li>
   <li><b>Whole project</b>: the bottom bar is the same in every shot. <b>Sound sources</b>: every shot records them.
     <b>The mixer</b>: each sound's level, mute (M) and solo (S), the <b>Master</b>, <span class="ctl">Monitor</span>
     to listen, and the mix's waveform (its last 3 seconds). Click a sound's name for the big mixer (section 5). Drag
@@ -212,9 +214,10 @@ right (with Look on) adjust the shot further: <i>Brightness</i>, <i>Contrast</i>
 drag one up or down, double-click it to set it back. <span class="ctl">Disco</span> and
 <span class="ctl">Jazz</span> (with Look on or off) make those four jump to the shot's sound: Disco at every attack (a beat,
 a hit, a sung note's start; at least 120 ms apart), Jazz at every second one, gliding more smoothly.</p>
-<p><span class="ctl">Match cameras</span> (with two cameras or more) keeps the best-looking camera as it is (the
-coolest skin tone, the most contrast) and brings the others to it: the face's skin, the clothes below it, the
-contrast. Wuvi measures the cameras every two seconds, so a cut from one camera to another doesn't jump.</p>
+<p><span class="ctl">Match cameras</span> (with two cameras or more) finds the faces, evens out each camera's
+brightness, contrast and colour strength a little, then keeps the camera with the most natural skin tone and brings the
+others to it: the face's skin, the clothes below it, the contrast. It is worked out once, when you turn it on, and
+then held; if the light changes, turn it off and on again.</p>
 <p>When Look is <b>ON</b>, Match is always on too; then Wuvi corrects all the cameras lightly and alike
 (brightness and a colour cast) and adds the look you chose: <i>Natural</i> (the light correction alone),
 <i>Orange &amp; Teal</i>, <i>Blue Moon</i>, <i>Warm Film</i>, <i>Clean &amp; Bright</i>, <i>Moody</i>,
@@ -235,9 +238,29 @@ contrast. Wuvi measures the cameras every two seconds, so a cut from one camera 
 <p>With one active shot, a take is one file in the recordings folder, named after the shot with the date and time
 ("Shot 1 2026-12-17 14.05.12.mov"). With several, each take makes a folder named by its date and time, with one file
 per active shot, named after the shot. When a take ends, its files are closed at once: you can move or delete them right away.
-Wuvi saves your project as you work and opens it again where you left it.</p>
+Wuvi saves your project as you work and opens it again where you left it. If you quit while recording or streaming, it
+asks first; <span class="ctl">Stop recording and quit</span> completes the file.</p>
 
-<h2>8. Permissions</h2>
+<h2>8. Live streaming</h2>
+<figure>
+  <div class="crop"><img src="images/stream.png" alt="The Live stream dialog"></div>
+  <figcaption>Stream: the platform, your stream key and the quality.</figcaption>
+</figure>
+<ol>
+  <li>Show the shot to stream and press <span class="ctl">Stream</span>. Choose <i>YouTube</i>, <i>Twitch</i> or another
+    RTMP server.</li>
+  <li>Paste your <b>stream key</b>. The link under it opens the page that shows it. On YouTube, the first time: create
+    the stream there (title, privacy), then copy the key. Wuvi keeps it in the Mac's Keychain, so you paste it once;
+    after an update macOS may ask once whether Wuvi may read it.</li>
+  <li>Press <span class="ctl">Start Streaming</span>. Once it's live the dialog closes, and the button becomes
+    <span class="ctl">Stop</span> with the time on air. The upload's speed is at its left; if it says the upload is too
+    slow, stop and choose a lower <b>Quality</b>.</li>
+</ol>
+<p>Wuvi streams the shot with the project's sound after the Master, and the shot stays chosen until you stop. You can
+record at the same time. <span class="ctl">Save</span> keeps your settings in the preset;
+<i>New preset&hellip;</i> makes another. YouTube may take up to a day to turn live streaming on for a new channel.</p>
+
+<h2>9. Permissions</h2>
 <p>macOS asks once for each kind of recording. If you said no, or a picture stays black:</p>
 <table>
   <tr><th>What</th><th>System Settings &gt; Privacy &amp; Security</th></tr>

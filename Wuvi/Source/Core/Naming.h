@@ -21,5 +21,7 @@ struct Take
     std::filesystem::path place;
     std::vector<std::filesystem::path> files;
 };
+// A screenshot of a shot: "<shot> YYYY-MM-DD HH.MM.SS.png" in `base` ("(2)" if taken)
+std::filesystem::path stillFile (const std::filesystem::path& base, std::chrono::system_clock::time_point, const Shot&);
 Take takeFiles (const std::filesystem::path& base, std::chrono::system_clock::time_point, const std::vector<const Shot*>&, Container);
 } // namespace wuvi::naming

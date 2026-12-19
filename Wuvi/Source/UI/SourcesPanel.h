@@ -27,7 +27,7 @@ public:
     static constexpr float width = 330;   // (400 until 2026-12-14: the Look panel took 70 for its knobs)
     float listTop() const { return kind == Kind::pictures ? 86.f : 38.f; }
 private:
-    struct Row { std::string id; bool video; bool text = false; bool muted = false; std::string name; ui::Box box, mute, edit, remove; };
+    struct Row { std::string id; bool video; bool text = false; bool muted = false; std::string name; ui::Box box, mute, edit, remove; int key = 0; };
     std::vector<Row> rows() const;
     void addVideo();
     void addAudio();

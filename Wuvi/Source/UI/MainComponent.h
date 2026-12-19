@@ -5,6 +5,7 @@
 // project a moment after every change.
 #include "App.h"
 #include "Dialogs.h"
+#include "StreamDialog.h"
 #include "GalleryView.h"
 #include "Kit/Menus.h"
 #include "MixerPanel.h"
@@ -98,9 +99,21 @@ public:
     void setProject (Project, std::filesystem::path file);
     bool openProject (const std::filesystem::path&);
     void toggleRecord();
+    // Something asks Wuvi to quit (Cmd-Q, the menu, the Dock, the window's close button): true if it may. While
+    // recording or streaming, or while a file is being completed, false: the dialog asks (or it quits by itself once
+    // the file is complete), and then onQuit
+    bool mayQuit();
+    std::function<void()> onQuit;
+    std::function<void()> onNeedsWindow;   // (the window in front: the question is in it)
+    QuitDialog& quitQuestion() { return quitDialog; }
+    void finishForced();                   // (a logout, nothing can be asked: the take is completed first, a few seconds)
 
     // ---- for the snapshot mode ----
     void openLayerDialog (const std::string& sourceId) { shotView.openLayer (sourceId); }
+    void openStreamDialog() { streamDialog.setBounds (getLocalBox()); streamDialog.open(); }
+    bool streamDialogShown() const { return streamDialog.isVisible(); }
+    void pressStream();          // the Stream button: opens the dialog; while streaming, stops the stream
+    bool startStream (const streaming::Preset&, const std::string& key, std::string& error);
     void pumpPreviews();   // takes the engine's latest pictures now
 
     void paint (ui::Painter&) override;
@@ -122,6 +135,16 @@ private:
     ui::TextButton tabShot { "Shot" }, tabGallery { "Gallery" };
     // on the shot row (the owner, 2026-12-13): the shot count, the time, the big Record button, at its right
     RecordButton record;
+    StreamButton streamButton;   // (left of Record: the shot shown, live)
+    StreamHealth streamHealth;   // (between them, while streaming: the upload)
+    int streamDropped = 0;       // (pictures left out so far, and when the last one was)
+    double streamDroppedAt = -1e9;
+    ScreenshotButton shotButton; // (left of Stream: the shot shown, saved as a PNG)
+    void screenshot();
+    std::string streamShot;      // the shot streaming (it stays chosen)
+    void updateStream();
+    void stopStream();
+    bool streamWasLive = false, streamLost = false;   // (what was told)
     ui::Label time, count;
     ShotView shotView;
     SourcesPanel sources;   // the project's sound (the bottom bar)
@@ -131,7 +154,13 @@ private:
     double widthAtDrag = 0;
     GalleryView galleryView;
     SourceDialog sourceDialog;
+    StreamDialog streamDialog { *this };
     ShotDialog shotDialogView;
+    QuitDialog quitDialog;
+    bool completing = false;     // a stopped take's files are being completed
+    bool quitWhenDone = false;
+    bool streamOn() const;
+    void stopAndQuit();
     TextEditor textEditor;
     TextPanel textPanel { textEditor };
     ColourPicker colourPicker;

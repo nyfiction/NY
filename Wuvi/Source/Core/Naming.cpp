@@ -76,4 +76,13 @@ Take takeFiles (const fs::path& base, std::chrono::system_clock::time_point t, c
     take.files = { p };
     return take;
 }
+
+fs::path stillFile (const fs::path& base, std::chrono::system_clock::time_point t, const Shot& shot)
+{
+    const auto stem = safeName (shot.name) + " " + takeFolderName (t).substr (5);
+    std::error_code ec;
+    auto p = base / (stem + ".png");
+    for (int n = 2; fs::exists (p, ec); ++n) p = base / (stem + " (" + std::to_string (n) + ").png");
+    return p;
+}
 } // namespace wuvi::naming

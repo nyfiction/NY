@@ -116,6 +116,9 @@ public:
     // what the panel shows: the highest sample in and out since last asked (linear), how loud both are
     float takeInputPeak() noexcept { return inPeak.exchange (0.0f); }
     float takeOutputPeak() noexcept { return outPeak.exchange (0.0f); }
+    // the sound before and after Deep, for the panel's spectrum
+    fx::SampleTap before, after;
+    static constexpr int tapSize = 1 << 16;
     // the sound heard so far, in seconds: stands still while the music app is stopped (it stops calling process())
     double secondsPlayed() const noexcept { return (double) framesPlayed.load (std::memory_order_relaxed) / rate; }
     const fx::LoudnessMeter& inputLoudness() const { return inLoudness; }

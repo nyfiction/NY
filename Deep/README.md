@@ -9,7 +9,8 @@ bass guitar too. Downloads: https://github.com/nyfiction/deep-releases
 - `Source/Chain.*`: the sound, no framework: EffectsCore's Channel EQ, Deep Bass (the note-by-note part), Channel
   Compressor and Channel Limiter, in order, and Deep's starting settings.
 - `Source/DeepPlugin.*`: the plug-in (MakeASound): parameters, state, presets as the host's programs.
-- `Source/DeepEditor.*`: the panel (eacp, MeterViews, PresetViews): THE NOTE, BASS, TONE, LEVEL, the preset bar.
+- `Source/DeepEditor.*`: the panel (eacp, MeterViews, PresetViews): THE NOTE, SPECTRUM, BASS, TONE, LEVEL, the preset bar.
+- `Source/Affected.*`: which frequencies each knob changes (what SPECTRUM lights while it is turned).
 - `Source/Presets.*`, `UserPresets.*`: the factory presets; the user's own, one small text file each.
 - `Source/Help.*`: the help balloons' texts, and which have been seen.
 - `Tools/`: `build.sh` (build outside the source tree and run `DeepTests`), `install_local.sh`, `validate.sh` (auval),

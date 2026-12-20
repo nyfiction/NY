@@ -1,5 +1,6 @@
 #include "FuzEditor.h"
 #include "FuzPlugin.h"
+#include "Background.h"
 #include "Help.h"
 #include "UserPresets.h"
 #include "TwoNotes.h"
@@ -40,10 +41,8 @@ constexpr float laneH = 182, laneStep = (bodyH - laneH) / 2;
 namespace colour
 {
     const Color panel = Color::fromARGB (0xff212226);
-    const Color cheek = Color::fromARGB (0xff17181b);
     const Color moduleEdge = Color::fromARGB (0xff4f5257);
-    const Color plateTop = Color::fromARGB (0xff36383d), plateBottom = Color::fromARGB (0xff27292d);
-    const Color stripTop = Color::fromARGB (0xffd6d8d6), stripBottom = Color::fromARGB (0xffa2a5a4);
+    const Color plateBottom = Color::fromARGB (0xff27292d);
     const Color stripInk = Color::fromARGB (0xff22252a);
     const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
     const Color beigeTop = Color::fromARGB (0xffdfe0dc), beigeBottom = Color::fromARGB (0xffa3a5a2);
@@ -153,6 +152,12 @@ struct HoverPresetBar final : presetviews::PresetBar
     void mouseEnter (const ui::MouseEvent&) override { if (onHover) onHover (true); }
     void mouseExit (const ui::MouseEvent&) override { if (onHover) onHover (false); }
 };
+// the background picture, decoded once for every open panel
+const eacp::Graphics::Image& metal()
+{
+    static const auto picture = eacp::Graphics::Image::decode (backgroundPicture, backgroundPictureSize);
+    return picture;
+}
 UserPresets& userPresets() { static UserPresets presets; return presets; }
 // something to rest the pointer on where nothing else takes it (the meters)
 struct HoverArea final : Synced { HoverArea() { setInterceptsMouseClicks (true); } };
@@ -215,7 +220,7 @@ public:
         if (shownIdle)
         {
             g.setColour (colour::plateBottom.withAlpha (0.6f));
-            fillCircle (g, centred (c, radius * 2 + 18, radius * 2 + 18));
+            fillCircle (g, centred (c, radius * 2 + 2, radius * 2 + 2));       // (no larger than the knob: on the metal it would show)
         }
         if (held)   // the knob in hand: ringed
         {
@@ -1235,15 +1240,8 @@ struct FuzEditor::Page final : ui::ComponentHost
         const auto b = root.getLocalBounds();
         g.setColour (colour::panel);
         g.fillRect (b);
-        for (const float x : { 0.0f, b.w - cheekW })
-        {
-            const Rect r { x, 0, cheekW, b.h };
-            vGradient (g, r, Color::fromARGB (0xff1d1e22), colour::cheek);
-            g.fillRect (r);
-            g.clearGradient();
-            g.setColour (Color::white (0.03f));
-            for (float y = 3; y < b.h; y += 7) g.fillRect ({ x + 3, y, cheekW - 6, 0.7f });
-        }
+        if (auto* host = root.getHost(); host != nullptr && metal().isValid())      // the frame, the plates and their strips
+            g.drawImage (host->getImageCache().get (metal()), b);
         const float L = cheekW + margin + 4;
         g.setColour (colour::cream);
         g.setFont (serifFont (22, false));
@@ -1262,18 +1260,7 @@ struct FuzEditor::Page final : ui::ComponentHost
         g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
         for (const auto& m : modules)
         {
-            const auto& mb = m.bounds;
-            g.setColour (Color::black (0.55f));
-            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
-            vGradient (g, mb, colour::plateTop, colour::plateBottom);
-            g.fillRoundedRect (mb, 6);
-            g.clearGradient();
-            g.setColour (Color::fromARGB (0xff0d0e10));
-            g.drawRoundedRect (mb, 6, 1);
-            const Rect strip { mb.x + 3, mb.y + 3, mb.w - 6, titleH - 6 };
-            vGradient (g, strip, colour::stripTop, colour::stripBottom);
-            g.fillRoundedRect (strip, 3);
-            g.clearGradient();
+            const Rect strip { m.bounds.x + 3, m.bounds.y + 3, m.bounds.w - 6, titleH - 6 };
             g.setColour (colour::stripInk);
             g.setFont (uiFont (9.5f, true));
             g.setLetterSpacing (1.5f);
@@ -1355,6 +1342,7 @@ std::vector<std::array<double, 5>> FuzEditor::rollNotes() const
     for (const auto& n : ensurePage().roll.notes) v.push_back ({ (double) n.midi, n.end < 0 ? -1.0 : n.end - n.start, n.start, (double) n.voice, (double) n.most });
     return v;
 }
+bool FuzEditor::hasBackground() const { return metal().isValid() && metal().width() == 2 * (int) panelW && metal().height() == 2 * (int) panelH; }
 std::string FuzEditor::noteName() const { return ensurePage().note; }
 std::string FuzEditor::loudnessText() const { return ensurePage().loudness; }
 std::string FuzEditor::matchLabel() const { return ensurePage().match.text; }

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 # DeepFuzz (by NY; Fuz until 0.6.0): a bass guitar into a tight synth-like fuzz bass, played live (2026-12-19).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(DeepFuzz VERSION 0.8.0 LANGUAGES C CXX)
+project(DeepFuzz VERSION 0.9.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -62,7 +62,18 @@ add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FR
 foreach(lib MeterViews HostKeys PresetViews)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
-set(FUZ_SOURCES Source/FuzPlugin.cpp Source/FuzEditor.cpp Source/Help.cpp Source/UserPresets.cpp)
+# the panel's background picture, as a source file (Source/Background.h)
+set(FUZ_PICTURE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/deepfuzz-background.jpg")
+set(FUZ_BACKGROUND "${CMAKE_BINARY_DIR}/generated/Background.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FUZ_PICTURE}")
+file(READ "${FUZ_PICTURE}" FUZ_HEX HEX)
+string(LENGTH "${FUZ_HEX}" FUZ_HEX_LENGTH)
+math(EXPR FUZ_BYTES "${FUZ_HEX_LENGTH} / 2")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," FUZ_HEX "${FUZ_HEX}")
+string(REGEX REPLACE "((0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],)(0x[0-9a-f][0-9a-f],))" "\\1\n" FUZ_HEX "${FUZ_HEX}")
+file(CONFIGURE OUTPUT "${FUZ_BACKGROUND}" CONTENT "#include \"Background.h\"\nnamespace fuz\n{\nconst int backgroundPictureSize = ${FUZ_BYTES};\nconst std::uint8_t backgroundPicture[] = {\n${FUZ_HEX}\n};\n}\n" @ONLY)
+unset(FUZ_HEX)
+set(FUZ_SOURCES Source/FuzPlugin.cpp Source/FuzEditor.cpp Source/Help.cpp Source/UserPresets.cpp "${FUZ_BACKGROUND}")
 
 # "NY: DeepFuzz", aufx Fuz1 NYsy, bundle id com.NY.DeepFuzz. Output: <build>/AU/DeepFuzz.component (<build>/VST3/DeepFuzz.vst3)
 makeasound_add_plugin(DeepFuzz

@@ -36,6 +36,7 @@ public:
     std::string matchLabel() const;                       // what is on the MATCH button
     float waveHeight (int layer) const;                   // how tall a layer's wave stands on its screen, 0..1
     float waveLevel (int layer) const;                    // and the bar beside it, dB
+    bool hasBackground() const;                           // the metal picture is there, and the window's size
     std::pair<float, float> screenPlace (const std::string& which) const;   // a screen's top and height: string, clean, synth, mix, notes
     std::vector<std::array<double, 5>> rollNotes() const; // the notes on the roll: MIDI note, length (s; -1: still sounding), start (s since the panel opened), 1 = the second of two, how far it was pulled (semitones)
     float gateLevel() const;                              // the GATE meter: the string's level (dB),

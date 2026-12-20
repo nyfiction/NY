@@ -11,6 +11,6 @@ if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]] || ! grep -q "FUZ_VST3:BOOL=ON" "$BUIL
         -DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
         -DCMAKE_OBJC_COMPILER="$(xcrun -f clang)" -DCMAKE_OBJCXX_COMPILER="$(xcrun -f clang++)" > /dev/null
 fi
-"$CMAKE" --build "$BUILD_DIR" -j"$(sysctl -n hw.ncpu)"
+"$CMAKE" --build "$BUILD_DIR" -j"${JOBS:-$(sysctl -n hw.ncpu)}"
 echo "Built: $COMPONENT"
 if [[ "${1:-}" != "--no-test" ]]; then "$TESTS"; fi

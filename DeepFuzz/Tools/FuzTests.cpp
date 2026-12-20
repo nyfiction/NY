@@ -438,6 +438,7 @@ static void panel()
             at += 1.0 / 30;
         }
     };
+    check (e.hasBackground(), "the background picture is built in and fits the window");
     for (int i = 0; i < 12; ++i) e.tick();
     check (e.noteName().empty() && e.waveHeight (fuz::mix) < 0.01f, "nothing played: no note, flat screens");
     check (picture ("panel-empty"), "a picture of the empty panel");
@@ -570,6 +571,12 @@ static void panel()
     p.parameters().fuzz.tone.setValue (40);
     e.tick();
     check (e.presetTitle() == "CLASSIC: Grit *", "a changed preset is marked");
+    {
+        fuz::FuzEditor asking (p);           // (a panel of its own: the question stays open)
+        asking.openSave();
+        const auto png = asking.snapshotPNG (2.0f);
+        std::ofstream (out / "panel-save.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    }
     check (e.savePreset ("Test/One") && fs::exists (user / "Test-One.deepfuzzpreset"), "SAVE writes the user's preset");
     e.chooseFactory (1);
     e.chooseUser ("Test-One");

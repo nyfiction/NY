@@ -1,5 +1,7 @@
-// Mug Synth icon (docs/icon/mug-icon.png = option K1b): a keyboard with a 1970s hint, same family frame and colours. 1024 x 1024.
-//   swiftc -O make_icon.swift -o make_icon && ./make_icon K1b mug-icon.png   (K1, K1a, K2, K3: the other drafts)
+// Mug Synth icon (docs/icon/mug-icon.png = option D, the owner's choice 2026-12-19: a steel synth with two screens, the left
+// and the right sound, over the keys), same family frame and colours. 1024 x 1024.
+//   swiftc -O make_icon.swift -o make_icon && ./make_icon D mug-icon.png
+// Other drafts: A, B, C (steel, 2026-12-19); K1b (walnut, the icon until then), K1, K1a, K2, K3.
 import AppKit
 let size = 1024
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -154,6 +156,77 @@ case "K3":   // the keyboard large, low on the icon, a walnut back with stripes 
         for j in 0..<6 { fill(CGRect(x: w.minX + 5, y: w.minY + 28 + CGFloat(j) * 28, width: w.width - 10, height: 5), ink, 2) }
     }
     keyboard(CGRect(x: kb.minX + 104, y: kb.minY, width: kb.width - 104, height: kb.height), white: 9)
+default: break
+}
+
+// ---- steel (2026-12-19)
+let steel = col(0x8a94a3), steelHi = col(0xc3cad3), steelLo = col(0x5c6574), steelDark = col(0x39424f), steelDeep = col(0x262d38)
+func brushed(_ r: CGRect, _ base: CGColor, _ hi: CGColor, _ lo: CGColor, rad: CGFloat, across: Bool, seed: Int, n: Int) {
+    fill(r, base, rad)
+    ctx.saveGState()
+    ctx.addPath(CGPath(roundedRect: r, cornerWidth: rad, cornerHeight: rad, transform: nil)); ctx.clip()
+    var s = UInt32(seed * 7919 + 13)
+    func rnd() -> CGFloat { s = s &* 1664525 &+ 1013904223; return CGFloat(s >> 8) / CGFloat(1 << 24) }
+    for i in 0..<n {
+        let p = CGMutablePath(), L = across ? r.width : r.height
+        let t = ((CGFloat(i) + rnd()) / CGFloat(n)) * (across ? r.height : r.width)
+        let a = rnd() * L * 0.7, b = a + L * (0.15 + 0.35 * rnd())
+        if across { p.move(to: CGPoint(x: r.minX + a, y: r.minY + t)); p.addLine(to: CGPoint(x: r.minX + b, y: r.minY + t)) }
+        else { p.move(to: CGPoint(x: r.minX + t, y: r.minY + a)); p.addLine(to: CGPoint(x: r.minX + t, y: r.minY + b)) }
+        stroke(p, (i % 2 == 0 ? hi : lo).copy(alpha: 0.55)!, 3)
+    }
+    ctx.restoreGState()
+}
+func screw(_ c: CGPoint, _ r: CGFloat, _ deg: CGFloat) {
+    ctx.addEllipse(in: CGRect(x: c.x - r - 3, y: c.y - r - 3, width: 2 * r + 6, height: 2 * r + 6)); ctx.setFillColor(steelDeep); ctx.fillPath()
+    ctx.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)); ctx.setFillColor(steelHi); ctx.fillPath()
+    let a = deg * .pi / 180, p = CGMutablePath()
+    p.move(to: CGPoint(x: c.x - cos(a) * r * 0.65, y: c.y - sin(a) * r * 0.65)); p.addLine(to: CGPoint(x: c.x + cos(a) * r * 0.65, y: c.y + sin(a) * r * 0.65))
+    stroke(p, steelDeep, r * 0.42)
+}
+func screen(_ r: CGRect, _ c: CGColor, _ f: (CGFloat) -> CGFloat) {
+    fill(r, steelDeep, 18); fill(r.insetBy(dx: 7, dy: 7), ink, 13)
+    let p = CGMutablePath(), w = r.width - 52, h = (r.height - 56) / 2
+    for i in 0...120 { let t = CGFloat(i) / 120, q = CGPoint(x: r.minX + 26 + t * w, y: r.midY - f(t) * h); if i == 0 { p.move(to: q) } else { p.addLine(to: q) } }
+    ctx.saveGState(); ctx.setShadow(offset: .zero, blur: 16, color: c.copy(alpha: 0.7)!); stroke(p, c, 13); ctx.restoreGState()
+}
+switch CommandLine.arguments[1] {
+case "A":   // today's synth, its case in brushed steel with screws
+    let body = CGRect(x: 176, y: 272, width: 672, height: 480)
+    brushed(CGRect(x: body.minX, y: body.minY, width: body.width, height: 60), steel, steelHi, steelLo, rad: 16, across: true, seed: 3, n: 8)
+    for x in [body.minX, body.maxX - 58] {
+        brushed(CGRect(x: x, y: body.minY, width: 58, height: body.height), steel, steelHi, steelLo, rad: 16, across: false, seed: x < 500 ? 1 : 2, n: 12)
+        screw(CGPoint(x: x + 29, y: body.minY + 34), 15, x < 500 ? 35 : 120); screw(CGPoint(x: x + 29, y: body.maxY - 34), 15, x < 500 ? 100 : 20)
+    }
+    let mid = CGRect(x: body.minX + 66, y: body.minY, width: body.width - 132, height: body.height)
+    fill(CGRect(x: mid.minX - 8, y: mid.minY + 30, width: mid.width + 16, height: mid.height - 30), face)
+    fill(CGRect(x: mid.minX, y: mid.minY + 34, width: mid.width, height: 162), col(0x3d4c7c), 14)
+    fill(CGRect(x: mid.minX + 5, y: mid.minY + 39, width: mid.width - 10, height: 152), col(0x2b385f), 11)
+    for (i, a) in [CGFloat(-60), 30, -10, 90].enumerated() { knob(CGPoint(x: mid.minX + 78 + CGFloat(i) * 128, y: mid.minY + 90), 34, angle: a, cap: i == 3 ? cyan : amber, tick: col(0x7d8bb8)) }
+    stripes(mid.minX + 26, mid.maxX - 26, mid.minY + 144, 11, 6)
+    fill(CGRect(x: mid.minX, y: mid.minY + 210, width: mid.width, height: mid.height - 210), ink, 12)
+    keyboard(CGRect(x: mid.minX + 10, y: mid.minY + 218, width: mid.width - 20, height: mid.height - 228), white: 9)
+case "B":   // one steel box: the new panel itself, dark steel with a screw in each corner, and the keys set into it
+    let b = CGRect(x: 164, y: 246, width: 696, height: 532)
+    fill(b, steelHi, 34); brushed(b.insetBy(dx: 6, dy: 6), col(0x4d5765), col(0x7c8797), col(0x39424f), rad: 29, across: true, seed: 5, n: 46)
+    for (x, y, a) in [(b.minX + 38, b.minY + 38, 35), (b.maxX - 38, b.minY + 38, 120), (b.minX + 38, b.maxY - 38, 100), (b.maxX - 38, b.maxY - 38, 20)] as [(CGFloat, CGFloat, CGFloat)] { screw(CGPoint(x: x, y: y), 16, a) }
+    for (i, a) in [CGFloat(-60), 30, 90].enumerated() { knob(CGPoint(x: 512 + CGFloat(i - 1) * 176, y: b.minY + 112), 54, angle: a, cap: i == 2 ? cyan : amber, tick: steelHi) }
+    let k = CGRect(x: b.minX + 70, y: b.minY + 216, width: b.width - 140, height: 268)
+    fill(k.insetBy(dx: -12, dy: -12), ink, 18); keyboard(k, white: 8, gap: 8)
+case "C":   // no case at all: big knobs and stripes over big keys
+    for (i, a) in [CGFloat(-60), 30, 90].enumerated() { knob(CGPoint(x: 512 + CGFloat(i - 1) * 214, y: 306), 68, angle: a, cap: i == 2 ? cyan : amber, tick: col(0x7d8bb8)) }
+    stripes(170, 854, 424, 18, 9)
+    let k = CGRect(x: 170, y: 524, width: 684, height: 282)
+    fill(k.insetBy(dx: -12, dy: -12), ink, 20); keyboard(k, white: 7, gap: 9)
+case "D":   // the new panel's two screens, left and right, over the keys: Mug is two synths side by side
+    let b = CGRect(x: 164, y: 246, width: 696, height: 532)
+    fill(b, steelHi, 34); brushed(b.insetBy(dx: 6, dy: 6), col(0x4d5765), col(0x7c8797), col(0x39424f), rad: 29, across: true, seed: 8, n: 46)
+    for (x, y, a) in [(b.minX + 30, b.minY + 30, 35), (b.maxX - 30, b.minY + 30, 120), (b.minX + 30, b.maxY - 30, 100), (b.maxX - 30, b.maxY - 30, 20)] as [(CGFloat, CGFloat, CGFloat)] { screw(CGPoint(x: x, y: y), 14, a) }
+    let y = b.minY + 54
+    screen(CGRect(x: b.minX + 58, y: y, width: 280, height: 158), amber) { t in let u = (t * 2).truncatingRemainder(dividingBy: 1); return t >= 1 ? 1 : u * 2 - 1 }
+    screen(CGRect(x: b.maxX - 338, y: y, width: 280, height: 158), cyan) { t in sin(t * 4 * .pi) }
+    let k = CGRect(x: b.minX + 70, y: b.minY + 244, width: b.width - 140, height: 240)
+    fill(k.insetBy(dx: -12, dy: -12), ink, 18); keyboard(k, white: 8, gap: 8)
 default: break
 }
 let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)

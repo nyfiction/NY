@@ -1,0 +1,3 @@
+{ "name": "deep", "size": [1010, 620], "seed": 7, "side": 22, "header": 52, "title": 18, "radius": 6,
+  "plates": [[32,358,470,252],[772,358,206,252],[512,56,466,292],[32,56,470,292],[512,358,250,252]],
+  "mattes": ["deep-black.png", "deep-white.png"], "inks": { "cream": "e8e6dc", "amber": "f2a33a", "dim": "989a98" } }

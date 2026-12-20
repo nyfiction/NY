@@ -19,6 +19,13 @@
 #include <map>
 #include <optional>
 
+// the panel's background, compiled in (cmake/EmbedFile.cmake)
+namespace deep::files
+{
+extern const unsigned char panelBackground[];
+extern const std::size_t panelBackgroundSize;
+}
+
 namespace deep
 {
 namespace ui = eacp::UI;
@@ -43,10 +50,8 @@ constexpr int partials = 12;
 namespace colour
 {
     const Color panel = Color::fromARGB (0xff212226);
-    const Color cheek = Color::fromARGB (0xff17181b);
     const Color moduleEdge = Color::fromARGB (0xff4f5257);
-    const Color plateTop = Color::fromARGB (0xff36383d), plateBottom = Color::fromARGB (0xff27292d);
-    const Color stripTop = Color::fromARGB (0xffd6d8d6), stripBottom = Color::fromARGB (0xffa2a5a4);
+    const Color plateBottom = Color::fromARGB (0xff27292d);
     const Color stripInk = Color::fromARGB (0xff22252a);
     const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
     const Color beigeTop = Color::fromARGB (0xffdfe0dc), beigeBottom = Color::fromARGB (0xffa3a5a2);
@@ -82,6 +87,20 @@ ui::Font serifFont (float size, bool italic)
     f.pointSize = size;
     f.style = italic ? ui::FontStyle::BoldItalic : ui::FontStyle::Bold;
     return f;
+}
+
+// Worn Enamel (the owner's choice for the Deep family, 2026-12-19): frame, plates and title strips in one picture, 2 pixels
+// a point, for exactly this layout (a moved section needs a new one: README.md). Read once for every open panel.
+const eacp::Graphics::Image& wornEnamel()
+{
+    static const eacp::Graphics::Image image = []
+    {
+        eacp::Graphics::ImageData bytes;
+        bytes.resize ((int) files::panelBackgroundSize);
+        std::copy_n (files::panelBackground, files::panelBackgroundSize, bytes.begin());
+        return eacp::Graphics::Image::decode (bytes);
+    }();
+    return image;
 }
 
 void vGradient (ui::Graphics& g, const Rect& r, Color top, Color bottom)
@@ -217,8 +236,8 @@ public:
         g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
         if (shownIdle)
         {
-            g.setColour (colour::plateBottom.withAlpha (0.6f));
-            fillCircle (g, centred (c, radius * 2 + 18, radius * 2 + 18));
+            g.setColour (colour::plateBottom.withAlpha (0.6f));      // (the knob alone: wider, it is a patch on the metal)
+            fillCircle (g, centred (c, radius * 2 + 2, radius * 2 + 2));
         }
         if (held)   // the knob in hand: ringed
         {
@@ -1214,17 +1233,7 @@ struct DeepEditor::Page final : ui::ComponentHost
     void paintPanel (ui::Graphics& g)
     {
         const auto b = root.getLocalBounds();
-        g.setColour (colour::panel);
-        g.fillRect (b);
-        for (const float x : { 0.0f, b.w - cheekW })
-        {
-            const Rect r { x, 0, cheekW, b.h };
-            vGradient (g, r, Color::fromARGB (0xff1d1e22), colour::cheek);
-            g.fillRect (r);
-            g.clearGradient();
-            g.setColour (Color::white (0.03f));
-            for (float y = 3; y < b.h; y += 7) g.fillRect ({ x + 3, y, cheekW - 6, 0.7f });
-        }
+        if (wornEnamel().isValid()) g.drawImage (getImageCache().get (wornEnamel()), b);
         const float L = cheekW + margin + 4;
         g.setColour (colour::cream);
         g.setFont (serifFont (22, false));
@@ -1244,17 +1253,7 @@ struct DeepEditor::Page final : ui::ComponentHost
         for (const auto& m : modules)
         {
             const auto& mb = m.bounds;
-            g.setColour (Color::black (0.55f));
-            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
-            vGradient (g, mb, colour::plateTop, colour::plateBottom);
-            g.fillRoundedRect (mb, 6);
-            g.clearGradient();
-            g.setColour (Color::fromARGB (0xff0d0e10));
-            g.drawRoundedRect (mb, 6, 1);
             const Rect strip { mb.x + 3, mb.y + 3, mb.w - 6, titleH - 6 };
-            vGradient (g, strip, colour::stripTop, colour::stripBottom);
-            g.fillRoundedRect (strip, 3);
-            g.clearGradient();
             g.setColour (colour::stripInk);
             g.setFont (uiFont (9.5f, true));
             g.setLetterSpacing (1.5f);
@@ -1353,6 +1352,10 @@ std::string DeepEditor::balloonTitle() const { return ensurePage().balloon.isVis
 bool DeepEditor::balloonFits() const { return ensurePage().balloon.fits; }
 bool DeepEditor::showsParameter (const std::string& path) const { return ensurePage().controlFor.count (path) > 0; }
 
+bool DeepEditor::backgroundFits()
+{
+    return wornEnamel().width() == (int) (panelW * 2) && wornEnamel().height() == (int) (panelH * 2);
+}
 std::vector<unsigned char> DeepEditor::snapshotPNG (float scale)
 {
     const auto image = ensurePage().renderToImage (scale);

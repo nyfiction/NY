@@ -239,6 +239,7 @@ int main (int argc, char** argv)
             CHECK (png.size() > 1000);
             std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         };
+        CHECK (deep::DeepEditor::backgroundFits());
         shot ("panel-empty.png");
         CHECK (editor.noteName().empty() && editor.loudnessText() == "- LU");
         // MATCH before anything was heard: it listens, then sets OUTPUT by itself; a second click calls it off

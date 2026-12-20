@@ -54,6 +54,7 @@ public:
     std::string balloonTitle() const;                     // the balloon showing ("" = none)
     bool balloonFits() const;                             // its text inside its edges (after a snapshot)
     bool showsParameter (const std::string& path) const;  // a control for "Bass/Sub"
+    static bool backgroundFits();                         // the picture behind it was read, and is this panel's size
     std::vector<unsigned char> snapshotPNG (float scale);
 
     struct Page;

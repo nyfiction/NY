@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.24)
 # only, as the other NY plug-ins.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(Deep VERSION 0.8.0 LANGUAGES C CXX)
+project(Deep VERSION 0.9.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -66,6 +66,13 @@ add_library(DeepSound STATIC Source/Chain.cpp Source/Presets.cpp)
 target_include_directories(DeepSound PUBLIC Source)
 target_link_libraries(DeepSound PUBLIC EffectsCore::EffectsCore)
 
+# The panel's worn metal (Resources/deep-background.jpg, made by the tool Libs/WornMetal from deep-background.json: a
+# build only needs the finished picture), compiled into the program
+include(cmake/EmbedFile.cmake)
+add_library(DeepPictures STATIC)
+deep_embed_file(DeepPictures panelBackground "${CMAKE_CURRENT_SOURCE_DIR}/Resources/deep-background.jpg")
+set_target_properties(DeepPictures PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 add_executable(DeepLab Tools/DeepLab.cpp)
 target_link_libraries(DeepLab PRIVATE DeepSound)
 
@@ -78,11 +85,11 @@ makeasound_add_plugin(Deep
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/KnobEffect.cpp Source/UserPresets.cpp)
-target_link_libraries(Deep PUBLIC DeepSound MakeASoundPluginUI MeterViews PresetViews)
+target_link_libraries(Deep PUBLIC DeepSound DeepPictures MakeASoundPluginUI MeterViews PresetViews)
 target_link_libraries(Deep PRIVATE HostKeys)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(Deep PUBLIC DEEP_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host). Not shipped.
 add_executable(DeepTests Tools/DeepTests.cpp Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/KnobEffect.cpp Source/UserPresets.cpp)
-target_link_libraries(DeepTests PRIVATE DeepSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys)
+target_link_libraries(DeepTests PRIVATE DeepSound DeepPictures MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys)
 target_compile_definitions(DeepTests PRIVATE DEEP_VERSION_STRING="${PROJECT_VERSION}" DEEP_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")

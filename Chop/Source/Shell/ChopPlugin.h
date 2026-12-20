@@ -89,6 +89,7 @@ public:
     bool insideHost() const override { return ! app.standalone; }
     void updateHeardWait() override { heardWait = insideHost() ? heardClock.secondsToWait (rate, 1.0 / ticksPerSecond) : 0.0; }
     void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // the host's own figure (its delay compensation)
+    void hostLatencySamples (double samples) noexcept override { heardClock.hostSaysSamples (samples); }   // VST3 hosts (HeardTime 1.2.0): the main output's figure; none or 0 = as before
     bool canChooseMidi() const override { return (bool) app.midiInputs; }
     std::vector<MidiPort> midiInputs() const override { return app.midiInputs ? app.midiInputs() : std::vector<MidiPort> {}; }
     std::string midiInput() const override { return app.midiInput ? app.midiInput() : std::string ("*"); }

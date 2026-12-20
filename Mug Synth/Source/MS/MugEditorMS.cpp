@@ -675,12 +675,12 @@ public:
         g.fillRoundedRect (r, 3);
         const auto inner = reduced (r, 2.0f, 2.5f);
         const float half = inner.w * 0.5f * value;
-        g.setColour (colour::teal.withAlpha (active ? 0.9f : 0.3f));
+        g.setColour (colour::teal.withAlpha (0.9f));   // the same whether it has copies to work on or not (1.6.3, the owner's rule: a control at zero / off keeps its normal look; dimmed reads as disabled)
         if (half > 0.5f)
             g.fillRoundedRect (rect (inner.x + inner.w * 0.5f - half, inner.y, half * 2.0f, inner.h), 1.5f);
         g.setColour (colour::dimCream.withAlpha (0.5f));
         g.fillRect (rect (inner.x + inner.w * 0.5f - 0.5f, inner.y, 1.0f, inner.h));   // centre mark
-        g.setColour (active ? colour::cream : colour::dimCream);
+        g.setColour (colour::cream);
         g.setFont (uiFont (8.5f, true));
         g.drawText (std::to_string ((int) std::lround (value * 100.0f)) + " %", reduced (r, 4.0f, 0.0f), ui::Justification::Right);
         g.setColour (colour::amber.withAlpha (0.6f));
@@ -880,9 +880,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 }
                 else
                     g.fillRect (rect (inner.x, inner.y, inner.w * std::clamp (value, 0.0f, 1.0f), inner.h));
-                const bool active = std::abs (value) > 0.002f;
-                g.setColour (active ? colour::cream : colour::dimCream);
-                g.setFont (uiFont (9.0f, active));
+                g.setColour (colour::cream);   // also at rest (1.6.3, the owner's rule: a control at zero / off keeps its normal look; dimmed reads as disabled)
+                g.setFont (uiFont (9.0f, true));
                 g.drawText (readout, rect (bar.right() + 6.0f, area.y, readW, area.h));
             };
             auto pct = [] (float v) { return std::to_string ((int) std::lround (std::abs (v) * 100.0f)) + " %"; };
@@ -1497,7 +1496,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 g.setColour (hue);
                 g.fillRect (rect (std::min (x0, x0 + len), y, std::abs (len), 2.0f));
             }
-            g.setColour (on ? hue.withAlpha (0.9f) : (isMouseOver() ? colour::dimCream : colour::moduleEdge));
+            g.setColour (on ? hue.withAlpha (0.9f) : (isMouseOver() ? colour::cream : colour::dimCream));   // an empty cell: plain, not faint (1.6.3, the owner's rule: a control at zero / off keeps its normal look; dimmed reads as disabled)
             g.drawRoundedRect (r, 4, on ? 1.2f : 1.0f);
             if (onMainPanel)
             {
@@ -1506,7 +1505,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             const int shownValue = (int) std::lround (amount * 100.0f);
             g.setFont (uiFont (11.0f, on));
-            g.setColour (on || isDepth ? colour::cream : colour::dimCream.withAlpha (0.6f));
+            g.setColour (colour::cream);
             g.drawText (on || isDepth ? std::string (bipolar && shownValue > 0 ? "+" : "") + std::to_string (shownValue) : std::string ("-"),
                         rect (r.x, r.y, r.w, r.h - 3.0f), ui::Justification::Centred);
         }
@@ -1881,7 +1880,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
             g.drawRoundedRect (nameBox, 4, 1.0f);
             const mug::scales::Scale sc { std::clamp (shownScale / 8, 0, 11), std::clamp (shownScale % 8, 0, mug::scales::numModes - 1) };
-            g.setColour (scaleMode ? colour::cream : colour::dimCream);
+            g.setColour (colour::cream);   // in every mode (1.6.3, the owner's rule: a control at zero / off keeps its normal look; dimmed reads as disabled)
             const auto name = arpMode ? mug::scales::chordNotes ((uint16_t) (shownChord & 0x0FFF), std::clamp (shownChord / 4096, 0, 11)) : sc.name();
             float size = 11.0f;   // (a chord of many notes: smaller, so it fits)
             g.setFont (uiFont (size, scaleMode));

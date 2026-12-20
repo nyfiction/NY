@@ -126,6 +126,7 @@ public:
     std::atomic<float> pressureDisplay { 0.0f };   // strongest key pressure
     std::atomic<float> bendDisplay { 0.0f };       // latest pitch-wheel position -1..1 (0.15.0)
     std::atomic<int> scaleDisplay { 0 };           // 1.4.15: the wheel's scale, root * 8 + mode (Scales.h)
+    std::atomic<int> chordDisplay { scales::defaultChord };   // 1.6.0: the last chord, its root * 4096 + notes
     std::atomic<float> modWheelDisplay { 0.0f };   // mod wheel 0..1 (0.15.0)
     std::atomic<float> ribbonDisplay { 0.0f };     // ribbon -1..1 as heard, after the touch glide (0.33.1)
     std::atomic<float> modSourceDisplay[mod::numSrc] {};   // matrix sources now (0.27.0)
@@ -156,6 +157,7 @@ private:
         pressureDisplay.store (maxPressure, std::memory_order_relaxed);
         bendDisplay.store (globals.lastBend, std::memory_order_relaxed);
         scaleDisplay.store (globals.scale.root * 8 + globals.scale.mode, std::memory_order_relaxed);
+        chordDisplay.store (globals.scale.root * 4096 + globals.chordMask, std::memory_order_relaxed);
         modWheelDisplay.store (globals.modWheel, std::memory_order_relaxed);
         ribbonDisplay.store (globals.ribbon, std::memory_order_relaxed);
 

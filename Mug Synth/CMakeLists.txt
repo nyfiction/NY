@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.5.1 LANGUAGES C CXX)
+project(MugSynth VERSION 1.6.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
 endif()
@@ -86,6 +86,7 @@ if(NOT EXISTS "${HEARDTIME_DIR}/CMakeLists.txt")
     message(FATAL_ERROR "HeardTime not found at ${HEARDTIME_DIR} (expected in Libs, next to this project)")
 endif()
 add_subdirectory("${HEARDTIME_DIR}" "${CMAKE_BINARY_DIR}/HeardTime" EXCLUDE_FROM_ALL)
+heardtime_accept_host_latency()   # the AU hears from the host how long the song holds this track back (slower tracks)
 
 # The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
 # find it). Output: <build>/AU/Mug Synth.component. The VST3 (Windows, 1.4.8): <build>/VST3/Mug Synth.vst3, its class

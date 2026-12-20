@@ -349,13 +349,13 @@ bool runWheelModeTests()
     }
 
     // Through the engine: a triangle (zero crossings = pitch), range 12, the wheel at +1.4 semitones.
-    auto play = [] (int mode, std::vector<std::vector<int>> chords, int note, double wheelSemis, int* scaleShown = nullptr)
+    auto play = [] (int mode, std::vector<std::vector<int>> chords, int note, double wheelSemis, int* scaleShown = nullptr, int range = 12)
     {
         Player g;
         setParam (g.proc, mug::id::stFreePhase, 0);
         setParam (g.proc, mug::id::osc1Wave, 0);
         setParam (g.proc, mug::id::mixOsc2, 0); setParam (g.proc, mug::id::mixOsc3, 0); setParam (g.proc, mug::id::cutoff, 8000);
-        setParam (g.proc, mug::id::bendRange, 12);
+        setParam (g.proc, mug::id::bendRange, (float) range);
         setParam (g.proc, mug::id::bendMode, (float) mode);
         double t = 0.0;
         for (auto& ch : chords)
@@ -366,7 +366,7 @@ bool runWheelModeTests()
         }
         g.at (t + 2.0, Msg::on (1, note, 100));
         if (wheelSemis != 0.0)
-            g.at (t + 2.1, Msg::bend (1, 8192 + (int) std::lround (wheelSemis / 12.0 * 8192.0)));
+            g.at (t + 2.1, Msg::bend (1, std::min (16383, 8192 + (int) std::lround (wheelSemis / range * 8192.0))));
         g.runUntil (t + 3.5);
         if (scaleShown != nullptr) *scaleShown = g.proc.getEngine().scaleDisplay.load();
         Audio a;
@@ -387,6 +387,23 @@ bool runWheelModeTests()
     check ("SCALE after C E G: E +1.4 st plays F (1 st), x1.0595", std::abs (scaleE - 1.0595) < 0.006, scaleE, 1.0595);
     const double scaleLyd = ratio (play (2, { { 60, 64, 67 }, { 62, 66, 69 } }, 64, 1.4, &shown)) * std::exp2 (-4.0 / 12.0);
     check ("SCALE after C E G, then D F# A (D Ionian): E +1.4 st plays F# (2 st)", std::abs (scaleLyd - 1.1225) < 0.006 && shown == 2 * 8, scaleLyd, shown);
+    // ARP (1.6.0): the chord's own notes only, as far as RANGE goes
+    auto arp = [&] (std::vector<std::vector<int>> chords, int note, double wheel, int range, double semis, const char* what)
+    {
+        const double got = ratio (play (3, chords, note, wheel, nullptr, range)) * std::exp2 ((60.0 - note) / 12.0), want = std::exp2 (semis / 12.0);
+        check (what, std::abs (got / want - 1.0) < 0.006, got, want);
+    };
+    const std::vector<std::vector<int>> ceg { { 60, 64, 67 } };
+    arp (ceg, 60, 3.0, 12, 4, "ARP after C E G: C +3 st plays E (4 st)");
+    arp (ceg, 60, 7.0, 12, 7, "ARP after C E G: C +7 st plays G");
+    arp (ceg, 60, 12.0, 12, 12, "ARP after C E G: C, wheel fully up, range 12: the C above");
+    arp (ceg, 60, -12.0, 12, -12, "ARP after C E G: C, wheel fully down, range 12: the C below");
+    arp (ceg, 60, 24.0, 24, 24, "ARP after C E G: C, wheel fully up, range 24: two octaves up");
+    arp (ceg, 60, 6.0, 6, 4, "ARP after C E G: C, wheel fully up, range 6: stops at E");
+    arp (ceg, 64, 12.0, 11, 8, "ARP after C E G: E, wheel fully up, range 11: the C above (8 st)");
+    arp ({ { 60, 64, 67 }, { 57, 60, 64 } }, 60, 9.0, 12, 9, "ARP after C E G, then A C E: C +9 st plays A");
+    arp ({}, 60, 11.0, 12, 11, "ARP, no chord yet (C E G B): C +11 st plays B");
+    check ("the chord's notes by name: A C E G from G C E A over A", chordNotes (mask ({ 67, 60, 64, 57 }), 9) == "A C E G", 0, 0);
     // An out-of-scale note at rest stays put, and bends from itself
     const double restCs = crossingRate (play (2, {}, 61, 0.0), 0.0, 0.85) / crossingRate (play (0, {}, 61, 0.0), 0.0, 0.85);
     check ("SCALE: C# (not in C major) with the wheel at rest is unchanged", std::abs (restCs - 1.0) < 0.002, restCs, 1.0);

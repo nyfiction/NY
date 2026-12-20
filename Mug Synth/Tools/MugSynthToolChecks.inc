@@ -1606,7 +1606,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         MugEditorMS editor (g.proc);
         auto noteShown = [&] { const auto c = editor.voiceMonitorColumns(); return c[0].second == 1 && c[0].first == 60; };
         const double tick = 1.0 / 30.0;
-        const int before = g.proc.heardClock.ticksToWait (8000.0, tick);
+        const double before = g.proc.heardClock.secondsToWait (8000.0, tick);
         for (int i = 0; i < 4; ++i) editor.tickHeardLater (2);
         g.at (0.0, Msg::on (1, 60, 100));
         g.runUntil (0.032);   // 1536 samples, every 2nd fed to the waveform display
@@ -1621,10 +1621,17 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         editor.tickHeardLater (3);   // a longer wait shows the same reading again: its sound is not drawn twice
         const bool counted = once == 768 && editor.waveSamplesShown() == 768;
         editor.tickHeardLater (0);
-        const int after = g.proc.heardClock.ticksToWait (8000.0, tick);   // (512 samples at 8 kHz: a wait on any device)
-        const bool good = seen == "0-0-1w1w" && counted && before == 0 && after > 0;
-        std::printf ("displays wait for the sound: a 2-tick wait shows %s, %ld of 768 samples drawn, clock %d -> %d ticks: %s\n",
-                     seen.c_str(), editor.waveSamplesShown(), before, after, good ? "ok" : "FAILED");
+        g.runUntil (0.064);
+        editor.tickHeardLater (2);
+        g.runUntil (0.096);
+        editor.tickHeardLater (0);   // a shorter wait passes over a reading: its sound is not lost
+        const bool kept = editor.waveSamplesShown() == 3 * 768;
+        const double after = g.proc.heardClock.secondsToWait (8000.0, tick);   // (512 samples at 8 kHz: a wait on any device)
+        g.proc.hostLatency (3.0);    // as Logic tells of slower tracks
+        const double told = g.proc.heardClock.secondsToWait (8000.0, tick);
+        const bool good = seen == "0-0-1w1w" && counted && kept && before == 0.0 && after > 0.0 && told > 2.9 && told > after;
+        std::printf ("displays wait for the sound: a 2-tick wait shows %s, %ld of 2304 samples drawn, wait %.3f -> %.3f s, host says 3 s: %.3f s: %s\n",
+                     seen.c_str(), editor.waveSamplesShown(), before, after, told, good ? "ok" : "FAILED");
         ok &= good;
     }
 
@@ -1719,6 +1726,11 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             editor.clickBendOctave();
             const float fromOther = value (g.proc, mug::id::bendRange);
             setParam (g.proc, mug::id::bendRange, 2);
+            setParam (g.proc, mug::id::bendMode, 3);   // 1.6.0: ARP names the chord
+            editor.tick();
+            good &= savePng (editor, outDir / "mug_gui_arp.png");
+            setParam (g.proc, mug::id::bendMode, 0);
+            editor.tick();
             const bool octOk = seen[0] == 12 && seen[1] == 24 && seen[2] == 2 && seen[3] == 12 && fromOther == 2;
             std::printf ("OCTAVE button: range 2 -> %.0f -> %.0f -> %.0f -> %.0f, from 7 -> %.0f: %s\n",
                          seen[0], seen[1], seen[2], seen[3], fromOther, octOk ? "ok" : "FAILED");
@@ -1731,7 +1743,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             std::printf ("panel metal: %d x %d: %s\n", mw, mh, metalOk ? "ok" : "FAILED");
             good &= metalOk;
         }
-        {   // 1.4.17: the wheel's MODE switch: three equal segments, each label with at least 10 px either side
+        {   // 1.4.17: the wheel's MODE switch: equal segments, each label with at least 10 px either side
             const float margin = editor.bendModeMargin();
             const bool marginOk = margin >= 10.0f;
             std::printf ("MODE switch: narrowest label margin %.1f px (at least 10): %s\n", margin, marginOk ? "ok" : "FAILED");

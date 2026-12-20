@@ -51,7 +51,7 @@ struct MugState : MS::State<Params>
     void reflect (Miro::Reflector& ref) override;
 };
 
-class MugSynthMS : public MS::StatePlugin<MugState>
+class MugSynthMS : public MS::StatePlugin<MugState>, public ny::HostLatencyTarget
 {
 public:
     MugSynthMS();
@@ -72,6 +72,7 @@ public:
 
     Engine& getEngine() { return engine; }   // the panel and the test tool read its displays
     ny::HeardClock heardClock;   // 1.5.1: how long after Mug makes a block it is heard; the panel's displays wait as long
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // the host's own figure (AU)
     double currentSampleRate() const { return sampleRate; }
 
     // The panel (1.4.0: Mug's own editor, MugEditorMS.h).

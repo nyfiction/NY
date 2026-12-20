@@ -245,7 +245,7 @@ inline const std::vector<ParamSpec>& parameterSpecs()
             real (fanIds[i], "Osc " + std::to_string (i + 1) + " Morph Fan", 0.0f, 1.0f, 0.0f, pct);
 
         // Pitch wheel mode (1.4.15)
-        choice (id::bendMode, "Bend Mode", { "Smooth", "Chromatic", "Scale" }, 0);
+        choice (id::bendMode, "Bend Mode", { "Smooth", "Chromatic", "Scale", "Arp" }, 0);
 
         return p;
     }();

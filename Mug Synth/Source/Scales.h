@@ -1,10 +1,11 @@
 #pragma once
-// Scales for the pitch wheel's SCALE mode (1.4.15).
+// Scales and chords for the pitch wheel's SCALE (1.4.15) and ARP (1.6.0) modes.
 //
 // The scale is deduced from the last chord played: whenever 3 or more different notes (pitch classes) are held
 // down at once, `detect` names the chord's root and picks the mode of the major scale that holds every chord
 // note, preferring the plainest one (a major chord is Ionian, a minor one Aeolian, a 7th chord Mixolydian, ...).
 // Before any chord: C Ionian. Only the set of notes matters to the wheel; the name is for the panel.
+// ARP moves through the chord's own notes instead (before any chord: C E G B).
 #include <array>
 #include <cstdint>
 #include <string>
@@ -42,6 +43,8 @@ struct Scale
     std::string name() const { return std::string (noteName[root]) + " " + modeName[mode]; }
     bool operator== (const Scale&) const = default;
 };
+
+inline constexpr uint16_t defaultChord = 1u << 0 | 1u << 4 | 1u << 7 | 1u << 11;   // C E G B, Ionian's own seventh chord
 
 inline bool has (uint16_t mask, int pc) { return (mask >> (((pc % 12) + 12) % 12)) & 1u; }
 
@@ -85,8 +88,17 @@ inline Scale detect (uint16_t pcs, int bass)
     return best;
 }
 
-// The pitch wheel's step in SCALE mode: the offset (whole semitones, -range..range) nearest to `raw` semitones
-// whose note is in the scale or is the played note itself (so the wheel at rest never moves the note). `current`
+// A chord's notes for the panel, upwards from its root: "C E G".
+inline std::string chordNotes (uint16_t pcs, int root)
+{
+    std::string s;
+    for (int i = 0; i < 12; ++i)
+        if (has (pcs, root + i)) s += (s.empty() ? "" : " ") + std::string (noteName[(root + i) % 12]);
+    return s;
+}
+
+// The pitch wheel's step in SCALE and ARP modes (`mask`: the scale's or the chord's notes): the offset (whole semitones, -range..range) nearest to `raw` semitones
+// whose note is in the mask or is the played note itself (so the wheel at rest never moves the note). `current`
 // (or a value outside the range for none) is kept unless another step is closer by more than `hysteresis`
 // semitones, so a wheel resting near a boundary doesn't flutter.
 inline int scaleStep (float raw, int note, int range, uint16_t mask, int current, float hysteresis)

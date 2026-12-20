@@ -245,12 +245,12 @@ public:
         updateEnvelopes();   // so knob moves affect held notes too
         const float bendPosition = globals.bend[1] + (noteChannel != 1 ? globals.bend[(size_t) noteChannel] : 0.0f);
         bendSemis = s.bendRange * bendPosition;
-        // 1.4.15: CHROMATIC and SCALE bend in whole steps (taken on the sample the wheel's message arrives:
+        // 1.4.15: CHROMATIC, SCALE and ARP (1.6.0) bend in whole steps (taken on the sample the wheel's message arrives:
         // Polyphony cuts the block there). SMOOTH is the old path, untouched.
         if (s.bendMode != 0)
         {
             const int range = (int) std::lround (s.bendRange);
-            const uint16_t mask = s.bendMode == 1 ? (uint16_t) 0x0FFF : globals.scaleMask;
+            const uint16_t mask = s.bendMode == 1 ? (uint16_t) 0x0FFF : s.bendMode == 2 ? globals.scaleMask : globals.chordMask;
             bendStep = scales::scaleStep (bendSemis, activeNote, range, mask, bendStep, 0.1f);
             bendSemis = (float) bendStep;
         }

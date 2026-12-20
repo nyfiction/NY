@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -769,16 +770,23 @@ struct MugEditorMS::Page final : ui::ComponentHost
         struct Voice { int note = -1, state = 0; float pressure = 0, levelL = 0, levelR = 0; };
         struct Envelope { int stage = -1; float level = 0, progress = 0; };
         float bend = 0, modWheel = 0, ribbon = 0, pressure = 0;
-        int scale = 0;
+        int scale = 0, chord = 0;
         std::array<float, mug::mod::numSrc> sources {};
         std::array<Envelope, 2> envelopes {};
         std::array<Voice, Engine::numVoices> voices {};
         std::vector<float> scopeL, scopeR, waveL, waveR;   // the sound that arrived since the tick before
         long number = 0;                                   // which reading: its sound is drawn once
+        void absorb (const Live& before)   // a late timer passed over the reading before this one: its sound still counts
+        {
+            for (auto [mine, its] : { std::pair { &scopeL, &before.scopeL }, { &scopeR, &before.scopeR },
+                                      { &waveL, &before.waveL }, { &waveR, &before.waveR } })
+                mine->insert (mine->begin(), its->begin(), its->end());
+        }
     };
     Live live;
     ny::HeardDelay<Live> heardDelay;
     long readings = 0;
+    std::chrono::steady_clock::time_point handTime {};   // test tool (tickHeardLater)
     bool newSound = false;   // `live` is a reading not drawn before
     static constexpr int timerHz = 30;
 
@@ -792,6 +800,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         now.ribbon = e.ribbonDisplay.load (relaxed);
         now.pressure = e.pressureDisplay.load (relaxed);
         now.scale = e.scaleDisplay.load (relaxed);
+        now.chord = e.chordDisplay.load (relaxed);
         for (size_t r = 0; r < now.sources.size(); ++r) now.sources[r] = e.modSourceDisplay[r].load (relaxed);
         for (size_t i = 0; i < 2; ++i)
             now.envelopes[i] = { e.envelopeDisplay.stage[i].load (relaxed), e.envelopeDisplay.level[i].load (relaxed),
@@ -806,10 +815,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
         return now;
     }
 
-    void showReading (int ticksToWait)
+    using Time = ny::HeardDelay<Live>::Time;
+    void showReading (double secondsToWait, Time at = std::chrono::steady_clock::now())
     {
         const long before = live.number;
-        live = heardDelay.push (readLive(), ticksToWait);
+        live = heardDelay.push (readLive(), secondsToWait, at);
         newSound = live.number != before;
     }
 
@@ -1128,8 +1138,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
             // Nothing new since the last look (audio paused, or two looks within one block): keep showing the last points.
             if (! page.newSound || page.live.scopeL.empty())
                 return;
-            l = page.live.scopeL;
-            r = page.live.scopeR;
+            constexpr size_t most = 1024;   // the newest points
+            const auto& nl = page.live.scopeL;
+            const auto& nr = page.live.scopeR;
+            const auto skip = (std::ptrdiff_t) (nl.size() - std::min (nl.size(), most));
+            l.assign (nl.begin() + skip, nl.end());
+            r.assign (nr.begin() + skip, nr.end());
             double lr = 0, ll = 0, rr = 0;
             for (size_t i = 0; i < l.size(); ++i) { lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i]; }
             const double energy = std::sqrt (ll * rr);
@@ -1578,7 +1592,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         std::unique_ptr<RangeCell> bendRange;
         std::unique_ptr<SegmentSwitch> bendMode;
         std::unique_ptr<OctaveCell> bendOctave;
-        int shownScale = -1;
+        int shownScale = -1, shownChord = -1;
         float shownBend = 0.0f;
         std::unique_ptr<ModCell> cells[mod::numSrc][mod::numDst];
         std::unique_ptr<ModCell> depths[mod::numSrc];
@@ -1609,13 +1623,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
             addAndMakeVisible (*bendRange);
             bendOctave = std::make_unique<OctaveCell> (page.link (mug::id::bendRange));
             addAndMakeVisible (*bendOctave);
-            bendMode = std::make_unique<SegmentSwitch> (page.link (mug::id::bendMode), std::vector<std::string> { "SMOOTH", "CHROMATIC", "SCALE" });
+            bendMode = std::make_unique<SegmentSwitch> (page.link (mug::id::bendMode), std::vector<std::string> { "SMOOTH", "CHROMATIC", "SCALE", "ARP" });
             addAndMakeVisible (*bendMode);
         }
         static constexpr float wheelGap = 10.0f;   // the PITCH WHEEL row sits a little apart: it routes nothing
         // The PITCH WHEEL row's places, in cell columns, all on one line: RANGE label 0, box 1; OCTAVE label 2, button 3;
-        // MODE label 4, switch 5-8 (wide enough for CHROMATIC with 12 px each side, three equal segments);
-        // SCALE label 9, name 10-11, note 12-.
+        // MODE label 4, switch 5-10 (four equal segments, at least 10 px beside CHROMATIC);
+        // SCALE (in ARP: CHORD) label 11, name 12-13, note 14-.
         Rect wheelSpan (int firstColumn, int columns) const
         {
             const auto a = cellBounds (mod::numSrc, firstColumn);
@@ -1672,7 +1686,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             bendRange->setBounds (wheelSpan (1, 1));
             bendOctave->setBounds (wheelSpan (3, 1));
-            bendMode->setBounds (wheelSpan (5, 4));
+            bendMode->setBounds (wheelSpan (5, 6));
             buildImpossible();
         }
         int activeRoutes() const
@@ -1715,8 +1729,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
             bendOctave->sync();
             const int scale = now.scale;
             const float bend = now.bend;
-            changed |= scale != shownScale || std::abs (bend - shownBend) > 0.004f;
+            changed |= scale != shownScale || now.chord != shownChord || std::abs (bend - shownBend) > 0.004f;
             shownScale = scale;
+            shownChord = now.chord;
             shownBend = bend;
             if (changed) repaint();
         }
@@ -1845,21 +1860,25 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawText ("RANGE", wheelSpan (0, 1), ui::Justification::Centred);
             g.drawText ("OCTAVE", wheelSpan (2, 1), ui::Justification::Centred);
             g.drawText ("MODE", wheelSpan (4, 1), ui::Justification::Centred);
-            g.drawText ("SCALE", wheelSpan (9, 1), ui::Justification::Centred);
-            const bool scaleMode = (int) std::lround (bendMode->link.plain()) == 2;
-            const auto nameBox = reduced (wheelSpan (10, 2), 0.5f);
+            const int mode = (int) std::lround (bendMode->link.plain());
+            const bool arpMode = mode == 3, scaleMode = mode == 2 || arpMode;
+            g.drawText (arpMode ? "CHORD" : "SCALE", wheelSpan (11, 1), ui::Justification::Centred);
+            const auto nameBox = reduced (wheelSpan (12, 2), 0.5f);
             g.setColour (Color::fromARGB (0xff232220));
             g.fillRoundedRect (nameBox, 4);
             g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
             g.drawRoundedRect (nameBox, 4, 1.0f);
             const mug::scales::Scale sc { std::clamp (shownScale / 8, 0, 11), std::clamp (shownScale % 8, 0, mug::scales::numModes - 1) };
             g.setColour (scaleMode ? colour::cream : colour::dimCream);
-            g.setFont (uiFont (11.0f, scaleMode));
-            g.drawText (sc.name(), nameBox, ui::Justification::Centred);
+            const auto name = arpMode ? mug::scales::chordNotes ((uint16_t) (shownChord & 0x0FFF), std::clamp (shownChord / 4096, 0, 11)) : sc.name();
+            float size = 11.0f;   // (a chord of many notes: smaller, so it fits)
+            g.setFont (uiFont (size, scaleMode));
+            while (size > 6.0f && g.measureText (name) > nameBox.w - 8.0f) { size -= 0.5f; g.setFont (uiFont (size, scaleMode)); }
+            g.drawText (name, nameBox, ui::Justification::Centred);
             g.setColour (colour::dimCream);
             g.setFont (uiFont (9.5f));
-            const auto note = wheelSpan (12, mod::numDst - 12);
-            g.drawText ("SCALE: from the last chord (3+ notes held)",
+            const auto note = wheelSpan (14, mod::numDst - 14);
+            g.drawText ("from the last chord (3+ notes)",
                         rect (note.x + 4.0f, note.y, note.w, note.h), ui::Justification::Left);
         }
         void mouseDown (const ui::MouseEvent& e) override
@@ -2131,7 +2150,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     void startTimer() { timer.emplace ([this]
     {
         constexpr double tickSeconds = 1.0 / timerHz;
-        showReading (plugin.heardClock.ticksToWait (plugin.currentSampleRate(), tickSeconds));
+        showReading (plugin.heardClock.secondsToWait (plugin.currentSampleRate(), tickSeconds));
         refresh (false);
     }, timerHz); }
     void stopTimer() { timer.reset(); }
@@ -2463,7 +2482,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     // tool, the pictures) it is the newest.
     void refresh (bool force)
     {
-        if (! timer && force) showReading (0);
+        if (! timer && force) showReading (0.0);
         updateMorphKnobs();
         for (auto& c : controls) c->sync();
         if (wheels.refresh() || force) updateWheelArc();
@@ -2854,7 +2873,14 @@ void MugEditorMS::onAttached() { ensurePage().refresh (true); ensurePage().start
 void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 
 void MugEditorMS::tick() { ensurePage().refresh (true); }
-void MugEditorMS::tickHeardLater (int ticks) { auto& p = ensurePage(); p.showReading (ticks); p.refresh (false); }
+void MugEditorMS::tickHeardLater (int ticks) 
+{
+    auto& p = ensurePage();
+    constexpr auto tick = std::chrono::milliseconds (33);   // a timer's time, kept by hand: always even
+    p.handTime = (p.handTime == Page::Time {} ? std::chrono::steady_clock::now() : p.handTime) + tick;
+    p.showReading (0.033 * ticks, p.handTime);
+    p.refresh (false);
+}
 long MugEditorMS::waveSamplesShown() const { return ensurePage().waveDisplay.taken; }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
 int MugEditorMS::panelMetalWidth() const { return panelMetal().isValid() ? panelMetal().width() : 0; }

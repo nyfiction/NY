@@ -69,6 +69,7 @@ public:
         keysDown.fill (0);
         globals.scale = {};
         globals.scaleMask = globals.scale.mask();
+        globals.chordMask = scales::defaultChord;
     }
 
     int numVoices() const { return (int) voices.size(); }
@@ -180,7 +181,7 @@ private:
 
     // 1.4.15: the keys held down (one bit per MIDI channel), and the scale of the last chord: whenever a key goes
     // down while 3 or more different notes (pitch classes) are held, the pitch wheel's SCALE mode takes the chord's
-    // scale (Scales.h). Released keys and the sustain pedal don't count: the scale stays until the next chord.
+    // scale (Scales.h) and its ARP mode the chord's notes. Released keys and the sustain pedal don't count: the scale stays until the next chord.
     void keyChord (int channel, int note, bool down)
     {
         auto& k = keysDown[(size_t) (note & 127)];
@@ -202,6 +203,7 @@ private:
             return;
         globals.scale = scales::detect (pcs, bass);
         globals.scaleMask = globals.scale.mask();
+        globals.chordMask = pcs;
     }
 
     // VOICE MODE (0.21.0):

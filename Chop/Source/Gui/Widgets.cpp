@@ -436,7 +436,7 @@ void Knob::draw (Canvas& g)
     g.outlineEllipse (cap, 1.0f);
     const float tipX = cx + std::sin (angle) * (capR - 3.0f), tipY = cy - std::cos (angle) * (capR - 3.0f);
     const float inX = cx + std::sin (angle) * capR * 0.35f, inY = cy - std::cos (angle) * capR * 0.35f;
-    g.colour ((value > 0.0f || bipolar ? look::accent : look::softText).fade (alpha));
+    g.colour (look::accent.fade (alpha));
     g.line (inX, inY, tipX, tipY, 2.0f, true);
 }
 

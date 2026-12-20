@@ -56,12 +56,6 @@ void EffectsPanel::tick()
             changed = true;
         }
     }
-    const bool driveOn = player.param (params::fxDrive) > 0.0f;
-    if (knobs[(size_t) tone].active() != driveOn)
-    {
-        knobs[(size_t) tone].setActive (driveOn);
-        changed = true;
-    }
     if (changed)
         repaint();
 }
@@ -70,21 +64,16 @@ void EffectsPanel::draw (Canvas& g)
 {
     for (int e = 0; e < knobCount; ++e)   // the knobs as the parameters are now (also for a snapshot: no timer between)
         knobs[(size_t) e].setValue (player.normal (idOf (e)));
-    knobs[(size_t) tone].setActive (player.param (params::fxDrive) > 0.0f);
     look::module (g, area(), metal::place::effects);
     look::title (g, "Effects", { 12, 6, 120, 18 });
     const char* names[knobCount] { "REVERB", "DRIVE", "CHORUS", "DELAY", "TONE" };
     for (int e = 0; e < knobCount; ++e)
     {
         const float v = player.param (idOf (e));
-        bool on = v > 0.0f;
-        std::string text = on ? percentText (v) : std::string ("off");
+        std::string text = v > 0.0f ? percentText (v) : std::string ("off");
         if (e == tone)
-        {
-            on = player.param (params::fxDrive) > 0.0f;
             text = signedText ((int) std::lround (v * 100.0f) - 50);
-        }
-        g.colour (on ? look::accent : look::dimText);
+        g.colour (look::accent);   // the same look at 0 / off: a dimmed knob reads as disabled (the owner, 2026-12-20)
         g.text (names[e], nameAreas[(size_t) e], Type::strong (10.0f), Align::centre);
         g.text (text, valueAreas[(size_t) e], Type::mono (10.0f), Align::centre);
     }
@@ -331,8 +320,7 @@ void EnvelopePanel::draw (Canvas& g)
     const float x0 = zone.x, bottom = zone.bottom(), top = zone.y;
     const float xA = x0 + a * scale, xD = xA + d * scale, xS = xD + hold * scale, xR = xS + rel * scale;
     const float yS = bottom - s * zone.h;
-    const bool on = shownOn && usable();
-    const auto accent = on ? envelopeAmber : look::dimText;
+    const auto accent = usable() ? envelopeAmber : look::dimText;   // Off keeps the colour (2026-12-20); greyed only where the envelope can't play
     {
         Shape fill;
         fill.moveTo (x0, bottom).lineTo (xA, top).lineTo (xD, yS).lineTo (xS, yS).lineTo (xR, bottom).close();
@@ -343,7 +331,7 @@ void EnvelopePanel::draw (Canvas& g)
         g.colour (accent.withAlpha (0.85f));
         g.stroke (shape, 1.4f, true);
     }
-    if (on && shownStage >= 0)   // the newest sounding key: a dot at its stage and level
+    if (shownOn && usable() && shownStage >= 0)   // the newest sounding key: a dot at its stage and level
     {
         const float level = std::clamp (shownLevel, 0.0f, 1.0f);
         float x = x0;

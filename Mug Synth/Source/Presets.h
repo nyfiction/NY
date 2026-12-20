@@ -344,6 +344,7 @@ inline const std::vector<Preset>& factoryPresets()
         } },
 
         { "Bass", "Distorted Reese", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.4f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter
             { velAmp, 0.3f }, { velFilterEnv, 0.4f }, { velAttack, 0 },   // velocity: steady and heavy; harder = more bite
             { atFilter, 0.8f }, { atVibrato, 0 }, { atAmp, 0 }, { atDrive, 0.3f }, { atSpread, 0 },   // press: tear the filter open
             { osc1Range, 1 }, { osc1Wave, 1 }, { osc2Range, 1 }, { osc2Wave, 1 }, { osc2Detune, 0.15f },
@@ -614,6 +615,7 @@ inline const std::vector<Preset>& factoryPresets()
         //   - L and R chains slightly detuned with offset envelopes, a long dark delay for space
         //     (add a big hall reverb in the host for the full effect)
         { "Brass", "Android", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f }, { "mod_wheel_drive", 0.3f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter and drives it
             { velAmp, 0.5f }, { velFilterEnv, 0.5f }, { velAttack, 0.5f },   // velocity: harder = brighter, speaks sooner
             { atFilter, 1 }, { atVibrato, 0.45f }, { atAmp, 0.25f }, { atDrive, 0 }, { atSpread, 0 },   // press: brass swell + vibrato
             { atPitch, 0.15f },                                                // ... and a slight bend up (+0.3 st at full pressure)
@@ -656,6 +658,7 @@ inline const std::vector<Preset>& factoryPresets()
         } },
 
         { "Lead", "Hollow Phase", {
+            { wheelVib, 0 }, { "mod_wheel_morph", 0.6f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it morphs the saws toward squares
             { velAmp, 0.35f }, { velFilterEnv, 0.4f }, { velAttack, 0 },     // velocity: lead row
             { atFilter, 0.5f }, { atVibrato, 0.55f }, { atAmp, 0.15f }, { atDrive, 0 }, { atSpread, 0 },   // press: vibrato
             // PHASE as a tone control: two in-tune saws 40% of a cycle apart cancel some
@@ -749,6 +752,7 @@ inline const std::vector<Preset>& factoryPresets()
         // harder widens it further (L/R). Lean in for brightness, vibrato and a slight bend up;
         // the wheel slides an octave. Add a big hall reverb in the host for the full effect.
         { "Brass", "Super Android", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f }, { "mod_wheel_drive", 0.3f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter and drives it
             { velAmp, 0.5f }, { velFilterEnv, 0.5f }, { velAttack, 0.5f },    // velocity: brass row
             { atFilter, 1 }, { atVibrato, 0.45f }, { atAmp, 0.25f }, { atDrive, 0 }, { atSpread, 0 },   // press: swell, vibrato (0.18.1: no L/R spread, for Width 200%)
             { atPitch, 0.15f },
@@ -877,6 +881,7 @@ inline const std::vector<Preset>& factoryPresets()
         // the harmonics near and above the cutoff, mostly the stacked upper oscillator, differ,
         // and WIDTH spreads just those. Long sustain, release ~1 s.
         { "Bass", "Wide Foundation", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter
             { velAmp, 0.4f }, { velFilterEnv, 0.4f }, { velAttack, 0 },       // velocity: bass row
             { atFilter, 0.6f }, { atVibrato, 0 }, { atAmp, 0 }, { atDrive, 0.3f }, { atSpread, 0 },   // press: open + grit, never spread
             { osc1Range, 1 }, { osc1Wave, 1 },                                // base: 16' saw
@@ -894,6 +899,7 @@ inline const std::vector<Preset>& factoryPresets()
         } },
 
         { "Bass", "Velvet Sub", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter
             { velAmp, 0.4f }, { velFilterEnv, 0.3f }, { velAttack, 0 },       // velocity: bass row
             { atFilter, 0.6f }, { atVibrato, 0 }, { atAmp, 0 }, { atDrive, 0.3f }, { atSpread, 0 },   // press: open + grit, never spread
             { osc1Range, 1 }, { osc1Wave, 1 },                                // base: 16' saw
@@ -1156,6 +1162,7 @@ inline const std::vector<Preset>& factoryPresets()
         // L/R LFO RATE +15 % (the sides drift in and out of step every ~22 s); LFO 2 (matrix) breathes the
         // emphasis. Chorus II, WIDTH 130 %, hall 9 s, long echo. Mono-safe: no detune or drift between sides.
         { "SFX", "Alien Skies", {
+            { wheelVib, 0 }, { "mod_wheel_lfo1rate", 0.6f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it speeds up the filter sweep
             { velAmp, 0.3f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 1 }, { atVibrato, 0 },
             { atAmp, 0.3f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 3 },
             { osc1Wave, 1 }, { osc1Stack, 3 }, { osc1Spread, 40 }, { osc1Phase, 0.5f }, { osc2Range, 2 },
@@ -1316,6 +1323,7 @@ inline const std::vector<Preset>& factoryPresets()
         // a square that melts: hold a chord and over 5 s the filter contour bends the 8' square into a triangle and the 16'
         // saw into a square, while a slow vibrato fades in. Ribbon left = firmer, right = more molten.
         { "SFX", "Melting Signal", {
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f },   // 1.6.1: the wheel no longer adds LFO 1's slow vibrato (it pulled the pitch off); it opens the filter
             { velAmp, 0.35f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 0.4f }, { atVibrato, 0.3f },
             { atAmp, 0.2f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
             { osc1Wave, 2 }, { osc1Stack, 1 }, { osc1Spread, 10 }, { osc1Phase, 0.5f }, { osc1Fan, 0.5f },

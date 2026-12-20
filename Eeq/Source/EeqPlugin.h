@@ -189,6 +189,7 @@ public:
     fx::SampleTap before, after;
     ny::HeardClock heardClock;   // (0.9.1) how long after Eeq has a block it is heard: the panel's live displays wait as long
     void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // (the host's own figure)
+    void hostLatencySamples (double samples) noexcept override { heardClock.hostSaysSamples (samples); }   // (0.9.2: VST3, HeardTime 1.2.0)
 
 private:
     std::unique_ptr<fx::Effect> effect, passes;   // Resonance EQ; Channel EQ for the HPF and LPF only

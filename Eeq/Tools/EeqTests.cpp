@@ -725,6 +725,16 @@ int main()
         std::printf ("  heard time: the panel waits %.3f s; %.3f s when the host says 2 s\n", without, with);
         CHECK (without < 1.0 && with > 1.9 && with < 2.2);
     }
+    // (0.9.2) a VST3 host's figure, in samples (IAudioPresentationLatency), the same way
+    {
+        Host h;
+        std::vector<std::vector<float>> a (2, std::vector<float> (4096));
+        h.run (a, 512);
+        static_cast<ny::HostLatencyTarget&> (h.plugin).hostLatencySamples (96000.0);
+        const double with = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        std::printf ("  heard time: %.3f s when a VST3 host says 96000 samples at 48 kHz\n", with);
+        CHECK (with > 1.9 && with < 2.2);
+    }
     // the spectrum: a burst shows after the wait, not before
     {
         Host h;

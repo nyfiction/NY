@@ -130,6 +130,15 @@ Color mixed (Color a, Color b, float amountOfB) { return { a.r + (b.r - a.r) * a
 Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
 Point onCircle (Point c, float angle, float radius) { return { c.x + std::sin (angle) * radius, c.y - std::cos (angle) * radius }; }
 void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
+// (0.9.2) on / off told apart by shape, not by dimming (the owner: a control at off keeps its normal look):
+// a filled dot when on, an empty ring when off, at the left of a pill
+void onOffMark (ui::Graphics& g, const Rect& pill, bool on, Color ink)
+{
+    const Rect dot { pill.x + 6, pill.y + pill.h * 0.5f - 3.5f, 7, 7 };
+    g.setColour (ink);
+    if (on) fillCircle (g, dot);
+    else g.drawRoundedRect ({ dot.x + 0.6f, dot.y + 0.6f, dot.w - 1.2f, dot.h - 1.2f }, dot.w * 0.5f, 1.2f);
+}
 float toDb (double gain) { return gain > 1.0e-6 ? 20.0f * (float) std::log10 (gain) : -120.0f; }
 
 // ------------------------------------------------------------------------------------------------ parameter link
@@ -286,15 +295,19 @@ public:
             top = 12;
         }
         const Rect pill { 1, top, b.w - 2, std::min (20.0f, b.h - top) };
-        const bool dark = isSwitch() && ! wasLit;
-        if (wasLit) fillAmber (g, pill, 4); else if (dark) fillInk (g, pill, 4); else fillBeige (g, pill, 4);
-        g.setColour (wasLit ? Color::black() : dark ? colour::dimCream : colour::stripInk);
+        // (0.9.2) a switch that is off is a light pill like the others (was dark, grey writing: it read as
+        // disabled); on is amber; both carry the on / off mark
+        if (wasLit) fillAmber (g, pill, 4); else fillBeige (g, pill, 4);
+        if (isSwitch()) onOffMark (g, pill, wasLit, wasLit ? Color::black() : colour::stripInk);
+        g.setColour (wasLit ? Color::black() : colour::stripInk);
         std::string text = isSwitch() ? (shown < 0.5f && ! offText.empty() ? offText : onText) : (onText.empty() ? link.text() : onText);
         g.setFont (uiFont (9.0f, true));
-        if (g.measureText (text) > pill.w - 6)
+        // a switch's writing is centred in what the mark leaves free
+        const Rect room = isSwitch() ? Rect { pill.x + 13, pill.y, pill.w - 15, pill.h } : pill;
+        if (g.measureText (text) > room.w - 6)
             if (const auto cut = text.find (" ("); cut != std::string::npos) text = text.substr (0, cut);
-        if (g.measureText (text) > pill.w - 6) g.setFont (uiFont (8.0f, true));
-        g.drawText (text, pill, ui::Justification::Centred);
+        if (g.measureText (text) > room.w - 6) g.setFont (uiFont (8.0f, true));
+        g.drawText (text, room, ui::Justification::Centred);
     }
     void mouseUp (const ui::MouseEvent& e) override
     {
@@ -380,11 +393,13 @@ struct EeqEditor::Page final : ui::ComponentHost
             const auto b = getLocalBounds();
             const bool on = page.on (page.bandPath (band, "On"));
             const int kind = std::clamp ((int) std::lround (page.link (page.bandPath (band, "Kind")).plain()), 0, 7);
-            // the title: number and kind, in the kind's colour; dim while off
+            // the title: number and kind, in the kind's colour while on; (0.9.2) light while off, not dark and dim
+            // (it read as disabled); the on / off mark tells them apart
             const Rect strip { 2, 0, b.w - 4, 20 };
             if (on) { vGradient (g, strip, kindColours[(size_t) kind], mixed (kindColours[(size_t) kind], colour::plate, 0.25f)); g.fillRoundedRect (strip, 4); g.clearGradient(); }
-            else fillInk (g, strip, 4);
-            g.setColour (on ? Color::black() : colour::dimCream);
+            else fillBeige (g, strip, 4);
+            onOffMark (g, strip, on, on ? Color::black() : colour::stripInk);
+            g.setColour (on ? Color::black() : colour::stripInk);
             g.setFont (uiFont (9.5f, true));
             std::string title = std::to_string (band + 1);
             if (kind > 0) title += "  " + kindNames()[(size_t) kind];

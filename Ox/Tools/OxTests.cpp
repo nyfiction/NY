@@ -2,6 +2,7 @@
 // no host needed. Run by Tools/build.sh.
 #include "OxPlugin.h"
 #include "OxEditor.h"
+#include <eacp/UI/UI.h>
 #include "UserPresets.h"
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
@@ -117,6 +118,24 @@ static MakeASound::ProcessSpec spec48 (Host& h)
     spec.maxBlockSize = 512;
     spec.layout = h.layout;
     return spec;
+}
+
+// (0.16.0) the built-in background picture is there: a title strip's metal at (x, y) is light, the side beside it dark
+bool hasMetal (const std::vector<unsigned char>& png, int x, int y)
+{
+    const auto image = eacp::Graphics::Image::decode (png.data(), (int) png.size());
+    if (! image.isValid()) return false;
+    auto mean = [&] (int px, int py)
+    {
+        double sum = 0;
+        const auto& bytes = image.pixels();
+        for (int j = 0; j < 8; ++j)
+            for (int i = 0; i < 16; ++i)
+                for (int c = 0; c < 3; ++c) sum += bytes[((py * 2 + j) * image.width() + px * 2 + i) * 4 + c];
+        return sum / (8 * 16 * 3);
+    };
+    const double strip = mean (x, y), side = mean (8, y + 60);
+    return strip > 110 && side > 8 && side < 60;
 }
 
 int main()
@@ -404,6 +423,7 @@ int main()
         CHECK (! png.empty());
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         std::filesystem::create_directories (dir);
+        CHECK (hasMetal (png, 600, 53));
         std::ofstream (dir / "panel.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         std::printf ("panel: %s (%zu bytes)\n", (dir / "panel.png").string().c_str(), png.size());   // (.string(): Windows)
         {   // (information) what the panel's 30 frames a second cost: its live data (spectra, meters) and a full redraw
@@ -877,6 +897,7 @@ int main()
         const auto dir = std::filesystem::path (OX_TEST_OUTPUT);
         auto png = editor.snapshotPNG (2.0f);
         CHECK (! png.empty());
+        CHECK (hasMetal (png, 200, 525));
         std::ofstream (dir / "panel-lite.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         // DUCK on (0.14.0): its column beside LIM, keyed by a kick (test-output/panel-lite-duck.png)
         {

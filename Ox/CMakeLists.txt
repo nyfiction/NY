@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.15.0 LANGUAGES C CXX)
+project(Ox VERSION 0.16.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
 endif()
@@ -138,6 +138,12 @@ add_executable(OxTests Tools/OxTests.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES
 target_link_libraries(OxTests PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews)
 target_compile_definitions(OxTests PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}"
                                          OX_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
+
+# The panels' metal (0.16.0): the background pictures, built in (read with ResEmbed, makeasound's own library)
+set(OX_METAL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/metal")
+res_embed_add(Ox FILES "${OX_METAL}/ox-background.jpg" NAMESPACE OxMetal CATEGORY Metal)
+res_embed_add(OxLite FILES "${OX_METAL}/oxlite-background.jpg" NAMESPACE OxMetal CATEGORY Metal)
+res_embed_add(OxTests FILES "${OX_METAL}/ox-background.jpg" "${OX_METAL}/oxlite-background.jpg" NAMESPACE OxMetal CATEGORY Metal)
 
 # OxLab: a workbench for tuning Quick's modes and the presets on recordings (render through Ox; metrics). Not shipped.
 add_executable(OxLab Tools/OxLab.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})

@@ -1,4 +1,4 @@
-// Ox's panel on eacp, in Mug Synth's look (black modules, wood cheeks, amber captions, knurled knobs): the sections in
+// Ox's panel on eacp, in Mug Synth's look (steel plates and sides, amber captions, knurled knobs): the sections in
 // signal order, top row INPUT | FILTERS | EQ (a graph with the live spectrum before and after, and a handle per band to
 // drag), bottom row GATE | COMPRESSOR (its curve with the live level, and gain reduction over time) | DRIVE | LIMITER |
 // OUTPUT, with level and gain-reduction meters. Every control reads and writes the plug-in's parameters with host

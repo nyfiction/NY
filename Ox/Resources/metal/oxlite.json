@@ -1,0 +1,4 @@
+{ "name": "oxlite", "size": [424, 850], "seed": 5, "side": 22, "header": 76, "title": 20, "radius": 6,
+  "plates": [[32,520,360,172],[32,700,114.5,140],[154.5,700,114.5,140],[277.5,700,114.5,140]],
+  "bare": [[32,78,360,52],[32,138,360,374]],
+  "mattes": ["oxlite-black.png", "oxlite-white.png"], "inks": { "cream": "ece5d3", "amber": "f2a33a", "dim": "9d968a" } }

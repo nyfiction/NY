@@ -39,8 +39,12 @@ done
 
 rm -rf "$WORK/page"
 mkdir -p "$WORK/page/images" "$(dirname "$OUT")"
-sed "s/@VERSION@/$VERSION/g" "$PAGE" > "$WORK/page/index.html"
-for pair in "${PICTURES[@]}"; do cp "$SHOTS/${pair%%:*}" "$WORK/page/images/${pair##*:}"; done
+sed -e "s/@VERSION@/$VERSION/g" -e 's#\(images/[a-z]*\)\.png#\1.jpg#g' "$PAGE" > "$WORK/page/index.html"
+# (0.16.0: as JPEG, the panel's metal makes PNGs five times the size)
+for pair in "${PICTURES[@]}"; do
+    name="${pair##*:}"
+    sips -s format jpeg -s formatOptions 88 "$SHOTS/${pair%%:*}" --out "$WORK/page/images/${name%.png}.jpg" > /dev/null
+done
 
 rm -f "$OUT"
 "$CHROME" --headless=new --disable-gpu --no-first-run --no-default-browser-check \

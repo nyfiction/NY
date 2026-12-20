@@ -10,6 +10,7 @@
 #include <MeterViews/SmallViews.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
+#include <ResEmbed/ResEmbed.h>
 
 #include <algorithm>
 #include <array>
@@ -51,13 +52,11 @@ std::string utf8Name (const std::filesystem::path& p) { const auto u = p.stem().
 
 namespace colour
 {
-    // 0.13.0 (the owner's picture of a hardware-styled Ox): a warm dark-grey chassis, raised plates with light
-    // title strips, amber lit buttons, cream-grey unlit ones, olive displays (Ox's own drawing; same controls)
-    const Color panel = Color::fromARGB (0xff24221f);
-    const Color module = Color::fromARGB (0xff2d2b27);
-    const Color moduleEdge = Color::fromARGB (0xff55514a);
-    const Color plateTop = Color::fromARGB (0xff3a3834), plateBottom = Color::fromARGB (0xff2a2825);
-    const Color stripTop = Color::fromARGB (0xffdcd7ca), stripBottom = Color::fromARGB (0xffa9a395);
+    // 0.13.0 (the owner's picture of a hardware-styled Ox): raised plates with light title strips, amber lit buttons, cream-grey unlit ones, olive displays (Ox's own drawing; same controls)
+    // 0.16.0: the chassis and the plates are a picture (metalPicture); these are for what opens over it, and thin lines
+    const Color panel = Color::fromARGB (0xff1b1d1f);
+    const Color module = Color::fromARGB (0xff2a2c2e);
+    const Color moduleEdge = Color::fromARGB (0xff55585a);
     const Color stripInk = Color::fromARGB (0xff27231d);
     const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
     const Color beigeTop = Color::fromARGB (0xffe3dfd4), beigeBottom = Color::fromARGB (0xffa8a294);
@@ -840,48 +839,20 @@ public:
     void mouseUp (const ui::MouseEvent& e) override { if (keyArea().contains (e.position) && onFix) onFix(); }
 };
 
-// Wood end-cheeks (Mug's): a gradient plank and grain lines, built once for the plank's place
-struct WoodGrain
+// The panel's background (0.16.0, the owner: Tarnished Steel, no wood sides): one picture of the chassis, its dark
+// metal sides with their screws, the plates and the title strips, at 2 pixels a point, built into the plug-in
+// (Resources/metal; made once from the .json beside it). Decoded on the first use and kept.
+const eacp::Graphics::Image& metalPicture (bool lite)
 {
-    static constexpr int lines = 34;
-    std::vector<std::unique_ptr<ui::PathShape>> shapes;
-    std::array<float, lines> alpha {};
-    Rect area;
-    void build (ui::Component& owner, const Rect& r)
+    auto decode = [] (const char* name)
     {
-        if (shapes.empty())
-            for (int i = 0; i < lines; ++i) shapes.push_back (std::make_unique<ui::PathShape> (owner));
-        area = r;
-        uint32_t seed = 42;
-        auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
-        for (int i = 0; i < lines; ++i)
-        {
-            const float x = r.x + next() * r.w;
-            alpha[(size_t) i] = 0.15f + 0.25f * next();
-            const float thick = 0.7f + next();
-            gw::Path path;
-            path.setFlatness (0.01f);
-            for (float yy = r.y;; yy = std::min (yy + 4.0f, r.bottom()))
-            {
-                const Point p { x + std::sin (yy * 0.01f + (float) i) * 2.5f, yy };
-                if (yy == r.y) path.moveTo (p); else path.lineTo (p);
-                if (yy >= r.bottom()) break;
-            }
-            shapes[(size_t) i]->setStroke (path, { .width = thick, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
-        }
-    }
-    void paint (ui::Graphics& g) const
-    {
-        g.setGradient (ui::Gradient::linear ({ area.x, 0 }, Color::fromARGB (0xff7a4524), { area.right(), 0 }, Color::fromARGB (0xff4a2812)));
-        g.fillRect (area);
-        g.clearGradient();
-        for (int i = 0; i < (int) shapes.size(); ++i)
-        {
-            g.setColour (Color::fromARGB (0xff2e1808).withAlpha (alpha[(size_t) i]));
-            g.fillPath (*shapes[(size_t) i]);
-        }
-    }
-};
+        const auto file = ResEmbed::get (name, "Metal");
+        return file ? eacp::Graphics::Image::decode (file.data(), (int) file.size()) : eacp::Graphics::Image();
+    };
+    if (lite) { static const auto image = decode ("oxlite-background.jpg"); return image; }
+    static const auto image = decode ("ox-background.jpg");
+    return image;
+}
 
 mv::Theme oxTheme()
 {
@@ -919,15 +890,8 @@ struct OxEditor::Page final : ui::ComponentHost
     struct Root final : ui::Component
     {
         Page& page;
-        WoodGrain left, right;
         explicit Root (Page& p) : page (p) {}
-        void resized() override
-        {
-            const auto b = getLocalBounds();
-            left.build (*this, { 0, 0, cheekW, b.h });
-            right.build (*this, { b.w - cheekW, 0, cheekW, b.h });
-        }
-        void paint (ui::Graphics& g) override { page.paintPanel (g, *this); }
+        void paint (ui::Graphics& g) override { page.paintPanel (g); }
     };
 
     // Quick's greyed controls and badges: a layer over the controls, under the browser and the questions
@@ -1344,7 +1308,8 @@ struct OxEditor::Page final : ui::ComponentHost
             g.setColour (Color::black (0.55f)); g.fillRect (getLocalBounds());
             g.setColour (colour::module); g.fillRoundedRect (box, 8);
             const Rect strip { box.x, box.y, box.w, 26 };
-            fillBeige (g, strip, 8);
+            vGradient (g, strip, Color::fromARGB (0xffc2c3bd), Color::fromARGB (0xff9a9b95)); g.fillRoundedRect (strip, 8); g.clearGradient();   // (as the plates' strips)
+            g.setColour (Color::fromARGB (0xff15130f)); g.drawRoundedRect (strip, 8, 1);
             g.setColour (colour::stripInk); g.setFont (uiFont (10.5f, true)); g.setLetterSpacing (2.0f);
             g.drawText ("AUTO POLARITY", { box.x + 16, box.y, box.w - 32, 26 }, ui::Justification::Left);
             g.setLetterSpacing (0.0f);
@@ -2215,7 +2180,6 @@ struct OxEditor::Page final : ui::ComponentHost
         savePrompt.setBounds ({ 0, 0, width, height });
         deletePrompt.setBounds ({ 0, 0, width, height });
         polarityDialog.setBounds ({ 0, 0, width, height });
-        root.resized();
         root.repaint();
     }
 
@@ -2454,8 +2418,8 @@ struct OxEditor::Page final : ui::ComponentHost
             const float lit = quickFader >= 0 && quickMoves[(size_t) slot] ? quickGlow : 0.0f;
             if (lit < 0.99f)
             {
-                g.setColour (colour::module.withAlpha (0.6f * (1.0f - lit)));
-                g.fillRect (c->getBounds());
+                // (0.16.0) the plate's own metal over it, so no patch shows round the control
+                drawMetal (g, c->getBounds(), 0.6f * (1.0f - lit));
             }
             if (lit <= 0.0f) continue;
             const auto b = c->getBounds();
@@ -2744,26 +2708,32 @@ struct OxEditor::Page final : ui::ComponentHost
     }
 
     // ---------------------------------------------------------------- the panel's own drawing
-    void paintPanel (ui::Graphics& g, Root& r)
+    // `area` of the background picture, in the same place. The picture is the window with the QUICK column; without
+    // it, what lies right of the last plates (the margin and the metal side) comes from the picture's right end.
+    void drawMetal (ui::Graphics& g, const Rect& area, float opacity = 1.0f)
     {
-        // 0.13.0: the chassis, a warm dark grey with a faint brushed grain, under everything
+        const auto& picture = metalPicture (lite);
+        if (! picture.isValid()) return;
+        const auto image = getImageCache().get (picture);
+        auto piece = [&] (float from, float to, float top, float bottom, float shift)
         {
-            const auto b = r.getLocalBounds();
-            vGradient (g, b, Color::fromARGB (0xff2e2c28), Color::fromARGB (0xff1e1c1a));
-            g.fillRect (b);
-            g.clearGradient();
-            uint32_t seed = 7;
-            auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
-            for (float y = 0; y < b.h; y += 1.5f + 2.0f * next())
-            {
-                const float a = 0.02f + 0.05f * next();
-                g.setColour (next() < 0.5f ? Color::white (a) : Color::black (a * 1.5f));
-                const float x0 = b.w * next() * 0.3f;
-                g.fillRect ({ x0, y, b.w - x0 - b.w * next() * 0.3f, 0.7f });
-            }
-        }
-        r.left.paint (g);
-        r.right.paint (g);
+            const float x0 = std::max (from, area.x), x1 = std::min (to, area.right());
+            const float y0 = std::max (top, area.y), y1 = std::min (bottom, area.bottom());
+            if (x1 <= x0 || y1 <= y0) return;
+            g.drawImage (image, { (x0 + shift) * 2, y0 * 2, (x1 - x0) * 2, (y1 - y0) * 2 }, { x0, y0, x1 - x0, y1 - y0 }, opacity);
+        };
+        const float shift = wideWidth - width;
+        if (shift <= 0.0f) { piece (0, width, 0, height, 0); return; }
+        const float side = width - cheekW, plates = side - margin + 3, top = headerH - 6;   // (the cuts: the side's seam; just past the plates' edge)
+        piece (0, side, 0, top, 0);
+        piece (side, width, 0, top, shift);
+        piece (0, plates, top, height, 0);
+        piece (plates, width, top, height, shift);
+    }
+
+    void paintPanel (ui::Graphics& g)
+    {
+        drawMetal (g, { 0, 0, width, height });   // the chassis, its sides, the plates and their title strips
         // header: NY | Ox CHANNEL STRIP (as Chop's and Mug Synth's: the maker, a thin line, the name), the latency
         const float nameX = cheekW + margin + 4 + 49;
         // (measured on the drawn letters, 2026-12-12, the owner's choice: NY's letters centred on Ox's height (Ox's ink
@@ -2786,30 +2756,12 @@ struct OxEditor::Page final : ui::ComponentHost
         g.setFont (uiFont (8.0f));
         if (! lite) g.drawText (latencyText, latencyBox(), ui::Justification::Right);
         // the modules
-        // (0.13.0) each module a raised plate: a soft shadow, a lit top edge, and (titled ones) a light title strip
-        // with dark letters; a screw where no ON switch sits in the strip
+        // (their plates and title strips are in the picture) dark letters; a screw where no ON switch sits in the strip
         for (const auto& m : modules)
         {
             if (m.quickColumn && ! quickShown) continue;
             const auto& mb = m.bounds;
-            g.setColour (Color::black (0.55f));
-            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
-            vGradient (g, mb, colour::plateTop, colour::plateBottom);
-            g.fillRoundedRect (mb, 6);
-            g.clearGradient();
-            g.setColour (Color::fromARGB (0xff0f0e0d));
-            g.drawRoundedRect (mb, 6, 1);
-            g.setColour (Color::white (0.09f));
-            g.fillRect ({ mb.x + 6, mb.y + 1, mb.w - 12, 1 });
             if (m.bare) continue;
-            const Rect strip { mb.x + 1, mb.y + 1, mb.w - 2, titleH - 1 };
-            vGradient (g, strip, colour::stripTop, colour::stripBottom);
-            g.fillRoundedRect (strip, ui::CornerRadii { 5, 5, 0, 0 });
-            g.clearGradient();
-            g.setColour (Color::white (0.5f));
-            g.fillRect ({ strip.x + 5, strip.y, strip.w - 10, 1 });
-            g.setColour (Color::black (0.7f));
-            g.fillRect ({ strip.x, strip.bottom(), strip.w, 1 });
             g.setColour (colour::stripInk);
             g.setFont (uiFont (10.5f, true));
             g.setLetterSpacing (1.5f);

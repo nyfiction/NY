@@ -42,6 +42,7 @@ add_executable(MugWeb ${MUG}/Source/Web/WebMain.cpp ${MUG}/Source/MS/MugSynthMS.
 target_compile_definitions(MugWeb PRIVATE MUG_VERSION_STRING="${MUG_VERSION}")
 target_include_directories(MugWeb PRIVATE "${MUG}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/EffectsCore/include")
 target_link_libraries(MugWeb PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews)
+res_embed_add(MugWeb FILES "${MUG}/Resources/panel.jpg" NAMESPACE MugResources CATEGORY MugSynth)   # the panel's metal (1.5.0)
 eacp_web_executable(MugWeb)
 target_link_options(MugWeb PRIVATE
     # shared memory reserved up to 512 MB, not the default 2 GB: real iPads refused the 2 GB reservation (the engine never

@@ -5,6 +5,7 @@
 #include "PresetViews/PresetViews.h"
 #include "../Presets.h"
 
+#include <ResEmbed/ResEmbed.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 
@@ -37,6 +38,7 @@ namespace colour
     const Color panel      = Color::fromARGB (0xff151413);
     const Color module     = Color::fromARGB (0xff1d1c1a);
     const Color moduleEdge = Color::fromARGB (0xff3b3834);
+    const Color rule       = Color::fromARGB (0x4d9a9891);   // the thin lines between rows, on the metal (1.5.0)
     const Color cream      = Color::fromARGB (0xffece5d3);
     const Color dimCream   = Color::fromARGB (0xff9d968a);
     const Color amber      = Color::fromARGB (0xfff2a33a);
@@ -210,54 +212,27 @@ struct Link
     void setOnce (float normalized) { begin(); set (normalized); end(); }
 };
 
-// Wood end-cheeks: a gradient plank and 40 grain lines, each a slow sine. The grain lines are eacp vector shapes
-// (1.4.3; until then 40-px straight pieces), one per line so each keeps its own shade and thickness, built once
-// for the plank's place by the component that draws it.
-struct WoodGrain
+// The panel's metal (1.5.0, the owner: "Tarnished Steel" for every NY app outside the Deep family, no wood sides): one baked
+// picture of the whole background (steel, the section plates, the dark outside frame with its seams and screws), 2 pixels
+// a point, drawn first. Resources/panel.jpg, made by DEV/Libs/WornMetal from Resources/panel.json: make it again whenever a
+// module moves. Decoded once per process; the host keeps one texture of it while something draws it.
+const eacp::Graphics::Image& panelMetal()
 {
-    static constexpr int lines = 40;
-    std::vector<std::unique_ptr<ui::PathShape>> shapes;
-    std::array<float, lines> alpha {};
-    Rect area;
-
-    void build (ui::Component& owner, const Rect& r)
+    static const auto image = []
     {
-        if (shapes.empty())
-            for (int i = 0; i < lines; ++i)
-                shapes.push_back (std::make_unique<ui::PathShape> (owner));
-        if (r.x == area.x && r.y == area.y && r.w == area.w && r.h == area.h) return;
-        area = r;
-        uint32_t seed = 42;   // fixed: the same grain every time
-        auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
-        for (int i = 0; i < lines; ++i)
-        {
-            const float x = r.x + next() * r.w;
-            alpha[(size_t) i] = 0.15f + 0.25f * next();
-            const float thick = 0.7f + next();
-            auto path = strokePath();
-            for (float yy = r.y;; yy = std::min (yy + 4.0f, r.bottom()))
-            {
-                const Point p { x + std::sin (yy * 0.01f + (float) i) * 2.5f, yy };
-                if (yy == r.y) path.moveTo (p); else path.lineTo (p);
-                if (yy >= r.bottom()) break;
-            }
-            shapes[(size_t) i]->setStroke (path, { .width = thick, .cap = gw::LineCap::Round, .join = gw::LineJoin::Round });
-            ++shapeBuilds;
-        }
-    }
+        const auto data = ResEmbed::get ("panel.jpg", "MugSynth");
+        return data ? eacp::Graphics::Image::decode (data.data(), data.getSize()) : eacp::Graphics::Image();
+    }();
+    return image;
+}
 
-    void paint (ui::Graphics& g) const
-    {
-        g.setGradient (ui::Gradient::linear ({ area.x, 0 }, Color::fromARGB (0xff7a4524), { area.right(), 0 }, Color::fromARGB (0xff4a2812)));
-        g.fillRect (area);
-        g.clearGradient();
-        for (int i = 0; i < lines; ++i)
-        {
-            g.setColour (Color::fromARGB (0xff2e1808).withAlpha (alpha[(size_t) i]));
-            g.fillPath (*shapes[(size_t) i]);
-        }
-    }
-};
+// The part `from` (in points) of the metal, at its own size, with its top left at (x, y).
+void drawMetal (ui::Component& owner, ui::Graphics& g, const Rect& from, float x, float y)
+{
+    auto* host = owner.getHost();
+    if (host == nullptr || ! panelMetal().isValid()) return;
+    g.drawImage (host->getImageCache().get (panelMetal()), { from.x * 2, from.y * 2, from.w * 2, from.h * 2 }, { x, y, from.w, from.h });
+}
 
 // A control: repaints itself when its parameter moved (the timer asks).
 struct Synced : ui::Component
@@ -780,14 +755,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     struct Root final : ui::Component
     {
         Page& page;
-        WoodGrain leftCheek, rightCheek;
         explicit Root (Page& p) : page (p) {}
-        void resized() override
-        {
-            const auto b = getLocalBounds();
-            leftCheek.build (*this, rect (0, 0, (float) cheekW, b.h));
-            rightCheek.build (*this, rect (b.w - (float) cheekW, 0, (float) cheekW, b.h));
-        }
         void paint (ui::Graphics& g) override { page.paintPanel (g); }
         void paintOverChildren (ui::Graphics& g) override { page.paintBubble (g); }
     };
@@ -1343,27 +1311,28 @@ struct MugEditorMS::Page final : ui::ComponentHost
     // ---------------------------------------------------------------- About (1.4.1): the "i" button by the NY mark
     struct AboutOverlay final : ui::Component
     {
-        WoodGrain leftWood, rightWood;
         AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
         Rect card() const { return centred (getLocalBounds().center(), 520, 290); }
-        void resized() override
-        {
-            const auto c = card();
-            leftWood.build (*this, rect (c.x, c.y + 8, 14, c.h - 16));
-            rightWood.build (*this, rect (c.right() - 14, c.y + 8, 14, c.h - 16));
-        }
         Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
 
         void paint (ui::Graphics& g) override
         {
             g.fillAll (Color::black (0.55f));
             const auto c = card();
-            // The main panel's look: dark module face, wood cheeks, amber captions, cream text.
-            g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff1b1a18), c.y, colour::panel, c.bottom()));
+            // The main panel's look: a dark steel face, the metal frame's sides, amber captions, cream text.
+            g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff24272a), c.y, Color::fromARGB (0xff1b1d1f), c.bottom()));
             g.fillRoundedRect (c, 8);
             g.clearGradient();
-            leftWood.paint (g);
-            rightWood.paint (g);
+            // The sides: pieces of the panel's own outside frame, at their own size, a screw at each end
+            const float sideH = (c.h - 16) * 0.5f, pw = 1438, ph = 628;
+            for (const auto& [from, x] : { std::pair { 6.0f, c.x }, std::pair { pw - 20.0f, c.right() - 14 } })
+            {
+                drawMetal (*this, g, rect (from, 5, 14, sideH), x, c.y + 8);
+                drawMetal (*this, g, rect (from, ph - 5 - sideH, 14, sideH), x, c.y + 8 + sideH);
+            }
+            g.setColour (Color::black (0.6f));
+            g.fillRect (rect (c.x + 14, c.y + 8, 1, c.h - 16));
+            g.fillRect (rect (c.right() - 15, c.y + 8, 1, c.h - 16));
             g.setColour (colour::moduleEdge);
             g.drawRoundedRect (c, 8, 1.2f);
 
@@ -2364,11 +2333,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     void paintModule (ui::Graphics& g, const Module& m)
     {
         const auto r = m.bounds;
-        g.setColour (m.stereo ? colour::stereoBg : colour::module);
-        g.fillRoundedRect (r, 5);
-        g.setColour (m.stereo ? colour::stereoEdge : colour::moduleEdge);
-        g.drawRoundedRect (reduced (r, 0.5f), 5, 1);
-
+        // (the plate itself is in the panel's metal picture)
         const auto title = rect (r.x, r.y, r.w, (float) titleH);
         g.setColour (m.stereo ? colour::teal : colour::cream);
         g.setFont (uiFont (12.5f, true));
@@ -2384,7 +2349,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             const float rowY = r.y + (float) (titleH + row * cellH);
             if (row > 0 && (row < gridRows || (row == gridRows && ! m.slots.empty())))
             {
-                g.setColour ((m.stereo ? colour::stereoEdge : colour::moduleEdge).withAlpha (0.8f));
+                g.setColour (colour::rule);
                 g.drawLine ({ r.x + 8, rowY }, { m.stereo ? scopeArea.x - 12 : r.right() - 8, rowY }, 1);
             }
             if (row < (int) m.rowCaptions.size() && ! m.rowCaptions[(size_t) row].empty())
@@ -2402,7 +2367,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
         for (const auto& line : m.separators)
         {
-            g.setColour (colour::moduleEdge.withAlpha (0.8f));
+            g.setColour (colour::rule);
             g.fillRect (line);
         }
     }
@@ -2410,11 +2375,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     void paintPanel (ui::Graphics& g)
     {
         const auto bounds = rect (0, 0, (float) width, (float) height);
-        g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff1b1a18), 0, colour::panel, bounds.h));
-        g.fillRect (bounds);
-        g.clearGradient();
-        root.leftCheek.paint (g);
-        root.rightCheek.paint (g);
+        drawMetal (root, g, bounds, 0, 0);   // the steel, the plates, the frame
 
         const auto header = rect ((float) (cheekW + margin), 0, bounds.w - 2.0f * (cheekW + margin), (float) headerH);
         paintTitle (g, header.x, header.y, 1.0f);
@@ -2841,6 +2802,8 @@ void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 
 void MugEditorMS::tick() { ensurePage().refresh (true); }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
+int MugEditorMS::panelMetalWidth() const { return panelMetal().isValid() ? panelMetal().width() : 0; }
+int MugEditorMS::panelMetalHeight() const { return panelMetal().isValid() ? panelMetal().height() : 0; }
 void MugEditorMS::clickBendOctave() { ensurePage().modPanel->bendOctave->click(); }
 float MugEditorMS::bendModeMargin() const { return ensurePage().modPanel->bendMode->minMargin; }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }

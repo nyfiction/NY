@@ -1,0 +1,4 @@
+{ "name": "mug", "size": [1438, 628], "seed": 12, "side": 26, "header": 50, "title": 0, "radius": 5,
+  "plates": [[38,50,316,324],[362,50,464,324],[834,50,168,324],[1010,50,390,324],[38,386,1066,228],[1112,386,288,128],[1112,522,288,92]],
+  "mattes": ["mug-black.png", "mug-white.png"],
+  "inks": { "cream": "ece5d3", "amber": "f2a33a", "dim": "9d968a", "teal": "45c6cf", "orange": "ff8a3d" } }

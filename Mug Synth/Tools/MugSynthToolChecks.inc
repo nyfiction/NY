@@ -1696,6 +1696,12 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             good &= octOk;
             editor.tick();
         }
+        {   // 1.5.0: the panel's metal picture is built in, decodes, and is 2 pixels a point
+            const int mw = editor.panelMetalWidth(), mh = editor.panelMetalHeight();
+            const bool metalOk = mw == 2 * 1438 && mh == 2 * 628;
+            std::printf ("panel metal: %d x %d: %s\n", mw, mh, metalOk ? "ok" : "FAILED");
+            good &= metalOk;
+        }
         {   // 1.4.17: the wheel's MODE switch: three equal segments, each label with at least 10 px either side
             const float margin = editor.bendModeMargin();
             const bool marginOk = margin >= 10.0f;

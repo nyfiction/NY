@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.4.17 LANGUAGES C CXX)
+project(MugSynth VERSION 1.5.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
 endif()
@@ -111,3 +111,8 @@ target_include_directories(MugSynthTool PRIVATE "${PERKEY_DIR}/include" "${EFFEC
 target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews)
 target_compile_definitions(MugSynthTool PRIVATE MUG_VERSION_STRING="${PROJECT_VERSION}")
 set_target_properties(MugSynthTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MugSynthTool_artefacts/Release")
+
+# The panel's background picture (1.5.0: Tarnished Steel; see Resources/panel.json), built into each program
+foreach(target MugSynth MugSynthTool)
+    res_embed_add(${target} FILES "${CMAKE_CURRENT_SOURCE_DIR}/Resources/panel.jpg" NAMESPACE MugResources CATEGORY MugSynth)
+endforeach()

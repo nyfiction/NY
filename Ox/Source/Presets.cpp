@@ -282,6 +282,15 @@ std::vector<Preset> make()
     preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
             Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
                      .comp (-24, 2, 100, 1500, 10, true).drive (Tube, 25).limiter (0).level (-3.0f));
+    // 0.16.1 (the owner): fitted to the owner's finished kick without its sub octave, from the same take clean (both
+    // peaking near 0 dBFS): band envelopes from 48 Hz to 9 kHz within 0.6-2.9 dB rms over every hit, null 13 dB. The owner
+    // adds a sub plug-in after Ox, so nothing here reaches below the kick's own lows. The gate wants a hot kick (peaks
+    // about -6 to 0 dBFS). Match keeps the loudness, Lift gives the finished kick's
+    preset ("Kick - Basement", C::drums, "deep, dark and short: the kick's own lows kept tight, the top rolled off, gated hard; add a sub after it if you like (for a kick peaking near 0 dB)",
+            Recipe {}.hpf (41, 5).set ("Filters/HPF resonance", 51).lpf (4257, 3).low (5.1f, 42.2f, true, 0.58f).lowMid (-2.2f, 214, 1.6f)
+                     .highMid (1.5f, 1652, 2.2f).high (8.6f, 3276).gate (false, -20.5f, 80, 0.053f, 160, 20, 2, 3.65f, 162)
+                     .comp (-10.3f, 2, 24.5f, 32, 3.9f, false, false, 31).set ("Compressor/Auto makeup", 0)
+                     .drive (Console, 10.8f).limiter (2.3f).level (-4.1f).set ("Output/Lift", 5));
     return p;
 }
 } // namespace
@@ -395,6 +404,11 @@ std::vector<Preset> makeLite()
     preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
             Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
                      .drive (Tube, 25).quick (3, 1, -80, -5.0f).speed (2));
+    // 0.16.1 (the owner): towards Ox's Kick - Basement with OxLite's controls, fitted on the hits themselves (2-3.4 dB rms
+    // per band): Quick's gate has a fixed release, so the tail between hits is longer. No sub lift. Match keeps the loudness
+    preset ("Drums - Kick Basement", C::drums, "deep and dark: the kick's own lows kept tight, low-mids eased, the top rolled off, gated; add a sub after it if you like (for a kick peaking near 0 dB)",
+            Recipe {}.hpf (39.4f).lpf (4450).low (-7.2f, 34.8f, false, 1.95f).lowMid (-8.7f, 255, 0.4f).highMid (-2.8f, 1095, 1.42f).high (-4.75f, 7058)
+                     .drive (Tube, 25).quick (2, 8.7f, -23.5f, -2.9f).speed (1).compKey (1).set ("Output/Lift", 5));
     return p;
 }
 } // namespace

@@ -250,6 +250,7 @@ private:
 public:
     ny::HeardClock heardClock;   // (0.16.3) how long after Ox has a block it is heard: the panel's live displays wait as long
     void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // (0.16.4) the host's own figure
+    void hostLatencySamples (double samples) noexcept override { heardClock.hostSaysSamples (samples); }   // (0.16.5) VST3's
 private:
     std::atomic<double> sidesRate { 0.0 };
     double sidesWatchRate = 0.0;

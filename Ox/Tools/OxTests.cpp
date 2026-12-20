@@ -704,6 +704,20 @@ int main()
         }
         CHECK ((int) names.size() == p.numPrograms() && unknown == 0 && outside == 0);
         CHECK (drumsByType (ox::factoryPresets()) && drumsByType (ox::litePresets()));
+        // (0.16.5) the host's figure for when Ox's sound is heard: seconds (AU) or samples (VST3) reach the panel's clock;
+        // none (or 0, "unknown") leaves the wait as it was
+        {
+            OxPlugin quiet, told, toldVst3, unknown;
+            for (auto* x : { &quiet, &told, &toldVst3, &unknown }) x->heardClock.rendered (512);
+            told.hostLatency (0.3);
+            toldVst3.hostLatencySamples (0.3 * 48000);
+            unknown.hostLatencySamples (0);
+            const double base = quiet.heardClock.secondsToWait (48000, 1 / 30.0);
+            const double want = ny::secondsToWait (ny::heardAfterSeconds (512, 48000, ny::outputDevice(), ny::hostRendersAhead(), 0.3), 512 / 48000.0, 1 / 30.0);
+            CHECK (std::abs (told.heardClock.secondsToWait (48000, 1 / 30.0) - want) < 1.0e-9);
+            CHECK (std::abs (toldVst3.heardClock.secondsToWait (48000, 1 / 30.0) - want) < 1.0e-9);
+            CHECK (unknown.heardClock.secondsToWait (48000, 1 / 30.0) == base && base < 0.1 && want > 0.25);
+        }
         h.set ("Panel/Analyser", 2); h.set ("EQ/Low", 6);
         int kick = -1;
         for (int i = 0; i < p.numPrograms(); ++i) if (p.programName (i) == "Kick - Thump") kick = i;

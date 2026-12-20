@@ -144,6 +144,7 @@ void FuzPlugin::prepare (const ProcessSpec& spec)
     rate = spec.sampleRate;
     engine.set (settings());
     engine.prepare (rate, step);
+    engine.layers.prepare ((int) (2.0 * (longestWait + 0.4) * rate));   // (half of it can be read: the wait, and the 0.4 s the screens need)
     inLoudness.prepare (rate, 1);
     outLoudness.prepare (rate, 1);
 }
@@ -169,6 +170,7 @@ void FuzPlugin::process (ProcessContext& context) noexcept
     auto& out = context.mainOutput();   // (holds the input: makeasound processes in place)
     const int n = out.getNumSamples(), channels = out.getNumChannels();
     if (channels <= 0) return;
+    heardClock.rendered (n);
     float* const* io = out.getChannelPointers();
     const float share = 1.0f / (float) channels;
     for (int pos = 0; pos < n; pos += step)

@@ -8,6 +8,7 @@
 
 #include "FuzEngine.h"
 #include "Presets.h"
+#include <HeardTime/HeardTime.h>
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
 #include <string>
 
@@ -105,7 +106,7 @@ struct FuzState : State<FuzParams>
     }
 };
 
-class FuzPlugin : public StatePlugin<FuzState>
+class FuzPlugin : public StatePlugin<FuzState>, public ny::HostLatencyTarget
 {
 public:
     FuzPlugin();
@@ -143,6 +144,9 @@ public:
     float takeInputPeak() noexcept { return inPeak.exchange (0.0f); }
     float takeOutputPeak() noexcept { return outPeak.exchange (0.0f); }
     double secondsPlayed() const noexcept { return (double) framesPlayed.load (std::memory_order_relaxed) / rate; }   // stands still while the music app is stopped
+    ny::HeardClock heardClock;                                   // how long after DeepFuzz has a block it is heard: the live displays wait as long
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // the host's own figure (a song with slow plug-ins elsewhere)
+    static constexpr double longestWait = 1.1;                   // the screens can look this far back (s)
     const fx::LoudnessMeter& inputLoudness() const { return inLoudness; }
     const fx::LoudnessMeter& outputLoudness() const { return outLoudness; }
 

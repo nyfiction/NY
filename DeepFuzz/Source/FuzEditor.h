@@ -30,6 +30,7 @@ public:
 
     // ---- tests -------------------------------------------------------------------------------------------------
     void tick (float seconds = 1.0f / 30.0f);             // one pass of the timer
+    void holdBack (double seconds);                       // the live displays wait this long (with a timer: worked out, HeardTime)
     void pressMatch();                                    // as a click on MATCH
     std::string noteName() const;                         // what STRING says ("C2"; "" = no note)
     std::string loudnessText() const;                     // the line over MATCH

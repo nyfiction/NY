@@ -746,6 +746,49 @@ struct FuzEditor::Page final : ui::ComponentHost
     float matchedFor = 0.0f;                           // "MATCHED" shows this much longer (s)
     double played = 0.0, settle = 0.0;                 // the plug-in's seconds at the last look; left to wait after a change
     float silentFor = 0.0f;                            // how long the music app has sent nothing (s)
+
+    // A music app works ahead: the newest sound is heard later (54 ms in Logic with large blocks, 352 ms in a song with slow
+    // plug-ins on other tracks). So everything
+    // that moves with the sound is read once a tick, and the panel shows the reading whose sound is being heard now
+    // (HeardTime). Not the loudness and MATCH: those measure, they show no moment.
+    struct Live
+    {
+        double played = 0;                             // the plug-in's seconds at this reading
+        bool playing = false, open = false, locked = false;
+        float hz = 0, stringDb = -100, liftDb = 0, inPeak = 0, outPeak = 0, limiterGain = 1;
+        long plucks = 0;
+        void absorb (const Live& b)                    // a late timer passes over the reading before this one: its peaks still show
+        {
+            inPeak = std::max (inPeak, b.inPeak);
+            outPeak = std::max (outPeak, b.outPeak);
+            limiterGain = std::min (limiterGain, b.limiterGain);
+        }
+    };
+    Live live;                                         // the one to show
+    ny::HeardDelay<Live> heardDelay;
+    double testWait = 0, testNow = 0;                  // (driven by hand: no wait, or what a test asks for; the ticks are the clock)
+    Live readLive (float seconds)
+    {
+        auto& e = plugin.sound();
+        Live l;
+        l.played = played;
+        l.playing = silentFor <= 0.2f;
+        l.open = l.playing && e.shownOpen();
+        l.locked = l.playing && e.shownLocked();
+        l.hz = l.playing ? e.shownHz() : 0.0f;
+        l.stringDb = l.playing ? e.shownStringDb() : -100.0f;
+        l.liftDb = l.open ? e.shownLiftDb() : 0.0f;
+        l.plucks = e.shownPlucks();
+        if (seconds > 0) { l.inPeak = plugin.takeInputPeak(); l.outPeak = plugin.takeOutputPeak(); l.limiterGain = e.takeLowestLimiterGain(); }
+        return l;
+    }
+    // the layers' newest frames, as many as asked for, up to the moment being shown
+    void readShown (std::vector<LayerTap::Frame>& into, size_t count)
+    {
+        const size_t behind = (size_t) std::round (std::clamp (played - live.played, 0.0, FuzPlugin::longestWait) * plugin.sampleRate());
+        plugin.sound().layers.readLatest (into, (int) (count + behind));
+        into.resize (into.size() - std::min (into.size(), behind));
+    }
     // how loud the part is before and after, over the last ~10 s that sounded (power, K-weighted); MATCH needs 3 s
     double inPower = 0.0, outPower = 0.0, heard = 0.0, settings = 0.0;
     static constexpr double needed = 3.0, memory = 10.0;
@@ -1114,14 +1157,13 @@ struct FuzEditor::Page final : ui::ComponentHost
     }
     void updateNote (float seconds)
     {
-        const bool playing = silentFor <= 0.2f;
-        const float now = playing ? plugin.sound().shownHz() : 0.0f;
+        const float now = live.hz;
         const auto was = note;
         const bool wasLocked = lockHeld > 0;
         const float wasHz = hz;
         if (now > 0) { hz = now; note = nameOf (now); noteHeld = 0.2f; }
         else if ((noteHeld -= seconds) <= 0) note.clear();
-        if (playing && now > 0 && plugin.sound().shownLocked()) lockHeld = 0.2f; else lockHeld = std::max (0.0f, lockHeld - seconds);
+        if (now > 0 && live.locked) lockHeld = 0.2f; else lockHeld = std::max (0.0f, lockHeld - seconds);
         if (note != was || wasLocked != (lockHeld > 0) || std::abs (hz - wasHz) > 0.05f) root.repaint();
     }
     void updateWaves (float seconds)
@@ -1129,8 +1171,8 @@ struct FuzEditor::Page final : ui::ComponentHost
         const double rate = plugin.sampleRate();
         const double period = note.empty() || hz < 20 ? 0.015 * rate : rate / hz;
         const size_t shown = (size_t) (3 * period), spare = (size_t) (2 * period) + 2;
-        if (silentFor > 0.2f) frames.clear();          // the music app is stopped: nothing sounds
-        else plugin.sound().layers.readLatest (frames, (int) (shown + spare));
+        if (! live.playing) frames.clear();            // the music app is stopped: nothing sounds
+        else readShown (frames, shown + spare);
         size_t from = 0, count = std::min (frames.size(), shown);
         if (frames.size() >= shown + spare)
         {
@@ -1162,18 +1204,23 @@ struct FuzEditor::Page final : ui::ComponentHost
         const double now = plugin.secondsPlayed(), fresh = std::clamp (now - played, 0.0, 1.0);
         played = now;
         silentFor = fresh > 0 ? 0.0f : silentFor + seconds;
+        if (timer && seconds > 0) live = heardDelay.push (readLive (seconds), plugin.heardClock.secondsToWait (plugin.sampleRate(), seconds));
+        else if (! timer)
+        {
+            using Clock = std::chrono::steady_clock;
+            testNow += seconds;
+            live = heardDelay.push (readLive (seconds), testWait, Clock::time_point (std::chrono::duration_cast<Clock::duration> (std::chrono::duration<double> (testNow))));
+        }
         updateNote (seconds);
         {   // the notes, on and on, also while the music app is stopped
-            auto& e = plugin.sound();
-            const bool playing = silentFor <= 0.2f;
-            roll.tick (seconds, playing && e.shownOpen() ? e.shownHz() : 0.0f, e.shownPlucks(), playing ? e.shownStringDb() : -100.0f);
+            roll.tick (seconds, live.open ? live.hz : 0.0f, live.plucks, live.stringDb);
             if (++lookTurn % 2 == 0 && seconds > 0)      // (15 times a second) two strings at once?
             {
                 const double rate = plugin.sampleRate(), pluck = roll.sinceStart() - 0.03, since = pluck < TwoNotes::shortest ? TwoNotes::longest : std::min (pluck, TwoNotes::longest);
                 TwoNotes::Found f;
-                if (playing && e.shownOpen())
+                if (live.open)
                 {
-                    e.layers.readLatest (lately, (int) (since * rate));
+                    readShown (lately, (size_t) (since * rate));
                     stringLately.resize (lately.size());
                     for (size_t i = 0; i < lately.size(); ++i) stringLately[i] = lately[i][string];
                     f = twoNotes.find (stringLately, rate);
@@ -1184,21 +1231,18 @@ struct FuzEditor::Page final : ui::ComponentHost
             }
         }
         {
-            auto& e = plugin.sound();
-            const bool playing = silentFor <= 0.2f;
-            stringDb = std::max (playing ? e.shownStringDb() : -100.0f, stringDb - 60.0f * seconds);
-            const float lift = playing && e.shownOpen() ? e.shownLiftDb() : 0.0f;
-            liftDb = lift + std::exp (-seconds / 0.05f) * (liftDb - lift);
-            if ((playing && e.shownOpen()) != gateMeter.open) root.repaint();   // (the line under the note says so too)
-            gateMeter.show (stringDb, link ("String/Gate").plain(), playing && e.shownOpen(), false);
+            stringDb = std::max (live.stringDb, stringDb - 60.0f * seconds);
+            liftDb = live.liftDb + std::exp (-seconds / 0.05f) * (liftDb - live.liftDb);
+            if (live.open != gateMeter.open) root.repaint();   // (the line under the note says so too)
+            gateMeter.show (stringDb, link ("String/Gate").plain(), live.open, false);
             levelerMeter.show (liftDb, 0.0f, true, link ("String/Leveler").plain() < 0.5f);
         }
         updateWaves (seconds);
         if (seconds > 0)
         {
-            inPeak.update (plugin.takeInputPeak(), seconds);
-            outPeak.update (plugin.takeOutputPeak(), seconds);
-            const float limited = -20.0f * std::log10 (std::max (1e-4f, plugin.sound().takeLowestLimiterGain()));
+            inPeak.update (live.inPeak, seconds);
+            outPeak.update (live.outPeak, seconds);
+            const float limited = -20.0f * std::log10 (std::max (1e-4f, live.limiterGain));
             limiting = std::max (limited, limiting - 6.0f * seconds);
         }
         inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
@@ -1329,6 +1373,7 @@ MakeASound::EditorSize FuzEditor::initialSize() const { return { (int) ensurePag
 void FuzEditor::onAttached() { ensurePage().refresh (0.0f); ensurePage().startTimer(); }
 void FuzEditor::onRemoved() { if (page != nullptr) page->stopTimer(); }
 void FuzEditor::tick (float seconds) { ensurePage().refresh (seconds); }
+void FuzEditor::holdBack (double seconds) { ensurePage().testWait = seconds; }
 void FuzEditor::pressMatch() { ensurePage().pressMatch(); }
 std::pair<float, float> FuzEditor::screenPlace (const std::string& which) const
 {

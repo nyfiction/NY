@@ -642,11 +642,74 @@ static int look (const char* file, double seconds, int preset)
     return 0;
 }
 
+// The live displays wait until their sound is heard: a panel held back must show exactly what one that is not
+// shows, that much later (the meters, the note, and the wave itself)
+static void heardTime()
+{
+    const double rate = 48000;
+    const int per = 1600;
+    const std::filesystem::path own = std::filesystem::path (FUZ_TEST_OUTPUT) / "heard";      // (never the user's own folders)
+    std::filesystem::create_directories (own / "trash");
+    fuz::FuzEditor::useUserFolder ((own / "presets").string(), (own / "trash").string());
+    fuz::Help::shared().useFolder (own / "help");
+    auto run = [&] (int ticks)
+    {
+        fuz::FuzPlugin p;
+        auto layout = p.getBusLayout();
+        layout.inputs[0].numChannels = layout.outputs[0].numChannels = 1;
+        MakeASound::ProcessSpec spec;
+        spec.sampleRate = rate;
+        spec.maxBlockSize = per;
+        spec.layout = layout;
+        p.prepare (spec);
+        MakeASound::ProcessContext context;
+        context.prepare (layout);
+        fuz::FuzEditor e (p);
+        e.holdBack (ticks / 30.0);
+        Samples x ((size_t) (rate * 2), 0.0f);
+        pluck (x, rate, 0.5, 1.2, 55.0, 0.3f);
+        std::vector<std::array<float, 5>> seen;
+        for (size_t i = 0; i + per <= x.size(); i += per)
+        {
+            float* io[1] { x.data() + i };
+            context.inputs[0] = MakeASound::Buffer (io, 1, per);
+            context.outputs[0] = MakeASound::Buffer (io, 1, per);
+            p.process (context);
+            e.tick();
+            seen.push_back ({ e.gateLevel(), e.gateOpen() ? 1.0f : 0.0f, e.levelerDb(), e.noteName().empty() ? 0.0f : 1.0f, e.waveHeight (0) });
+        }
+        return seen;
+    };
+    const auto now = run (0);
+    const char* what[] { "the GATE meter", "the gate's light", "the LEV meter", "the note's name", "the string's wave" };
+    for (const size_t wait : { 1, 5, 11, 33 })         // (33 ms to 1.1 s; a song with slow plug-ins was 0.35 s)
+    {
+    const auto later = run ((int) wait);
+    for (size_t k = 0; k < 5; ++k)
+    {
+        float off = 0, moved = 0, early = 0;
+        for (size_t t = wait; t < now.size(); ++t)
+        {
+            off = std::max (off, std::abs (later[t][k] - now[t - wait][k]));
+            early = std::max (early, std::abs (later[t][k] - now[t][k]));
+            moved = std::max (moved, std::abs (now[t][k] - now[0][k]));
+        }
+        check (moved > 0.2f && early > 0.1f && off < 0.02f * moved + 0.001f, (std::string (what[k]) + ": the same, " + std::to_string (wait * 1000 / 30) + " ms later; off by").c_str(), off);
+    }
+    }
+    fuz::FuzPlugin p;
+    p.heardClock.rendered (1024);
+    const double alone = p.heardClock.secondsToWait (rate, 1.0 / 30);
+    p.hostLatency (0.302);                             // (what Logic said in a real song; its own two blocks come on top)
+    const double song = p.heardClock.secondsToWait (rate, 1.0 / 30);
+    check (song > 0.27 && song < 0.36 && song > alone, "the host's own figure counts: the wait in a song with slow plug-ins, s", song);
+}
+
 int main (int argc, char** argv)
 {
     if (argc >= 4 && std::string (argv[1]) == "look") return look (argv[2], std::atof (argv[3]), argc > 4 ? std::atoi (argv[4]) : 0);
     const std::string only = argc > 1 ? argv[1] : "";
-    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel } };
+    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel }, { "heard", heardTime } };
     for (auto& [name, test] : tests) if (only.empty() || only == name) test();
     std::printf ("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

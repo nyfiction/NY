@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 # DeepFuzz (by NY; Fuz until 0.6.0): a bass guitar into a tight synth-like fuzz bass, played live (2026-12-19).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(DeepFuzz VERSION 0.9.0 LANGUAGES C CXX)
+project(DeepFuzz VERSION 0.9.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -58,10 +58,12 @@ endforeach()
 set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "DeepFuzz: makeasound plug-in part only" FORCE)
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
-# MeterViews (the meters), PresetViews (the preset bar and browser), HostKeys (keys the panel does not use go to the host)
-foreach(lib MeterViews HostKeys PresetViews)
+# MeterViews (the meters), PresetViews (the preset bar and browser), HostKeys (keys the panel does not use go to the host),
+# HeardTime (the live displays wait until their sound is heard)
+foreach(lib MeterViews HostKeys PresetViews HeardTime)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+heardtime_accept_host_latency()   # (the AU hears from the host how long the song holds this track back)
 # the panel's background picture, as a source file (Source/Background.h)
 set(FUZ_PICTURE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/deepfuzz-background.jpg")
 set(FUZ_BACKGROUND "${CMAKE_BINARY_DIR}/generated/Background.cpp")
@@ -84,11 +86,11 @@ makeasound_add_plugin(DeepFuzz
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES ${FUZ_SOURCES})
-target_link_libraries(DeepFuzz PUBLIC FuzSound MakeASoundPluginUI MeterViews PresetViews)
+target_link_libraries(DeepFuzz PUBLIC FuzSound MakeASoundPluginUI MeterViews PresetViews HeardTime)
 target_link_libraries(DeepFuzz PRIVATE HostKeys)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(DeepFuzz PUBLIC FUZ_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host). Not shipped.
 add_executable(FuzTests Tools/FuzTests.cpp ${FUZ_SOURCES})
-target_link_libraries(FuzTests PRIVATE FuzSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys)
+target_link_libraries(FuzTests PRIVATE FuzSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime)
 target_compile_definitions(FuzTests PRIVATE FUZ_VERSION_STRING="${PROJECT_VERSION}" FUZ_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")

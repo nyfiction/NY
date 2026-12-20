@@ -20,10 +20,10 @@ on:
   push:
     branches: [main]
     tags: ["jung-v*"]
-    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**",
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**",
             ".github/workflows/jung.yml"]
   pull_request:
-    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**",
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**",
             ".github/workflows/jung.yml"]
   workflow_dispatch:
     inputs:

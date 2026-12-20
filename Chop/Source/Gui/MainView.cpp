@@ -1488,6 +1488,14 @@ void MainView::mouseDown (const MouseEvent& e)
         showAbout();
 }
 
+bool MainView::mouseWheelMove (const MouseEvent& e)
+{
+    if (! platform().scrollPage || e.modifiers.command)
+        return false;
+    platform().scrollPage (-wheelSteps (e, false) * (e.preciseWheel ? 1.0f : 3.0f));
+    return true;
+}
+
 // --- drawing and layout ---
 void MainView::draw (Canvas& g)
 {

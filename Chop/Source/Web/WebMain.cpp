@@ -212,6 +212,8 @@ namespace
     EM_JS (void, pageDownloadFolder, (const char* folder), { Module.chopWeb.downloadFolder (UTF8ToString (folder)); });
     // 2.19.1: the empty window's links, in a new tab (called from the click itself, so the browser allows it)
     EM_JS (void, pageOpenLink, (const char* url), { window.open (UTF8ToString (url), '_blank', 'noopener'); });
+    // 2.21.1: a wheel the window didn't use scrolls the page (a browser window lower than Chop's least height)
+    EM_JS (void, pageScroll, (float points), { window.scrollBy (0, points); });
 }
 
 // the page's answer to a folder saved (deliverWritten): where it went, or why not
@@ -247,6 +249,7 @@ int main()
     };
     p.revealLabel = "Download";
     p.openLink = [] (const std::string& url) { pageOpenLink (url.c_str()); };   // 2.19.1: PLAYING and the links in the empty window
+    p.scrollPage = [] (float points) { pageScroll (points); };
     // Write (the owner): the files go to the computer as one zip, where chosen each time; no preset
     p.writeMakesPresets = false;
     // (the owner: one zip at a time, straight to the folder chosen - Downloads too)

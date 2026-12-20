@@ -138,7 +138,7 @@ public:
     {
         MS::EditorConstraints c;
         c.resizable = true;
-        c.minimum = { 1000, 680 };
+        c.minimum = { gui::MainView::minWidth, gui::MainView::minHeight };
         return c;
     }
     gui::MainView& window() { return host.main(); }

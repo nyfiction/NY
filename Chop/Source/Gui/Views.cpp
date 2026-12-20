@@ -175,10 +175,11 @@ bool WaveformView::mouseWheelMove (const MouseEvent& e)
         return true;
     }
     const float d = std::abs (dx) > std::abs (dy) ? dx : dy;
+    const auto before = viewStart;
     viewStart -= d * viewLength * 0.5;
     clampView();
     repaint();
-    return true;
+    return viewStart != before;   // (nothing left to scroll: the web page may)
 }
 
 bool WaveformView::mouseMagnify (const MouseEvent& e)
@@ -412,10 +413,11 @@ bool SamplesView::mouseWheelMove (const MouseEvent& e)
         return true;
     }
     const float d = std::abs (dx) > std::abs (dy) ? dx : dy;
+    const auto before = viewStart;
     viewStart -= d * viewLength * 0.5;
     clampView();
     repaint();
-    return true;
+    return viewStart != before;   // (nothing left to scroll: the web page may)
 }
 
 bool SamplesView::mouseMagnify (const MouseEvent& e)
@@ -969,10 +971,11 @@ void NoteTable::mouseUp (const MouseEvent&)
 
 bool NoteTable::mouseWheelMove (const MouseEvent& e)
 {
+    const float beforeX = scrollX, beforeY = scrollY;
     scrollY -= wheelSteps (e, false);
     scrollX -= wheelSteps (e, true);
     clampScroll();
     repaint();
-    return true;
+    return scrollX != beforeX || scrollY != beforeY;   // (nothing left to scroll: the web page may)
 }
 } // namespace sc::gui

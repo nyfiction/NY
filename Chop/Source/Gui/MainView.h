@@ -64,6 +64,10 @@ public:
     bool modalOpen() const;
     // 2.20.1: inside a music app the space bar is the host's (play / stop), not the note preview's
     void setSpaceToHost (bool host) { spaceToHost = host; }
+    // The smallest window everything fits in (2.21.1, the owner: "a minimum height for the screen"; it was 680): the
+    // Play rack with its MIDI-in menu, and the Record panel, need 800. The web page keeps it too (Web/page/index.html).
+    static constexpr int minWidth = 1000, minHeight = 800;
+    bool mouseWheelMove (const MouseEvent&) override;   // a wheel nothing else used: the web page scrolls
     void mouseDown (const MouseEvent&) override;   // (2.0.1: on NY | CHOP = About)
 
     // for the snapshot mode and checks

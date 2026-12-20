@@ -187,7 +187,6 @@ public:
     Link link;
     std::string label;
     float radius;
-    std::function<bool()> idle;     // its setting does nothing now: drawn dim
     bool held = false;              // the knob SPECTRUM is showing, while it is in hand
     std::function<void (bool held)> onTurn;   // pressed (true) and let go (false; also a wheel step, a double-click)
 
@@ -197,13 +196,11 @@ public:
     void sync() override
     {
         const float n = link.norm();
-        const bool i = idle && idle();
-        if (n != shown || i != shownIdle) { shown = n; shownIdle = i; repaint(); }
+        if (n != shown) { shown = n; repaint(); }
     }
     void paint (ui::Graphics& g) override
     {
         const float pos = shown = link.norm();
-        shownIdle = idle && idle();
         const float w = getLocalBounds().w;
         const Point c { w * 0.5f, top + radius };
         g.setColour (colour::cream.withAlpha (0.7f));
@@ -234,20 +231,15 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         g.setColour (Color::white());
         g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
-        if (shownIdle)
-        {
-            g.setColour (colour::plateBottom.withAlpha (0.6f));      // (the knob alone: wider, it is a patch on the metal)
-            fillCircle (g, centred (c, radius * 2 + 2, radius * 2 + 2));
-        }
         if (held)   // the knob in hand: ringed
         {
             g.setColour (colour::amber);
             g.drawRoundedRect (centred (c, radius * 2 + 20, radius * 2 + 20), radius + 10, 1.6f);
         }
-        g.setColour (shownIdle ? colour::dimCream : colour::cream);
+        g.setColour (colour::cream);   // (never dimmed at off: a dim control looks disabled, the owner's rule)
         g.setFont (uiFont (10.5f, true));
         g.drawText (label, { -6, c.y + radius + 14, w + 12, 13 }, ui::Justification::Centred);
-        g.setColour (dragging ? colour::cream : shownIdle ? colour::dimCream : colour::amber);
+        g.setColour (dragging ? colour::cream : colour::amber);
         g.setFont (uiFont (10.5f));
         g.drawText (link.text(), { -8, c.y + radius + 29, w + 16, 14 }, ui::Justification::Centred);
     }
@@ -271,7 +263,7 @@ public:
 private:
     float shown = -1.0f, dragStart = 0.0f;
     Point downPos;
-    bool dragging = false, shownIdle = false;
+    bool dragging = false;
 };
 
 class Button final : public Synced
@@ -820,9 +812,8 @@ struct DeepEditor::Page final : ui::ComponentHost
         knob ("Bass/Boom", "BOOM", L + step * 1.5f, bigY, bigR);
         knob ("Bass/Harmonics", "HARMONICS", L + step * 2.5f, bigY, bigR);
         knob ("Bass/Smooth", "SMOOTH", L + step * 3.5f, bigY, bigR);
-        const auto octaveOff = [this] { return link ("Bass/Octave").plain() < 0.5f; };
-        knob ("Bass/Octave", "OCTAVE", L + step * 1.5f, smallY, smallR).idle = octaveOff;
-        knob ("Bass/Octave from", "FROM", L + step * 2.5f, smallY, smallR).idle = octaveOff;
+        knob ("Bass/Octave", "OCTAVE", L + step * 1.5f, smallY, smallR);
+        knob ("Bass/Octave from", "FROM", L + step * 2.5f, smallY, smallR);
 
         const float T = L + bassW + gap, tc = T + toneW * 0.5f;
         modules.push_back ({ "TONE", { T, bottomRow, toneW, bottomH } });

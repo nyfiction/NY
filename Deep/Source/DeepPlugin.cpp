@@ -154,6 +154,8 @@ void DeepPlugin::choosePreset (const Settings& s, const PresetSource& from)
 // after a restore: the kept factory preset if the settings still equal it, else one they equal
 void DeepPlugin::programFromState()
 {
+    // (0.9.2) Init was the sung-bass start until then: a song that kept it, unchanged, now finds it under its new name
+    if (! state.presetIsUser && state.presetName == "Init" && ! equals (bassStart()) && equals (Settings {})) state.presetName = "Natural - Sung Start";
     program = matchingProgram();
     if (state.presetName.empty()) state.presetName = program >= 0 ? programName (program) : "";
 }

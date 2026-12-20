@@ -2,7 +2,7 @@
 //   DeepLab render <in.wav> <out.wav> [Stage/Setting=value ...]   e.g. Bass/Sub=80 Level/On=0
 //   DeepLab track  <in.wav>                                       the notes it hears (CSV: seconds, Hz, lifts 1-4)
 //   options: --from s --seconds s (an excerpt), --match (the result at the input's BS.1770 loudness),
-//   --preset "Deep - Round" (a factory preset's settings)
+//   --preset "Deep - Round" (a factory preset's settings), --deep sub=60,even=40 (the panel's settings; the rest as Init)
 #include "Chain.h"
 #include "Presets.h"
 #include "Wav.h"
@@ -57,6 +57,25 @@ int main (int argc, char** argv)
             bool found = false;
             for (const auto& p : deep::factoryPresets()) if (p.name == name) { chain.apply (p.settings); found = true; }
             if (! found) { std::fprintf (stderr, "no such preset: %s\n", name.c_str()); return 2; }
+        }
+        else if (s == "--deep" && i + 1 < argc)   // Deep's own settings, as the panel's: --deep sub=60,boom=70,even=40 (the rest as Init)
+        {
+            deep::Settings d;
+            std::string list = argv[++i];
+            for (size_t at = 0; at < list.size();)
+            {
+                const size_t end = std::min (list.find (',', at), list.size()), e = list.find ('=', at);
+                const std::string k = list.substr (at, e - at);
+                const float v = (float) std::atof (list.c_str() + e + 1);
+                float deep::Settings::* f = k == "sub" ? &deep::Settings::sub : k == "boom" ? &deep::Settings::boom : k == "harmonics" ? &deep::Settings::harmonics
+                    : k == "smooth" ? &deep::Settings::smooth : k == "octave" ? &deep::Settings::octave : k == "tone" ? &deep::Settings::tone
+                    : k == "lowcut" ? &deep::Settings::lowCut : k == "mud" ? &deep::Settings::mud : k == "highs" ? &deep::Settings::highs
+                    : k == "even" ? &deep::Settings::even : k == "output" ? &deep::Settings::output : nullptr;
+                if (f == nullptr) { std::fprintf (stderr, "no such Deep setting: %s\n", k.c_str()); return 2; }
+                d.*f = v;
+                at = end + 1;
+            }
+            chain.apply (d);
         }
         else if (s == "--from" && i + 1 < argc) from = std::atof (argv[++i]);
         else if (s == "--seconds" && i + 1 < argc) seconds = std::atof (argv[++i]);

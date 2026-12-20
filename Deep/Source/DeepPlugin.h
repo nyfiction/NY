@@ -35,28 +35,28 @@ private:
 struct BassGroup : ParameterGroup
 {
     BassGroup() : ParameterGroup ("Bass") { add (sub, boom, harmonics, smooth, octave, octaveFrom); }
-    TextParam sub { "Sub", 0, 100, Settings {}.sub, "%", 0, true };
-    TextParam boom { "Boom", 0, 100, Settings {}.boom, "%", 0, true };
-    TextParam harmonics { "Harmonics", 0, 100, Settings {}.harmonics, "%", 0, true };
-    TextParam smooth { "Smooth", 0, 100, Settings {}.smooth, "%", 0, true };
-    TextParam octave { "Octave", 0, 100, Settings {}.octave, "%", 0, true };
-    TextParam octaveFrom { "Octave from", 82.4f, 200, Settings {}.octaveFrom, "note" };   // (reads "E2  82 Hz")
+    TextParam sub { "Sub", 0, 100, bassStart().sub, "%", 0, true };
+    TextParam boom { "Boom", 0, 100, bassStart().boom, "%", 0, true };
+    TextParam harmonics { "Harmonics", 0, 100, bassStart().harmonics, "%", 0, true };
+    TextParam smooth { "Smooth", 0, 100, bassStart().smooth, "%", 0, true };
+    TextParam octave { "Octave", 0, 100, bassStart().octave, "%", 0, true };
+    TextParam octaveFrom { "Octave from", 82.4f, 200, bassStart().octaveFrom, "note" };   // (reads "E2  82 Hz")
 };
 
 struct ToneGroup : ParameterGroup
 {
     ToneGroup() : ParameterGroup ("Tone") { add (tone, lowCut, mud, highs); }
-    TextParam tone { "Tone", -9, 9, Settings {}.tone, "dB", 1 };       // the mids against the bass
-    TextParam lowCut { "Low cut", 20, 80, Settings {}.lowCut, "Hz" };
-    TextParam mud { "Mud", -9, 3, Settings {}.mud, "dB", 1 };
-    TextParam highs { "Highs", -15, 6, Settings {}.highs, "dB", 1 };
+    TextParam tone { "Tone", -9, 9, bassStart().tone, "dB", 1 };       // the mids against the bass
+    TextParam lowCut { "Low cut", 20, 80, bassStart().lowCut, "Hz" };
+    TextParam mud { "Mud", -9, 3, bassStart().mud, "dB", 1 };
+    TextParam highs { "Highs", -15, 6, bassStart().highs, "dB", 1 };
 };
 
 struct LevelGroup : ParameterGroup
 {
     LevelGroup() : ParameterGroup ("Level") { add (even, output); }
-    TextParam even { "Even notes", 0, 100, Settings {}.even, "%", 0, true };
-    TextParam output { "Output", -18, 12, Settings {}.output, "dB", 1 };
+    TextParam even { "Even notes", 0, 100, bassStart().even, "%", 0, true };
+    TextParam output { "Output", -18, 12, bassStart().output, "dB", 1 };
 };
 
 struct DeepParams : ParameterGroup
@@ -104,7 +104,7 @@ public:
     void loadStateExceptParameters (std::string_view data, StateContext context) override;
     using Values = std::vector<std::pair<std::string, float>>;   // "Bass/Sub", 67
     static Values valuesOf (const Settings&);
-    static Settings settingsOf (const Values&);                  // (what they don't name: as in Init)
+    static Settings settingsOf (const Values&);                  // (what they don't name: as in the sung-bass start, Settings {})
     struct PresetSource { bool user = false; std::string name; };
     PresetSource presetSource() const { return { state.presetIsUser, state.presetName }; }
     // the panel's way: every parameter with a host gesture (automation and undo see it), and where it came from
@@ -123,7 +123,8 @@ public:
     // how long after Deep has a block it is heard: the panel's live displays wait as long. The host says how far it holds
     // the tracks back for slower plug-ins (its delay compensation)
     ny::HeardClock heardClock;
-    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }            // (an Audio Unit's host)
+    void hostLatencySamples (double samples) noexcept override { heardClock.hostSaysSamples (samples); }   // (a VST3's)
     // the sound played so far, in seconds: stands still while the music app is stopped (it stops calling process())
     double secondsPlayed() const noexcept { return (double) framesPlayed.load (std::memory_order_relaxed) / rate; }
     const fx::LoudnessMeter& inputLoudness() const { return inLoudness; }

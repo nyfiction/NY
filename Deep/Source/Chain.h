@@ -24,6 +24,17 @@ struct Settings
     float output = 0;       // dB, before the limiter
 };
 
+// Where Deep opens, and its Init preset (0.9.2, the owner: "the first presets and the default preset should be for bass,
+// and useful"): measured on five bass guitars at -20 LUFS, weak low notes 21 -> 6 %, the notes' spread 17.9 -> 10.3 dB,
+// the string's top end 1.5 dB down (Settings {}, the sung-bass start: 2.9). The parameters' defaults.
+inline Settings bassStart()
+{
+    Settings s;
+    s.sub = 67; s.boom = 65; s.harmonics = 20; s.smooth = 30; s.octave = 0; s.octaveFrom = 82.4f;
+    s.tone = 0; s.lowCut = 30; s.mud = -1; s.highs = -2; s.even = 40; s.output = -0.2f;
+    return s;
+}
+
 struct Stage { std::string name; std::unique_ptr<fx::Effect> effect; bool on = true; };
 
 class Chain

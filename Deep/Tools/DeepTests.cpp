@@ -41,7 +41,9 @@ struct Host
     MakeASound::ProcessContext context;
     double rate;
     std::map<std::string, MakeASound::Parameter*> byPath;
-    explicit Host (int channels = 1, double r = 48000.0) : rate (r)
+    // (opened: as a music app opens Deep, at the bass-guitar start; else at the sung-bass start, Settings {}, which the
+    // tests of the sound were written for)
+    explicit Host (int channels = 1, double r = 48000.0, bool opened = false) : rate (r)
     {
         auto layout = plugin.getBusLayout();
         layout.inputs[0].numChannels = layout.outputs[0].numChannels = channels;
@@ -54,6 +56,7 @@ struct Host
         spec.layout = layout;
         plugin.prepare (spec);
         context.prepare (layout);
+        if (! opened) for (const auto& [path, v] : deep::DeepPlugin::valuesOf (deep::Settings {})) set (path, v);
     }
     void set (const std::string& path, float plain) { auto it = byPath.find (path); CHECK (it != byPath.end()); if (it != byPath.end()) it->second->setValue (plain); }
     void neutral()   // everything that changes the sound off
@@ -326,6 +329,15 @@ int main (int argc, char** argv)
         const double compensated = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
         std::printf ("the wait here at blocks of 1024: %.0f ms; with a host that says 500 ms: %.0f ms\n", 1000 * wait, 1000 * compensated);
         CHECK (wait >= 0 && wait < 0.5 && compensated > 0.45 && compensated > wait);
+        // a VST3 host's figure (samples), and one that says 0 (unknown): as if it said nothing
+        Host v, zero;
+        v.run (Audio (1, std::vector<float> (4096)), 1024);
+        zero.run (Audio (1, std::vector<float> (4096)), 1024);
+        static_cast<ny::HostLatencyTarget&> (v.plugin).hostLatencySamples (0.5 * 48000);
+        static_cast<ny::HostLatencyTarget&> (zero.plugin).hostLatencySamples (0);
+        const double vst3 = v.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0), none = zero.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        std::printf ("a VST3 host that says 24000 samples: %.0f ms; one that says 0: %.0f ms\n", 1000 * vst3, 1000 * none);
+        CHECK (std::abs (vst3 - compensated) < 1e-9 && std::abs (none - wait) < 1e-9);
     }
     {
         // the balloons: every control has one whose text fits; each shows once, after a short rest; HELP shows them always
@@ -370,8 +382,22 @@ int main (int argc, char** argv)
         // the factory presets: names apart, Init = the defaults, every value within its parameter's range, all different;
         // each is kept by the parameters exactly; the host's menu lists and sets them
         const auto& list = deep::factoryPresets();
-        Host h;
-        CHECK (list.size() == 15 && list[0].name == "Init" && h.plugin.equals (list[0].settings));
+        Host h (1, 48000.0, true);
+        CHECK (list.size() == 16 && list[0].name == "Init" && h.plugin.equals (list[0].settings) && h.plugin.equals (deep::bassStart()));
+        // (the owner, 0.9.2) bass guitar first, then sung bass; the old start kept as a preset
+        CHECK (list[1].category == deep::PresetCategory::guitar && list[3].category == deep::PresetCategory::guitar && list[4].category == deep::PresetCategory::natural);
+        CHECK (deep::presetCategoryNames()[0] == "GUITAR" && deep::presetCategoryNames().size() == 6);
+        int sungStart = -1;
+        for (size_t i = 0; i < list.size(); ++i) if (list[i].name == "Natural - Sung Start") sungStart = (int) i;
+        CHECK (sungStart > 0 && h.plugin.programName (sungStart) == "Natural - Sung Start");
+        {
+            // a song made before 0.9.2 with Init, the sung start: the same sound, now shown as Natural - Sung Start
+            Host old;   // (at Settings {}, still named Init)
+            const auto song = old.plugin.saveState ({});
+            Host now (1, 48000.0, true);
+            now.plugin.loadState (song, {});
+            CHECK (now.plugin.equals (deep::Settings {}) && now.plugin.presetSource().name == "Natural - Sung Start" && now.plugin.currentProgram() == sungStart);
+        }
         CHECK (h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
         for (size_t i = 0; i < list.size(); ++i)
         {
@@ -400,7 +426,7 @@ int main (int argc, char** argv)
         // the panel's presets: the bar, changed settings marked, stepping round, the user's own saved, chosen, replaced,
         // deleted to the trash
         const std::filesystem::path dir = DEEP_TEST_OUTPUT;
-        Host h;
+        Host h (1, 48000.0, true);
         deep::DeepEditor editor (h.plugin);
         auto shot = [&] (const char* name)
         {
@@ -409,8 +435,10 @@ int main (int argc, char** argv)
             std::ofstream (dir / name, std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
         };
         CHECK (editor.presetTitle() == "Init");
-        editor.chooseFactory (3);
-        CHECK (editor.presetTitle() == "DEEP: Round" && h.plugin.currentProgram() == 3);
+        int round = 0;
+        for (size_t i = 0; i < deep::factoryPresets().size(); ++i) if (deep::factoryPresets()[i].name == "Deep - Round") round = (int) i;
+        editor.chooseFactory (round);
+        CHECK (editor.presetTitle() == "DEEP: Round" && h.plugin.currentProgram() == round);
         h.set ("Bass/Sub", 33);
         CHECK (editor.presetTitle() == "DEEP: Round *");
         CHECK (editor.savePreset ("My Bass/Test"));
@@ -419,7 +447,7 @@ int main (int argc, char** argv)
         editor.stepPreset (1);
         CHECK (editor.presetTitle() == "Init" && h.byPath["Bass/Sub"]->getValue() == 67.0f);
         editor.stepPreset (-1);
-        CHECK (editor.presetTitle() == "GUITAR: Forward");
+        CHECK (editor.presetTitle() == "FIX: Uneven");
         editor.chooseUser ("My Bass-Test");
         CHECK (editor.presetTitle() == "USER: My Bass-Test" && h.byPath["Bass/Sub"]->getValue() == 33.0f && h.byPath["Tone/Tone"]->getValue() == -3.0f);
         h.set ("Bass/Sub", 44);

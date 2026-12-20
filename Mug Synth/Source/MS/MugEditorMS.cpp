@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <optional>
 
 namespace mug::ms
@@ -48,6 +49,8 @@ namespace colour
     const Color teal       = Color::fromARGB (0xff45c6cf);
     const Color orange     = Color::fromARGB (0xffff8a3d);
     const Color hot        = Color::fromARGB (0xffff5a2a);   // pressure (the mod wheel is amber)
+    const Color wheelRing  = Color::fromARGB (0xffffe9a0);   // 1.6.2: the mod wheel's rings, pale yellow: far lighter than
+                                                              // pressure's orange-red, and on the knob's rim, not outside it
     const Color ink        = Color::fromARGB (0xff0e0e0d);
 }
 
@@ -257,7 +260,9 @@ public:
     bool stereo, bipolar;
     int steps;
     bool showValue;
-    float wheelTo = -1.0f;          // the mod wheel's arc end (MOD PITCH), 0..1; < 0 = none
+    float wheelTo = -1.0f;          // where the mod wheel takes this knob, 0..1; < 0 = the wheel doesn't move it (1.6.2:
+                                    // every knob a wheel route moves; until then MOD PITCH only)
+    float wheelLevel = 0.0f;        // the wheel's position while it moves this knob (the rim ring's brightness)
     std::vector<float> dots;        // one per pressed key (0..1 positions)
     float halo = 0.0f;              // the strongest pressure while pressure moves this knob
     std::function<void (const std::string&, Rect)> showBubble;   // the value popup while dragging
@@ -265,7 +270,7 @@ public:
 
     // The arcs, as eacp vector shapes (1.4.3; until then short straight pieces): built when what they depend on
     // changes, never on an idle tick.
-    ui::PathShape wheelArc { *this }, haloRing { *this }, pressureArc { *this };
+    ui::PathShape wheelArc { *this }, wheelRim { *this }, haloRing { *this }, pressureArc { *this };
     bool builtOnce = false;
     float builtPos = 0, builtWheel = 0, builtFar = 0;   // what the arcs were last built from
 
@@ -289,7 +294,7 @@ public:
         builtOnce = true; builtPos = pos; builtWheel = wheelTo; builtFar = far;
         const Point c = knobArea().center();
         const float radius = knobRadius();
-        if (wheelTo > pos + 0.002f) setArc (wheelArc, c, radius + 1.5f, angleOf (pos), angleOf (wheelTo), 3.0f);
+        if (wheelTo >= 0.0f && std::abs (wheelTo - pos) > 0.002f) setArc (wheelArc, c, radius - 1.8f, angleOf (pos), angleOf (wheelTo), 3.6f);
         else wheelArc.clear();
         if (std::abs (far - pos) > 0.002f) setArc (pressureArc, c, radius + 3.0f, angleOf (pos), angleOf (far), 4.2f);
         else pressureArc.clear();
@@ -299,6 +304,7 @@ public:
     {
         // The halo runs along the whole travel, so its geometry never changes.
         setArc (haloRing, knobArea().center(), knobRadius() + 3.0f, startAngle, endAngle, 2.6f);
+        setArc (wheelRim, knobArea().center(), knobRadius() - 1.8f, startAngle, endAngle, 2.2f);   // the wheel's, on the rim
         builtOnce = false;
         updateArcs();
     }
@@ -360,11 +366,17 @@ public:
         g.setColour (Color::fromARGB (0xff2a2a2a));
         strokeCircle (g, cap, 0.8f);
 
-        // Mod wheel (0.15.0): an amber arc on MOD PITCH from the setting to what the wheel adds.
-        if (wheelTo > pos + 0.002f)
+        // Mod wheel (1.6.2; MOD PITCH's amber arc since 0.15.0): a pale ring on the knob's rim, brighter the further the wheel
+        // is up, and an arc from the setting to where the wheel takes it.
+        if (wheelTo >= 0.0f)
         {
-            g.setColour (colour::amber);
-            g.fillPath (wheelArc);
+            g.setColour (colour::wheelRing.withAlpha (0.3f + 0.4f * std::min (1.0f, wheelLevel)));
+            g.fillPath (wheelRim);
+            if (std::abs (wheelTo - pos) > 0.002f)
+            {
+                g.setColour (colour::wheelRing);
+                g.fillPath (wheelArc);
+            }
         }
 
         // Key pressure halo (0.20.1): a ring along the whole travel, brighter the harder the key is pressed.
@@ -2485,7 +2497,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
         if (! timer && force) showReading (0.0);
         updateMorphKnobs();
         for (auto& c : controls) c->sync();
-        if (wheels.refresh() || force) updateWheelArc();
+        wheels.refresh();
+        updateWheelIndicators();
         filterEnvView.refresh();
         ampEnvView.refresh();
         voiceMonitor.refresh();
@@ -2506,15 +2519,71 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     }
 
-    void updateWheelArc()
+    // 1.6.2 (the owner: rings like pressure's for the mod wheel, in another colour): every knob a wheel route moves, with
+    // where the wheel takes it now (the voice's own maths, as for pressure below). Routes with no knob of their own (Pitch,
+    // Vib 2, Attack) show only in the matrix.
+    void updateWheelIndicators()
     {
-        if (modPitchKnob == nullptr) return;
+        using namespace mug;
         const float wheel = wheels.mod;
-        const float vib = plugin.params.find (mug::id::wheelVib)->getValue() * plugin.params.find (mug::mod::depthId (mug::mod::wheel))->getValue();
-        auto& p = modPitchKnob->link.param;
-        const float target = std::min (p.maxValue(), p.getValue() + wheel * vib);
-        const float to = wheel > 0.001f ? p.toNormalized (target) : -1.0f;
-        if (to != modPitchKnob->wheelTo) { modPitchKnob->wheelTo = to; modPitchKnob->updateArcs(); modPitchKnob->repaint(); }
+        const float depth = plugin.params.find (mod::depthId (mod::wheel))->getValue();
+        auto amount = [&] (int d) { const char* pid = mod::cellId (mod::wheel, d); return pid != nullptr ? plugin.params.find (pid)->getValue() * depth : 0.0f; };
+        auto value = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
+        std::map<Knob*, float> targets;   // knob -> its value with the wheel
+        auto move = [&] (const char* pid, float route, const std::function<double (double, float)>& moved)
+        {
+            auto* k = dynamic_cast<Knob*> (findControl (pid));
+            if (k == nullptr || std::abs (route) < 0.001f) return;
+            auto& p = k->link.param;
+            targets[k] = p.toNormalized ((float) std::clamp (moved (p.getValue(), wheel * route), (double) p.minValue(), (double) p.maxValue()));
+        };
+        const bool linked = value (id::stLink) > 0.5f;
+        move (id::lfoPitch, amount (mod::vib1), [] (double b, float g) { return b + g; });                       // MOD PITCH: +1 st
+        move (id::cutoff,   amount (mod::cutoff), [] (double b, float g) { return b * std::exp2 (3.0 * g); });
+        move (id::emphasis, amount (mod::emph),   [] (double b, float g) { return b + 0.5 * g; });
+        move (id::contour,  amount (mod::envAmt), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
+        move (id::drive,    amount (mod::drive),  [] (double b, float g) { return b + g; });
+        move (id::volume,   amount (mod::loud),   [] (double b, float g) { return 1.0 + g > 1.0e-4 ? b + 20.0 * std::log10 (1.0 + g) : -1.0e9; });
+        move (id::lfoRate,  amount (mod::lfo1Rate), [] (double b, float g) { return b * std::exp2 (2.0 * g); });
+        move (id::lfo2Rate, amount (mod::lfo2Rate), [] (double b, float g) { return b * std::exp2 (2.0 * g); });
+        for (const char* pid : { id::lfoPitch, id::lfoFilter, id::lfoAmp })
+            if (value (pid) > 0.0f)
+                move (pid, amount (mod::lfo1Amt), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
+        if (! linked)
+        {
+            move (id::stDetune, amount (mod::lr), [] (double b, float g) { return b + 30.0 * g; });
+            move (id::stFilter, amount (mod::lr), [] (double b, float g) { return b + 12.0 * g; });
+        }
+        move (id::mixOsc1, amount (mod::oscMix), [] (double b, float g) { return b * std::clamp (1.0 + g, 0.0, 2.0); });
+        move (id::mixOsc2, amount (mod::oscMix), [] (double b, float g) { return b * std::clamp (1.0 - g, 0.0, 2.0); });
+        const char* waveIds[]   { id::osc1Wave, id::osc2Wave, id::osc3Wave };
+        const char* pwIds[]     { id::osc1Pw, id::osc2Pw, id::osc3Pw };
+        const char* morphIds[]  { id::osc1Morph, id::osc2Morph, id::osc3Morph };
+        const char* spreadIds[] { id::osc1Spread, id::osc2Spread, id::osc3Spread };
+        for (int i = 0; i < 3; ++i)
+        {
+            const bool pulse = std::lround (value (waveIds[i])) == (int) Wave::pulse;
+            if (pulse) move (pwIds[i], amount (mod::pw), [] (double b, float g) { return b + 40.0 * g; });
+            else move (morphIds[i], amount (mod::morph), [] (double b, float g) { return b + g; });
+            if (value (spreadIds[i]) > 0.0f)
+                move (spreadIds[i], amount (mod::spread), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
+        }
+        for (auto& c : controls)
+            if (auto* k = dynamic_cast<Knob*> (c.get()))
+            {
+                const auto it = targets.find (k);
+                const float to = it != targets.end() && wheel > 0.001f ? it->second : -1.0f;
+                const float level = to >= 0.0f ? wheel : 0.0f;
+                if (to != k->wheelTo || std::abs (level - k->wheelLevel) > 0.01f)
+                {
+                    k->wheelTo = to; k->wheelLevel = level; k->updateArcs(); k->repaint();
+                }
+            }
+    }
+    float wheelTargetOf (const std::string& pid)   // test tool
+    {
+        auto* k = dynamic_cast<Knob*> (findControl (pid.c_str()));
+        return k != nullptr ? k->wheelTo : -2.0f;
     }
 
     // PW on a Pulse, MORPH on Triangle / Saw / Square (1.4.11). FAN is lit while it has copies to spread.
@@ -2888,6 +2957,7 @@ int MugEditorMS::panelMetalHeight() const { return panelMetal().isValid() ? pane
 void MugEditorMS::clickBendOctave() { ensurePage().modPanel->bendOctave->click(); }
 float MugEditorMS::bendModeMargin() const { return ensurePage().modPanel->bendMode->minMargin; }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
+float MugEditorMS::wheelTargetOf (const std::string& pid) const { return ensurePage().wheelTargetOf (pid); }
 int MugEditorMS::waveDisplayPoints() const { return ensurePage().waveDisplay.points; }
 float MugEditorMS::waveDisplayHeight() const { return ensurePage().waveDisplay.drawnHeight; }
 void MugEditorMS::showHelp (bool shown)

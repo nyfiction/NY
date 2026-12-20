@@ -1635,6 +1635,34 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= good;
     }
 
+    // 1.6.2: the mod wheel's rings: every knob a wheel route moves shows where the wheel takes it (Super Android: CUTOFF up,
+    // DRIVE up; nothing else); Basic Saws' wheel is a vibrato (MOD PITCH); wheel down: no rings.
+    {
+        auto wheelShot = [&] (const char* preset, int wheel, bool picture)
+        {
+            Player g;
+            g.proc.setCurrentProgram (mug::presetIndex (preset));
+            for (int n : { 57, 60, 64 }) g.at (0.0, Msg::on (1, n, 100));
+            g.at (0.05, Msg::cc (1, 1, wheel));
+            g.runUntil (0.3);
+            MugEditorMS editor (g.proc);
+            editor.tick();
+            std::map<std::string, float> got;
+            for (const char* pid : { mug::id::cutoff, mug::id::drive, mug::id::emphasis, mug::id::lfoPitch, mug::id::volume })
+                got[pid] = editor.wheelTargetOf (pid);
+            if (picture) ok &= savePng (editor, outDir / "mug_gui_wheel.png");
+            return got;
+        };
+        const auto sa = wheelShot ("Super Android", 127, true), saDown = wheelShot ("Super Android", 0, false), bs = wheelShot ("Basic Saws", 127, false);
+        const bool good = sa.at (mug::id::cutoff) > 0.0f && sa.at (mug::id::drive) > 0.0f && sa.at (mug::id::emphasis) < 0.0f
+                       && sa.at (mug::id::lfoPitch) < 0.0f && sa.at (mug::id::volume) < 0.0f
+                       && saDown.at (mug::id::cutoff) < 0.0f && saDown.at (mug::id::drive) < 0.0f
+                       && bs.at (mug::id::lfoPitch) > 0.0f && bs.at (mug::id::cutoff) < 0.0f;
+        std::printf ("mod wheel rings: Super Android CUTOFF -> %.2f, DRIVE -> %.2f, others none; wheel down none; Basic Saws MOD PITCH -> %.2f: %s\n",
+                     sa.at (mug::id::cutoff), sa.at (mug::id::drive), bs.at (mug::id::lfoPitch), good ? "ok" : "FAILED");
+        ok &= good;
+    }
+
     // 32 voices (1.4.7): 13 keys held, one released: the voice monitor widens to 16 columns with the count line.
     {
         Player g;

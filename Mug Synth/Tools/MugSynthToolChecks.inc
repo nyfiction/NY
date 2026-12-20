@@ -1782,7 +1782,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
     }
 
     // Getting Started guide screenshots (<out>/guide/main.png, help.png, mod.png), used by Tools/make_guide.sh, and
-    // the GitHub release screenshot (<out>/release/screenshot.png, 1438 x 628). A pad preset with a chord held: notes
+    // the GitHub release screenshot (<out>/release/screenshot.png, 1438 x 628; screenshot@2x.png for the websites). A pad preset with a chord held: notes
     // played top-down, pressure on two keys, the top note released, wheels and ribbon moved, so every display shows
     // something. Demo content only.
     {
@@ -1806,6 +1806,11 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         const auto release = editor.snapshotPNG (1.0f);
         const auto [w, h] = pngSize (release);
         good &= w == 1438 && h == 628 && writeBytes (releaseDir / "screenshot.png", release);
+        // (2026-12-20, the Apps Websites session with the owner's OK) the same picture drawn at 2x for the websites' galleries
+        // (Retina, full screen); screenshot.png stays 1x, as the release page and its scripts expect
+        const auto release2x = editor.snapshotPNG (2.0f);
+        const auto [w2, h2] = pngSize (release2x);
+        good &= w2 == 2876 && h2 == 1256 && writeBytes (releaseDir / "screenshot@2x.png", release2x);
         editor.showHelp (true);
         good &= savePng (editor, guideDir / "help.png");
         editor.showHelp (false);

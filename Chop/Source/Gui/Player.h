@@ -22,6 +22,12 @@ public:
     virtual void endEdit (params::Id) = 0;
     virtual bool insideHost() const = 0;                      // the AU in a host (not the Standalone app)
 
+    // 2.21.2: a music app processes ahead of what is heard, so the live displays hold their readings back this many
+    // seconds (Libs/HeardTime: its blocks, the device, its delay compensation for slower tracks); 0 in the app, on the web and in the snapshot modes
+    static constexpr int ticksPerSecond = 30;
+    double heardWait = 0.0;
+    virtual void updateHeardWait() {}                         // the window's timer, once per tick
+
     // the Standalone's
     struct MidiPort { std::string id, name; };
     virtual bool canChooseMidi() const { return false; }

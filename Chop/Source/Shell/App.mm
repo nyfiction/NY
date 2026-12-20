@@ -34,9 +34,10 @@
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #include <objc/runtime.h>
+#include <chrono>
 #include <iostream>
-#include <map>
 #include <thread>
+#include <map>
 
 namespace
 {
@@ -778,6 +779,7 @@ private:
             float left[512] {}, right[512] {};
             float* out[2] { left, right };
             hosted->engine().process (out, 2, 512, nullptr, 0);
+            hosted->renderedForTest (1024);
             const bool ready = hosted->engine().takesReady() && plugin().engine().takesReady()
                             && ! hostView.main().busyForTest() && ! appView.main().busyForTest();
             if (switchAt >= 100000)
@@ -816,6 +818,38 @@ private:
             expect ("in a host, Down arrow (next note)", keep (hostView, K::DownArrow, "", true), true);
             expect ("in the app, Space down (the preview)", keep (appView, K::Space, " ", true), true);
             keep (appView, K::Space, " ", true);   // (stops the preview again)
+            // 2.21.2: a key struck in a host shows as playing when it is heard (heardWait later: here the host says its
+            // delay compensation is 0.3 s); in the app at once
+            for (int i = 0; i < 400; ++i)   // (what the key checks played dies away)
+            {
+                hosted->engine().process (out, 2, 512, nullptr, 0);
+                plugin().engine().process (out, 2, 512, nullptr, 0);
+            }
+            hosted->hostLatency (0.3);
+            auto secondsUntilShown = [&] (sc::ChopPlugin& p, sc::gui::MainView& v)
+            {
+                using Clock = std::chrono::steady_clock;
+                auto settle = Clock::now() + std::chrono::milliseconds (600);   // (the readings of the silence)
+                while (Clock::now() < settle)
+                {
+                    p.renderedForTest (1024);
+                    v.timerTickForTest();
+                    std::this_thread::sleep_for (std::chrono::milliseconds (5));
+                }
+                p.engine().playKey (52, 100);
+                p.engine().process (out, 2, 512, nullptr, 0);
+                const auto start = Clock::now();
+                auto passed = [&] { return std::chrono::duration<double> (Clock::now() - start).count(); };
+                for (v.timerTickForTest(); v.playingForTest() < 0 && passed() < 3.0; v.timerTickForTest())
+                    std::this_thread::sleep_for (std::chrono::milliseconds (5));
+                return passed();
+            };
+            const double inHost = secondsUntilShown (*hosted, hostView.main()), inApp = secondsUntilShown (plugin(), appView.main());
+            const double wait = hosted->heardWait;
+            const bool timed = wait > 0.3 && std::abs (inHost - wait) < 0.03 && inApp < 0.02;
+            std::cout << (timed ? "ok    " : "WRONG ") << "a key is shown after " << inHost << " s in a host (blocks of 1024, the host says 0.3 s: "
+                      << wait << " expected), " << inApp << " in the app" << std::endl;
+            failures += timed ? 0 : 1;
             std::cout << (failures == 0 ? "all ok" : std::to_string (failures) + " wrong") << std::endl;
             hostedEditor = {};   // (the hosted window and plug-in closed before the app quits)
             hosted.reset();

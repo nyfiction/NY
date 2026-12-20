@@ -12,8 +12,10 @@
 
 #include "Widgets.h"
 #include "Player.h"
+#include <HeardTime/HeardTime.h>
 #include <eacp/Core/Threads/Timer.h>
 #include <array>
+#include <bitset>
 #include <memory>
 #include <optional>
 
@@ -52,6 +54,8 @@ private:
     std::string valueText;
     float reduction = 1.0f;   // the limiter's deepest gain lately (1 = none), shown as a red mark
     int reductionHold = 0;
+    struct Live { float gain = 1.0f; void absorb (const Live& before) { gain = std::min (gain, before.gain); } };
+    ny::HeardDelay<Live> heard;   // (2.21.2: each live reading waits until its sound is heard: Player::heardWait)
     eacp::Threads::Timer timer { [this] { tick(); }, 30 };
 };
 
@@ -74,6 +78,8 @@ private:
     std::array<Box, 4> valueAreas;
     float shownA = -1, shownD = -1, shownS = -1, shownR = -1, shownLevel = -1;
     int shownStage = -2;
+    struct Live { float level = 0.0f; int stage = -1; void absorb (const Live&) {} };
+    ny::HeardDelay<Live> heard;
     bool shownOn = false, shownUsable = true;
     eacp::Threads::Timer timer { [this] { tick(); }, 30 };
 };
@@ -86,8 +92,11 @@ public:
 
 private:
     void tick();
-    int pull (std::array<sampleplay::GeneralInstrument::KeyView, sampleplay::GeneralInstrument::maxVoices>&) const;
+    struct Live { std::array<sampleplay::GeneralInstrument::KeyView, sampleplay::GeneralInstrument::maxVoices> keys {}; int count = 0;
+                  void absorb (const Live&) {} };
+    Live read() const;
     Player& player;
+    ny::HeardDelay<Live> heard;
     std::array<sampleplay::GeneralInstrument::KeyView, sampleplay::GeneralInstrument::maxVoices> keys {};
     int count = 0, shownColumns = 0, shownKind = -1;
     eacp::Threads::Timer timer { [this] { tick(); }, 30 };
@@ -114,6 +123,8 @@ private:
     int lowest = 48;   // C3
     int clicked = -1;  // the key held by the mouse
     std::array<bool, 36> shown {};
+    struct Live { std::bitset<128> down; void absorb (const Live& before) { down |= before.down; } };   // (a short tap still shows)
+    ny::HeardDelay<Live> heard;
     eacp::Threads::Timer timer { [this] { tick(); }, 30 };
 };
 

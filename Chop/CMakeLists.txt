@@ -12,7 +12,7 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.21.1 LANGUAGES C CXX)
+project(Chop VERSION 2.21.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
 endif()
@@ -97,6 +97,14 @@ if(NOT EXISTS "${EFFECTSCORE_DIR}/include/EffectsCore/EffectsCore.h")
     message(FATAL_ERROR "EffectsCore not found at ${EFFECTSCORE_DIR} (expected in DEV/Libs, next to this project)")
 endif()
 add_subdirectory("${EFFECTSCORE_DIR}" "${CMAKE_BINARY_DIR}/EffectsCore")
+
+# HeardTime (DEV/Libs/HeardTime; 2.21.2): in a music app the window's live displays wait until their sound is heard
+set(HEARDTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/HeardTime")
+if(NOT EXISTS "${HEARDTIME_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "HeardTime not found at ${HEARDTIME_DIR} (expected in DEV/Libs, next to this project)")
+endif()
+add_subdirectory("${HEARDTIME_DIR}" "${CMAKE_BINARY_DIR}/HeardTime")
+heardtime_accept_host_latency()   # (the AU hears from the host how long the song holds this track back)
 
 # SamplePlay (DEV/Libs/SamplePlay, its own git repository, since 0.14.0): the instruments that play the takes (the
 # keyboard's general instrument, the note preview). Shared with Jung later. Change it there, not here.
@@ -221,7 +229,7 @@ makeasound_add_plugin(Chop
 target_compile_definitions(Chop PRIVATE CHOP_VERSION="${PROJECT_VERSION}" CHOP_PLUGIN_NAME="Chop" CHOP_PLUGIN_CODE="Scut")
 target_include_directories(Chop PRIVATE "${PERKEY_DIR}/include")
 target_link_libraries(Chop PRIVATE SampleCore::Core SampleCore::Flac SamplePlay::SamplePlay AudioInputsMS::AudioInputs
-                                       EffectsCore::EffectsCore signalsmith-stretch eacp-ui ${CHOP_PLATFORM_LIBS})   # (2.1.0: eacp-ui, the window)
+                                       EffectsCore::EffectsCore signalsmith-stretch HeardTime eacp-ui ${CHOP_PLATFORM_LIBS})   # (2.1.0: eacp-ui, the window)
 # 2.21.0: the worn steel behind the controls (Source/Gui/Metal.cpp), built into the program
 res_embed_add(Chop FILES "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Metal/plate.jpg" "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Metal/frame.jpg"
     NAMESPACE ChopMetal CATEGORY Metal)
@@ -229,7 +237,7 @@ if(APPLE)
 set_source_files_properties(Source/Shell/App.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_compile_definitions(Chop-Standalone PRIVATE CHOP_VERSION="${PROJECT_VERSION}")
 target_include_directories(Chop-Standalone PRIVATE "${PERKEY_DIR}/include")
-target_link_libraries(Chop-Standalone PRIVATE SampleCore::Core SamplePlay::SamplePlay AudioInputsMS::AudioInputs EffectsCore::EffectsCore)
+target_link_libraries(Chop-Standalone PRIVATE HeardTime SampleCore::Core SamplePlay::SamplePlay AudioInputsMS::AudioInputs EffectsCore::EffectsCore)
 eacp_set_app_icon(Chop-Standalone IMAGE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png")
 # Finder's "Open With" for recordings
 eacp_append_plist_xml(Chop-Standalone "\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array><string>wav</string><string>aif</string><string>aiff</string><string>flac</string></array>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>Audio recording</string>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Viewer</string>\n\t\t\t<key>LSHandlerRank</key>\n\t\t\t<string>Alternate</string>\n\t\t</dict>\n\t</array>\n")

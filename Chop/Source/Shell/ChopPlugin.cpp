@@ -75,6 +75,7 @@ void ChopPlugin::process (MS::ProcessContext& context) noexcept
             midiIn.push_back (m);
         }
     auto& out = context.mainOutput();
+    heardClock.rendered (out.getNumSamples());
     float* channels[2] { nullptr, nullptr };
     const int numOut = std::min (2, out.getNumChannels());
     for (int c = 0; c < numOut; ++c)

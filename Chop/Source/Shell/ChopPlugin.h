@@ -11,6 +11,7 @@
 #include <eacp/Core/Threads/Timer.h>
 #include "../Engine/Engine.h"
 #include "../Gui/Player.h"
+#include <HeardTime/HeardTime.h>
 #include <memory>
 #include <vector>
 
@@ -52,7 +53,8 @@ struct AppSide
     std::function<void()> refreshMidi;
 };
 
-class ChopPlugin : public MS::StatePlugin<ChopState>, private Engine::Host, public gui::Player
+class ChopPlugin : public MS::StatePlugin<ChopState>, private Engine::Host, public gui::Player,
+                         public ny::HostLatencyTarget
 {
 public:
     ChopPlugin();
@@ -85,6 +87,8 @@ public:
     void beginEdit (params::Id) override;
     void endEdit (params::Id) override;
     bool insideHost() const override { return ! app.standalone; }
+    void updateHeardWait() override { heardWait = insideHost() ? heardClock.secondsToWait (rate, 1.0 / ticksPerSecond) : 0.0; }
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // the host's own figure (its delay compensation)
     bool canChooseMidi() const override { return (bool) app.midiInputs; }
     std::vector<MidiPort> midiInputs() const override { return app.midiInputs ? app.midiInputs() : std::vector<MidiPort> {}; }
     std::string midiInput() const override { return app.midiInput ? app.midiInput() : std::string ("*"); }
@@ -93,6 +97,7 @@ public:
     std::string deviceError() const override { return app.deviceError ? app.deviceError() : std::string(); }
     void setTitle (const std::string& t) override { if (app.setTitle) app.setTitle (t); }
     int openEditors = 0;
+    void renderedForTest (int frames) { heardClock.rendered (frames); }   // (as a host's block would; --host-keys-check)
 
 protected:
     bool loadLegacy (const MS::ForeignState&) override;   // a song saved by Chop 0.16.0-1.2.0
@@ -111,6 +116,7 @@ private:
     void publishSong();        // the engine's recording / preset into the state (when they changed)
 
     double rate = 48000.0;
+    ny::HeardClock heardClock;   // 2.21.2: how long until a processed block is heard
     std::vector<Engine::Midi> midiIn;
     AppSide app;
     Engine chopEngine { *this };

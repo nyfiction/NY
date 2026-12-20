@@ -631,6 +631,7 @@ void MainView::showNow (const fs::path& file, Loaded&& l)
     const bool kept = review.load (source, audio->frames(), audio->rate);
     heldBox.select (review.held == HeldChoice::longPlainOnly ? 2 : 1);
     player.engine().setDocument (file, audio, std::make_shared<const Analysis> (original));
+    heard = {};   // (readings still waiting name the notes of the recording before)
     overview.setAudio (audio);
     detail.setAudio (audio);
     showProcessed();   // nothing until this recording's takes are made
@@ -676,6 +677,7 @@ void MainView::clearAll()
         return;
     player.engine().stop();
     player.engine().clearDocument();
+    heard = {};
     source.clear();
     audio = nullptr;
     original = shown = labelled = Analysis {};
@@ -1260,8 +1262,26 @@ void MainView::showProcessed()
     updateSummary();   // 2.16.0: the generated count
 }
 
+MainView::Live MainView::readLive()
+{
+    auto& e = player.engine();
+    Live l;
+    l.position = e.position();
+    l.playing = e.playingNote();
+    l.chordShift = e.chordKeys().shift();
+    l.askedChord = e.chordKeys().askedChord();
+    l.lastKey = e.lastKey();
+    if (player.instrumentChoice() == Player::generalInstrument)
+        l.keyCount = e.keyViews (l.keys.data(), (int) l.keys.size());
+    l.missingCount = e.keys().missingCount.load();
+    l.missingNote = e.keys().missingNote.load();
+    l.missingKind = e.keys().missingKind.load();
+    return l;
+}
+
 void MainView::tick()
 {
+    player.updateHeardWait();
     updateLoadProgress();
     checkTypedKeys();   // 2.14.0
     player.engine().followInstrument();   // 2.6.0: each instrument's own Reverb amount on the knob
@@ -1271,11 +1291,12 @@ void MainView::tick()
     // 0.35.0 / 0.36.0: refilled from the preset in use, never while the menu is open (Jung 0.104.0's lesson)
     if (player.engine().presetsVersion() != shownPresetsVersion && ! presetBox.menuOpen())
         refreshPresetMenu();
-    const int pos = player.engine().position();
+    const Live live = heard.push (readLive(), player.heardWait);
+    const int pos = live.position;
     overview.setPlayhead (pos);
     samples.setPlayhead (pos);
     detail.setPlayhead (pos);
-    const int k = player.engine().playingNote();
+    const int k = playingShown = live.playing;
     overview.setPlaying (k);
     samples.setPlaying (k);
     table.setPlaying (k);
@@ -1284,15 +1305,15 @@ void MainView::tick()
     auto noteLabel = [this] (int i) { const auto& n = shown.notes[(size_t) i]; return "#" + std::to_string (i + 1) + " " + noteText (n) + " " + typeOf (n); };
     if (choice == Player::generalInstrument)   // 0.42.0: every sounding key (its take, a shift bar each)
     {
-        sampleplay::GeneralInstrument::KeyView views[Player::polyphonicVoices + 6];
-        const int count = player.engine().keyViews (views, (int) std::size (views));
-        std::sort (views, views + count, [] (const auto& x, const auto& y) { return x.key < y.key; });
+        auto views = live.keys;
+        const int count = live.keyCount;
+        std::sort (views.begin(), views.begin() + count, [] (const auto& x, const auto& y) { return x.key < y.key; });
         std::vector<ShiftBar::Entry> bars;
         std::vector<std::string> takes;
         const int octave = player.octaveUp() ? -12 : 0;
         for (int i = 0; i < count; ++i)
         {
-            const auto& v = views[i];
+            const auto& v = views[(size_t) i];
             if (v.root >= 0)
                 bars.push_back ({ v.key + octave - v.root, noteName (v.key).text(), v.held });
             if (v.note >= 0 && v.note < (int) shown.notes.size())
@@ -1310,12 +1331,12 @@ void MainView::tick()
         now = noteLabel (k);
         if (choice == Player::chordInstrument)
         {
-            shiftBar.setShift (player.engine().chordKeys().shift());
-            if (const int a = player.engine().chordKeys().askedChord(); a >= 0)
+            shiftBar.setShift (live.chordShift);
+            if (const int a = live.askedChord; a >= 0)
                 now = std::string (pitchClassName (a / 32)) + chordQualities()[(size_t) (a % 32)].suffix + "   (" + noteLabel (k) + ")";
         }
-        else if (choice == Player::bassInstrument && player.engine().lastKey() >= 0 && n.root >= 0)
-            shiftBar.setShift (player.engine().lastKey() + (player.octaveUp() ? -12 : 0) - n.root);
+        else if (choice == Player::bassInstrument && live.lastKey >= 0 && n.root >= 0)
+            shiftBar.setShift (live.lastKey + (player.octaveUp() ? -12 : 0) - n.root);
         else
             shiftBar.setShift ({});
     }
@@ -1325,10 +1346,10 @@ void MainView::tick()
         now = player.engine().hasZones() ? "Play a key (MIDI, a click below, or A S D...)" : "Preparing the takes...";
     nowPlaying.set (now);
     auto& keys = player.engine().keys();
-    if (const int mc = keys.missingCount.load(); mc != lastMissingCount)
+    if (const int mc = live.missingCount; mc != lastMissingCount)
     {
         lastMissingCount = mc;
-        const int note = keys.missingNote.load(), kind = keys.missingKind.load();
+        const int note = live.missingNote, kind = live.missingKind;
         if (note >= 0 && kind >= 0 && kind < (int) std::size (allKinds))
             missingLabel.set ("Missing: " + std::string (noteName (note).text()) + " " + allKinds[kind] + " (key "
                               + noteName (note - keys.octave.load()).text() + ")");

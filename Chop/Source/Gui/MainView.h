@@ -76,6 +76,7 @@ public:
     std::vector<MenuItem> presetMenuForTest (int& markedId) { return presetMenu (markedId); }
     void choosePresetForTest (int id) { choosePreset (id); }
     void timerTickForTest() { tick(); }
+    int playingForTest() const { return playingShown; }   // 2.21.2: the note shown as playing
     void pickInstrumentForTest (int i) { pickInstrument (i); }
     void clearForTest() { clearAll(); }
     bool busyForTest() const { return analysing || waitingForTakes; }
@@ -201,6 +202,18 @@ private:
     void typingChanged();        // the status line, the map
     void releaseWindowKeys();    // every note the window's keys hold, let go
     void checkTypedKeys();       // the timer: a key let go where the window didn't hear it (another app, the tab)
+
+    // 2.21.2: everything the timer reads from the playing engine, at once; shown when its sound is heard (Player::heardWait)
+    struct Live
+    {
+        int position = -1, playing = -1, chordShift = 0, askedChord = -1, lastKey = -1;
+        std::array<sampleplay::GeneralInstrument::KeyView, Player::polyphonicVoices + 6> keys {};
+        int keyCount = 0, missingCount = 0, missingNote = -1, missingKind = -1;
+        void absorb (const Live&) {}   // (nothing here is a peak)
+    };
+    Live readLive();
+    ny::HeardDelay<Live> heard;
+    int playingShown = -1;
 
     int shownTakesVersion = -1;
     void showProcessed();

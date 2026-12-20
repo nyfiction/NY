@@ -142,7 +142,7 @@ void VolumePanel::tick()
         valueText = text;
         repaint();
     }
-    const float gain = player.engine().takeLimiterReduction();
+    const float gain = heard.push ({ player.engine().takeLimiterReduction() }, player.heardWait).gain;
     if (gain < 0.999f)
     {
         reduction = std::min (gain, reductionHold > 0 ? reduction : 1.0f);
@@ -265,9 +265,10 @@ void EnvelopePanel::tick()
         sliders[(size_t) i].setActive (u);
         sliders[(size_t) i].setValue (player.normal (envelopeIds[i]));
     }
+    const auto live = heard.push ({ player.engine().envelopeLevel(), player.engine().envelopeStage() }, player.heardWait);
     const float a = player.param (params::envAttack), d = player.param (params::envDecay), s = player.param (params::envSustain),
-                r = player.param (params::envRelease), level = player.engine().envelopeLevel();
-    const int stage = player.engine().envelopeStage();
+                r = player.param (params::envRelease), level = live.level;
+    const int stage = live.stage;
     auto moved = [] (float x, float y) { return std::abs (x - y) > 1.0e-6f; };
     if (moved (a, shownA) || moved (d, shownD) || moved (s, shownS) || moved (r, shownR) || stage != shownStage
         || std::abs (level - shownLevel) > 0.005f || onBox.on != shownOn || u != shownUsable)
@@ -385,17 +386,17 @@ void EnvelopePanel::resized()
 }
 
 // --- Keys & Aftertouch ---
-int PressureMonitor::pull (std::array<sampleplay::GeneralInstrument::KeyView, sampleplay::GeneralInstrument::maxVoices>& now) const
+PressureMonitor::Live PressureMonitor::read() const
 {
-    const int n = player.e().keyViews (now.data(), (int) now.size());
-    std::sort (now.begin(), now.begin() + n, [] (const auto& a, const auto& b) { return a.key < b.key; });   // lowest left
-    return n;
+    Live l;
+    l.count = player.e().keyViews (l.keys.data(), (int) l.keys.size());
+    std::sort (l.keys.begin(), l.keys.begin() + l.count, [] (const auto& a, const auto& b) { return a.key < b.key; });   // lowest left
+    return l;
 }
 
 void PressureMonitor::tick()
 {
-    std::array<sampleplay::GeneralInstrument::KeyView, sampleplay::GeneralInstrument::maxVoices> now {};
-    const int n = pull (now);
+    const auto& [now, n] = heard.push (read(), player.heardWait);
     const int columns = player.instrumentChoice() == Player::generalInstrument && player.polyphonic() ? Player::polyphonicVoices : 1;
     const int shownNow = player.instrumentChoice() == Player::bassInstrument ? -2 : player.kind();
     bool changed = n != count || columns != shownColumns || shownNow != shownKind;
@@ -415,7 +416,12 @@ void PressureMonitor::tick()
 
 void PressureMonitor::draw (Canvas& g)
 {
-    count = pull (keys);   // as it is now (also for a snapshot, with no timer between)
+    if (player.heardWait <= 0.0)   // as it is now (also for a snapshot, with no timer between)
+    {
+        const auto l = read();
+        keys = l.keys;
+        count = l.count;
+    }
     const auto r = area();
     look::smallModule (g, r, metal::place::keys);
     const Box head { 10.0f, 4.0f, r.w - 20.0f, 22.0f };
@@ -482,10 +488,14 @@ void MiniKeyboard::setLowestC (int key)
 
 void MiniKeyboard::tick()
 {
+    Live now;
+    for (int k = 0; k < 128; ++k)
+        now.down[(size_t) k] = player.e().keyDown (k);
+    const auto& keysNow = heard.push (now, player.heardWait).down;
     bool changed = false;
     for (int i = 0; i < 36; ++i)
     {
-        const bool down = player.e().keyDown (lowest + i);
+        const bool down = keysNow[(size_t) (lowest + i)];
         changed = changed || down != shown[(size_t) i];
         shown[(size_t) i] = down;
     }

@@ -44,7 +44,7 @@ add_executable(ChopWeb
     ${CHOP}/Source/Detect/TypeGuess.cpp ${CHOP}/Source/Detect/BestTakes.cpp ${CHOP}/Source/Record/NoteSpectrum.cpp ${CHOP}/Source/Presets/Presets.cpp ${CHOP}/Source/Presets/ZoneDocument.cpp ${CHOP}/Source/Generate/Generate.cpp
     ${LIBS}/AudioInputsMS/src/RecordSetup.cpp ${LIBS}/AudioInputsMS/src/InputDetect.cpp)
 target_compile_definitions(ChopWeb PRIVATE CHOP_VERSION="${CHOP_VERSION}")
-target_include_directories(ChopWeb PRIVATE "${CHOP}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/AudioInputsMS/include")
+target_include_directories(ChopWeb PRIVATE "${CHOP}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/AudioInputsMS/include" "${LIBS}/HeardTime/include")
 target_link_libraries(ChopWeb PRIVATE eacp-ui SampleCore::Core SamplePlay::SamplePlay EffectsCore::EffectsCore signalsmith-stretch)
 res_embed_add(ChopWeb FILES "${CHOP}/Resources/Metal/plate.jpg" "${CHOP}/Resources/Metal/frame.jpg"
     NAMESPACE ChopMetal CATEGORY Metal)   # (2.21.0: Source/Gui/Metal.cpp)

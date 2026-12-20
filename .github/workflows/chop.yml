@@ -22,6 +22,7 @@ on:
       - "Libs/EffectsCore/**"
       - "Libs/AudioInputsMS/**"
       - "Libs/signalsmith/**"
+      - "Libs/HeardTime/**"
       - ".github/workflows/chop.yml"
   pull_request:
     paths:
@@ -32,6 +33,7 @@ on:
       - "Libs/EffectsCore/**"
       - "Libs/AudioInputsMS/**"
       - "Libs/signalsmith/**"
+      - "Libs/HeardTime/**"
       - ".github/workflows/chop.yml"
   workflow_dispatch:
     inputs:

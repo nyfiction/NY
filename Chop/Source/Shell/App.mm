@@ -528,7 +528,8 @@ private:
         eacp::Threads::callAfter (eacp::Time::MS { waitMs }, [this, ok, wrote]
         {
             window().timerTickForTest();
-            const bool saved = savePng (windowHost(), has ("--about") ? sibling ("-about") : png);
+            const float scale = value ("--scale") == "2" ? 2.0f : 1.0f;   // --scale 2: the window at Retina size (the release screenshot)
+            const bool saved = savePng (windowHost(), has ("--about") ? sibling ("-about") : png, scale);
             finish (ok && wrote && saved ? 0 : 1);
         });
     }

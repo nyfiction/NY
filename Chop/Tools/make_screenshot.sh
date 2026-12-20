@@ -1,5 +1,5 @@
 #!/bin/bash
-# The release screenshot (the owner, 2026-12-06): the main window at its normal size (1280 x 800), made by the app's
+# The release screenshot (the owner, 2026-12-06): the main window (1280 x 800 points) drawn at 2x, 2560 x 1600 pixels (2026-12-20: sharp on Retina screens in the websites' galleries), made by the app's
 # own snapshot mode on demo content only (the factory preset Specta, built into a scratch data folder: none of the
 # owner's files, presets or settings), with a key held and some effects on. Its text is read back (macOS Vision,
 # Tools/screenshot_text.swift) and the picture is refused if it shows a path, an address, a recording or folder name,
@@ -25,10 +25,10 @@ CHOP_DATA_DIR="$SHOTDIR/data" "$TOOL" factory-presets "$ROOT/Content/Factory Pre
 demo="$SHOTDIR/data/Factory Presets/Specta/Specta Multi.wav"
 [[ -f "$demo" ]] || { echo "screenshot: the demo preset wasn't built" >&2; exit 1; }
 CHOP_DATA_DIR="$SHOTDIR/data" perl -e 'alarm 90; exec @ARGV' "$app" --snapshot "$demo" "$PNG" 2 --instrument bass \
-    --fx "0.25,0.2,0.3,0,0.5" --play "40:0.45" >/dev/null 2>&1 || true
+    --fx "0.25,0.2,0.3,0,0.5" --play "40:0.45" --scale 2 >/dev/null 2>&1 || true
 [[ -s "$PNG" ]] || { echo "screenshot: not made" >&2; exit 1; }
-[[ "$(sips -g pixelWidth -g pixelHeight "$PNG" | awk '/pixel/ {print $2}' | tr '\n' x)" == "1280x800x" ]] \
-    || { echo "screenshot: not 1280 x 800" >&2; rm -f "$PNG"; exit 1; }
+[[ "$(sips -g pixelWidth -g pixelHeight "$PNG" | awk '/pixel/ {print $2}' | tr '\n' x)" == "2560x1600x" ]] \
+    || { echo "screenshot: not 2560 x 1600" >&2; rm -f "$PNG"; exit 1; }
 if [[ ! -x "$reader" || "$ROOT/Tools/screenshot_text.swift" -nt "$reader" ]]; then
     xcrun swiftc -O "$ROOT/Tools/screenshot_text.swift" -o "$reader" 2>/dev/null \
         || { echo "screenshot: can't build the text check" >&2; rm -f "$PNG"; exit 1; }

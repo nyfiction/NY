@@ -130,6 +130,9 @@ public:
     void drawDashedLine (float x0, float y0, float x1, float y1, float on, float off, float thickness = 1.f);
     void drawPolyline (const std::vector<Point>&, float thickness);   // (a stroked path through the points)
     void drawImage (const eacp::Graphics::Image&, const Box& dest, float opacity = 1.f);
+    // A seamless picture repeated over a box (never stretched): `start` = the place in it (points) the box begins at;
+    // the box's corners rounded; `tint` multiplies its colours
+    void drawTiled (const eacp::Graphics::Image&, const Box& area, float radius, Point start, float pixelsPerPoint, Color tint);
     void clipTo (const Box& r) { g.reduceClipRegion (r); }
     void save() { g.saveState(); }
     void restore() { g.restoreState(); }

@@ -1,4 +1,5 @@
 #include "Dialogs.h"
+#include "Metal.h"
 #include "Core/Arrange.h"
 #include "Core/Geometry.h"
 #include <algorithm>
@@ -9,7 +10,7 @@ namespace wuvi
 // ------------------------------------------------------------------------------------------ shared drawing
 void drawPanelCard (ui::Painter& g, ui::Box b, float radius)
 {
-    ui::drawCard (g, b, radius, colours::cardTop, colours::cardBottom, colours::cardBorder);
+    metal::drawPlate (g, b, radius);
 }
 
 void drawHeading (ui::Painter& g, std::string_view text, ui::Box b, ui::Color colour)
@@ -69,7 +70,7 @@ void Overlay::paint (ui::Painter& g)
 {
     g.fillAll (ui::Color::black().withAlpha (0.55f));
     const auto c = card();
-    ui::drawCard (g, c, 12, colours::cardTop, colours::cardBottom, colours::border);
+    metal::drawPlate (g, c, 8);
 }
 
 void Overlay::resized() { layoutCard (card()); }

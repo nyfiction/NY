@@ -52,8 +52,8 @@ namespace colours
 
 using ui::uiFont;
 
-// A card (a panel of the bottom bar, a gallery card, a shot in the list): the graphite look's raised gradient
-void drawPanelCard (ui::Painter&, ui::Box, float radius = 8);
+// A card (a panel of the bottom bar, a gallery card, a shot in the list): a metal plate (Metal.h)
+void drawPanelCard (ui::Painter&, ui::Box, float radius = 6);
 // A small heading ("SOURCES", "AUDIO MIXER"): 11 pt, bold, spaced, muted
 void drawHeading (ui::Painter&, std::string_view, ui::Box, ui::Color colour = colours::textSoft);
 // The layer-settings icon (three sliders), drawn in a box

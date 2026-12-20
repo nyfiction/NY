@@ -1,4 +1,5 @@
 #include "LookPanel.h"
+#include "Metal.h"
 #include "Core/Look.h"
 #include <cmath>
 #include <cstring>
@@ -242,6 +243,12 @@ void LookPanel::paint (ui::Painter& g)
     const bool on = shot != nullptr && cl().lookOn && hasCamera();
     const auto current = shot != nullptr ? cl().look : std::string ("natural");
     const auto& list = look::presets();
+    if (! list.empty())
+    {
+        // (a plain dark bed: the looks are judged by their colours)
+        const auto first = cell (0), last = cell ((int) list.size() - 1);
+        metal::drawBed (g, { first.x - 5, first.y - 5, last.getRight() - first.x + 10, last.getBottom() + labelH + 4 - first.y + 5 });
+    }
     for (int i = 0; i < (int) list.size() && i < (int) thumbs.size(); ++i)
     {
         const auto c = cell (i);

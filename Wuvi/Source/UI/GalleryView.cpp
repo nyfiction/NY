@@ -1,4 +1,5 @@
 #include "GalleryView.h"
+#include "Metal.h"
 #include "ShotList.h"
 #include <cmath>
 
@@ -53,9 +54,9 @@ void GalleryView::paint (ui::Painter& g)
     {
         const auto* s = app.project().findShot (c.id);
         if (s == nullptr) continue;
-        ui::drawCard (g, c.box, 8, colours::cardTop, colours::cardBottom,
-                      current != nullptr && current->id == c.id ? colours::accent : colours::cardBorder);
-        ui::drawWell (g, c.picture.expanded (1), 4, colours::lane, colours::line);
+        const bool chosen = current != nullptr && current->id == c.id;
+        metal::drawPlate (g, c.box, 6, chosen ? std::optional<ui::Color> (colours::accent) : std::nullopt);
+        ui::drawWell (g, c.picture.expanded (6), 4, colours::lane, colours::line);   // (a plain margin: no metal right beside a picture)
         drawShotThumbnail (g, app.preview (s->id), *s, c.picture.reduced (2));
         const float y = c.picture.getBottom() + 10;
         g.setColour (colours::text);

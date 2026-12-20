@@ -1,4 +1,5 @@
 #include "LayerDialog.h"
+#include "Metal.h"
 #include "Core/Arrange.h"
 #include "Core/Geometry.h"
 #include <algorithm>
@@ -218,7 +219,7 @@ void LayerDialog::paint (ui::Painter& g)
     const auto b = getLocalBox();
     g.setColour (ui::Color::black().withAlpha (0.35f));
     g.fillRoundedRect (b.translated (0, 6).reduced (2), 12);
-    ui::drawCard (g, b.reduced (0, 0).withHeight (b.h - 6), 10, colours::cardTop, colours::cardBottom, colours::border);
+    metal::drawPlate (g, b.withHeight (b.h - 6), 8);
     drawHeading (g, "LAYER", { 14, 16, 60, 14 });
     if (auto* s = source())
     {

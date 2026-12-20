@@ -1,4 +1,5 @@
 #include "SourcesPanel.h"
+#include "Metal.h"
 #include "Core/Arrange.h"
 #include "Core/Geometry.h"
 #include <cmath>
@@ -93,7 +94,7 @@ void SourcesPanel::paint (ui::Painter& g)
     if (kind == Kind::pictures)
     {
         // the shot's own: edged in the accent, as the shot chosen in the list above
-        ui::drawCard (g, getLocalBox().withTrimmedBottom (2), 8, colours::cardTop, colours::cardBottom, colours::accent.withAlpha (0.7f));
+        metal::drawPlate (g, getLocalBox().withTrimmedBottom (2), 6, colours::accent.withAlpha (0.7f));
         // its title: the shot's name (the owner, 2026-12-15)
         auto* shot = app.currentShot();
         g.setColour (colours::text);
@@ -108,8 +109,9 @@ void SourcesPanel::paint (ui::Painter& g)
         drawPanelCard (g, getLocalBox().withTrimmedBottom (2));
         drawHeading (g, "SOUND SOURCES", { 14, 13, 160, 14 });
     }
+    metal::drawBed (g, { 7, top - 3, getWidth() - 14, getHeight() - top - 5 });   // (the list: no metal under it)
     g.save();
-    g.clipTo ({ 0, top - 1, getWidth(), getHeight() - top - 4 });
+    g.clipTo ({ 0, top - 1, getWidth(), getHeight() - top - 9 });
     const auto list = rows();
     if (list.empty())
     {

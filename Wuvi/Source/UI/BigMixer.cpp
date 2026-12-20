@@ -1,4 +1,5 @@
 #include "BigMixer.h"
+#include "Metal.h"
 #include "Engine/AudioUnits.h"
 #include "Engine/Channels.h"
 #include <EffectsCore/Effect.h>
@@ -261,8 +262,7 @@ static double fromNorm (const BigMixer::Param& p, double n)
 void BigMixer::paint (ui::Painter& g)
 {
     hits.clear();
-    g.setGradient ({ 0, 0 }, colours::windowTop, { 0, getHeight() }, colours::window);
-    g.fillRect (getLocalBox());
+    metal::drawFrame (g, getLocalBox());
     if (selection.empty() || ! find (selection.front())) selection = { channels().front().id };
     auto list = channels();
     const float detailX = getWidth() - pad - detailW;
@@ -295,10 +295,11 @@ void BigMixer::paintStrip (ui::Painter& g, const Ch& c, ui::Box box, int track)
     if (chosen)
     {
         g.setColour (colours::accent.withAlpha (0.25f));
-        g.fillRoundedRect (box.expanded (3), 12);
+        g.fillRoundedRect (box.expanded (3), 9);
     }
-    ui::drawCard (g, box, 10, c.master ? ui::argb (0xff2f3d3b) : colours::cardTop, c.master ? colours::mixStrip : colours::cardBottom,
-                  chosen ? colours::accentLight : colours::cardBorder);
+    // (the Master's metal greenish, as its strip was)
+    metal::drawPlate (g, box, 6, chosen ? std::optional<ui::Color> (colours::accentLight) : std::nullopt,
+                      c.master ? ui::Color { 0.72f, 0.98f, 0.92f, 1.f } : ui::Color::white());
     auto& strip = *c.strip;
     float y = box.y + 8;
     const float x = box.x + 8, w = box.w - 16;

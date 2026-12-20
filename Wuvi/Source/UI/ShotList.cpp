@@ -87,9 +87,7 @@ std::vector<ShotList::Row> ShotList::layout() const
 
 void ShotList::paint (ui::Painter& g)
 {
-    g.fillAll (colours::panel);
-    g.setColour (colours::line);
-    g.fillRect (getWidth() - 1, 0, 1, getHeight());
+    // (its background: the window's metal, MainComponent::paint)
     const auto rows = layout();
     auto* current = app.currentShot();
     const bool gallery = app.galleryShown();

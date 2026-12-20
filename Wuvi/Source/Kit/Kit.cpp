@@ -235,6 +235,31 @@ void Painter::drawImage (const eacp::Graphics::Image& image, const Box& dest, fl
         g.drawImage (host->getImageCache().get (image), dest, opacity);
 }
 
+void Painter::drawTiled (const eacp::Graphics::Image& image, const Box& area, float radius, Point start, float pixelsPerPoint, Color tint)
+{
+    auto* host = owner.getHost();
+    if (! image.isValid() || host == nullptr || area.w <= 0 || area.h <= 0) return;
+    const auto ref = host->getImageCache().get (image);
+    const float tw = (float) image.width() / pixelsPerPoint, th = (float) image.height() / pixelsPerPoint;
+    auto wrap = [] (float v, float size) { v = std::fmod (v, size); return v < 0 ? v + size : v; };
+    const eacp::UI::ImageStyle style { tint };
+    float sy = wrap (start.y, th);
+    for (float y = area.y; y < area.getBottom(); sy = 0)
+    {
+        const float h = std::min (th - sy, area.getBottom() - y);
+        float sx = wrap (start.x, tw);
+        for (float x = area.x; x < area.getRight(); sx = 0)
+        {
+            const float w = std::min (tw - sx, area.getRight() - x);
+            const Box source { sx * pixelsPerPoint, sy * pixelsPerPoint, w * pixelsPerPoint, h * pixelsPerPoint };
+            if (radius > 0) g.drawImage (ref, source, { x, y, w, h }, eacp::UI::RoundedRect { area, radius }, style);
+            else g.drawImage (ref, source, { x, y, w, h }, style);
+            x += w;
+        }
+        y += h;
+    }
+}
+
 // ------------------------------------------------------------------------------------------ input
 float Mouse::distanceFromDragStart() const
 {

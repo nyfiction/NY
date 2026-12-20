@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "Metal.h"
 #include "Core/Arrange.h"
 #include "Core/FrameRates.h"
 #include "Core/Geometry.h"
@@ -995,15 +996,14 @@ ui::Box MainComponent::mainArea() const
 
 void MainComponent::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setGradient ({ 0, (float) TopBar::height }, colours::windowTop, { 0, getHeight() }, colours::window);
-    g.fillRect (getLocalBox());
-    // the left column (the shots and the shot's pictures)
-    g.setColour (colours::panel);
-    g.fillRect (0, TopBar::height, ShotList::width, getHeight() - TopBar::height);
-    g.setColour (colours::line);
+    metal::drawFrame (g, getLocalBox());
+    // the left column (the shots and the shot's pictures): darker, with a seam
+    g.setColour (ui::Color::black().withAlpha (0.28f));
+    g.fillRect (0, TopBar::height, ShotList::width - 1, getHeight() - TopBar::height);
+    g.setColour (ui::argb (0xff08090a));
     g.fillRect (ShotList::width - 1, TopBar::height, 1, getHeight() - TopBar::height);
-    g.setColour (colours::window);
+    g.setColour (ui::Color::white().withAlpha (0.07f));
+    g.fillRect (ShotList::width, TopBar::height, 1, getHeight() - TopBar::height);
     const auto a = mainArea();
     if (! gallery)
     {

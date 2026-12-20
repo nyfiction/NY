@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include "Metal.h"
 #include "Core/Naming.h"
 #include "Kit/FileDialogs.h"
 #include <cmath>
@@ -207,10 +208,7 @@ void TopBar::showMore()
 
 void TopBar::paint (ui::Painter& g)
 {
-    g.setGradient ({ 0, 0 }, colours::chromeTop, { 0, getHeight() }, colours::chrome);
-    g.fillRect (getLocalBox());
-    g.setColour (ui::Color::black().withAlpha (0.45f));
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    metal::drawBar (g, getLocalBox());
 
     // The NY | Wuvi lockup (the NY title rule): NY and RECORDER centred on Wuvi's ink, the line midway between NY's
     // last ink and Wuvi's first. Measured from a snapshot (Tools/measure_title.py); see the numbers there.

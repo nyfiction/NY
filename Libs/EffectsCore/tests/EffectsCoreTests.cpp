@@ -825,7 +825,29 @@ int main()
     // rate); a missing fundamental is lifted to its target and one that is there is left alone; missing harmonics come
     // back; the octave sounds only under high notes; all at 0 = the input bit for bit; silence and noise add nothing
     {
-        CHECK (bassEffects().size() == 1 && createEffect ("Deep Bass") != nullptr);
+        CHECK (bassEffects().size() == 2 && createEffect ("Deep Bass") != nullptr);
+        {
+            // Bass Fuzz (1.16.0): every setting has its parameter; silence stays silent; both sides get the sum's sound
+            auto fuzz = createEffect ("Bass Fuzz");
+            CHECK (fuzz != nullptr && fuzz->params().size() == bassfuzz::settingNames().size() && fuzz->latencySamples() == 0);
+            fuzz->prepare (48000, 2, 512);
+            Buffer quiet (2, 4800), played (2, 24000);
+            for (int at = 0; at < 4800; at += 480) { float* to[2] { quiet.writeChannel (0), quiet.writeChannel (1) }; Buffer part (to, 2, at, 480); fuzz->process (part); }
+            float most = 0;
+            for (int i = 0; i < 4800; ++i) most = std::max (most, std::abs (quiet.sampleAt (0, i)));
+            CHECK (most == 0.0f);
+            for (int i = 0; i < 24000; ++i)
+            {
+                const double s = i / 48000.0;
+                played.setSampleAt (0, i, (float) (0.4 * std::exp (-2 * s) * (std::sin (2 * pi * 55 * s) + 0.5 * std::sin (2 * pi * 110 * s))));
+                played.setSampleAt (1, i, 0.0f);
+            }
+            for (int at = 0; at < 24000; at += 480) { float* to[2] { played.writeChannel (0), played.writeChannel (1) }; Buffer part (to, 2, at, 480); fuzz->process (part); }
+            bool same = true;
+            double power = 0;
+            for (int i = 0; i < 24000; ++i) { same = same && played.sampleAt (0, i) == played.sampleAt (1, i); power += played.sampleAt (0, i) * played.sampleAt (0, i); }
+            CHECK (same && power / 24000 > 1e-5);
+        }
         auto note = [] (int n, double r, double f, std::vector<double> amps)
         {
             Buffer b (1, n);

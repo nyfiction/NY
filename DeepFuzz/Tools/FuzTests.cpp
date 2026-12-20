@@ -1,0 +1,646 @@
+// FuzTests: offline checks of DeepFuzz's sound (not shipped). Exit code 1 if any fails.
+//   FuzTests look <in.wav> <seconds> [preset number]   a real part on the panel: the notes it shows (CSV), a picture at the end
+//   FuzTests            all; or one of: follower delay alias rates safe leveler gate plugin panel   (independent: may run side by side)
+#include "FuzPlugin.h"
+#include "FuzEditor.h"
+#include "Help.h"
+#include "Wav.h"
+#include <atomic>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <map>
+#include <fstream>
+#include <new>
+
+static std::atomic<long> allocations { 0 };
+void* operator new (size_t n) { ++allocations; if (void* p = std::malloc (n ? n : 1)) return p; throw std::bad_alloc(); }
+void operator delete (void* p) noexcept { std::free (p); }
+void operator delete (void* p, size_t) noexcept { std::free (p); }
+
+static int failed = 0, passed = 0;
+static void check (bool ok, const char* what, double value = 0)
+{
+    std::printf ("%s %s (%.3g)\n", ok ? "  ok  " : "FAILED", what, value);
+    ok ? ++passed : ++failed;
+}
+
+using Samples = std::vector<float>;
+constexpr double turn = 6.283185307179586;
+
+// a plucked string: 24 partials falling 9 dB an octave, the higher ones sooner, with a short pick noise
+static void pluck (Samples& x, double rate, double at, double seconds, double hz, float level)
+{
+    const size_t b = (size_t) (at * rate), n = (size_t) (seconds * rate);
+    unsigned dice = 7;
+    for (size_t i = 0; i < n && b + i < x.size(); ++i)
+    {
+        const double t = (double) i / rate, end = std::min (1.0, (seconds - t) / 0.01);
+        double v = 0;
+        for (int p = 1; p <= 24 && p * hz < 0.45 * rate; ++p) v += std::sin (turn * p * hz * t + p) * std::pow (p, -1.5) * std::exp (-t * (0.5 + 0.35 * p));
+        dice = dice * 1664525u + 1013904223u;
+        v += std::exp (-t / 0.003) * 0.4 * ((double) (dice >> 16) / 32768 - 1);
+        x[b + i] += (float) (v * level * end * std::min (1.0, t / 0.0005));
+    }
+}
+
+static void run (fuz::Engine& e, Samples& x, int block = 128)
+{
+    for (size_t i = 0; i < x.size(); i += (size_t) block) e.process (x.data() + i, (int) std::min<size_t> ((size_t) block, x.size() - i));
+}
+
+static void follower()
+{
+    const double rate = 48000;
+    double worst = 0, slowest = 0;
+    int wrong = 0;
+    for (int midi = 23; midi <= 67; ++midi)   // low B of a five-string to G4
+    {
+        const double hz = 440 * std::pow (2.0, (midi - 69) / 12.0);
+        Samples x ((size_t) (1.0 * rate));
+        pluck (x, rate, 0.2, 0.8, hz, 0.3f);
+        fuz::NoteFollower f;
+        f.prepare (rate);
+        double known = -1;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            if (i == (size_t) (0.2 * rate)) f.pluck();
+            if (! f.push (x[i]) || ! f.known() || i < (size_t) (0.2 * rate)) continue;
+            const double cents = std::abs (1200 * std::log2 (f.hz() / hz));
+            if (cents > 50) { if (wrong++ % 20 == 0) std::printf ("       MIDI %d (%.1f Hz) read as %.1f at %.0f ms\n", midi, hz, f.hz(), 1000.0 * (double) i / rate - 200); continue; }
+            if (known < 0) known = (double) i / rate - 0.2;
+            if ((double) i / rate > 0.4) worst = std::max (worst, cents);
+        }
+        if (known < 0) { std::printf ("       never: MIDI %d\n", midi); known = 1; }
+        slowest = std::max (slowest, known / std::max (0.02, 3.6 / hz));   // (a high note: 20 ms, whatever its period)
+    }
+    check (slowest < 1, "B0 to G4: every note known within 3.6 of its periods or 20 ms, share of that", slowest);
+    check (wrong <= 8, "wrong readings in 45 notes (each 2.5 ms)", wrong);
+    check (worst < 15, "the reading's own error, cents (the oscillators are locked closer)", worst);
+    // what the oscillators play, on average, once a note has settled
+    double off = 0;
+    for (int midi = 23; midi <= 67; midi += 2)
+    {
+        const double hz = 440 * std::pow (2.0, (midi - 69) / 12.0);
+        Samples x ((size_t) (1.2 * rate));
+        pluck (x, rate, 0.1, 1.1, hz, 0.3f);
+        fuz::Engine e;
+        e.prepare (rate, 1);
+        double sum = 0;
+        int n = 0;
+        for (size_t i = 0; i < x.size(); ++i) { e.process (&x[i], 1); if (i > (size_t) (0.4 * rate) && i < (size_t) (1.1 * rate)) { sum += e.oscillatorHz(); ++n; } }
+        off = std::max (off, std::abs (1200 * std::log2 (sum / n / hz)));
+    }
+    check (off < 2, "the oscillators against the string, cents", off);
+}
+
+// how late the sound itself comes: the first moment the output passes a tenth of its size in the first 30 ms
+static void delay()
+{
+    for (auto& p : fuz::factoryPresets())
+    {
+        const double rate = 48000;
+        Samples x ((size_t) rate);
+        pluck (x, rate, 0.5, 0.5, 55, 0.3f);
+        auto y = x;
+        fuz::Engine e;
+        e.set (p.settings);
+        e.prepare (rate, 128);
+        run (e, y);
+        auto first = [&] (const Samples& v) { float top = 0; const size_t b = (size_t) (0.5 * rate), n = (size_t) (0.03 * rate); for (size_t i = b; i < b + n; ++i) top = std::max (top, std::abs (v[i])); size_t i = b; while (std::abs (v[i]) < 0.1f * top) ++i; return 1000.0 * (double) (i - b) / rate; };
+        check (first (y) - first (x) < 4, ("the attack comes at most 4 ms after the string's, ms: " + p.name).c_str(), first (y) - first (x));
+    }
+}
+
+// what lies between the harmonics of a steady high note through the hardest fuzz
+static void alias()
+{
+    const double rate = 48000, hz = 48000.0 * 227 / 32768;   // 332.5 Hz: whole cycles in the window
+    auto s = fuz::factoryPresets()[0].settings;
+    s.sustain = 100; s.fuzzSource = 0; s.cleanLevel = s.synthLevel = -60; s.fuzzLevel = -6; s.tone = 100; s.glue = 0; s.swell = 0;
+    Samples x (65536 + 8192);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.4 * std::sin (turn * hz * (double) i / rate));
+    fuz::Engine e;
+    e.set (s);
+    e.prepare (rate, 128);
+    run (e, x);
+    fx::RealFFT fft (15);
+    Samples d (65536);
+    for (size_t i = 0; i < 32768; ++i) d[i] = x[40000 - 8192 + i + 8192] * (float) (0.42 - 0.5 * std::cos (turn * (double) i / 32768) + 0.08 * std::cos (2 * turn * (double) i / 32768));
+    fft.forward (d.data());
+    double tones = 0, rest = 0, where[4] {};
+    for (size_t k = 8; k < 16384; ++k)
+    {
+        const double p = d[2 * k] * d[2 * k] + d[2 * k + 1] * d[2 * k + 1];
+        const size_t m = k % 227;
+        (m < 5 || m > 222 ? tones : rest) += p;
+        if (m >= 5 && m <= 222) where[k < 2731 ? 0 : k < 6827 ? 1 : k < 10923 ? 2 : 3] += p;
+    }
+    for (int i = 0; i < 4; ++i) std::printf ("       %s kHz: %.1f dB\n", i == 0 ? "0-4" : i == 1 ? "4-10" : i == 2 ? "10-16" : "16-24", 10 * std::log10 (where[i] / tones));
+    check (10 * std::log10 (rest / tones) < -60, "aliasing, dB under the fuzz", 10 * std::log10 (rest / tones));
+}
+
+static void rates()
+{
+    double loud[4] {};
+    int n = 0;
+    for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+    {
+        Samples x ((size_t) (2 * rate));
+        for (int k = 0; k < 6; ++k) pluck (x, rate, 0.1 + 0.3 * k, 0.3, 41.2 * std::pow (2.0, k * 2 / 12.0), 0.3f);
+        fuz::Engine e;
+        e.set (fuz::factoryPresets()[0].settings);
+        e.prepare (rate, 128);
+        const auto start = std::chrono::steady_clock::now();
+        run (e, x);
+        const double took = std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() / 2;
+        double p = 0;
+        for (float v : x) p += v * v;
+        loud[n++] = 10 * std::log10 (p / (double) x.size());
+        std::printf ("       %.0f Hz: %.1f dB, %.1f %% of a core\n", rate, loud[n - 1], 100 * took);
+        check (took < 0.25, "share of one core", took);
+    }
+    for (int i = 1; i < 4; ++i) check (std::abs (loud[i] - loud[0]) < 0.8, "the same loudness as at 44.1 kHz, dB", loud[i] - loud[0]);
+}
+
+static void safe()
+{
+    const double rate = 48000;
+    fuz::Engine e;
+    e.prepare (rate, 512);
+    // silence stays silent; a hum under the gate opens nothing
+    Samples x (48000);
+    run (e, x);
+    float top = 0;
+    for (float v : x) top = std::max (top, std::abs (v));
+    check (top == 0, "silence in, silence out", top);
+    // every setting thrown about while notes play: no allocation, nothing over the ceiling, nothing that is not a number
+    Samples y ((size_t) (6 * rate));
+    for (int k = 0; k < 20; ++k) pluck (y, rate, 0.3 * k, 0.3, 41.2 * std::pow (2.0, (k * 7 % 25) / 12.0), k % 3 ? 0.5f : 0.1f);
+    const auto a = fuz::factoryPresets()[0].settings, b = fuz::factoryPresets()[1].settings;
+    unsigned dice = 3;
+    const long before = allocations;
+    bool sound = true;
+    top = 0;
+    for (size_t i = 0; i + 64 <= y.size(); i += 64)
+    {
+        dice = dice * 1664525u + 1013904223u;
+        if (dice >> 28 == 0) e.set (dice & 0x100000 ? a : b);
+        e.process (y.data() + i, 64);
+        for (size_t k = i; k < i + 64; ++k) { sound = sound && std::isfinite (y[k]); top = std::max (top, std::abs (y[k])); }
+    }
+    check (allocations == before, "memory allocated while playing", (double) (allocations - before));
+    check (sound, "every sample is a number");
+    check (top <= 0.8913f * 1.02f, "never over the -1 dB ceiling", top);
+    // a steady note: switching between the two sounds leaves no step bigger than the sound's own
+    auto stepOf = [&] (bool change)
+    {
+        Samples z ((size_t) (2 * rate));
+        for (size_t i = 0; i < z.size(); ++i) z[i] = (float) (0.3 * std::sin (turn * 55 * (double) i / rate) + 0.1 * std::sin (turn * 110 * (double) i / rate));
+        fuz::Engine g;
+        g.set (b);
+        g.prepare (rate, 64);
+        float worst = 0, last = 0, last2 = 0;
+        for (size_t i = 0; i + 64 <= z.size(); i += 64)
+        {
+            if (change && i > 48000) g.set ((i / 64) % 200 < 100 ? a : b);
+            g.process (z.data() + i, 64);
+            for (size_t k = i; k < i + 64; ++k) { if (k > 48000) worst = std::max (worst, std::abs (z[k] - 2 * last + last2)); last2 = last; last = z[k]; }
+        }
+        return worst;
+    };
+    const float calm = stepOf (false), moved = stepOf (true);
+    check (moved < 1.6f * calm, "switching sounds under a held note: the sharpest bend against the sound's own", moved / calm);
+}
+
+// soft and hard notes: brought together, each keeping its own fade; hiss is never lifted
+static void leveler()
+{
+    const double rate = 48000;
+    auto s = fuz::factoryPresets()[0].settings;
+    s.cleanLevel = s.synthLevel = -60; s.glue = 0; s.swell = 0; s.output = 0;   // the fuzz alone
+    auto loud = [&] (const Samples& y, double at, double len) { double p = 0; const size_t b = (size_t) (at * rate), n = (size_t) (len * rate); for (size_t i = b; i < b + n; ++i) p += y[i] * y[i]; return 10 * std::log10 (p / (double) n + 1e-12); };
+    double apart[2] {}, fade[2] {};
+    for (int on = 0; on < 2; ++on)
+    {
+        s.leveler = on ? 60.0f : 0.0f;
+        s.sustain = 25;
+        Samples x ((size_t) (4 * rate));
+        for (int k = 0; k < 8; ++k) pluck (x, rate, 0.2 + 0.45 * k, 0.45, 55, k % 2 ? 0.035f : 0.28f);   // 18 dB apart
+        fuz::Engine e;
+        e.set (s);
+        e.prepare (rate, 64);
+        run (e, x, 64);
+        double hard = 0, soft = 0;
+        for (int k = 2; k < 8; ++k) (k % 2 ? soft : hard) += loud (x, 0.2 + 0.45 * k + 0.08, 0.2) / 3;
+        apart[on] = hard - soft;
+        // the clean layer of one long note: does it still fade?
+        auto c = s;
+        c.cleanLevel = 0; c.fuzzLevel = -60; c.cleanEven = 0; c.warmth = 0;
+        Samples z ((size_t) (2.5 * rate));
+        pluck (z, rate, 0.2, 2.2, 55, 0.2f);
+        fuz::Engine g;
+        g.set (c);
+        g.prepare (rate, 64);
+        run (g, z, 64);
+        fade[on] = loud (z, 0.3, 0.1) - loud (z, 1.5, 0.1);
+    }
+    check (apart[0] > 4, "(the test's notes, 18 dB apart, differ without it: their fuzz, dB)", apart[0]);
+    check (apart[1] < 0.5 * apart[0], "with it at 60 %", apart[1]);
+    check (fade[1] > 0.5 * fade[0], "a note still fades: over 1.2 s, dB", fade[1]);
+    s = fuz::factoryPresets()[0].settings;
+    s.leveler = 100;
+    Samples hiss ((size_t) (2 * rate)), same;
+    unsigned dice = 5;
+    for (auto& v : hiss) { dice = dice * 1664525u + 1013904223u; v = 0.0012f * ((float) (dice >> 16) / 32768 - 1); }
+    same = hiss;
+    fuz::Engine e, g;
+    e.set (s); e.prepare (rate, 64); run (e, hiss, 64);
+    s.leveler = 0;
+    g.set (s); g.prepare (rate, 64); run (g, same, 64);
+    check (loud (hiss, 0.5, 1.4) < loud (same, 0.5, 1.4) + 0.1, "hiss under the gate is not lifted, dB", loud (hiss, 0.5, 1.4) - loud (same, 0.5, 1.4));
+}
+
+// the gate: hum between notes is gone from every preset, after a soft note too (the leveler had turned that one up);
+// a note that ends fades, it is not chopped; and no note is lost
+static void gate()
+{
+    const double rate = 48000;
+    auto loud = [&] (const Samples& y, double at, double len) { double p = 0; const size_t b = (size_t) (at * rate), n = (size_t) (len * rate); for (size_t i = b; i < b + n; ++i) p += y[i] * y[i]; return 10 * std::log10 (p / (double) n + 1e-14); };
+    double hum = -200, quietest = 0, steepest = 0, late = -200;
+    for (auto& preset : fuz::factoryPresets())
+    {
+        Samples x ((size_t) (4 * rate));
+        pluck (x, rate, 0.2, 0.5, 30.9, 0.02f);   // a low B
+        pluck (x, rate, 1.8, 0.5, 55, 0.25f);
+        for (size_t i = 0; i < x.size(); ++i) x[i] += (float) (0.0010 * std::sin (turn * 50 * (double) i / rate) + 0.0003 * std::sin (turn * 150 * (double) i / rate));   // -60 dBFS
+        fuz::Engine e;
+        e.set (preset.settings);
+        e.prepare (rate, 64);
+        run (e, x, 64);
+        hum = std::max ({ hum, loud (x, 0.02, 0.15), loud (x, 1.35, 0.4), loud (x, 3.05, 0.9) });
+        quietest = std::min ({ quietest, loud (x, 0.3, 0.2), loud (x, 0.5, 0.15), loud (x, 1.9, 0.2) });
+        late = std::max ({ late, loud (x, 1.15, 0.05), loud (x, 2.75, 0.05) });
+        // the clean layer alone over a note's end: how much it loses in any 10 ms
+        fuz::Engine c;
+        c.hear = { true, false, false };
+        auto s = preset.settings;
+        s.gateDb = -35;                    // (shuts while the note still rings)
+        c.set (s);
+        c.prepare (rate, 64);
+        Samples z ((size_t) (4 * rate));
+        pluck (z, rate, 0.2, 3.5, 55, 0.12f);
+        run (c, z, 64);
+        for (double at = 0.4; at < 3.4; at += 0.02)
+            if (const double now = loud (z, at, 0.02), next = loud (z, at + 0.02, 0.02); now > -70) steepest = std::max (steepest, now - next);
+    }
+    // RELEASE: the same end of a note, let go quickly and slowly
+    double after[2] {};
+    for (int slow = 0; slow < 2; ++slow)
+    {
+        auto s = fuz::factoryPresets()[0].settings;
+        s.gateDb = -35;
+        s.release = slow ? 1500.0f : 50.0f;
+        Samples z ((size_t) (4 * rate));
+        pluck (z, rate, 0.2, 3.7, 55, 0.12f);
+        fuz::Engine e;
+        e.set (s);
+        e.prepare (rate, 64);
+        run (e, z, 64);
+        size_t shut = 0;       // the moment it starts to close: 12 dB under the note before
+        const double ring = loud (z, 0.5, 0.1);
+        for (double at = 0.5; at < 3.5 && shut == 0; at += 0.01) if (loud (z, at, 0.01) < ring - 12) shut = (size_t) (at * rate);
+        after[slow] = loud (z, (double) shut / rate + 0.15, 0.05) - ring;
+    }
+    check (after[1] > after[0] + 15, "RELEASE long against short: how much more is left, dB", after[1] - after[0]);
+    check (hum < -100, "hum at -60 dB between notes, every preset, dB", hum);
+    check (late < -50, "and nearly gone 0.45 s after a note stops, dB", late);
+    check (quietest > -45, "and every note sounds, the weakest, dB", quietest);
+    check (steepest < 8, "shut while a note rings, the clean layer loses at most this in 20 ms, dB", steepest);
+}
+
+// the plug-in as a host drives it
+static void plugin()
+{
+    const double rate = 48000;
+    auto through = [&] (fuz::FuzPlugin& p, int channels, Samples x, int block)
+    {
+        auto layout = p.getBusLayout();
+        layout.inputs[0].numChannels = layout.outputs[0].numChannels = channels;
+        check (p.acceptsLayout (layout), "takes this many channels", channels);
+        MakeASound::ProcessSpec spec;
+        spec.sampleRate = rate;
+        spec.maxBlockSize = 512;
+        spec.layout = layout;
+        p.prepare (spec);
+        MakeASound::ProcessContext context;
+        context.prepare (layout);
+        Samples right = x;
+        const long before = allocations;
+        for (int pos = 0; pos < (int) x.size(); pos += block)
+        {
+            const int n = std::min (block, (int) x.size() - pos);
+            float* io[2] { x.data() + pos, right.data() + pos };
+            context.inputs[0] = MakeASound::Buffer (io, channels, n);
+            context.outputs[0] = MakeASound::Buffer (io, channels, n);
+            p.process (context);
+        }
+        check (allocations == before, "memory allocated in process()", (double) (allocations - before));
+        if (channels == 2) check (x == right, "both sides the same");
+        return x;
+    };
+    Samples x ((size_t) rate);
+    pluck (x, rate, 0.1, 0.4, 41.2, 0.3f);
+    pluck (x, rate, 0.5, 0.5, 65.4, 0.3f);
+    int settings = 0;
+    for (int i = 0; i < (int) fuz::factoryPresets().size(); ++i)
+    {
+        const auto& preset = fuz::factoryPresets()[(size_t) i];
+        fuz::FuzPlugin p;
+        p.setCurrentProgram (i);
+        // every setting reaches the engine: none clipped by its knob's range, none without a knob
+        const auto now = p.settings();
+        settings = 0;
+        for (auto& [name, field] : fuz::settingNames())
+        {
+            ++settings;
+            if (std::abs (now.*field - preset.settings.*field) > 0.002f * std::max (1.0f, std::abs (preset.settings.*field))) check (false, ("a preset's value arrives: " + name).c_str(), now.*field);
+        }
+        fuz::Engine e;
+        e.set (now);
+        e.prepare (rate, 64);
+        auto wanted = x;
+        run (e, wanted, 64);
+        check (through (p, 1, x, 512) == wanted, ("the engine's own sound, mono: " + preset.name).c_str());
+        check (through (p, 2, x, 512) == wanted, ("... and stereo: " + preset.name).c_str());
+        // a saved song comes back as it was
+        p.parameters().fuzz.swell.setValue (33.5f);
+        const auto kept = p.saveState (MakeASound::StateContext::Session);
+        fuz::FuzPlugin q;
+        q.loadState (kept, MakeASound::StateContext::Session);
+        const auto a = p.settings(), b = q.settings();
+        bool same = true;
+        for (auto& f : fuz::settingNames()) same = same && std::abs (a.*f.second - b.*f.second) < 1e-3f * std::max (1.0f, std::abs (a.*f.second));
+        check (same && q.currentProgram() == -1, "a song's settings come back, marked as changed");
+    }
+    int count = 0;
+    fuz::FuzPlugin p;
+    p.parameters().forEach ([&] (MakeASound::Parameter&, std::string_view, std::string_view, bool, bool, auto) { ++count; });
+    check (count == settings && count == 27, "a parameter for every setting", count);
+    check (p.currentProgram() == 0, "a new DeepFuzz starts on the first preset");
+}
+
+// the panel, off screen: what it shows while a note plays, its presets, its help; pictures in test-output
+static void panel()
+{
+    namespace fs = std::filesystem;
+    const fs::path out = FUZ_TEST_OUTPUT, user = out / "user presets", trash = out / "trash";
+    for (auto& f : { user, trash, out / "help" }) fs::remove_all (f);
+    fs::create_directories (trash);
+    fuz::FuzEditor::useUserFolder (user.string(), trash.string());
+    fuz::Help::shared().useFolder (out / "help");
+    const double rate = 48000;
+    fuz::FuzPlugin p;
+    auto layout = p.getBusLayout();
+    layout.inputs[0].numChannels = layout.outputs[0].numChannels = 1;
+    MakeASound::ProcessSpec spec;
+    spec.sampleRate = rate;
+    spec.maxBlockSize = 512;
+    spec.layout = layout;
+    p.prepare (spec);
+    MakeASound::ProcessContext context;
+    context.prepare (layout);
+    fuz::FuzEditor e (p);
+    auto picture = [&] (const std::string& name)
+    {
+        const auto png = e.snapshotPNG (2.0f);
+        std::ofstream (out / (name + ".png"), std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        return ! png.empty();
+    };
+    double at = 0;
+    auto play = [&] (double hz, double seconds, float level = 0.3f)
+    {
+        Samples x ((size_t) (seconds * rate));
+        pluck (x, rate, 0, seconds, hz, level);
+        for (size_t i = 0; i + 1600 <= x.size(); i += 1600)
+        {
+            for (size_t k = i; k < i + 1600; k += 400)
+            {
+                float* io[1] { x.data() + k };
+                context.inputs[0] = MakeASound::Buffer (io, 1, 400);
+                context.outputs[0] = MakeASound::Buffer (io, 1, 400);
+                p.process (context);
+            }
+            e.tick();
+            at += 1.0 / 30;
+        }
+    };
+    for (int i = 0; i < 12; ++i) e.tick();
+    check (e.noteName().empty() && e.waveHeight (fuz::mix) < 0.01f, "nothing played: no note, flat screens");
+    check (picture ("panel-empty"), "a picture of the empty panel");
+    play (65.4, 0.8);
+    check (e.noteName() == "C2", "the note played is named");
+    bool all = true;
+    for (int l = 0; l < fuz::layerCount; ++l) if (l != fuz::synth) all = all && e.waveHeight (l) > 0.9f;
+    check (all, "the string, clean, fuzz and the mix fill their screens");
+    check (e.waveLevel (fuz::clean) > e.waveLevel (fuz::fuzz) && e.waveLevel (fuz::fuzz) > e.waveLevel (fuz::synth), "Grit's layers: clean over fuzz over synth, by their bars");
+    check (picture ("panel"), "a picture of the panel");
+    const float loudLift = e.levelerDb();
+    check (e.gateOpen() && e.gateLevel() > -25 && loudLift < 0.5f, "a strong note: the gate lit, the leveler not lifting, dB", loudLift);
+    play (65.4, 0.8, 0.02f);
+    check (e.gateOpen() && e.levelerDb() > loudLift + 6, "a soft note: lifted, dB", e.levelerDb());
+    picture ("panel-soft");
+    play (65.4, 0.8, 0.0008f);
+    check (! e.gateOpen() && e.gateLevel() < -50 && std::abs (e.levelerDb()) < 0.5f, "under the gate: shut, nothing lifted, level dB", e.gateLevel());
+    picture ("panel-shut");
+    play (65.4, 0.8);
+    check (e.screenPlace ("string") == e.screenPlace ("clean") && e.screenPlace ("mix") == e.screenPlace ("clean") && e.screenPlace ("notes") == e.screenPlace ("synth"),
+           "STRING's and OUTPUT's screens stand level with CLEAN's, the notes with SYNTH's", e.screenPlace ("clean").second);
+    // the notes going by: a line of eight, one struck twice
+    for (int i = 0; i < 150; ++i) e.tick();
+    check (e.rollNotes().empty(), "after a while of silence the roll is empty");
+    const double line[8] { 55, 65.406, 55, 55, 61.735, 73.416, 82.407, 41.203 };
+    const int wanted[8] { 33, 36, 33, 33, 35, 38, 40, 28 };
+    for (double hz : line) play (hz, 0.4);
+    const auto roll = e.rollNotes();
+    bool right = roll.size() == 8;
+    for (size_t i = 0; right && i < 8; ++i) right = (int) roll[i][0] == wanted[i] && (i == 7 || std::abs (roll[i][1] - 0.4) < 0.09);
+    if (! right) for (auto& n : roll) std::printf ("       %d for %.2f s\n", (int) n[0], n[1]);
+    check (right, "eight notes played: eight bars, the right pitches and lengths", (double) roll.size());
+    picture ("panel-notes");
+    auto feed = [&] (Samples& x)
+    {
+        for (size_t i = 0; i + 1600 <= x.size(); i += 1600)
+        {
+            for (size_t k = i; k < i + 1600; k += 400)
+            {
+                float* io[1] { x.data() + k };
+                context.inputs[0] = MakeASound::Buffer (io, 1, 400);
+                context.outputs[0] = MakeASound::Buffer (io, 1, 400);
+                p.process (context);
+            }
+            e.tick();
+        }
+    };
+    // a pulled string: up a whole tone and back, then a vibrato; one bar each, bending
+    for (int shape = 0; shape < 2; ++shape)
+    {
+        for (int i = 0; i < 150; ++i) e.tick();
+        Samples x ((size_t) (1.6 * rate));
+        double phase = 0;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = (double) i / rate;
+            const double by = shape == 0 ? 2.0 * std::clamp ((t - 0.35) / 0.2, 0.0, 1.0) * std::clamp ((1.2 - t) / 0.2, 0.0, 1.0) : t > 0.4 ? 0.6 * std::sin (turn * 5 * (t - 0.4)) : 0.0;
+            phase += 98.0 * std::pow (2.0, by / 12) / rate;
+            for (int k = 1; k <= 12; ++k) x[i] += (float) (0.2 * std::sin (turn * k * phase + k) * std::pow (k, -1.5) * std::exp (-t * (0.4 + 0.2 * k)) * std::min (1.0, t / 0.001));
+        }
+        feed (x);
+        const auto bars = e.rollNotes();
+        check (bars.size() == 1 && (int) bars[0][0] == 43 && std::abs (bars[0][4] - (shape == 0 ? 2.0 : 0.6)) < 0.25, shape == 0 ? "a string pulled a whole tone and let back: one bar, bent by (semitones)" : "a vibrato: one bar, wavering by", bars.empty() ? -1 : bars[0][4]);
+        picture (shape == 0 ? "panel-bend" : "panel-vibrato");
+    }
+    // two strings: a fifth, a fourth, a tenth, a third high up; and one note alone is one bar
+    const int pairs[6][2] { { 33, 40 }, { 28, 35 }, { 35, 40 }, { 33, 49 }, { 48, 52 }, { 36, 0 } };
+    int rightPairs = 0;
+    for (auto& two : pairs)
+    {
+        for (int i = 0; i < 150; ++i) e.tick();
+        Samples x ((size_t) (1.2 * rate));
+        for (int m : two) if (m) pluck (x, rate, 0, 1.2, 440 * std::pow (2.0, (m - 69) / 12.0), 0.15f);
+        feed (x);
+        std::vector<int> got, want;
+        for (auto& n : e.rollNotes()) got.push_back ((int) n[0]);
+        for (int m : two) if (m) want.push_back (m);
+        std::sort (got.begin(), got.end());
+        if (got == want) ++rightPairs;
+        else { std::printf ("       %d + %d shown as", two[0], two[1]); for (int m : got) std::printf (" %d", m); std::printf ("\n"); }
+        if (two[0] == 35) picture ("panel-two");
+    }
+    check (rightPairs == 6, "two strings at once shown as two bars, one as one, of 6", rightPairs);
+    e.chooseFactory (0);
+    for (int i = 0; i < 12; ++i) e.tick();
+    // the drawing keeps up: a pass of the timer
+    {
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 300; ++i) e.tick (0.0f);
+        const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - start).count() / 300;
+        check (ms < 3, "a pass of the panel's timer, ms", ms);
+    }
+    // sixteen knobs; every one, and every screen, has a balloon that fits
+    int shown = 0, hidden = 0;
+    p.parameters().forEach ([&] (MakeASound::Parameter&, std::string_view id, std::string_view, bool, bool, auto)
+    {
+        const bool has = e.showsParameter (std::string (id));
+        (has ? shown : hidden)++;
+        if (has != (fuz::Help::find (std::string (id)) != nullptr)) check (false, ("a balloon for each knob shown, and no other: " + std::string (id)).c_str());
+    });
+    check (shown == 19 && hidden == 8, "knobs shown", shown);
+    bool fits = true;
+    for (const auto& c : fuz::Help::controls())
+    {
+        e.hover (c);
+        for (int i = 0; i < 15; ++i) e.tick();
+        const bool up = e.balloonTitle() == fuz::Help::find (c)->title;
+        e.snapshotPNG (1.0f);
+        if (! up || ! e.balloonFits()) { fits = false; std::printf ("       balloon: %s\n", c.c_str()); }
+        if (c == "Fuzz/Tone") picture ("panel-balloon");
+    }
+    check (fits, "every balloon shows and fits");
+    e.hover ("Fuzz/Tone");
+    for (int i = 0; i < 15; ++i) e.tick();
+    const bool again = ! e.balloonTitle().empty();
+    e.pressHelp();
+    e.hover ("Fuzz/Tone");
+    for (int i = 0; i < 15; ++i) e.tick();
+    check (! again && e.balloonTitle() == "TONE", "a balloon shows once; with HELP on, every time");
+    e.pressHelp();
+    e.hover ("");
+    // presets: choose, change, save, delete
+    check (e.presetTitle() == "CLASSIC: Grit", "a new DeepFuzz names its preset");
+    for (int i = 0; i < (int) fuz::factoryPresets().size(); ++i)
+    {
+        e.chooseFactory (i);
+        if (! p.equals (fuz::factoryPresets()[(size_t) i].settings) || p.currentProgram() != i) check (false, ("a preset arrives whole: " + fuz::factoryPresets()[(size_t) i].name).c_str());
+    }
+    e.chooseFactory (0);
+    p.parameters().fuzz.tone.setValue (40);
+    e.tick();
+    check (e.presetTitle() == "CLASSIC: Grit *", "a changed preset is marked");
+    check (e.savePreset ("Test/One") && fs::exists (user / "Test-One.deepfuzzpreset"), "SAVE writes the user's preset");
+    e.chooseFactory (1);
+    e.chooseUser ("Test-One");
+    check (std::abs (p.parameters().fuzz.tone.getValue() - 40) < 0.01f && e.presetTitle() == "USER: Test-One", "and it comes back");
+    e.openPresets (true);
+    check (picture ("panel-presets"), "a picture of the browser");
+    e.openPresets (false);
+    e.deletePreset ("Test-One");
+    check (! fs::exists (user / "Test-One.deepfuzzpreset") && fs::exists (trash / "Test-One.deepfuzzpreset"), "deleting moves it to the Trash");
+    e.chooseFactory (0);
+    e.openPresets (true);
+    picture ("panel-presets-guide");         // (the guide's: no preset of a user's)
+    e.openPresets (false);
+    // MATCH: pressed too early it listens, then sets Output
+    e.chooseFactory (0);
+    p.parameters().output.level.setValue (-12);
+    e.tick();
+    e.pressMatch();
+    check (e.matchLabel() == "LISTENING", "MATCH listens first");
+    for (int i = 0; i < 9; ++i) play (55, 0.5);
+    check (p.parameters().output.level.getValue() > -8, "then sets Output, dB", p.parameters().output.level.getValue());
+    e.chooseFactory (1);
+    play (65.4, 0.8);
+    picture ("panel-fizz");
+}
+
+static int look (const char* file, double seconds, int preset)
+{
+    wav::Audio in;
+    if (! wav::readWav (file, in)) { std::fprintf (stderr, "can't read %s\n", file); return 1; }
+    fuz::FuzPlugin p;
+    p.setCurrentProgram (preset);
+    auto layout = p.getBusLayout();
+    layout.inputs[0].numChannels = layout.outputs[0].numChannels = 1;
+    MakeASound::ProcessSpec spec;
+    spec.sampleRate = in.rate;
+    spec.maxBlockSize = 512;
+    spec.layout = layout;
+    p.prepare (spec);
+    MakeASound::ProcessContext context;
+    context.prepare (layout);
+    fuz::FuzEditor e (p);
+    auto& x = in.ch[0];
+    const int hop = (int) (in.rate / 30);
+    std::printf ("start,midi,length,second,pulled\n");
+    std::map<std::pair<double, int>, std::array<double, 5>> ended;
+    for (size_t i = 0; i + (size_t) hop <= x.size() && (double) i / in.rate < seconds; i += (size_t) hop)
+    {
+        for (int k = 0; k < hop; k += 210)
+        {
+            float* io[1] { x.data() + i + k };
+            const int n = std::min (210, hop - k);
+            context.inputs[0] = MakeASound::Buffer (io, 1, n);
+            context.outputs[0] = MakeASound::Buffer (io, 1, n);
+            p.process (context);
+        }
+        e.tick (1.0f / 30);
+        for (auto& n : e.rollNotes()) if (n[1] >= 0) ended[{ n[2], (int) n[3] }] = n;   // (as they stand when they leave the roll)
+    }
+    for (auto& [key, n] : ended) std::printf ("%.2f,%d,%.2f,%d,%.1f\n", n[2], (int) n[0], n[1], (int) n[3], n[4]);
+    const auto png = e.snapshotPNG (2.0f);
+    std::ofstream (std::filesystem::path (FUZ_TEST_OUTPUT) / "look.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+    return 0;
+}
+
+int main (int argc, char** argv)
+{
+    if (argc >= 4 && std::string (argv[1]) == "look") return look (argv[2], std::atof (argv[3]), argc > 4 ? std::atoi (argv[4]) : 0);
+    const std::string only = argc > 1 ? argv[1] : "";
+    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel } };
+    for (auto& [name, test] : tests) if (only.empty() || only == name) test();
+    std::printf ("%d passed, %d failed\n", passed, failed);
+    return failed ? 1 : 0;
+}

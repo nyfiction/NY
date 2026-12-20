@@ -582,7 +582,7 @@ private:
 
 const std::vector<EffectInfo>& bassEffects()
 {
-    static const std::vector<EffectInfo> list { { "Bass", "Deep Bass" } };
+    static const std::vector<EffectInfo> list { { "Bass", "Deep Bass" }, { "Bass", "Bass Fuzz" } };
     return list;
 }
 

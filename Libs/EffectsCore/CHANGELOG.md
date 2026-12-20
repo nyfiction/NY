@@ -1,5 +1,13 @@
 # EffectsCore changelog
 
+## 1.16.0 (2026-12-19)
+`Bass Fuzz` (group "Bass", made for DeepFuzz, the owner's plug-in; `EffectsCore/BassFuzz.h`, listed by bassEffects(), kept out of the
+apps' menus), additive: a bass guitar in, a tight synth-like fuzz bass out, with no delay, for playing live. A leveler that judges each
+note at its pluck, a gate, then three layers: the bass itself (evened, warmed, low-passed), two saws locked in phase to the string
+(until the note is known, the string's own waveform squared off) and a fuzz (two averaged-tanh stages at 4x). `bassfuzz::Engine` is the
+whole of it, `bassfuzz::NoteFollower` the pitch follower alone (28-420 Hz, a note known after about two of its periods),
+`bassfuzz::LayerTap` every layer's newest moments for a display. Nothing else changed.
+
 ## 1.15.0 (2026-12-19)
 Deep Bass: Sub over 67 % raises the line Boom holds low notes to, fully at 100 % (with Boom at 75 % the knob did next to
 nothing from 67 % up). At 67 % and under, or with Boom off, the sound is the same bit for bit. Nothing else changed.

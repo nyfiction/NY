@@ -1,0 +1,1397 @@
+#include "FuzEditor.h"
+#include "FuzPlugin.h"
+#include "Help.h"
+#include "UserPresets.h"
+#include "TwoNotes.h"
+
+#include <HostKeys/HostKeys.h>
+#include <MeterViews/Meters.h>
+#include <PresetViews/PresetViews.h>
+#include <eacp/Core/Core.h>
+#include <eacp/UI/UI.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <optional>
+
+namespace fuz
+{
+namespace ui = eacp::UI;
+namespace mv = meterviews;
+using ui::Color;
+using ui::Point;
+using ui::Rect;
+
+namespace
+{
+// ------------------------------------------------------------------------------------------------ look (Deep's, Eeq's, Ox's)
+constexpr float titleH = 24, pad = 10, cheekW = 22, margin = 10;
+constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
+constexpr float twoPi = 6.28318531f;
+constexpr float panelW = 1010, panelH = 620;
+constexpr float topRow = 56, bodyH = panelH - topRow - margin;
+constexpr float stringX = cheekW + margin, sideW = 150, laneX = stringX + sideW + 8, laneW = 628, outX = laneX + laneW + 8, outW = panelW - stringX - outX;
+constexpr float laneH = 182, laneStep = (bodyH - laneH) / 2;
+
+namespace colour
+{
+    const Color panel = Color::fromARGB (0xff212226);
+    const Color cheek = Color::fromARGB (0xff17181b);
+    const Color moduleEdge = Color::fromARGB (0xff4f5257);
+    const Color plateTop = Color::fromARGB (0xff36383d), plateBottom = Color::fromARGB (0xff27292d);
+    const Color stripTop = Color::fromARGB (0xffd6d8d6), stripBottom = Color::fromARGB (0xffa2a5a4);
+    const Color stripInk = Color::fromARGB (0xff22252a);
+    const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
+    const Color beigeTop = Color::fromARGB (0xffdfe0dc), beigeBottom = Color::fromARGB (0xffa3a5a2);
+    const Color inkTop = Color::fromARGB (0xff2a2c30), inkBottom = Color::fromARGB (0xff111214);
+    const Color cream = Color::fromARGB (0xffe8e6dc);
+    const Color dimCream = Color::fromARGB (0xff989a98);
+    const Color amber = Color::fromARGB (0xfff2a33a);
+}
+
+const Color teal = Color::fromARGB (0xff57c8d8);
+
+mv::Theme meterTheme()
+{
+    mv::Theme t;
+    t.background = Color::fromARGB (0xff14181a);
+    t.frame = Color::fromARGB (0xff4f5257);
+    t.label = colour::dimCream;
+    return t;
+}
+
+ui::Font uiFont (float size, bool bold = false)
+{
+    ui::Font f;
+    f.family = ui::defaultUIFontFamily();
+    f.pointSize = size;
+    f.style = bold ? ui::FontStyle::Bold : ui::FontStyle::Regular;
+    return f;
+}
+ui::Font serifFont (float size, bool italic)
+{
+    ui::Font f;
+    f.family = "Georgia";
+    f.pointSize = size;
+    f.style = italic ? ui::FontStyle::BoldItalic : ui::FontStyle::Bold;
+    return f;
+}
+
+void vGradient (ui::Graphics& g, const Rect& r, Color top, Color bottom)
+{
+    g.setGradient (ui::Gradient::linear ({ r.x, r.y }, top, { r.x, r.bottom() }, bottom));
+}
+void fillAmber (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::amberLight, colour::amberDark); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff6a3d0c)); g.drawRoundedRect (r, radius, 1);
+}
+void fillBeige (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::beigeTop, colour::beigeBottom); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff131417)); g.drawRoundedRect (r, radius, 1);
+}
+void fillInk (ui::Graphics& g, const Rect& r, float radius)
+{
+    vGradient (g, r, colour::inkBottom, colour::inkTop); g.fillRoundedRect (r, radius); g.clearGradient();
+    g.setColour (Color::fromARGB (0xff060708)); g.drawRoundedRect (r, radius, 1);
+}
+Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
+Point onCircle (Point c, float angle, float radius) { return { c.x + std::sin (angle) * radius, c.y - std::cos (angle) * radius }; }
+void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
+
+// ------------------------------------------------------------------------------------------------ parameter link
+// One parameter as a control sees it: its value, and edits with the host's gestures (automation records them)
+struct Link
+{
+    FuzPlugin* plugin = nullptr;
+    MakeASound::Parameter* param = nullptr;
+
+    float plain() const { return param->getValue(); }
+    float norm() const { return param->getNormalized(); }
+    std::string text() const { return param->valueToText (plain()); }
+    float defaultNorm() const { return param->toNormalized (param->defaultValue()); }
+    int steps() const { return param->numSteps(); }
+    void begin() { if (auto* l = plugin->hostEditListener()) l->beginParameterEdit (param->index()); }
+    void end() { if (auto* l = plugin->hostEditListener()) l->endParameterEdit (param->index()); }
+    void set (float normalized)
+    {
+        param->setNormalized (std::clamp (normalized, 0.0f, 1.0f));
+        if (auto* l = plugin->hostEditListener()) l->performParameterEdit (param->index(), param->getNormalized());
+    }
+    void setPlain (float v) { set (param->toNormalized (std::clamp (v, param->minValue(), param->maxValue()))); }
+    void setOnce (float normalized) { begin(); set (normalized); end(); }
+    void setPlainOnce (float v) { begin(); setPlain (v); end(); }
+};
+
+struct Synced : ui::Component
+{
+    virtual void sync() {}
+    std::function<void (bool over)> onHover;   // for the balloons: the pointer comes and goes; false too on a press
+    void mouseEnter (const ui::MouseEvent&) override { if (onHover) onHover (true); }
+    void mouseExit (const ui::MouseEvent&) override { if (onHover) onHover (false); }
+};
+presetviews::Theme presetTheme()
+{
+    presetviews::Theme t;
+    t.panel = Color::fromARGB (0xff1b1c20);
+    t.edge = colour::moduleEdge;
+    t.accent = colour::amber;
+    t.ink = colour::inkBottom;
+    t.text = colour::cream;
+    t.dimText = colour::dimCream;
+    return t;
+}
+struct HoverPresetBar final : presetviews::PresetBar
+{
+    using PresetBar::PresetBar;
+    std::function<void (bool over)> onHover;
+    void mouseEnter (const ui::MouseEvent&) override { if (onHover) onHover (true); }
+    void mouseExit (const ui::MouseEvent&) override { if (onHover) onHover (false); }
+};
+UserPresets& userPresets() { static UserPresets presets; return presets; }
+// something to rest the pointer on where nothing else takes it (the meters)
+struct HoverArea final : Synced { HoverArea() { setInterceptsMouseClicks (true); } };
+
+// ------------------------------------------------------------------------------------------------ knob (Eeq's, two sizes)
+class Knob final : public Synced
+{
+public:
+    Knob (Link l, std::string labelText, float r) : link (l), label (std::move (labelText)), radius (r) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string label;
+    float radius;
+    std::function<bool()> idle;     // its setting does nothing now: drawn dim
+    bool held = false;              // the knob SPECTRUM is showing, while it is in hand
+    std::function<void (bool held)> onTurn;   // pressed (true) and let go (false; also a wheel step, a double-click)
+
+    static constexpr float top = 11.0f;                  // over the ring (the ticks)
+    static float heightFor (float r) { return top + 2 * r + 46; }
+
+    void sync() override
+    {
+        const float n = link.norm();
+        const bool i = idle && idle();
+        if (n != shown || i != shownIdle) { shown = n; shownIdle = i; repaint(); }
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const float pos = shown = link.norm();
+        shownIdle = idle && idle();
+        const float w = getLocalBounds().w;
+        const Point c { w * 0.5f, top + radius };
+        g.setColour (colour::cream.withAlpha (0.7f));
+        for (int i = 0; i < 11; ++i)
+        {
+            const float a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
+            g.drawLine (onCircle (c, a, radius + 4.0f), onCircle (c, a, radius + 8.0f), 1.0f);
+        }
+        const Rect knob = centred (c, radius * 2, radius * 2);
+        g.setColour (Color::black (0.6f));
+        fillCircle (g, { knob.x - 1, knob.y + 1, knob.w + 2, knob.h + 2 });
+        g.setGradient (ui::Gradient::linear ({ knob.x, knob.y }, Color::fromARGB (0xff383a3e), { knob.right(), knob.bottom() }, Color::fromARGB (0xff060708)));
+        fillCircle (g, knob);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff474a4e));
+        const int ribs = radius > 20 ? 36 : 24;
+        for (int i = 0; i < ribs; ++i)
+        {
+            const float a = twoPi * (float) i / (float) ribs;
+            g.drawLine (onCircle (c, a, radius * 0.88f), onCircle (c, a, radius * 0.99f), 0.8f);
+        }
+        const Rect cap = centred (c, radius * 1.28f, radius * 1.28f);
+        g.setGradient (ui::Gradient::linear ({ cap.x, cap.y }, Color::fromARGB (0xffe4e6e8), { cap.right(), cap.bottom() }, Color::fromARGB (0xff7b7e82)));
+        fillCircle (g, cap);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff28292c));
+        g.drawRoundedRect (cap, cap.w * 0.5f, 0.8f);
+        const float angle = startAngle + pos * (endAngle - startAngle);
+        g.setColour (Color::white());
+        g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
+        if (shownIdle)
+        {
+            g.setColour (colour::plateBottom.withAlpha (0.6f));
+            fillCircle (g, centred (c, radius * 2 + 18, radius * 2 + 18));
+        }
+        if (held)   // the knob in hand: ringed
+        {
+            g.setColour (colour::amber);
+            g.drawRoundedRect (centred (c, radius * 2 + 20, radius * 2 + 20), radius + 10, 1.6f);
+        }
+        g.setColour (shownIdle ? colour::dimCream : colour::cream);
+        g.setFont (uiFont (10.5f, true));
+        g.drawText (label, { -6, c.y + radius + 14, w + 12, 13 }, ui::Justification::Centred);
+        g.setColour (dragging ? colour::cream : shownIdle ? colour::dimCream : colour::amber);
+        g.setFont (uiFont (10.5f));
+        g.drawText (link.text(), { -8, c.y + radius + 29, w + 16, 14 }, ui::Justification::Centred);
+    }
+    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); if (onTurn) onTurn (true); repaint(); }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        if (! dragging) return;
+        const float span = e.modifiers.shift ? 800.0f : 200.0f;
+        link.set (dragStart + ((e.position.x - downPos.x) - (e.position.y - downPos.y)) / span);
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); if (onTurn) onTurn (false); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); if (onTurn) onTurn (false); sync(); }
+    bool mouseWheelMove (const ui::MouseEvent& e) override
+    {
+        link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f));
+        if (onTurn) onTurn (false);
+        sync();
+        return true;
+    }
+private:
+    float shown = -1.0f, dragStart = 0.0f;
+    Point downPos;
+    bool dragging = false, shownIdle = false;
+};
+
+class Button final : public Synced
+{
+public:
+    Button() { setInterceptsMouseClicks (true); }
+    std::string text;
+    std::function<void()> onClick;
+    bool lit = false;
+    float progress = -1.0f;             // 0..1: a bar along its foot; < 0: none
+    float size = 10.0f;
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const Rect r { 1, 1, b.w - 2, b.h - 2 };
+        if (lit) fillAmber (g, r, 4); else fillBeige (g, r, 4);
+        if (over) { g.setColour (Color::white (0.22f)); g.fillRoundedRect (r, 4); }
+        g.setColour (lit ? Color::black() : colour::stripInk);
+        g.setFont (uiFont (size, true));
+        g.setLetterSpacing (1.0f);
+        g.drawText (text, r, ui::Justification::Centred);
+        g.setLetterSpacing (0.0f);
+        if (progress >= 0.0f)
+        {
+            const Rect track { r.x + 5, r.bottom() - 4, r.w - 10, 2 };
+            g.setColour (Color::black (0.25f));
+            g.fillRect (track);
+            g.setColour (Color::black (0.85f));
+            g.fillRect ({ track.x, track.y, track.w * std::min (1.0f, progress), track.h });
+        }
+    }
+    void mouseEnter (const ui::MouseEvent& e) override { over = true; repaint(); Synced::mouseEnter (e); }
+    void mouseExit (const ui::MouseEvent& e) override { over = false; repaint(); Synced::mouseExit (e); }
+    void mouseUp (const ui::MouseEvent& e) override { if (getLocalBounds().contains (e.position) && onClick) onClick(); }
+private:
+    bool over = false;
+};
+
+// ------------------------------------------------------------------------------------------------ the balloon
+// Light, with a small arrow at its control; over everything, and never in the mouse's way
+class Balloon final : public ui::Component
+{
+public:
+    Balloon() { setInterceptsMouseClicks (false); setVisible (false); }
+    HelpText text;
+    float arrowX = 0.0f;
+    bool arrowDown = true, fits = true;       // arrowDown: the balloon is over its control
+    static constexpr float w = 252, arrow = 8;
+    static float heightFor (const HelpText& t) { return 34.0f + 15.0f * (float) t.lines.size() + arrow; }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const Rect face { 1, arrowDown ? 1 : arrow, b.w - 2, b.h - arrow - 1 };
+        const Color fill = Color::fromARGB (0xfff4f1e6);
+        g.setColour (fill);
+        for (float i = 0; i < arrow; i += 0.5f)   // (the arrow, in thin rows)
+            g.fillRect ({ arrowX - (arrow - i), arrowDown ? face.bottom() - 0.5f + i : face.y - i, 2 * (arrow - i), 1.0f });
+        g.fillRoundedRect (face, 6);
+        g.setColour (colour::amberDark);
+        g.setFont (uiFont (10.5f, true));
+        fits = g.measureText (text.title) <= face.w - 24;
+        g.drawText (text.title, { face.x + 12, face.y + 7, face.w - 24, 14 }, ui::Justification::Left);
+        g.setColour (colour::stripInk);
+        g.setFont (uiFont (11.0f));
+        float y = face.y + 24;
+        for (const auto& l : text.lines)
+        {
+            fits = fits && g.measureText (l) <= face.w - 24;
+            g.drawText (l, { face.x + 12, y, face.w - 20, 15 }, ui::Justification::Left);
+            y += 15;
+        }
+    }
+};
+
+// ------------------------------------------------------------------------------------------------ a layer's screen
+// Three periods of one layer, as it sounds now, drawn to fill the screen; the bar beside it says how loud the layer is
+// in the mix (dB, 60 of them), since its shape alone does not
+class WaveView final : public Synced
+{
+public:
+    explicit WaveView (Color c) : colour (c) { setInterceptsMouseClicks (true); }
+    const Color colour;
+    bool bar = true;                       // (the string's and the mix's have meters of their own)
+    float level = -100.0f;                 // dB, falling slowly
+    float height = 0.0f;                   // how tall the wave stands now, 0..1 (tests)
+    void show (const std::vector<LayerTap::Frame>& frames, Layer layer, size_t from, size_t count, float seconds)
+    {
+        const auto r = plot();
+        float top = 0;
+        for (size_t i = 0; i < count; ++i) top = std::max (top, std::abs (frames[from + i][layer]));
+        const float db = top > 1e-5f ? 20.0f * std::log10 (top) : -100.0f;
+        level = std::max (db, level - 40.0f * seconds);
+        // quiet things are drawn small: what is under -46 dB is nearly nothing
+        const float scale = 1.0f / std::max (top, 0.005f);
+        height = top * scale;
+        constexpr int points = 170;
+        auto p = path();
+        auto f = path();
+        f.moveTo ({ r.x, r.y + r.h * 0.5f });
+        for (int i = 0; i < points; ++i)
+        {
+            const float at = count > 1 ? (float) i / (float) (points - 1) * (float) (count - 1) : 0.0f;
+            const size_t k = (size_t) at;
+            const float t = at - (float) k, a = count ? frames[from + k][layer] : 0.0f, b = k + 1 < count ? frames[from + k + 1][layer] : a;
+            const Point q { r.x + r.w * (float) i / (float) (points - 1), r.y + r.h * (0.5f - 0.47f * std::clamp ((a + t * (b - a)) * scale, -1.0f, 1.0f)) };
+            if (i == 0) p.moveTo (q); else p.lineTo (q);
+            f.lineTo (q);
+        }
+        f.lineTo ({ r.right(), r.y + r.h * 0.5f });
+        f.close();
+        line.setStroke (p, { .width = 1.8f, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+        fill.setPath (f);
+        repaint();
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds(), r = plot();
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, 4, 1);
+        g.setColour (Color::fromARGB (0xff2a2f31));
+        g.fillRect ({ r.x, r.y + r.h * 0.5f, r.w, 1 });
+        g.setColour (colour.withAlpha (0.18f));
+        g.fillPath (fill);
+        g.setColour (colour);
+        g.fillPath (line);
+        if (! bar) return;
+        const Rect track { b.w - 11, 8, 4, b.h - 16 };
+        g.setColour (Color::fromARGB (0xff2a2f31));
+        g.fillRoundedRect (track, 2);
+        const float h = track.h * std::clamp ((level + 60.0f) / 60.0f, 0.0f, 1.0f);
+        g.setColour (colour);
+        if (h > 1) g.fillRoundedRect ({ track.x, track.bottom() - h, track.w, h }, std::min (2.0f, h * 0.5f));
+    }
+private:
+    using Path = eacp::GPUWidgets::Path;
+    ui::PathShape line { *this }, fill { *this };
+    static Path path() { Path p; p.setFlatness (0.05f); return p; }
+    Rect plot() const { const auto b = getLocalBounds(); return { 6, 8, b.w - (bar ? 22.0f : 12.0f), b.h - 16 }; }
+};
+
+// ------------------------------------------------------------------------------------------------ the gate and the leveler
+// Two narrow meters, one each side of the string's screen. GATE: the string's level against the gate's setting (a line
+// across), bright while the gate is open, an outline only while it is shut. LEV: what the leveler does to the note, up from the zero line
+// or down from it. Told apart by light and shape, not by hue.
+class SideMeter final : public Synced
+{
+public:
+    enum class Kind { gate, leveler };
+    explicit SideMeter (Kind k) : kind (k) { setInterceptsMouseClicks (true); }
+    const Kind kind;
+    float value = -100.0f, line = 0.0f;        // dB; line: the gate's setting
+    bool open = false, idle = false;           // idle: the leveler is at 0 %
+    void show (float v, float l, bool isOpen, bool isIdle)
+    {
+        if (std::abs (v - value) < 0.05f && l == line && isOpen == open && isIdle == idle) return;
+        value = v; line = l; open = isOpen; idle = isIdle;
+        repaint();
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        const Rect r { (b.w - barW) * 0.5f, 0, barW, b.h - 13 };
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (r, 2);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (r, 2, 1);
+        const Rect in { r.x + 2, r.y + 2, r.w - 4, r.h - 4 };
+        const float lo = kind == Kind::gate ? -80.0f : -12.0f, hi = kind == Kind::gate ? 0.0f : 24.0f;
+        auto y = [&] (float db) { return in.y + in.h * (hi - std::clamp (db, lo, hi)) / (hi - lo); };
+        if (kind == Kind::gate)
+        {
+            const Rect f { in.x, y (value), in.w, in.bottom() - y (value) };
+            if (f.h > 1)
+            {
+                g.setColour (open ? colour::cream : colour::dimCream.withAlpha (0.45f));
+                if (open) g.fillRect (f); else g.drawRect (f, 1);
+            }
+            g.setColour (colour::amber);
+            g.fillRect ({ r.x - 2, y (line) - 1, r.w + 4, 2 });
+        }
+        else
+        {
+            const float zero = y (0), at = y (value);
+            if (std::abs (at - zero) > 0.5f) { g.setColour (colour::amber); g.fillRect ({ in.x, std::min (zero, at), in.w, std::abs (at - zero) }); }
+            g.setColour (idle ? colour::moduleEdge : colour::cream);
+            g.fillRect ({ r.x - 2, zero - 0.5f, r.w + 4, 1 });
+        }
+        g.setColour (idle ? colour::moduleEdge : colour::dimCream);
+        g.setFont (uiFont (7.0f, true));
+        g.drawText (kind == Kind::gate ? "GATE" : "LEV", { -4, b.h - 11, b.w + 8, 11 }, ui::Justification::Centred);
+    }
+private:
+    static constexpr float barW = 10;
+};
+// ------------------------------------------------------------------------------------------------ the notes
+// What is being played, as a MIDI editor would show it, always moving from right to left: a bar for each note, its height on the
+// screen its pitch, its length how long it sounds, its brightness how hard it was plucked. A bar starts at the pluck, though its
+// pitch is known only a moment later. The rows (dark ones: the black keys) glide to keep what is on screen in view.
+//   - a pulled string: the bar bends with the pitch. A pitch that glides is the same note; one that jumps is another.
+//   - two strings: two bars (TwoNotes.h looks for the second; it needs a sixth of a second of them).
+class NoteRoll final : public Synced
+{
+public:
+    NoteRoll() { setInterceptsMouseClicks (true); for (auto& p : ribbons) p = std::make_unique<ui::PathShape> (*this); }
+    struct Note
+    {
+        int midi; double start, end; float strength;        // seconds on the roll's own clock; end < 0: still sounding
+        int voice = 0;                                      // 1: the second of two
+        double settled = 0; int readings = 0;               // the pitch it began with (its own tuning, not the piano's), from its first readings
+        struct Bend { double at; float by; };
+        std::vector<Bend> bends;                            // how far it is pulled, semitones, as it goes
+        float most = 0;                                     // the furthest
+    };
+    std::vector<Note> notes;
+    static constexpr double span = 4.0;                              // seconds across
+    double sinceStart() const { return now - pluckedAt; }            // how long ago the last pluck was
+    std::array<int, 2> pairNow() const { return inPair ? std::array<int, 2> { std::min (seen[0], seen[1]), std::max (seen[0], seen[1]) } : std::array<int, 2> { 0, 0 }; }   // the two notes, or 0, 0
+    // once a tick: the pitch now (0: none), how many note starts the sound has heard, how loud the string is (dB)
+    void tick (float seconds, float hz, long plucks, float db)
+    {
+        now += seconds;
+        if (plucks != heard)
+        {
+            if (heard >= 0 && plucks > heard) {
+                // (two strings beat, and a beat can pass for a pluck: a pair goes on until it is heard to be over)
+                if (! inPair) { finish (0, now); strength = 0; }
+                pluckedAt = now - 0.5 * seconds;
+            }
+            heard = plucks;
+        }
+        strength = std::max (strength, std::clamp ((db + 45.0f) / 35.0f, 0.0f, 1.0f));
+        if (db < -90) { finish (0, now); finish (1, now); inPair = false; }
+        if (hz > 0)
+        {
+            const double exact = exactOf (hz);
+            knownAt = now;
+            auto* n = sounding (0);
+            auto* other = sounding (1);
+            // (with two strings sounding the follower takes one, then the other: only what fits the first is its)
+            if (! inPair || n == nullptr || std::abs (exact - last) < 0.6)
+            {
+                if (n != nullptr && std::abs (exact - last) >= jump)
+                {
+                    // so soon after its start: the first reading of this note was wrong, not another note
+                    if (now - n->start < settles) { n->midi = (int) std::lround (exact); n->readings = 0; n->bends.clear(); n->most = 0; }
+                    else { finish (0, now); n = nullptr; }
+                }
+                if (n == nullptr && ! (other != nullptr && std::abs (exact - other->midi) < 0.6)) n = begin (0, (int) std::lround (exact), now - pluckedAt < 0.2 ? pluckedAt : after >= 0 && now - after < 0.4 ? after : now);
+                after = -1;
+                if (n != nullptr) { last = exact; n->strength = std::max (n->strength, strength); pull (*n, exact); }
+            }
+            unknownFor = 0;
+        }
+        else if (! inPair && sounding (0) != nullptr && (unknownFor += seconds) > 0.12) finish (0, now - unknownFor);
+        while (! notes.empty() && notes.front().end >= 0 && notes.front().end < now - span - 0.2) notes.erase (notes.begin());
+        // the rows in view: what is on screen and a little air, at least an octave and a half
+        if (! notes.empty())
+        {
+            double low = 200, high = 0;
+            for (const auto& n : notes) { low = std::min (low, n.midi - (double) n.most); high = std::max (high, n.midi + (double) n.most); }
+            const double tall = std::max (18.0, high - low + 5), middle = 0.5 * (low + high);
+            const double go = 1.0 - std::exp (-seconds / 0.25);
+            rows += go * (tall - rows);
+            centre += go * (middle - centre);
+        }
+        shapeRibbons();
+        repaint();
+    }
+    // what TwoNotes found just now (high 0: one note, or none)
+    void pair (TwoNotes::Found f)
+    {
+        if (f.high <= 0)
+        {
+            hits = 0;
+            if (inPair && ++misses >= 4)
+            {
+                // over: at the last pluck, if there was one just now, else a moment ago
+                const bool another = now - pluckedAt < 0.6;
+                finish (1, another ? pluckedAt : now - 0.2);
+                if (another) { finish (0, pluckedAt); after = pluckedAt; }
+                else if (now - knownAt > 0.1) finish (0, now - 0.2);     // (both strings stopped)
+                inPair = false;
+                misses = 0;
+            }
+            return;
+        }
+        misses = 0;
+        const int a = (int) std::lround (exactOf (f.low)), b = (int) std::lround (exactOf (f.high));
+        hits = a == seen[0] && b == seen[1] ? hits + 1 : 1;
+        seen[0] = a; seen[1] = b;
+        if (hits < 3) return;                               // (three readings alike: a fifth of a second)
+        double from = now - pluckedAt < 0.8 ? pluckedAt : now - 0.2;
+        if (! inPair)      // what was read before the two were told apart was neither: bars just begun are theirs
+            for (size_t i = notes.size(); i-- > 0;)
+                if (const auto& q = notes[i]; now - q.start < 0.75 && q.end >= 0 && q.end - q.start < 0.4 && q.midi != a && q.midi != b) { from = std::min (from, q.start); notes.erase (notes.begin() + (long) i); }
+        auto* n = sounding (0);
+        if (n != nullptr && n->midi != a && n->midi != b) from = std::min (from, n->start);
+        if (n == nullptr) n = begin (0, a, from);
+        else if (n->midi != a && n->midi != b) { n->midi = a; n->readings = 0; n->bends.clear(); n->most = 0; }
+        last = n->midi;
+        const int wanted = n->midi == a ? b : a;
+        auto* o = sounding (1);
+        if (o != nullptr && o->midi != wanted) { finish (1, now); o = nullptr; }
+        if (o == nullptr) begin (1, wanted, from);
+        inPair = true;
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (b, 4);
+        const Rect r { 3, 3, b.w - 6, b.h - 6 };
+        const float row = r.h / (float) rows;
+        auto top = [&] (double midi) { return r.y + r.h * 0.5f - (float) (midi - centre + 0.5) * row; };
+        auto clipped = [&] (float x, float y, float w, float h)
+        {
+            const float y0 = std::max (y, r.y), y1 = std::min (y + h, r.bottom()), x0 = std::max (x, r.x), x1 = std::min (x + w, r.right());
+            return Rect { x0, y0, std::max (0.0f, x1 - x0), std::max (0.0f, y1 - y0) };
+        };
+        const int lowest = (int) std::floor (centre - rows / 2) - 1, highest = (int) std::ceil (centre + rows / 2) + 1;
+        for (int m = lowest; m <= highest; ++m)
+        {
+            const int key = ((m % 12) + 12) % 12;
+            const bool black = key == 1 || key == 3 || key == 6 || key == 8 || key == 10;
+            if (black) { const auto q = clipped (r.x, top (m), r.w, row); if (q.h > 0) { g.setColour (Color::black (0.35f)); g.fillRect (q); } }
+            if (key == 0)
+            {
+                const float y = top (m) + row;
+                if (y > r.y && y < r.bottom()) { g.setColour (Color::fromARGB (0xff3b4144)); g.fillRect ({ r.x, y - 0.5f, r.w, 1 }); }
+            }
+        }
+        // the seconds, moving along
+        g.setColour (Color::fromARGB (0xff262b2d));
+        for (double t = std::ceil (now - span); t < now; t += 1.0) g.fillRect ({ xOf (t, r), r.y, 1, r.h });
+        size_t shape = 0;
+        for (const auto& n : notes)
+        {
+            const double end = n.end < 0 ? now : n.end;
+            const Color c = n.end < 0 ? Color::fromARGB (0xffffd28a) : colour::amber.withAlpha (0.45f + 0.5f * n.strength);
+            const float h = std::max (2.0f, row - 1.0f);
+            if (n.most < shownBend)
+            {
+                const float x0 = xOf (n.start, r), x1 = xOf (end, r);
+                const auto q = clipped (x0, top (n.midi) + 0.5f, std::max (1.5f, x1 - x0 - 1.0f), h);
+                if (q.w <= 0 || q.h <= 0) continue;
+                g.setColour (c);
+                g.fillRoundedRect (q, std::min ({ 1.5f, q.w * 0.5f, q.h * 0.5f }));
+                continue;
+            }
+            // pulled: the bar goes with the pitch, a thin line stays where it began
+            const auto rail = clipped (xOf (n.start, r), top (n.midi) + 0.5f * row - 0.5f, (float) ((end - n.start) / span) * r.w - 1.0f, 1);
+            if (rail.w > 0 && rail.h > 0) { g.setColour (colour::dimCream.withAlpha (0.45f)); g.fillRect (rail); }
+            if (shape < ribbons.size()) { g.setColour (c); g.fillPath (*ribbons[shape++]); }
+        }
+        // the Cs, over everything at the left
+        g.setFont (uiFont (7.0f, true));
+        g.setColour (colour::dimCream.withAlpha (0.8f));
+        for (int m = lowest; m <= highest; ++m)
+            if (((m % 12) + 12) % 12 == 0 && top (m) > r.y - 1 && top (m) + row < r.bottom() + 1)
+                g.drawText ("C" + std::to_string (m / 12 - 1), { r.x + 2, top (m) + row * 0.5f - 5, 20, 10 }, ui::Justification::Left);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, 4, 1);
+    }
+private:
+    static constexpr double settles = 0.17, tooShort = 0.11, jump = 0.75;    // jump: between two ticks, semitones
+    static constexpr float shownBend = 0.45f;                                // a note pulled less than this stays a plain bar
+    double now = 0, pluckedAt = -1, unknownFor = 0, rows = 18, centre = 36;  // (C2 in the middle to begin with)
+    double last = 0, dropped = -1, after = -1, knownAt = -1;   // knownAt: when the follower last knew a note
+    long heard = -1;
+    float strength = 0;
+    bool inPair = false;
+    int hits = 0, misses = 0, seen[2] {};
+    // the pulled notes' bars, each one shape (slices side by side show their seams)
+    std::array<std::unique_ptr<ui::PathShape>, 12> ribbons;
+    void shapeRibbons()
+    {
+        const auto b = getLocalBounds();
+        const Rect r { 3, 3, b.w - 6, b.h - 6 };
+        const float row = r.h / (float) rows, h = std::max (2.0f, row - 1.0f);
+        size_t shape = 0;
+        for (const auto& n : notes)
+        {
+            if (n.most < shownBend) continue;
+            if (shape >= ribbons.size()) break;
+            std::vector<Point> edge;
+            auto add = [&] (double t, float by)
+            {
+                const float y = r.y + r.h * 0.5f - (float) (n.midi + (double) by - centre + 0.5) * row + 0.5f;
+                edge.push_back ({ std::clamp (xOf (t, r), r.x, r.right()), y });
+            };
+            add (n.start, 0);
+            for (const auto& q : n.bends) if (xOf (q.at, r) > r.x - 4) add (q.at, q.by);
+            add (n.end < 0 ? now : n.end, n.bends.empty() ? 0.0f : n.bends.back().by);
+            eacp::GPUWidgets::Path p;
+            p.setFlatness (0.05f);
+            for (size_t i = 0; i < edge.size(); ++i) { const Point q { edge[i].x, std::clamp (edge[i].y, r.y, r.bottom()) }; if (i == 0) p.moveTo (q); else p.lineTo (q); }
+            for (size_t i = edge.size(); i-- > 0;) p.lineTo ({ edge[i].x, std::clamp (edge[i].y + h, r.y, r.bottom()) });
+            p.close();
+            ribbons[shape++]->setPath (p);
+        }
+    }
+    static double exactOf (double hz) { return 69.0 + 12.0 * std::log2 (hz / 440.0); }
+    float xOf (double t, const Rect& r) const { return r.right() - (float) ((now - t) / span) * r.w; }
+    Note* sounding (int voice)
+    {
+        for (size_t i = notes.size(); i-- > 0;) if (notes[i].voice == voice && notes[i].end < 0) return &notes[i];
+        return nullptr;
+    }
+    Note* begin (int voice, int midi, double from)
+    {
+        if (voice == 0 && dropped >= 0 && now - dropped < 0.3) from = std::min (from, dropped);   // (what was taken away was this note's beginning)
+        if (voice == 0) dropped = -1;
+        for (const auto& n : notes) if (n.voice == voice && n.end >= 0) from = std::max (from, n.end);
+        Note n { midi, std::min (from, now), -1.0, strength };
+        n.voice = voice;
+        notes.push_back (n);
+        return &notes.back();
+    }
+    // how far the string is pulled from where this note settled
+    void pull (Note& n, double exact)
+    {
+        if (now - n.start < 0.1) return;                    // (a pluck is sharp for a moment)
+        if (n.readings < 3) { n.settled = (n.settled * n.readings + exact) / (n.readings + 1); ++n.readings; return; }
+        const double by = exact - n.settled, size = std::abs (by);
+        const double in = std::clamp ((size - 0.12) / 0.25, 0.0, 1.0);      // (under an eighth of a tone: the string's own wavering)
+        n.bends.push_back ({ now, (float) (by * in * in * (3 - 2 * in)) });
+        n.most = std::max (n.most, (float) size);
+    }
+    // a note is over; one too short to have been one (a first, wrong reading) is taken away, and the next begins where it did
+    void finish (int voice, double at)
+    {
+        for (size_t i = notes.size(); i-- > 0;)
+        {
+            auto& n = notes[i];
+            if (n.voice != voice || n.end >= 0) continue;
+            n.end = std::max (n.start, at);
+            if (n.end - n.start < tooShort) { if (voice == 0) dropped = n.start; notes.erase (notes.begin() + (long) i); }
+            return;
+        }
+    }
+};
+} // namespace
+
+// ================================================================================================================
+struct FuzEditor::Page final : ui::ComponentHost
+{
+    struct Module { std::string title; Rect bounds; };
+    struct Root final : ui::Component
+    {
+        Page& page;
+        explicit Root (Page& p) : page (p) {}
+        void paint (ui::Graphics& g) override { page.paintPanel (g); }
+    };
+
+    FuzPlugin& plugin;
+    Root root { *this };
+    std::map<std::string, MakeASound::Parameter*> params;
+    std::vector<std::unique_ptr<Knob>> knobs;
+    std::map<std::string, Synced*> controlFor;
+    std::vector<Module> modules;
+    // the screens, one a layer
+    WaveView stringWave { colour::dimCream }, cleanWave { colour::cream }, synthWave { teal }, fuzzWave { colour::amber }, mixWave { Color::white() };
+    SideMeter gateMeter { SideMeter::Kind::gate }, levelerMeter { SideMeter::Kind::leveler };
+    float stringDb = -100.0f, liftDb = 0.0f;           // as the two show them
+    std::array<WaveView*, layerCount> waves { &stringWave, &cleanWave, &synthWave, &fuzzWave, &mixWave };
+    std::vector<LayerTap::Frame> frames;
+    std::string note;                                  // "" = none now
+    float hz = 0.0f, noteHeld = 0.0f, lockHeld = 0.0f; // held a moment, so a new pluck does not make them flicker
+    HoverArea noteArea;
+    NoteRoll roll;
+    TwoNotes twoNotes;
+    std::vector<LayerTap::Frame> lately;
+    std::vector<float> stringLately;
+    int lookTurn = 0;
+    mv::Theme theme = meterTheme();
+    mv::LevelMeter inMeter { theme }, outMeter { theme };
+    fx::PeakMeter inPeak, outPeak;
+    float limiting = 0.0f;
+    Button match, helpKey;
+    HoverArea meterArea;
+    Balloon balloon;
+    std::map<std::string, ui::Component*> helped;      // the controls that have a balloon
+    std::string over;                                  // the one the pointer rests on ("" = none)
+    float overFor = 0.0f;                              //   and for how long (s)
+    static constexpr float restSeconds = 0.35f;
+    bool armed = false;                                // MATCH was pressed before enough was heard: it listens first
+    float matchedFor = 0.0f;                           // "MATCHED" shows this much longer (s)
+    double played = 0.0, settle = 0.0;                 // the plug-in's seconds at the last look; left to wait after a change
+    float silentFor = 0.0f;                            // how long the music app has sent nothing (s)
+    // how loud the part is before and after, over the last ~10 s that sounded (power, K-weighted); MATCH needs 3 s
+    double inPower = 0.0, outPower = 0.0, heard = 0.0, settings = 0.0;
+    static constexpr double needed = 3.0, memory = 10.0;
+    std::string loudness;
+    std::optional<eacp::Threads::Timer> timer;
+    float width = panelW, height = panelH;
+    Rect loudnessAt;
+    // every key the panel doesn't type is the music app's (the owner's rule for every NY plug-in)
+    MakeASound::Editor* editor = nullptr;
+    ny::HostKeys hostKeys { *this };
+    // (only SAVE's name field types; Escape closes what is open)
+    void keyDown (const eacp::Graphics::KeyEvent& key) override
+    {
+        if (savePrompt.isVisible()) { ui::ComponentHost::keyDown (key); return; }
+        if (key.keyCode == ui::KeyCode::Escape && (deletePrompt.isVisible() || browser->isVisible()))
+        {
+            if (deletePrompt.isVisible()) deletePrompt.setVisible (false); else openPresets (false);
+            return;
+        }
+        hostKeys.handOn (key, editor, *this);
+    }
+    void keyUp (const eacp::Graphics::KeyEvent& key) override
+    {
+        if (savePrompt.isVisible()) ui::ComponentHost::keyUp (key); else hostKeys.handOn (key, editor, *this);
+    }
+    // the presets
+    presetviews::Library library;
+    HoverPresetBar presetBar { presetTheme() };
+    std::unique_ptr<presetviews::Browser> browser;
+    presetviews::SavePrompt savePrompt { presetTheme() };
+    presetviews::DeletePrompt deletePrompt { presetTheme() };
+    std::string userLoaded;                            // the user preset whose settings userSettings are
+    std::optional<Settings> userSettings;
+
+    explicit Page (FuzPlugin& p) : plugin (p)
+    {
+        setBackgroundColour (colour::panel);
+        plugin.parameters().forEach ([this] (MakeASound::Parameter& param, std::string_view id, std::string_view, bool, bool, auto)
+                                     { params[std::string (id)] = &param; });
+        layout();
+        setRootComponent (root);
+        refresh (0.0f);
+    }
+    ~Page() override { timer.reset(); }
+    void startTimer() { timer.emplace ([this] { refresh (1.0f / 30.0f); }, 33); }
+    void stopTimer() { timer.reset(); }
+
+    Link link (const std::string& path)
+    {
+        auto it = params.find (path);
+        return { &plugin, it == params.end() ? nullptr : it->second };
+    }
+    Knob& knob (const std::string& path, const std::string& label, float cx, float cy, float r, float w = 76.0f)
+    {
+        auto k = std::make_unique<Knob> (link (path), label, r);
+        root.addAndMakeVisible (*k);
+        k->setBounds ({ cx - w * 0.5f, cy - r - Knob::top, w, Knob::heightFor (r) });
+        controlFor[path] = k.get();
+        knobs.push_back (std::move (k));
+        return *knobs.back();
+    }
+    template <typename C> void screen (C& c, Rect r) { root.addAndMakeVisible (c); c.setBounds (r); }
+
+    static constexpr float knobStep = 78.0f;
+    static float laneTop (int i) { return topRow + laneStep * (float) i; }
+    static float laneKnobY (int i) { return laneTop (i) + 86.0f; }
+    // the lanes' screens; STRING's and OUTPUT's line up with CLEAN's, the notes with SYNTH's (the owner, 2026-12-19)
+    static constexpr float screenH = laneH - titleH - 6 - pad;
+    static float screenY (int lane) { return laneTop (lane) + titleH + 6; }
+    static constexpr float firstKnobX = laneX + 228.0f, levelX = laneX + laneW - 50.0f;
+
+    void layout()
+    {
+        // the string: what comes in and which note it is
+        const float sc = stringX + sideW * 0.5f;
+        modules.push_back ({ "STRING", { stringX, topRow, sideW, bodyH } });
+        stringWave.bar = mixWave.bar = false;
+        constexpr float meterW = 24;
+        screen (stringWave, { stringX + 6 + meterW, screenY (0), sideW - 12 - 2 * meterW, screenH });
+        screen (gateMeter, { stringX + 5, screenY (0), meterW, screenH + 13 });
+        screen (levelerMeter, { stringX + sideW - 5 - meterW, screenY (0), meterW, screenH + 13 });
+        screen (noteArea, { stringX + pad, 242, sideW - 2 * pad, 28 });
+        screen (roll, { stringX + 6, screenY (1), sideW - 12, screenH });
+        knob ("String/Input", "INPUT", sc - 36, 450, 17, 70);
+        knob ("String/Leveler", "LEVELER", sc + 36, 450, 17, 70);
+        knob ("String/Gate", "GATE", sc - 36, 544, 17, 70);
+        knob ("String/Release", "RELEASE", sc + 36, 544, 17, 70);
+
+        // the lanes: each a screen, its knobs, its level
+        struct One { const char *path, *label; };
+        const struct { const char* title; const char* level; WaveView* wave; std::vector<One> knobs; } lanes[3] {
+            { "CLEAN", "Clean/Level", &cleanWave, { { "Clean/Low cut", "LOW CUT" }, { "Clean/Top", "TOP" }, { "Clean/Even", "EVEN" }, { "Clean/Warmth", "WARMTH" } } },
+            { "SYNTH", "Synth/Level", &synthWave, { { "Synth/Cutoff", "CUTOFF" }, { "Synth/Sweep", "SWEEP" }, { "Synth/Sub", "SUB" } } },
+            { "FUZZ", "Fuzz/Level", &fuzzWave, { { "Fuzz/Sustain", "SUSTAIN" }, { "Fuzz/Tone", "TONE" }, { "Fuzz/Swell", "SWELL" }, { "Fuzz/Source", "SOURCE" } } } };
+        for (int i = 0; i < 3; ++i)
+        {
+            modules.push_back ({ lanes[i].title, { laneX, laneTop (i), laneW, laneH } });
+            screen (*lanes[i].wave, { laneX + pad, screenY (i), 172, screenH });
+            for (size_t k = 0; k < lanes[i].knobs.size(); ++k)
+                knob (lanes[i].knobs[k].path, lanes[i].knobs[k].label, firstKnobX + knobStep * (float) k, laneKnobY (i), 23);
+            const std::string level = lanes[i].level;
+            knob (level, "LEVEL", levelX, laneKnobY (i), 27).idle = [this, level] { return link (level).plain() <= -59.9f; };
+        }
+        static_cast<Knob*> (controlFor["Synth/Sub"])->idle = [this] { return link ("Synth/Sub").plain() <= -59.9f; };
+
+        // what comes out
+        const float oc = outX + outW * 0.5f;
+        modules.push_back ({ "OUTPUT", { outX, topRow, outW, bodyH } });
+        screen (mixWave, { outX + pad, screenY (0), outW - 2 * pad, screenH });
+        inMeter.showScale = outMeter.showScale = false;
+        inMeter.caption = "IN"; outMeter.caption = "OUT";
+        screen (inMeter, { oc - 34, 240, 22, 168 });
+        screen (outMeter, { oc + 12, 240, 22, 168 });
+        screen (meterArea, { oc - 40, 240, 80, 168 });
+        knob ("Output/Level", "OUTPUT", oc, 468, 26);
+        loudnessAt = { outX + 8, 548, outW - 16, 14 };
+        screen (match, { oc - 46, 570, 92, 22 });
+        match.text = "MATCH";
+        match.onClick = [this] { pressMatch(); };
+        screen (helpKey, { panelW - cheekW - margin - 132, 14, 52, 20 });
+        helpKey.text = "HELP";
+        helpKey.size = 9.0f;
+        helpKey.onClick = [this] { pressHelp(); };
+
+        // the presets: the bar in the header, the browser under it, the two questions over everything
+        root.addAndMakeVisible (presetBar);
+        presetBar.setBounds ({ 420, 12, 390, 24 });
+        presetBar.onStep = [this] (int d) { stepPreset (d); };
+        presetBar.onName = [this] { openPresets (! browser->isVisible()); };
+        presetBar.onSave = [this] { openSave(); };
+        const auto& names = presetCategoryNames();
+        presetviews::Axis axis;
+        axis.tabs.push_back ({ "ALL", presetviews::Tab::Kind::all });
+        for (int c = 0; c < (int) names.size(); ++c) axis.tabs.push_back ({ names[(size_t) c], presetviews::Tab::Kind::category, c });
+        library.axes = { axis };
+        for (const auto& p : factoryPresets())
+        {
+            presetviews::Entry e;
+            e.title = p.name;
+            if (const auto dash = p.name.find (" - "); dash != std::string::npos) e.shortTitle = p.name.substr (dash + 3);
+            e.category = { (int) p.category };
+            e.line = p.description;
+            library.factory.push_back (e);
+        }
+        browser = std::make_unique<presetviews::Browser> (library, presetviews::Actions {
+            .chooseFactory = [this] (int i) { openPresets (false); chooseFactory (i); },
+            .chooseUser = [this] (int u) { openPresets (false); if (u >= 0 && u < (int) library.user.size()) chooseUser (std::string (library.user[(size_t) u])); },
+            .askDelete = [this] (int u) { if (u >= 0 && u < (int) library.user.size()) deletePrompt.ask (library.user[(size_t) u]); },
+            .close = [this] { openPresets (false); },
+            .axisChanged = {} }, presetTheme());
+        browser->maxHeight = panelH - 48;
+        browser->setBounds ({ 420, 40, 394, browser->maxHeight });
+        root.addChildComponent (*browser);
+        browser->setVisible (false);
+        savePrompt.valid = [] (const std::string& n) { return ! UserPresets::cleanName (n).empty(); };
+        savePrompt.exists = [] (const std::string& n) { return userPresets().exists (n); };
+        savePrompt.save = [this] (const std::string& n) { savePreset (n); };
+        savePrompt.folderText = UserPresets::folderText();
+        deletePrompt.trashName = onWindows ? "Recycle Bin" : "Trash";
+        deletePrompt.confirm = [this] { deletePreset (std::string (deletePrompt.name)); };
+        for (ui::Component* c : { (ui::Component*) &savePrompt, (ui::Component*) &deletePrompt })
+        {
+            root.addChildComponent (*c);
+            c->setBounds ({ 0, 0, width, height });
+            c->setVisible (false);
+        }
+        listUserPresets();
+
+        // the balloons: every control, and over them all the balloon itself
+        addHelp ("Presets", presetBar);
+        for (auto& [path, c] : controlFor) addHelp (path, *c);
+        addHelp ("String", stringWave);
+        addHelp ("Gate meter", gateMeter);
+        addHelp ("Leveler meter", levelerMeter);
+        addHelp ("Notes", roll);
+        addHelp ("Clean wave", cleanWave);
+        addHelp ("Synth wave", synthWave);
+        addHelp ("Fuzz wave", fuzzWave);
+        addHelp ("Mix wave", mixWave);
+        addHelp ("Meters", meterArea);
+        addHelp ("Match", match);
+        addHelp ("Help", helpKey);
+        root.addChildComponent (balloon);
+
+        setBounds ({ 0, 0, width, height });
+        root.setBounds ({ 0, 0, width, height });
+    }
+
+    // ---------------------------------------------------------------- the presets
+   #if defined (_WIN32)
+    static constexpr bool onWindows = true;
+   #else
+    static constexpr bool onWindows = false;
+   #endif
+    void listUserPresets()
+    {
+        library.user.clear();
+        for (const auto& p : userPresets().list()) library.user.push_back (p.name);
+    }
+    // what the settings came from: its settings, if it can be found (a user preset may be gone, or from another Mac)
+    std::optional<Settings> sourceSettings()
+    {
+        const auto from = plugin.presetSource();
+        if (! from.user)
+        {
+            for (const auto& p : factoryPresets()) if (p.name == from.name) return p.settings;
+            return {};
+        }
+        if (userLoaded != from.name)
+        {
+            userLoaded = from.name;
+            const auto values = UserPresets::load (userPresets().fileFor (from.name));
+            userSettings = values.empty() ? std::optional<Settings>() : FuzPlugin::settingsOf (values);
+        }
+        return userSettings;
+    }
+    void updatePresetBar()
+    {
+        const auto from = plugin.presetSource();
+        const auto was = sourceSettings();
+        library.currentFactory = library.currentUser = -1;
+        if (from.user) { for (int i = 0; i < (int) library.user.size(); ++i) if (library.user[(size_t) i] == from.name) library.currentUser = i; }
+        else for (int i = 0; i < library.count(); ++i) if (library.factory[(size_t) i].title == from.name) library.currentFactory = i;
+        std::string category = from.user ? "USER" : "", title = from.name.empty() ? "Custom settings" : from.name;
+        if (const int c = library.categoryOf (library.currentFactory, 0); c >= 0)
+        {
+            category = presetCategoryNames()[(size_t) c];
+            title = library.factory[(size_t) library.currentFactory].shortTitle;
+        }
+        presetBar.setPreset (category, title, was.has_value() && ! plugin.equals (*was), browser->isVisible());
+    }
+    void openPresets (bool open)
+    {
+        hover ("");
+        if (open)
+        {
+            listUserPresets();
+            updatePresetBar();
+            browser->openOnCurrent();
+            browser->setVisible (true);
+            browser->toFront();
+        }
+        else browser->setVisible (false);
+        updatePresetBar();
+        root.repaint();
+    }
+    void chooseFactory (int i)
+    {
+        if (i < 0 || i >= (int) factoryPresets().size()) return;
+        const auto& p = factoryPresets()[(size_t) i];
+        plugin.choosePreset (p.settings, { false, p.name });
+        refresh (0.0f);
+    }
+    void chooseUser (const std::string& name)
+    {
+        const auto values = UserPresets::load (userPresets().fileFor (name));
+        if (values.empty()) { listUserPresets(); browser->rebuild(); return; }   // (gone since it was listed)
+        userLoaded = name;
+        userSettings = FuzPlugin::settingsOf (values);
+        plugin.choosePreset (*userSettings, { true, name });
+        refresh (0.0f);
+    }
+    void stepPreset (int direction)
+    {
+        updatePresetBar();
+        const int n = library.count(), at = library.currentFactory;
+        chooseFactory (at < 0 ? (direction > 0 ? 0 : n - 1) : (at + direction + n) % n);
+    }
+    void openSave()
+    {
+        openPresets (false);
+        const auto from = plugin.presetSource();
+        savePrompt.open (from.user ? from.name : "My DeepFuzz");
+    }
+    bool savePreset (const std::string& wanted)
+    {
+        const auto name = UserPresets::cleanName (wanted);
+        const auto now = plugin.settings();
+        if (! userPresets().save (name, FuzPlugin::valuesOf (now))) return false;
+        listUserPresets();
+        userLoaded.clear();                               // (read again: a replaced one has new settings)
+        plugin.choosePreset (now, { true, name });
+        refresh (0.0f);
+        return true;
+    }
+    void deletePreset (const std::string& name)
+    {
+        userPresets().remove (name);
+        if (userLoaded == name) { userLoaded.clear(); userSettings.reset(); }
+        listUserPresets();
+        updatePresetBar();
+        browser->rebuild();
+    }
+
+    // ---------------------------------------------------------------- the balloons
+    template <typename C> void addHelp (const std::string& name, C& c)
+    {
+        helped[name] = &c;
+        c.onHover = [this, name] (bool on)
+        {
+            if (on) hover (name);
+            else if (over == name) hover ("");
+        };
+    }
+    void hover (const std::string& name)
+    {
+        over = browser->isVisible() || savePrompt.isVisible() || deletePrompt.isVisible() ? "" : name;   // (none over a list)
+        overFor = 0.0f;
+        hideBalloon();
+    }
+    void hideBalloon() { if (balloon.isVisible()) { balloon.setVisible (false); root.repaint(); } }
+    void showBalloon (const std::string& name)
+    {
+        const auto it = helped.find (name);
+        const auto* text = Help::find (name);
+        if (it == helped.end() || text == nullptr) return;
+        const Rect c = it->second->getBounds();
+        const float h = Balloon::heightFor (*text), cx = c.x + c.w * 0.5f;
+        balloon.text = *text;
+        balloon.arrowDown = c.y - h - 2 >= 4;         // over its control if there is room, else under it
+        float y = balloon.arrowDown ? c.y - h - 2 : c.bottom() + 2;
+        if (! balloon.arrowDown && y + h > height - 4) y = c.y + c.h * 0.5f;   // (a tall one: in it)
+        const float x = std::clamp (cx - Balloon::w * 0.5f, cheekW + 2.0f, width - cheekW - 2.0f - Balloon::w);
+        balloon.arrowX = std::clamp (cx - x, 18.0f, Balloon::w - 18.0f);
+        balloon.setBounds ({ x, y, Balloon::w, h });
+        balloon.setVisible (true);
+        balloon.repaint();
+        Help::shared().saw (name);
+    }
+    void pressHelp()
+    {
+        auto& help = Help::shared();
+        help.setAlways (! help.always());
+        helpKey.lit = help.always();
+        helpKey.repaint();
+    }
+
+    // ---------------------------------------------------------------- MATCH
+    double louderBy() const { return heard >= needed && inPower > 0 && outPower > 0 ? 10.0 * std::log10 (outPower / inPower) : 0.0; }
+    void pressMatch()
+    {
+        if (heard < needed) { armed = ! armed; refresh (0.0f); return; }   // (listens, then matches by itself; again: no)
+        armed = false;
+        matchedFor = 1.5f;
+        auto out = link ("Output/Level");
+        const float was = out.plain();
+        out.setPlainOnce (std::round ((was - (float) louderBy()) * 10.0f) / 10.0f);
+        outPower *= std::pow (10.0, (out.plain() - was) / 10.0);
+        settings = fingerprint();     // (what was heard still counts, moved by the change)
+        refresh (0.0f);
+    }
+    double fingerprint() const
+    {
+        double f = 0.0;
+        int i = 1;
+        for (auto& [path, p] : params) f += (double) p->getValue() * (double) (i++) * 1.000003;
+        return f;
+    }
+
+    // ---------------------------------------------------------------- the screens
+    static std::string nameOf (float f)
+    {
+        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int midi = (int) std::lround (69.0 + 12.0 * std::log2 (f / 440.0));
+        return names[((midi % 12) + 12) % 12] + std::to_string (midi / 12 - 1);
+    }
+    void updateNote (float seconds)
+    {
+        const bool playing = silentFor <= 0.2f;
+        const float now = playing ? plugin.sound().shownHz() : 0.0f;
+        const auto was = note;
+        const bool wasLocked = lockHeld > 0;
+        const float wasHz = hz;
+        if (now > 0) { hz = now; note = nameOf (now); noteHeld = 0.2f; }
+        else if ((noteHeld -= seconds) <= 0) note.clear();
+        if (playing && now > 0 && plugin.sound().shownLocked()) lockHeld = 0.2f; else lockHeld = std::max (0.0f, lockHeld - seconds);
+        if (note != was || wasLocked != (lockHeld > 0) || std::abs (hz - wasHz) > 0.05f) root.repaint();
+    }
+    void updateWaves (float seconds)
+    {
+        const double rate = plugin.sampleRate();
+        const double period = note.empty() || hz < 20 ? 0.015 * rate : rate / hz;
+        const size_t shown = (size_t) (3 * period), spare = (size_t) (2 * period) + 2;
+        if (silentFor > 0.2f) frames.clear();          // the music app is stopped: nothing sounds
+        else plugin.sound().layers.readLatest (frames, (int) (shown + spare));
+        size_t from = 0, count = std::min (frames.size(), shown);
+        if (frames.size() >= shown + spare)
+        {
+            // stand still: start where the string's fundamental is at the same point of its turn every time
+            double re = 0, im = 0;
+            const size_t look = (size_t) (2 * period);
+            for (size_t i = 0; i < look; ++i)
+            {
+                const double a = 6.283185307179586 * (double) i / period;
+                re += frames[spare + i][string] * std::cos (a);
+                im -= frames[spare + i][string] * std::sin (a);
+            }
+            double turn = -std::atan2 (im, re) / 6.283185307179586;     // periods from `spare` to a crest
+            turn -= std::ceil (turn);                                   // -1 .. 0: earlier, where there are samples
+            from = (size_t) std::max (0.0, (double) spare + turn * period);
+        }
+        for (int l = 0; l < layerCount; ++l) waves[(size_t) l]->show (frames, (Layer) l, from, count, seconds);
+    }
+
+    // ---------------------------------------------------------------- the timer
+    void refresh (float seconds)
+    {
+        for (auto& k : knobs) k->sync();
+        updatePresetBar();
+        if (! over.empty() && ! balloon.isVisible() && seconds > 0 && overFor < restSeconds
+            && (overFor += seconds) >= restSeconds && Help::shared().wants (over)) showBalloon (over);
+        if (helpKey.lit != Help::shared().always()) { helpKey.lit = Help::shared().always(); helpKey.repaint(); }   // (another DeepFuzz's)
+        // how much sound came since the last look (none while the music app is stopped)
+        const double now = plugin.secondsPlayed(), fresh = std::clamp (now - played, 0.0, 1.0);
+        played = now;
+        silentFor = fresh > 0 ? 0.0f : silentFor + seconds;
+        updateNote (seconds);
+        {   // the notes, on and on, also while the music app is stopped
+            auto& e = plugin.sound();
+            const bool playing = silentFor <= 0.2f;
+            roll.tick (seconds, playing && e.shownOpen() ? e.shownHz() : 0.0f, e.shownPlucks(), playing ? e.shownStringDb() : -100.0f);
+            if (++lookTurn % 2 == 0 && seconds > 0)      // (15 times a second) two strings at once?
+            {
+                const double rate = plugin.sampleRate(), pluck = roll.sinceStart() - 0.03, since = pluck < TwoNotes::shortest ? TwoNotes::longest : std::min (pluck, TwoNotes::longest);
+                TwoNotes::Found f;
+                if (playing && e.shownOpen())
+                {
+                    e.layers.readLatest (lately, (int) (since * rate));
+                    stringLately.resize (lately.size());
+                    for (size_t i = 0; i < lately.size(); ++i) stringLately[i] = lately[i][string];
+                    f = twoNotes.find (stringLately, rate);
+                }
+                const auto was = roll.pairNow();
+                roll.pair (f);
+                if (roll.pairNow() != was) root.repaint();
+            }
+        }
+        {
+            auto& e = plugin.sound();
+            const bool playing = silentFor <= 0.2f;
+            stringDb = std::max (playing ? e.shownStringDb() : -100.0f, stringDb - 60.0f * seconds);
+            const float lift = playing && e.shownOpen() ? e.shownLiftDb() : 0.0f;
+            liftDb = lift + std::exp (-seconds / 0.05f) * (liftDb - lift);
+            if ((playing && e.shownOpen()) != gateMeter.open) root.repaint();   // (the line under the note says so too)
+            gateMeter.show (stringDb, link ("String/Gate").plain(), playing && e.shownOpen(), false);
+            levelerMeter.show (liftDb, 0.0f, true, link ("String/Leveler").plain() < 0.5f);
+        }
+        updateWaves (seconds);
+        if (seconds > 0)
+        {
+            inPeak.update (plugin.takeInputPeak(), seconds);
+            outPeak.update (plugin.takeOutputPeak(), seconds);
+            const float limited = -20.0f * std::log10 (std::max (1e-4f, plugin.sound().takeLowestLimiterGain()));
+            limiting = std::max (limited, limiting - 6.0f * seconds);
+        }
+        inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
+        outMeter.setLevels (outPeak.levelDb(), outPeak.heldDb(), outPeak.clipped());
+
+        // the loudness in and out; a changed setting starts it afresh
+        if (const double f = fingerprint(); f != settings) { settings = f; inPower = outPower = heard = 0.0; settle = 0.5; }   // (the meters look 0.4 s back)
+        const float in = plugin.inputLoudness().momentaryLufs(), out = plugin.outputLoudness().momentaryLufs();
+        if (settle > 0) settle -= fresh;
+        else if (fresh > 0 && in > -50.0f && out > -70.0f)
+        {
+            heard += fresh;
+            const double part = std::max (fresh / memory, fresh / heard);
+            inPower += part * (std::pow (10.0, in / 10.0) - inPower);
+            outPower += part * (std::pow (10.0, out / 10.0) - outPower);
+        }
+        std::string text;
+        char buf[32];
+        if (limiting > 0.5f) text = "LIMITING";
+        else if (heard >= needed) { std::snprintf (buf, sizeof (buf), "%+.1f LU", std::abs (louderBy()) < 0.05 ? 0.0 : louderBy()); text = buf; }
+        else text = "- LU";
+        if (text != loudness) { loudness = text; root.repaint(); }
+        if (armed && heard >= needed) { pressMatch(); return; }
+        matchedFor = std::max (0.0f, matchedFor - seconds);
+        const std::string label = armed ? "LISTENING" : matchedFor > 0 ? "MATCHED" : "MATCH";
+        const float progress = armed ? (float) (heard / needed) : -1.0f;
+        if (label != match.text || progress != match.progress)
+        {
+            match.text = label;
+            match.lit = armed || matchedFor > 0;
+            match.progress = progress;
+            match.repaint();
+        }
+    }
+
+    // ---------------------------------------------------------------- the panel
+    void paintPanel (ui::Graphics& g)
+    {
+        const auto b = root.getLocalBounds();
+        g.setColour (colour::panel);
+        g.fillRect (b);
+        for (const float x : { 0.0f, b.w - cheekW })
+        {
+            const Rect r { x, 0, cheekW, b.h };
+            vGradient (g, r, Color::fromARGB (0xff1d1e22), colour::cheek);
+            g.fillRect (r);
+            g.clearGradient();
+            g.setColour (Color::white (0.03f));
+            for (float y = 3; y < b.h; y += 7) g.fillRect ({ x + 3, y, cheekW - 6, 0.7f });
+        }
+        const float L = cheekW + margin + 4;
+        g.setColour (colour::cream);
+        g.setFont (serifFont (22, false));
+        g.drawText ("NY", { L, 9.0f + lockupNyDy, 36, 30 }, ui::Justification::Left);
+        g.setColour (colour::dimCream.withAlpha (0.6f));
+        g.fillRect ({ lockupLineX, lockupInkTop, 1, lockupInkBottom - lockupInkTop });
+        g.setColour (colour::amber);
+        g.setFont (serifFont (30, true));
+        g.drawText ("DeepFuzz", { L + 49, 4, 180, 40 }, ui::Justification::Left);
+        g.setColour (colour::dimCream);
+        g.setFont (uiFont (9.5f, true));
+        g.setLetterSpacing (2.0f);
+        g.drawText ("LIVE SYNTH FUZZ", { lockupSubX, 17 + lockupSubDy, 200, 14 }, ui::Justification::Left);
+        g.setLetterSpacing (0.0f);
+        g.setFont (uiFont (8.0f));
+        g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
+        for (const auto& m : modules)
+        {
+            const auto& mb = m.bounds;
+            g.setColour (Color::black (0.55f));
+            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
+            vGradient (g, mb, colour::plateTop, colour::plateBottom);
+            g.fillRoundedRect (mb, 6);
+            g.clearGradient();
+            g.setColour (Color::fromARGB (0xff0d0e10));
+            g.drawRoundedRect (mb, 6, 1);
+            const Rect strip { mb.x + 3, mb.y + 3, mb.w - 6, titleH - 6 };
+            vGradient (g, strip, colour::stripTop, colour::stripBottom);
+            g.fillRoundedRect (strip, 3);
+            g.clearGradient();
+            g.setColour (colour::stripInk);
+            g.setFont (uiFont (9.5f, true));
+            g.setLetterSpacing (1.5f);
+            g.drawText (m.title, strip, ui::Justification::Centred);
+            g.setLetterSpacing (0.0f);
+        }
+        // the note, in one line between the two screens: its name, and beside it its frequency and what the sound is made of now
+        const auto two = roll.pairNow();
+        const bool both = two[0] > 0, now = both || ! note.empty();
+        const Rect s = modules[0].bounds;
+        char buf[32];
+        g.setColour (now ? colour::amber : colour::dimCream.withAlpha (0.5f));
+        g.setFont (uiFont (both ? 15.0f : 21.0f, true));
+        auto named = [] (int m) { return nameOf (440.0f * std::pow (2.0f, (float) (m - 69) / 12.0f)); };
+        g.drawText (both ? named (two[0]) + " " + named (two[1]) : now ? note : "-", { s.x + 10, 243, both ? 76.0f : 46.0f, 26 }, ui::Justification::Left);
+        g.setFont (uiFont (10.0f));
+        g.setColour (now ? colour::cream : colour::dimCream);
+        if (both) std::snprintf (buf, sizeof (buf), "2 notes"); else if (now) std::snprintf (buf, sizeof (buf), "%.1f Hz", hz); else std::snprintf (buf, sizeof (buf), "play a note");
+        g.drawText (buf, { s.x + 56, now ? 243.0f : 249.0f, s.w - 66, 14 }, ui::Justification::Right);
+        if (now)
+        {
+            g.setColour (lockHeld > 0 && gateMeter.open ? teal : colour::dimCream);
+            g.setFont (uiFont (7.5f, true));
+            g.drawText (! gateMeter.open ? "GATE SHUT" : lockHeld > 0 ? "LOCKED" : "SHAPING", { s.x + 56, 257, s.w - 66, 11 }, ui::Justification::Right);
+        }
+        // the lines between things
+        g.setColour (colour::moduleEdge);
+        const Rect o = modules.back().bounds;
+        g.fillRect ({ o.x + 14, 424, o.w - 28, 1 });
+        for (int i = 0; i < 3; ++i) g.fillRect ({ levelX - 50, laneTop (i) + titleH + 10, 1, laneH - titleH - 22 });
+        // TONE's two ends
+        const float tx = firstKnobX + knobStep, ty = laneKnobY (2) - 38;
+        g.setColour (colour::dimCream);
+        g.setFont (uiFont (8.0f, true));
+        g.drawText ("GRIT", { tx - 44, ty, 36, 12 }, ui::Justification::Centred);
+        g.drawText ("FIZZ", { tx + 8, ty, 36, 12 }, ui::Justification::Centred);
+        g.setColour (loudness == "LIMITING" ? colour::amber : colour::cream);
+        g.setFont (uiFont (9.5f, true));
+        g.drawText (loudness, loudnessAt, ui::Justification::Centred);
+    }
+    // the lockup (NY's rule), measured on the drawn letters (2026-12-19, the panel picture at 2x): DeepFuzz 13.5 .. 34.5, centre 24; NY
+    // 16.5 .. 31.5, centre 24; the line midway between NY's last ink (71) and the D's first (84); the subtitle 10 after the last z (235)
+    static constexpr float lockupNyDy = 0.5f, lockupSubDy = 0.0f, lockupSubX = 245.5f;
+    static constexpr float lockupLineX = 77.25f, lockupInkTop = 13.5f, lockupInkBottom = 34.5f;
+};
+
+// ================================================================================================================
+FuzEditor::FuzEditor (FuzPlugin& p) : plugin (p) {}
+FuzEditor::~FuzEditor() = default;
+
+FuzEditor::Page& FuzEditor::ensurePage() const
+{
+    auto& self = const_cast<FuzEditor&> (*this);
+    if (self.page == nullptr)
+    {
+        self.page = std::make_unique<Page> (plugin);
+        self.page->editor = &self;
+        self.page->setBounds ({ 0, 0, self.page->width, self.page->height });
+        self.page->resized();
+    }
+    return *self.page;
+}
+
+eacp::Graphics::View& FuzEditor::view() { return ensurePage(); }
+MakeASound::EditorSize FuzEditor::initialSize() const { return { (int) ensurePage().width, (int) ensurePage().height }; }
+void FuzEditor::onAttached() { ensurePage().refresh (0.0f); ensurePage().startTimer(); }
+void FuzEditor::onRemoved() { if (page != nullptr) page->stopTimer(); }
+void FuzEditor::tick (float seconds) { ensurePage().refresh (seconds); }
+void FuzEditor::pressMatch() { ensurePage().pressMatch(); }
+std::pair<float, float> FuzEditor::screenPlace (const std::string& which) const
+{
+    auto& p = ensurePage();
+    const ui::Component& c = which == "string" ? (const ui::Component&) p.stringWave : which == "clean" ? p.cleanWave : which == "synth" ? p.synthWave : which == "mix" ? (const ui::Component&) p.mixWave : p.roll;
+    return { c.getBounds().y, c.getBounds().h };
+}
+std::vector<std::array<double, 5>> FuzEditor::rollNotes() const
+{
+    std::vector<std::array<double, 5>> v;
+    for (const auto& n : ensurePage().roll.notes) v.push_back ({ (double) n.midi, n.end < 0 ? -1.0 : n.end - n.start, n.start, (double) n.voice, (double) n.most });
+    return v;
+}
+std::string FuzEditor::noteName() const { return ensurePage().note; }
+std::string FuzEditor::loudnessText() const { return ensurePage().loudness; }
+std::string FuzEditor::matchLabel() const { return ensurePage().match.text; }
+void FuzEditor::hover (const std::string& control) { ensurePage().hover (control); }
+float FuzEditor::waveHeight (int layer) const { return ensurePage().waves[(size_t) layer]->height; }
+float FuzEditor::gateLevel() const { return ensurePage().gateMeter.value; }
+bool FuzEditor::gateOpen() const { return ensurePage().gateMeter.open; }
+float FuzEditor::levelerDb() const { return ensurePage().levelerMeter.value; }
+float FuzEditor::waveLevel (int layer) const { return ensurePage().waves[(size_t) layer]->level; }
+void FuzEditor::pressHelp() { ensurePage().pressHelp(); }
+void FuzEditor::openPresets (bool open) { ensurePage().openPresets (open); }
+void FuzEditor::chooseFactory (int index) { ensurePage().chooseFactory (index); }
+void FuzEditor::chooseUser (const std::string& name) { ensurePage().chooseUser (name); }
+void FuzEditor::stepPreset (int direction) { ensurePage().stepPreset (direction); }
+bool FuzEditor::savePreset (const std::string& name) { return ensurePage().savePreset (name); }
+void FuzEditor::deletePreset (const std::string& name) { ensurePage().deletePreset (name); }
+void FuzEditor::openSave() { ensurePage().openSave(); }
+std::string FuzEditor::presetTitle() const
+{
+    auto& p = ensurePage();
+    p.updatePresetBar();
+    return (p.presetBar.category.empty() ? "" : p.presetBar.category + ": ") + p.presetBar.title + (p.presetBar.edited ? " *" : "");
+}
+void FuzEditor::useUserFolder (const std::string& folder, const std::string& trash)
+{
+    userPresets() = UserPresets (folder);
+    userPresets().trash = trash;
+}
+std::string FuzEditor::balloonTitle() const { return ensurePage().balloon.isVisible() ? ensurePage().balloon.text.title : ""; }
+bool FuzEditor::balloonFits() const { return ensurePage().balloon.fits; }
+bool FuzEditor::showsParameter (const std::string& path) const { return ensurePage().controlFor.count (path) > 0; }
+
+std::vector<unsigned char> FuzEditor::snapshotPNG (float scale)
+{
+    const auto image = ensurePage().renderToImage (scale);
+    if (! image.isValid()) return {};
+    const auto png = image.toPng();
+    return { png.begin(), png.end() };
+}
+} // namespace fuz

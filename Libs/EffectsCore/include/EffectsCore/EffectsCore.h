@@ -12,4 +12,5 @@
 #include "EffectsCore/ResonanceEq.h"
 #include "EffectsCore/PopGuard.h"
 #include "EffectsCore/DeepBass.h"
+#include "EffectsCore/BassFuzz.h"
 #include "EffectsCore/Analysis.h"

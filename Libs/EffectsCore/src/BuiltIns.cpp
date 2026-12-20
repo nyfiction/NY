@@ -1348,6 +1348,7 @@ std::unique_ptr<Effect> createBuiltIn (const std::string& n)
     if (auto e = createChannelStripEffect (n)) return e;
     if (auto e = createResonanceEffect (n)) return e;
     if (n == "Deep Bass") return createDeepBass();   // (1.13.0; listed by bassEffects())
+    if (n == "Bass Fuzz") return createBassFuzz();   // (1.16.0)
     return nullptr;
 }
 

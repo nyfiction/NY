@@ -13,13 +13,13 @@
 #     target_link_libraries(MyApp PRIVATE EffectsCore::EffectsCore)
 
 cmake_minimum_required(VERSION 3.22)
-project(EffectsCore VERSION 1.15.0 LANGUAGES C CXX)
+project(EffectsCore VERSION 1.16.0 LANGUAGES C CXX)
 
 if(NOT TARGET signalsmith-stretch)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../signalsmith" "${CMAKE_BINARY_DIR}/EffectsCore-signalsmith")
 endif()
 
-add_library(EffectsCore STATIC src/Dsp.cpp src/Effect.cpp src/BuiltIns.cpp src/AppEffects.cpp src/ChannelStrip.cpp src/ResonanceEq.cpp src/PopGuard.cpp src/DeepBass.cpp src/Analysis.cpp src/Restoration.cpp src/PitchTime.cpp)
+add_library(EffectsCore STATIC src/Dsp.cpp src/Effect.cpp src/BuiltIns.cpp src/AppEffects.cpp src/ChannelStrip.cpp src/ResonanceEq.cpp src/PopGuard.cpp src/DeepBass.cpp src/BassFuzz.cpp src/Analysis.cpp src/Restoration.cpp src/PitchTime.cpp)
 add_library(EffectsCore::EffectsCore ALIAS EffectsCore)
 target_include_directories(EffectsCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(EffectsCore PUBLIC cxx_std_20)

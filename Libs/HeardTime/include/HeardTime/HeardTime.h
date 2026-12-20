@@ -1,4 +1,4 @@
-// HeardTime (DEV/Libs/HeardTime, 1.1.0, 2026-12-20): a plug-in panel's live displays move with the sound as it is heard.
+// HeardTime (DEV/Libs/HeardTime, 1.2.0 (VST3: the host's figure too), 2026-12-20): a plug-in panel's live displays move with the sound as it is heard.
 //
 // A music app hands a plug-in its audio before anyone hears it, for two reasons: the blocks wait in the app's and the
 // sound device's buffers, and the app holds every track back to line it up with those whose plug-ins are slower (delay
@@ -69,13 +69,17 @@ public:
     }
     // the host's PresentationLatency, whenever it says so (seconds; 0: none or unknown)
     void hostSays (double seconds) noexcept { said.store (seconds, std::memory_order_relaxed); }
+    // (1.2.0) the same in samples (VST3's IAudioPresentationLatency); 0: none or unknown
+    void hostSaysSamples (double samples) noexcept { saidSamples.store (samples, std::memory_order_relaxed); }
     // panel, once per tick. The largest block of the last second counts (a host may cut single blocks short); the
     // device is asked again once a second (the user may change it), the host's figure counts at once.
     double secondsToWait (double sampleRate, double tickSeconds)
     {
         look (tickSeconds);
         if (block == 0 || sampleRate <= 0.0) return 0.0;
-        return ny::secondsToWait (heardAfterSeconds (block, sampleRate, device, hostRendersAhead(), said.load (std::memory_order_relaxed)),
+        const double samples = saidSamples.load (std::memory_order_relaxed);
+        const double host = std::max (said.load (std::memory_order_relaxed), samples > 0.0 ? samples / sampleRate : -1.0);
+        return ny::secondsToWait (heardAfterSeconds (block, sampleRate, device, hostRendersAhead(), host),
                                   block / sampleRate, tickSeconds);
     }
     // (1.0.0's way)
@@ -95,7 +99,7 @@ private:
         device = outputDevice();
     }
     std::atomic<int> largest { 0 };
-    std::atomic<double> said { -1.0 };
+    std::atomic<double> said { -1.0 }, saidSamples { 0.0 };
     int block = 0;
     double sinceLook = 0.0;
     OutputDevice device;

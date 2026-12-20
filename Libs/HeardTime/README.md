@@ -33,7 +33,12 @@ build folder. Wait = the host's figure (at least the device's) + two blocks.
 1.0.0's `ticksToWait` and `push (now, int ticks)` still work as they did: they cover the blocks and the device, **not
 delay compensation**, so in a real song they are far too short.
 
-VST3 hosts have `IAudioPresentationLatency`: not passed on yet (there: the device, or one block on Windows). The sound
+**VST3 (1.2.0)**: the same call also answers `IAudioPresentationLatency` (samples, main output) through a small object of
+its own; the plug-in gets `hostLatencySamples (n)` -> `clock.hostSaysSamples (n)`. Optional for a host, and 0 means
+unknown: a host that never calls it, or says 0, leaves the wait as before (the device's buffer, or one block on Windows).
+Checked with a test host on the Mac (answered, one identity, released cleanly) and Steinberg's validator; **not checked
+in a Windows music app**: which ones call it is not documented. REAPER's anticipative FX renders ahead without telling
+plug-ins; turning it off for a track brings its displays back in time. The sound
 and its latency are never touched.
 
 Test: configure this folder on its own (outside Google Drive), build and run `HeardTimeTests`.

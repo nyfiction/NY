@@ -33,6 +33,16 @@ int main()
     const double before = clock.secondsToWait (48000, 1 / 30.0);
     clock.hostSays (0.5);
     check (before > 0.9 && clock.secondsToWait (48000, 1 / 30.0) > 1.4, "the largest block counts; the host's figure at once");
+    {   // VST3 (1.2.0): a host's figure in samples counts as the seconds do; none (0) leaves the wait as without it
+        ny::HeardClock a, b;
+        a.rendered (512);
+        b.rendered (512);
+        const double without = a.secondsToWait (48000, 1 / 30.0);
+        a.hostSaysSamples (0);
+        check (a.secondsToWait (48000, 1 / 30.0) == without, "VST3: 0 samples = unknown, as before");
+        b.hostSaysSamples (48000 * 0.3);
+        check (near (b.secondsToWait (48000, 1 / 30.0), ny::secondsToWait (0.3, 512 / 48000.0, 1 / 30.0), 1.0e-9), "VST3: 300 ms in samples");
+    }
 
     using namespace std::chrono_literals;
     const ny::HeardDelay<Reading>::Time t0 {};

@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <HeardTime/HeardTime.h>
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
 
 namespace deep
@@ -79,7 +80,7 @@ struct DeepState : State<DeepParams>
     }
 };
 
-class DeepPlugin : public StatePlugin<DeepState>
+class DeepPlugin : public StatePlugin<DeepState>, public ny::HostLatencyTarget
 {
 public:
     DeepPlugin();
@@ -119,7 +120,11 @@ public:
     // the sound before and after Deep, for the panel's spectrum
     fx::SampleTap before, after;
     static constexpr int tapSize = 1 << 16;
-    // the sound heard so far, in seconds: stands still while the music app is stopped (it stops calling process())
+    // how long after Deep has a block it is heard: the panel's live displays wait as long. The host says how far it holds
+    // the tracks back for slower plug-ins (its delay compensation)
+    ny::HeardClock heardClock;
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }
+    // the sound played so far, in seconds: stands still while the music app is stopped (it stops calling process())
     double secondsPlayed() const noexcept { return (double) framesPlayed.load (std::memory_order_relaxed) / rate; }
     const fx::LoudnessMeter& inputLoudness() const { return inLoudness; }
     const fx::LoudnessMeter& outputLoudness() const { return outLoudness; }

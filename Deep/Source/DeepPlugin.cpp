@@ -197,6 +197,7 @@ void DeepPlugin::process (ProcessContext& context) noexcept
     auto& out = context.mainOutput();
     const int n = out.getNumSamples(), ch = out.getNumChannels();
     if (ch <= 0 || n <= 0) return;
+    heardClock.rendered (n);
     const float* left = out.getChannelPointers()[0];
     const float* right = ch > 1 ? out.getChannelPointers()[1] : nullptr;
     before.push (left, right, n);

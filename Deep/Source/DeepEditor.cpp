@@ -692,6 +692,27 @@ struct DeepEditor::Page final : ui::ComponentHost
     SpectrumView spectrum;
     std::unique_ptr<fx::SpectrumAnalyzer> inSpectrum, outSpectrum;
     double spectrumRate = 0.0;
+    // (0.9.1, the owner: the displays showed sounds a bit before they were heard) everything live, read once a tick; the
+    // panel draws the reading whose sound is being heard now (HeardTime). MATCH's own measuring doesn't wait: it is no display.
+    struct Live
+    {
+        double played = 0.0;                                       // the plug-in's seconds
+        float noteHz = 0.0f, octaveNow = 0.0f, balanceDb = 0.0f;   // Deep Bass: the note,
+        std::array<float, (size_t) partials> partialDb {}, liftDb {};   // its partials and what they get
+        float levelGainDb = 0.0f;                                  // Even notes' gain now
+        std::vector<float> before, after;                          // the spectra
+        float inPeak = 0.0f, outPeak = 0.0f, levelGain = 1.0f, limiterGain = 1.0f;   // the highest / lowest since the last tick
+        void absorb (const Live& before)   // (the one before this was passed over: its extremes still count)
+        {
+            inPeak = std::max (inPeak, before.inPeak);
+            outPeak = std::max (outPeak, before.outPeak);
+            levelGain = std::min (levelGain, before.levelGain);
+            limiterGain = std::min (limiterGain, before.limiterGain);
+        }
+    };
+    ny::HeardDelay<Live> heardDelay;
+    Live live;
+    double testWait = 0.0, testTime = 0.0;   // while no timer runs (tests): how long to wait, on a clock of the ticks' own (s)
     // the knob being turned ("" = none lately), and since when it has been let go
     std::string turning;
     bool held = false;
@@ -762,8 +783,8 @@ struct DeepEditor::Page final : ui::ComponentHost
         refresh (0.0f);
     }
     ~Page() override { timer.reset(); }
-    void startTimer() { timer.emplace ([this] { refresh (1.0f / 30.0f); }, 33); }
-    void stopTimer() { timer.reset(); }
+    void startTimer() { heardDelay = {}; timer.emplace ([this] { refresh (1.0f / 30.0f); }, 33); }
+    void stopTimer() { timer.reset(); heardDelay = {}; }
 
     Link link (const std::string& path)
     {
@@ -1076,7 +1097,7 @@ struct DeepEditor::Page final : ui::ComponentHost
             if (const bool mine = down && controlFor[path] == k.get(); mine != k->held) { k->held = mine; k->repaint(); }
         letGoFor = 0.0f;
     }
-    void updateSpectrum (float seconds)
+    Live readLive (float seconds)
     {
         const double rate = plugin.sampleRate();
         if (rate != spectrumRate || inSpectrum == nullptr)
@@ -1092,6 +1113,32 @@ struct DeepEditor::Page final : ui::ComponentHost
             inSpectrum->update (plugin.before, rate, seconds);
             outSpectrum->update (plugin.after, rate, seconds);
         }
+        Live now;
+        now.before = inSpectrum->levelsDb();
+        now.after = outSpectrum->levelsDb();
+        now.played = plugin.secondsPlayed();
+        auto& v = plugin.sound().view();
+        now.noteHz = v.noteHz();
+        now.octaveNow = v.octaveNow();
+        now.balanceDb = v.balanceDb();
+        for (int k = 0; k < partials; ++k)
+        {
+            now.partialDb[(size_t) k] = v.partialDb (k + 1);
+            now.liftDb[(size_t) k] = v.liftDb (k + 1);
+        }
+        if (auto* level = dynamic_cast<fx::DynamicsView*> (plugin.sound().stages()[3].effect.get())) now.levelGainDb = level->gainDb();
+        if (seconds > 0)   // (reading these clears them)
+        {
+            now.inPeak = plugin.takeInputPeak();
+            now.outPeak = plugin.takeOutputPeak();
+            now.levelGain = plugin.sound().takeLowestLevelGain();
+            now.limiterGain = plugin.sound().takeLowestLimiterGain();
+        }
+        return now;
+    }
+    void updateSpectrum (float seconds)
+    {
+        const double rate = spectrumRate;
         // what the knob in hand does, following the note: there while it is held and a moment after
         if (! held && ! turning.empty() && (letGoFor += seconds) > litStays + litFades)
         {
@@ -1103,15 +1150,11 @@ struct DeepEditor::Page final : ui::ComponentHost
         else if (turning.empty()) spectrum.strength = 0.0f;
         else spectrum.strength = std::min (spectrum.strength, std::clamp (1.0f - (letGoFor - litStays) / litFades, 0.0f, 1.0f));
         const auto settings = plugin.settings();
-        if (auto* level = dynamic_cast<fx::DynamicsView*> (plugin.sound().stages()[3].effect.get()))
+        const float gain = silentFor > 0.2f ? 0.0f : live.levelGainDb + Chain::makeupFor (settings.even);
+        evenNow = gain + std::exp (-seconds / 0.08f) * (evenNow - gain);
         {
-            const float gain = silentFor > 0.2f ? 0.0f : level->gainDb() + Chain::makeupFor (settings.even);
-            evenNow = gain + std::exp (-seconds / 0.08f) * (evenNow - gain);
-        }
-        {
-            auto& v = plugin.sound().view();
-            NoteNow note { noteView.any ? noteView.hz : 0.0f, {}, v.balanceDb() };
-            for (int k = 0; k < partials; ++k) note.levelsDb[(size_t) k] = v.partialDb (k + 1);
+            NoteNow note { noteView.any ? noteView.hz : 0.0f, {}, live.balanceDb };
+            for (size_t k = 0; k < (size_t) partials; ++k) note.levelsDb[k] = live.partialDb[k];
             const float keep = std::exp (-seconds / 0.05f);
             auto follow = [&] (const std::string& path, const std::vector<float>& hz, std::vector<float>& db)
             {
@@ -1135,8 +1178,8 @@ struct DeepEditor::Page final : ui::ComponentHost
             const float heardNow = noteView.name.empty() ? 0.0f : 1.0f;
             spectrum.sounding = heardNow + std::exp (-seconds / 0.12f) * (spectrum.sounding - heardNow);
         }
-        if (! inSpectrum->levelsDb().empty())
-            spectrum.setLevels (inSpectrum->frequencies(), inSpectrum->levelsDb(), outSpectrum->levelsDb(), change);
+        if (const auto& hz = inSpectrum->frequencies(); ! live.before.empty() && live.before.size() == hz.size() && live.after.size() == hz.size())
+            spectrum.setLevels (hz, live.before, live.after, change);
         spectrum.repaint();
     }
 
@@ -1157,19 +1200,29 @@ struct DeepEditor::Page final : ui::ComponentHost
         // how much sound came since the last look (none while the music app is stopped)
         const double now = plugin.secondsPlayed(), fresh = std::clamp (now - played, 0.0, 1.0);
         played = now;
-        silentFor = fresh > 0 ? 0.0f : silentFor + seconds;
+        // the reading whose sound is heard now. (Between the timer's ticks, after a click, the same one stays; driven by
+        // hand, as the tests do: the newest)
+        const double shownPlayed = live.played;
+        if (timer && seconds > 0)
+            live = heardDelay.push (readLive (seconds), plugin.heardClock.secondsToWait (plugin.sampleRate(), seconds));
+        else if (! timer)
+        {
+            testTime += seconds;
+            using Clock = std::chrono::steady_clock;
+            live = heardDelay.push (readLive (seconds), testWait, Clock::time_point (std::chrono::duration_cast<Clock::duration> (std::chrono::duration<double> (testTime))));
+        }
+        silentFor = live.played != shownPlayed ? 0.0f : silentFor + seconds;
         // THE NOTE
-        auto& v = plugin.sound().view();
-        const float hz = silentFor > 0.2f ? 0.0f : v.noteHz(), octave = link ("Bass/Octave").plain();
+        const float hz = silentFor > 0.2f ? 0.0f : live.noteHz, octave = link ("Bass/Octave").plain();
         noteView.name = hz > 0 ? nameOf (hz) : std::string();
         noteView.octaveShown = octave >= 0.5f;
         if (hz > 0)
         {
             const float keep = noteView.any && seconds > 0 ? std::exp (-seconds / 0.05f) : 0.0f;
-            const float top = std::max ({ v.partialDb (1), v.partialDb (2), v.partialDb (3) });
+            const float top = std::max ({ live.partialDb[0], live.partialDb[1], live.partialDb[2] });
             for (int k = 0; k < partials; ++k)
             {
-                const float b = std::max (-60.0f, v.partialDb (k + 1) - top), a = std::max (-60.0f, b + v.liftDb (k + 1));
+                const float b = std::max (-60.0f, live.partialDb[(size_t) k] - top), a = std::max (-60.0f, b + live.liftDb[(size_t) k]);
                 auto& sb = noteView.before[(size_t) k];
                 auto& sa = noteView.after[(size_t) k];
                 sb = b + keep * (sb - b);
@@ -1177,7 +1230,7 @@ struct DeepEditor::Page final : ui::ComponentHost
             }
             noteView.hz = hz;
             noteView.any = true;
-            const float o = v.octaveNow() * octave / 100.0f;
+            const float o = live.octaveNow * octave / 100.0f;
             noteView.octaveDb = o > 1e-4f ? noteView.before[0] + 20.0f * std::log10 (o) : -120.0f;
         }
         noteView.repaint();
@@ -1186,13 +1239,13 @@ struct DeepEditor::Page final : ui::ComponentHost
         // the meters
         if (seconds > 0)
         {
-            inPeak.update (plugin.takeInputPeak(), seconds);
-            outPeak.update (plugin.takeOutputPeak(), seconds);
-            const float down = -20.0f * std::log10 (std::max (1e-4f, plugin.sound().takeLowestLevelGain()));
+            inPeak.update (live.inPeak, seconds);
+            outPeak.update (live.outPeak, seconds);
+            const float down = -20.0f * std::log10 (std::max (1e-4f, live.levelGain));
             even = std::max (down, even - 24.0f * seconds);
             if (even >= evenHeld) { evenHeld = even; evenHoldLeft = 1.5f; }
             else if ((evenHoldLeft -= seconds) <= 0) evenHeld = std::max (even, evenHeld - 12.0f * seconds);
-            const float limited = -20.0f * std::log10 (std::max (1e-4f, plugin.sound().takeLowestLimiterGain()));
+            const float limited = -20.0f * std::log10 (std::max (1e-4f, live.limiterGain));
             limiting = std::max (limited, limiting - 6.0f * seconds);
         }
         inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
@@ -1326,6 +1379,18 @@ float DeepEditor::sectionChange (int section, float hz) const
     size_t near = 0;
     for (size_t i = 0; i < s.stripHz.size(); ++i) if (std::abs (s.stripHz[i] - hz) < std::abs (s.stripHz[near] - hz)) near = i;
     return s.wholeDb[(size_t) section][near];
+}
+void DeepEditor::holdBack (double seconds) { ensurePage().testWait = seconds; }
+std::vector<float> DeepEditor::liveReadings() const
+{
+    auto& p = ensurePage();
+    std::vector<float> r { p.inPeak.levelDb(), p.outPeak.levelDb(), p.even, p.limiting, p.evenNow, p.noteView.name.empty() ? 0.0f : p.noteView.hz };
+    r.insert (r.end(), p.noteView.before.begin(), p.noteView.before.end());
+    r.insert (r.end(), p.noteView.after.begin(), p.noteView.after.end());
+    r.insert (r.end(), p.live.before.begin(), p.live.before.end());
+    r.insert (r.end(), p.live.after.begin(), p.live.after.end());
+    r.insert (r.end(), p.spectrum.wholeDb[0].begin(), p.spectrum.wholeDb[0].end());
+    return r;
 }
 int DeepEditor::litSection() const { return ensurePage().spectrum.section; }
 float DeepEditor::litStrength() const { return ensurePage().spectrum.strength; }

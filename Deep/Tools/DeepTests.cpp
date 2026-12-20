@@ -289,6 +289,45 @@ int main (int argc, char** argv)
         CHECK (editor.noteName().empty());
     }
     {
+        // HeardTime: told to wait 3 ticks' time, every live display shows exactly what it would have shown, 3 ticks later: silence,
+        // two notes, and the music app stopping; the sound is the same to the bit
+        auto session = [&] (double wait, Audio& played)
+        {
+            Host h;
+            deep::DeepEditor editor (h.plugin);
+            editor.holdBack (wait);
+            std::vector<std::vector<float>> drawn;
+            Audio song (1, std::vector<float> (48000));
+            for (const double f : { 65.4, 98.0 }) { const auto n = note (f, octaver, 1, 48000); song[0].insert (song[0].end(), n[0].begin(), n[0].end()); }
+            played = h.run (song, 320, [&] (int pos) { if (pos % 1600 == 0) { editor.tick (1600.0f / 48000.0f); drawn.push_back (editor.liveReadings()); } });
+            for (int i = 0; i < 30; ++i) { editor.tick (1600.0f / 48000.0f); drawn.push_back (editor.liveReadings()); }
+            return drawn;
+        };
+        Audio soundNow, soundLater;
+        const auto now = session (0, soundNow), later = session (3 * 1600.0 / 48000.0, soundLater);
+        CHECK (soundNow == soundLater && now.size() == later.size() && now.size() == 120);
+        float apart = 0.0f, unmoved = 0.0f;   // (the wait must matter: without the shift the two differ)
+        for (size_t t = 20; t + 3 < now.size(); ++t)
+            for (size_t i = 0; i < now[t].size(); ++i)
+            {
+                apart = std::max (apart, std::abs (later[t + 3][i] - now[t][i]));
+                unmoved = std::max (unmoved, std::abs (later[t][i] - now[t][i]));
+            }
+        std::printf ("displays held back 3 ticks: %.4f from the same 3 ticks later, %.1f from no wait\n", apart, unmoved);
+        CHECK (apart < 0.01f && unmoved > 10.0f);
+        // the block size reaches the clock
+        Host h;
+        h.run (Audio (1, std::vector<float> (4096)), 1024);
+        const double wait = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        // and so does the host's delay compensation, through the adapter's own way in
+        auto* target = dynamic_cast<ny::HostLatencyTarget*> (static_cast<MakeASound::Plugin*> (&h.plugin));
+        CHECK (target != nullptr);
+        if (target != nullptr) target->hostLatency (0.5);
+        const double compensated = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        std::printf ("the wait here at blocks of 1024: %.0f ms; with a host that says 500 ms: %.0f ms\n", 1000 * wait, 1000 * compensated);
+        CHECK (wait >= 0 && wait < 0.5 && compensated > 0.45 && compensated > wait);
+    }
+    {
         // the balloons: every control has one whose text fits; each shows once, after a short rest; HELP shows them always
         const std::filesystem::path dir = DEEP_TEST_OUTPUT, helpFolder = dir / "help";
         std::filesystem::remove_all (helpFolder);

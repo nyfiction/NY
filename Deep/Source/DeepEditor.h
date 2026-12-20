@@ -40,6 +40,8 @@ public:
     float knobChange (float hz) const;                    // what SPECTRUM shows the knob in hand does there (dB),
     float sectionChange (int section, float hz) const;    // and all of BASS (0) or TONE (1)
     int litSection() const;                               // whose knob is in hand: 0 BASS, 1 TONE, -1 LEVEL's or none
+    void holdBack (double seconds);                       // the live displays wait this long, as in a music app (HeardTime)
+    std::vector<float> liveReadings() const;              // everything live as it is drawn now
     float litStrength() const;                            // how far SPECTRUM shows it: 1 while held, fading to 0 after
     void pressHelp();                                     // as a click on HELP
     void openPresets (bool open);                         // as a click on the preset's name

@@ -165,10 +165,7 @@ bool WriteSheet::key (const KeyEvent& k)
 void WriteSheet::draw (Canvas& g)
 {
     const auto r = area();
-    g.colour (look::panel);
-    g.fillRound (r, 10.0f);
-    g.colour (look::panelLine);
-    g.outlineRound (r.inset (0.5f), 10.0f, 1.0f);
+    metal::plate (g, r, 10.0f, metal::place::writeSheet);
     g.colour (look::text);
     g.text ("Write " + text::name (source), r.inset (18, 14).top (26), Type::strong (17.0f));
     g.text ("Where", whereBox, Type::strong (13.0f));

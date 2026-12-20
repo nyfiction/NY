@@ -130,6 +130,8 @@ public:
     void alpha (float a);   // every later drawing faded (until restore)
 
     eacp::UI::Graphics& raw() { return g; }
+    eacp::UI::ImageRef texture (const eacp::Graphics::Image&);   // the picture as the window's host holds it (Metal.cpp)
+    float faded() const { return fade; }
 
 private:
     eacp::UI::PathShape& slot();

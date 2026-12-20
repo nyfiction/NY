@@ -848,12 +848,13 @@ void RecordPanel::tick()
 
 void RecordPanel::draw (Canvas& g)
 {
-    g.colour (look::background);
-    g.fillRound (area(), 10.0f);
-    g.colour (look::panelLine);
-    g.outlineRound (area().inset (0.5f), 10.0f, 1.0f);
-    for (const auto& m : { sourceArea, savesArea, waveArea, meterArea, transportArea })
-        look::module (g, m);
+    metal::panel (g, area(), 10.0f);
+    for (const auto& [m, at] : { std::pair<Box, metal::Place> { sourceArea, metal::place::source }, { savesArea, metal::place::savesAs },
+                                 { waveArea, metal::place::waves }, { meterArea, metal::place::meter }, { transportArea, metal::place::transport } })
+    {
+        metal::shadow (g, m, 9.0f);
+        look::module (g, m, at);
+    }
     g.colour (recordRed);   // the title's red dot
     g.fillEllipse ({ titleBox.x - 18.0f, titleBox.cy() - 6.0f, 12.0f, 12.0f });
     g.colour (look::text);
@@ -1050,10 +1051,7 @@ void DetectDialog::tick()
 
 void DetectDialog::draw (Canvas& g)
 {
-    g.colour (look::background);
-    g.fillRound (area(), 10.0f);
-    g.colour (look::controlLine);
-    g.outlineRound (area().inset (0.5f), 10.0f, 1.0f);
+    metal::panel (g, area(), 10.0f);
     auto r = area().inset (24, 18);
     g.colour (look::accent);
     g.text ("Make some noise!", r.cutTop (34), Type::strong (24.0f));
@@ -1061,7 +1059,7 @@ void DetectDialog::draw (Canvas& g)
     g.text ("Sing or play your instrument, and I'll find the input it's plugged into.", r.cutTop (22), Type::plain (13.5f));
     r.cutTop (14);
     auto box = r.cutTop (78);
-    look::module (g, box);
+    look::module (g, box, metal::place::detect);
     auto in = box.inset (16, 12);
     const auto& src = scanner.sources();
     std::string deviceName, input;

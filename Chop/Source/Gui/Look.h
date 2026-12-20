@@ -1,9 +1,11 @@
 // The "Studio Hardware" look (0.29.0, the owner's pick of three designs): charcoal modules on a darker ground, an amber
-// accent. 1.3.0: the window on eacp; the same colours and shapes as before.
+// accent. 1.3.0: the window on eacp; the same colours and shapes as before. 2.21.0 (the owner): the window, the modules
+// and the panels in worn steel (Metal.h); what lies on them as it was.
 
 #pragma once
 
 #include "Canvas.h"
+#include "Metal.h"
 #include "../Core.h"
 
 namespace sc::look
@@ -33,7 +35,7 @@ inline constexpr Rgb good = Rgb::hex (0xff9ad49a);
 inline constexpr Rgb warn = Rgb::hex (0xffe8c468);
 inline constexpr Rgb orange = Rgb::hex (0xffe8875a);
 inline constexpr Rgb meterAmber = Rgb::hex (0xffe8a33a);   // Keys & Aftertouch's bars, the envelope
-inline constexpr Rgb meterTrack = Rgb::hex (0xff2c2f35);
+inline constexpr Rgb meterTrack = Rgb::hex (0xff141517);   // (2.21.0: was 2c2f35, the steel's own grey)
 inline constexpr Rgb meterReleased = Rgb::hex (0xff6d6a64);
 
 inline Type titleType() { return Type::strong (10.5f); }   // the small uppercase module titles ("OVERVIEW", "PLAY")
@@ -46,20 +48,15 @@ inline std::string upper (std::string s)
     return s;
 }
 
-inline void module (gui::Canvas& g, Box r)
-{
-    g.colour (panel);
-    g.fillRound (r, 9.0f);
-    g.colour (panelLine);
-    g.outlineRound (r.inset (0.5f), 9.0f, 1.0f);
-}
+// 2.21.0: the modules are worn steel plates (Metal.h); `at` = the module's place in the picture
+inline void module (gui::Canvas& g, Box r, metal::Place at) { metal::plate (g, r, 9.0f, at); }
+inline void smallModule (gui::Canvas& g, Box r, metal::Place at) { metal::plate (g, r, 5.0f, at); }   // the side panels'
 
-inline void smallModule (gui::Canvas& g, Box r)   // the side panels' (Envelope, Volume, Keys & Aftertouch)
+// 2.21.0: a dark, flat screen sunk into a module: what waveforms, lists and graphs lie on (no metal under them)
+inline void screen (gui::Canvas& g, Box r, float radius)
 {
-    g.colour (panel);
-    g.fillRound (r, 5.0f);
-    g.colour (panelLine);
-    g.outlineRound (r.inset (0.5f), 5.0f, 1.0f);
+    g.colour (field);
+    g.fillRound (r, radius);
 }
 
 inline void title (gui::Canvas& g, const std::string& t, Box r)

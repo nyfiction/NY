@@ -12,7 +12,7 @@ endif()
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.20.1 LANGUAGES C CXX)
+project(Chop VERSION 2.21.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
 endif()
@@ -191,6 +191,7 @@ set(CHOP_GUI_SOURCES
     Source/Gui/About.cpp
     Source/Gui/Keymap.cpp
     Source/Gui/Canvas.cpp
+    Source/Gui/Metal.cpp
     Source/Gui/Widgets.cpp
     Source/Gui/Host.cpp
     Source/Gui/Panels.cpp
@@ -221,6 +222,9 @@ target_compile_definitions(Chop PRIVATE CHOP_VERSION="${PROJECT_VERSION}" CHOP_P
 target_include_directories(Chop PRIVATE "${PERKEY_DIR}/include")
 target_link_libraries(Chop PRIVATE SampleCore::Core SampleCore::Flac SamplePlay::SamplePlay AudioInputsMS::AudioInputs
                                        EffectsCore::EffectsCore signalsmith-stretch eacp-ui ${CHOP_PLATFORM_LIBS})   # (2.1.0: eacp-ui, the window)
+# 2.21.0: the worn steel behind the controls (Source/Gui/Metal.cpp), built into the program
+res_embed_add(Chop FILES "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Metal/plate.jpg" "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Metal/frame.jpg"
+    NAMESPACE ChopMetal CATEGORY Metal)
 if(APPLE)
 set_source_files_properties(Source/Shell/App.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_compile_definitions(Chop-Standalone PRIVATE CHOP_VERSION="${PROJECT_VERSION}")

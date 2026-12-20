@@ -89,7 +89,7 @@ int WaveformView::noteAt (float x) const
 void WaveformView::draw (Canvas& g)
 {
     const auto r = area();
-    g.fillAll (look::panel, r);
+    look::screen (g, r, 5.0f);
     if (audio == nullptr)
         return;
     const bool thin = r.h < 60.0f;   // 2.4.0: the recording strip: no names over the notes, no time line
@@ -303,7 +303,7 @@ int SamplesView::entryAt (float x) const
 void SamplesView::draw (Canvas& g)
 {
     const auto r = area();
-    g.fillAll (look::panel, r);
+    look::screen (g, r, 5.0f);
     if (notes == nullptr)
         return;
     const float h = r.h, top = 18.0f, mid = top + (h - top) * 0.5f, half = (h - top) * 0.5f - 2.0f;
@@ -428,7 +428,7 @@ bool SamplesView::mouseMagnify (const MouseEvent& e)
 void NoteDetailView::draw (Canvas& g)
 {
     auto zone = area();
-    g.fillAll (look::panel, zone);
+    look::screen (g, zone, 6.0f);
     zone = zone.inset (8, 6);
     if (audio == nullptr || note == nullptr)
     {
@@ -749,8 +749,8 @@ std::string NoteTable::cellText (int row, int column) const
 void NoteTable::draw (Canvas& g)
 {
     const auto all = area();
-    g.fillAll (look::panel, all);
     const auto r = rowsArea();
+    g.fillAll (look::field, all.fromTop (headerHeight));   // (the header lies on the module's steel)
     // the header
     {
         g.save();
@@ -778,7 +778,7 @@ void NoteTable::draw (Canvas& g)
         const int k = noteAt (row);
         if (k < 0)   // 2.3.0: the heading over the left-out notes
         {
-            g.fillAll (look::panel, rowBox);
+            g.fillAll (look::field, rowBox);
             g.colour (look::panelLine);
             g.fill ({ rowBox.x, rowBox.y + 0.5f, rowBox.w, 1.0f });
             g.colour (look::dimText);
@@ -831,8 +831,8 @@ void NoteTable::draw (Canvas& g)
                 }
                 if (! usable)
                 {
-                    g.colour (look::panel.withAlpha (0.5f));
-                    g.fill (box);
+                    g.colour (look::field.withAlpha (0.5f));
+                    g.fillRound (box, 3.5f);
                 }
             }
             else if (c == colLong || c == colLabel)

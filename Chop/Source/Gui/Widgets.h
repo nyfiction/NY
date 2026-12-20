@@ -182,7 +182,7 @@ class VSlider : public Widget
 {
 public:
     float value = 0;                     // 0..1
-    Rgb trackColour = look::accent, capColour = look::text, backColour = look::panelLine;
+    Rgb trackColour = look::accent, capColour = look::text, backColour = look::field;
     std::function<void (float)> onChange;
     std::function<void()> onDragStart, onDragEnd, onReset;
     void setValue (float v) { if (v != value) { value = v; repaint(); } }

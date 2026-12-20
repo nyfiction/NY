@@ -257,8 +257,8 @@ void TickBox::draw (Canvas& g)
     }
     if (! activeFlag)
     {
-        g.colour (look::panel.withAlpha (0.5f));
-        g.fill (box);
+        g.colour (look::field.withAlpha (0.5f));
+        g.fillRound (box, 3.5f);
     }
     g.colour (activeFlag ? textColour : textColour.fade (0.45f));
     g.text (label, r.fromLeft (24.0f), Type::plain (textSize));

@@ -1492,10 +1492,17 @@ void MainView::mouseDown (const MouseEvent& e)
 void MainView::draw (Canvas& g)
 {
     // 0.29.0: Studio Hardware: charcoal modules on a darker ground
-    g.fillAll (look::background, area());
-    for (const auto& m : { topBar, overviewArea, rackArea, detailArea, tableArea })
-        if (! m.empty())
-            look::module (g, m);
+    metal::window (g, area());   // 2.21.0: worn steel
+    for (const auto* w : { (const Widget*) &envelopePanel, (const Widget*) &volumePanel, (const Widget*) &pressureMonitor, (const Widget*) &effectsPanel })
+        metal::shadow (g, w->placed(), 6.0f);   // (these draw their own plates)
+    for (const auto& [m, at] : { std::pair<Box, metal::Place> { topBar, metal::place::topBar }, { overviewArea, metal::place::samples },
+                                 { rackArea, metal::place::rack }, { detailArea, metal::place::detail }, { tableArea, metal::place::list } })
+    {
+        if (m.empty())
+            continue;
+        metal::shadow (g, m, 9.0f);
+        look::module (g, m, at);
+    }
     {   // NY | CHOP v<version> (0.35.0: as Jung and Mug Synth); the big letters a little above the bar's centre
         // (its optical centre: centred exactly, they look low), both letter blocks centred at the same height
         const float x = topBar.x + 16, y = topBar.y, h = topBar.h;
@@ -1548,7 +1555,7 @@ void MainView::draw (Canvas& g)
             g.text ("as recorded, with the gaps  \xc2\xb7  " + text::fixed (audio->frames() / audio->rate, 1) + " s",
                     recordingCaption.fromLeft (recordingCaption.x + w + 12), Type::plain (11.0f));
         const float lw = Canvas::width (look::upper ("Left out"), look::titleType());   // the grey notes in it
-        g.colour (Rgb::hex (0xff4a4c52));
+        g.colour (Rgb::hex (0xff74777e));   // (2.21.0: lighter, to show on the steel)
         g.fillRound ({ recordingCaption.right() - lw - 12, recordingCaption.cy() - 4.0f, 8.0f, 8.0f }, 2.0f);
         g.colour (look::dimText);
         g.text (look::upper ("Left out"), { recordingCaption.right() - lw, recordingCaption.y, lw + 2, recordingCaption.h }, look::titleType());

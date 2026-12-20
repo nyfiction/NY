@@ -127,10 +127,7 @@ void AboutPanel::resized()
 void AboutPanel::draw (Canvas& g)
 {
     const auto r = area();
-    g.colour (look::panel);
-    g.fillRound (r, 12.0f);
-    g.colour (look::panelLine);
-    g.outlineRound (r.inset (0.5f), 12.0f, 1.0f);
+    metal::plate (g, r, 12.0f, metal::place::about);
 
     // the icon, and beside it NY | CHOP (as at the window's top left), the version, the maker
     const Box iconBox { margin, margin, 92, 92 };

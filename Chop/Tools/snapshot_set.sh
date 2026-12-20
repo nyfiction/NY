@@ -14,7 +14,7 @@ export CHOP_DATA_DIR="$OUT/data"
 VOICE="$OUT/data/Factory Presets/Nir Voice/Nir Voice Multi.wav"
 BASS="$OUT/data/Factory Presets/Specta/Specta Multi.wav"
 CHORDS=""   # the guitar chords test recording (a copy: snapshots may write a review beside it)
-[[ -f "$ROOT/../Misc/Examples/Guitar Chords.wav" ]] && { cp "$ROOT/../Misc/Examples/Guitar Chords.wav" "$OUT/rec/chords.wav"; CHORDS="$OUT/rec/chords.wav"; }
+[[ -f "$ROOT/../Examples/Guitar Chords.wav" ]] && { cp "$ROOT/../Examples/Guitar Chords.wav" "$OUT/rec/chords.wav"; CHORDS="$OUT/rec/chords.wav"; }
 BIN="$APP/Contents/MacOS/Chop"
 shot () { perl -e 'alarm 90; exec @ARGV' "$BIN" "$@" > "$OUT/log-$(basename "$2" .png).txt" 2>&1 || echo "snapshot_set: $2 failed" >&2; }
 

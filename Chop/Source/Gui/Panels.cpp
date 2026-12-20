@@ -71,7 +71,7 @@ void EffectsPanel::draw (Canvas& g)
     for (int e = 0; e < knobCount; ++e)   // the knobs as the parameters are now (also for a snapshot: no timer between)
         knobs[(size_t) e].setValue (player.normal (idOf (e)));
     knobs[(size_t) tone].setActive (player.param (params::fxDrive) > 0.0f);
-    look::module (g, area());
+    look::module (g, area(), metal::place::effects);
     look::title (g, "Effects", { 12, 6, 120, 18 });
     const char* names[knobCount] { "REVERB", "DRIVE", "CHORUS", "DELAY", "TONE" };
     for (int e = 0; e < knobCount; ++e)
@@ -161,7 +161,7 @@ void VolumePanel::draw (Canvas& g)
     limiterButton.setOn (player.param (params::limiter) >= 0.5f);
     slider.setValue (player.normal (params::volume));
     const auto r = area();
-    look::smallModule (g, r);
+    look::smallModule (g, r, metal::place::volume);
     g.colour (look::text);
     g.text ("VOLUME", { 8.0f, 6.0f, r.w - 12.0f, 16.0f }, Type::strong (11.0f));
     if (limiterButton.on && reduction < 0.999f)   // the limiter working: a red bar under its button (6 dB = full width)
@@ -306,7 +306,7 @@ void EnvelopePanel::draw (Canvas& g)
         shownS = player.param (params::envSustain);
         shownR = player.param (params::envRelease);
     }
-    look::smallModule (g, area());
+    look::smallModule (g, area(), metal::place::envelope);
     g.colour (look::text);
     g.text ("ENVELOPE", { 10.0f, 6.0f, 80.0f, 16.0f }, Type::strong (11.0f));
     for (int i = 0; i < 4; ++i)
@@ -417,7 +417,7 @@ void PressureMonitor::draw (Canvas& g)
 {
     count = pull (keys);   // as it is now (also for a snapshot, with no timer between)
     const auto r = area();
-    look::smallModule (g, r);
+    look::smallModule (g, r, metal::place::keys);
     const Box head { 10.0f, 4.0f, r.w - 20.0f, 22.0f };
     g.colour (look::text);
     g.text ("KEYS & AFTERTOUCH", head, Type::strong (11.0f));
@@ -726,13 +726,13 @@ void EmptyState::setHighlighted (bool h)
 void EmptyState::draw (Canvas& g)
 {
     const auto box = area();
-    g.fillAll (look::background, box);
-    look::module (g, box);
+    metal::window (g, box);
+    look::module (g, box, metal::place::empty);
     const auto zone = box.inset (28.0f);   // a dashed drop zone, amber while a file is over it
     {
         Shape outline;
         outline.roundedBox (zone, 14.0f);
-        g.colour (highlighted ? look::accent : look::controlLine);
+        g.colour (highlighted ? look::accent : look::dimText.withAlpha (0.55f));
         g.strokeDashed (outline, 1.5f, 8.0f, 7.0f);
     }
     if (highlighted)
@@ -764,13 +764,13 @@ void EmptyState::resized()
 {
     const auto zone = area().inset (28.0f);
     // 2.19.1, the web page: PLAYING and the links side by side at the drop zone's foot, the rest moved up to make room;
-    // only where they fit (the content spans centreY - 92 .. centreY + 180)
+    // only where they fit (the content, as seen, spans centreY - 80 .. centreY + 180: its middle is 50 below centreY)
     constexpr float frameH = 124.0f, gap = 24.0f;
     const float frameW = std::min (480.0f, (zone.w - 3.0f * gap) * 0.5f);
     const float framesTop = zone.bottom() - gap - frameH;
-    const float upper = std::floor ((zone.y + framesTop - 16.0f) * 0.5f) - 44.0f;
-    const bool frames = platform().openLink && frameW >= 360.0f && upper - 92.0f >= zone.y + 12.0f;
-    centreY = frames ? upper : std::floor (area().cy());
+    const float upper = std::floor ((zone.y + framesTop - 16.0f) * 0.5f) - 50.0f;
+    const bool frames = platform().openLink && frameW >= 360.0f && upper - 86.0f >= zone.y + 12.0f;
+    centreY = frames ? upper : std::floor (area().cy()) - 50.0f;   // 2.21.0 (the owner): centred in the section
     playingBox = moreBox = {};
     if (frames)
     {
@@ -805,7 +805,8 @@ void ProgressOverlay::draw (Canvas& g)
     g.fillAll (Rgb { 0, 0, 0, 0.55f }, b);
     const float w = std::max (320.0f, b.w * 0.56f);
     const auto panelBox = b.centred (w, 128.0f);
-    look::module (g, panelBox);
+    metal::shadow (g, panelBox, 9.0f);
+    look::module (g, panelBox, metal::place::progress);
     auto r = panelBox.inset (24.0f, 20.0f);
     g.colour (look::text);
     g.text (titleText, r.cutTop (22.0f), Type::strong (15.0f));
@@ -869,10 +870,7 @@ void AskCard::resized()
 void AskCard::draw (Canvas& g)
 {
     const auto r = area();
-    g.colour (look::panel);
-    g.fillRound (r, 12.0f);
-    g.colour (look::panelLine);
-    g.outlineRound (r.inset (0.5f), 12.0f, 1.0f);
+    metal::plate (g, r, 12.0f, metal::place::card);
     auto inner = r.inset (cardMargin);
     g.colour (look::text);
     g.text (titleText, inner.cutTop (titleHeight), Type::strong (17.0f));

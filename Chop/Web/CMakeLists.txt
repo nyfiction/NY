@@ -46,6 +46,8 @@ add_executable(ChopWeb
 target_compile_definitions(ChopWeb PRIVATE CHOP_VERSION="${CHOP_VERSION}")
 target_include_directories(ChopWeb PRIVATE "${CHOP}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/AudioInputsMS/include")
 target_link_libraries(ChopWeb PRIVATE eacp-ui SampleCore::Core SamplePlay::SamplePlay EffectsCore::EffectsCore signalsmith-stretch)
+res_embed_add(ChopWeb FILES "${CHOP}/Resources/Metal/plate.jpg" "${CHOP}/Resources/Metal/frame.jpg"
+    NAMESPACE ChopMetal CATEGORY Metal)   # (2.21.0: Source/Gui/Metal.cpp)
 eacp_web_executable(ChopWeb)
 target_link_options(ChopWeb PRIVATE
     -pthread -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency -sAUDIO_WORKLET=1 -sWASM_WORKERS=1

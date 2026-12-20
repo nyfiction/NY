@@ -212,6 +212,12 @@ void Canvas::strokeDashed (const Shape& s, float w, float dash, float gap)
     g.fillPath (shape);
 }
 
+UI::ImageRef Canvas::texture (const eacp::Graphics::Image& image)
+{
+    auto* host = owner.getHost();
+    return host != nullptr && image.isValid() ? host->getImageCache().get (image) : UI::ImageRef();
+}
+
 // --- text ---
 UI::Font Canvas::fontOf (Type t)
 {

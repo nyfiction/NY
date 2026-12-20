@@ -664,6 +664,85 @@ int main()
         CHECK (v.get ("Pops/Fix") == 0.0f);
     }
 
+    // (0.9.1, the owner: the displays showed sounds a bit before they were heard) live readings wait for their sound;
+    // settings show at once
+    {
+        Host h;
+        eeq::EeqEditor editor (h.plugin);
+        eeq::EeqEditor late (h.plugin);   // (the second only checks the bars and the curve: a tap feeds one analyser)
+        h.set ("Band 1/On", 1); h.set ("Band 1/Frequency", 1000); h.set ("Band 1/Q", 8);
+        h.set ("Band 1/Cut", -12); h.set ("Band 1/Mode", 1); h.set ("Band 1/Threshold", 3); h.set ("EQ/Depth", 80);
+        constexpr int wait = 10, frames = 1600;   // (a third of a second: a song with a slow plug-in)
+        late.setHeardWait (wait / 30.0);
+        // noise, then a tone that stands out of it, then noise again
+        std::mt19937 rng (5);
+        std::normal_distribution<float> noise (0.0f, 0.01f);
+        std::vector<float> now, shown;
+        double curveOff = 0.0;
+        for (int t = 0; t < 60; ++t)
+        {
+            std::vector<std::vector<float>> a (2, std::vector<float> (frames));
+            for (int i = 0; i < frames; ++i)
+            {
+                const double tone = t >= 20 && t < 40 ? 0.3 * std::sin (2.0 * pi * 1000.0 * (t * frames + i) / 48000.0) : 0.0;
+                a[0][(size_t) i] = a[1][(size_t) i] = noise (rng) + (float) tone;
+            }
+            h.run (a, 400);
+            editor.tick();
+            late.tick();
+            now.push_back (editor.shownCutDb (0));
+            shown.push_back (late.shownCutDb (0));
+            curveOff = std::max (curveOff, std::abs (late.shownCurveDb (1000.0f) - late.shownCutDb (0)));
+        }
+        float deepest = 0.0f, apart = 0.0f, worst = 0.0f;
+        for (size_t t = wait; t < now.size(); ++t)
+        {
+            deepest = std::min (deepest, now[t]);
+            apart = std::max (apart, std::abs (shown[t] - now[t]));
+            worst = std::max (worst, std::abs (shown[t] - now[t - wait]));
+        }
+        std::printf ("  heard time: a Dynamic band's bar down to %.1f dB; %d ticks late within %.2f dB (up to %.1f dB from the newest); curve within %.2f dB\n",
+                     deepest, wait, worst, apart, curveOff);
+        CHECK (deepest < -6.0f && deepest > -9.7f);   // (-12 dB at 80 %)
+        CHECK (apart > 2.0f);      // the bar does wait
+        CHECK (worst < 0.11f);     // ... that long (a bar moves in steps of 0.05 dB)
+        CHECK (curveOff < 0.12);   // and the curve with it
+        // settings, with no sound since: at once, with no tick of the timer between
+        h.set ("Band 1/Mode", 0);
+        late.tick();
+        CHECK (std::abs (late.shownCutDb (0) + 9.6f) < 0.06f && std::abs (late.shownCurveDb (1000.0f) + 9.6) < 0.06);
+        late.pressClear();
+        CHECK (late.shownCutDb (0) == 0.0f && std::abs (late.shownCurveDb (1000.0f)) < 0.01);
+    }
+    // the host's own figure (its delay compensation) reaches the clock the panel waits by
+    {
+        Host h;
+        std::vector<std::vector<float>> a (2, std::vector<float> (4096));
+        h.run (a, 512);
+        const double without = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        static_cast<ny::HostLatencyTarget&> (h.plugin).hostLatency (2.0);
+        const double with = h.plugin.heardClock.secondsToWait (48000.0, 1.0 / 30.0);
+        std::printf ("  heard time: the panel waits %.3f s; %.3f s when the host says 2 s\n", without, with);
+        CHECK (without < 1.0 && with > 1.9 && with < 2.2);
+    }
+    // the spectrum: a burst shows after the wait, not before
+    {
+        Host h;
+        eeq::EeqEditor editor (h.plugin);
+        editor.setHeardWait (0.1);
+        auto peak = [&] { const auto& s = editor.shownSpectrumAfter(); return *std::max_element (s.begin(), s.end()); };
+        int first = -1;
+        for (int t = 0; t < 20; ++t)
+        {
+            std::vector<std::vector<float>> a (2, std::vector<float> (1600));
+            for (int i = 0; i < 1600; ++i) a[0][(size_t) i] = a[1][(size_t) i] = t >= 10 ? (float) (0.3 * std::sin (2.0 * pi * 1000.0 * i / 48000.0)) : 0.0f;
+            h.run (a, 400);
+            editor.tick();
+            if (first < 0 && peak() > -60.0f) first = t;
+        }
+        CHECK (first == 13);
+    }
+
     std::printf ("%d checks, %d failed\n", checks, failed);
     return failed == 0 ? 0 : 1;
 }

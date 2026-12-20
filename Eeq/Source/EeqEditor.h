@@ -30,6 +30,10 @@ public:
 
     // ---- tests -------------------------------------------------------------------------------------------------
     void tick (float seconds = 1.0f / 30.0f);             // one pass of the timer
+    void setHeardWait (double seconds);                   // (0.9.1) live readings wait this long (by hand: 0)
+    float shownCutDb (int band) const;                    // what a band's bar shows that it does now
+    double shownCurveDb (float hz) const;                 // the graph's live curve
+    const std::vector<float>& shownSpectrumAfter() const;
     void pressLearn();                                    // as a click on LEARN
     void pressClear();                                    // as a click on CLEAR
     void pressLearnAll();

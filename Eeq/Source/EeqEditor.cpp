@@ -429,6 +429,22 @@ struct EeqEditor::Page final : ui::ComponentHost
     mv::EqGraph eqGraph { theme };
     fx::SpectrumAnalyzer before { 12 }, after { 12 };
     std::unique_ptr<fx::Effect> eqCopy = fx::createEffect ("Resonance EQ"), passesCopy = fx::createEffect ("Channel EQ");
+    // (0.9.1, the owner: the displays showed sounds a bit before they were heard) what comes from the sound, read once a
+    // tick; the panel draws the reading whose sound is being heard now (HeardTime). Settings are drawn at once.
+    struct Live
+    {
+        std::vector<float> before, after;        // the spectra; moved: one of them has something to show
+        bool moved = false;
+        std::array<float, bandCount> cuts {};    // what each band does (dB)
+        void absorb (const Live& b) { moved = moved || b.moved; }   // (a late timer passed over b; nothing here is a peak)
+    };
+    ny::HeardDelay<Live> heardDelay;
+    Live shownLive;
+    bool haveLive = false;                       // false: nothing read since the panel opened
+    double waitByHand = 0.0;                     // tests: how long to wait when no timer runs, and their own clock
+    ny::HeardDelay<Live>::Time handClock {};
+    // the EQ as it is heard now: every band Static at the cut it shows
+    std::unique_ptr<fx::Effect> heardCopy = fx::createEffect ("Resonance EQ");
     Button learnButton, allButton, clearButton;
     int seenApplied = 0;          // the plug-in's Learns applied, as the panel last told
     bool allShownRunning = false; // LEARN ALL was running at the last refresh
@@ -467,7 +483,12 @@ struct EeqEditor::Page final : ui::ComponentHost
     }
     ~Page() override { timer.reset(); }
 
-    void startTimer() { timer.emplace ([this] { refresh (false, 1.0f / 30.0f); }, 33); }
+    void startTimer()
+    {
+        heardDelay = {};   // (readings from before the panel was closed)
+        haveLive = false;
+        timer.emplace ([this] { refresh (false, 1.0f / 30.0f); }, 33);
+    }
     void stopTimer() { timer.reset(); }
 
     static std::string bandPath (int band, const std::string& name) { return "Band " + std::to_string (band + 1) + "/" + name; }
@@ -624,7 +645,7 @@ struct EeqEditor::Page final : ui::ComponentHost
             // as it is now: the filters, and the bands at what they cut this moment (dynamic bands moving)
             double m = 1.0;
             if (on ("Filters/HPF") || on ("Filters/LPF")) m *= passesCopy->magnitudeAt (hz, rate());
-            if (auto* live = dynamic_cast<fx::ResonanceView*> (&plugin.eq())) m *= live->liveMagnitudeAt (hz, rate());
+            if (auto* live = dynamic_cast<fx::ResonanceView*> (heardCopy.get())) m *= live->liveMagnitudeAt (hz, rate());
             return toDb (m);
         };
         eqGraph.bandDb.clear();
@@ -683,9 +704,37 @@ struct EeqEditor::Page final : ui::ComponentHost
 
     void copyParameters()
     {
-        plugin.applyParameters();   // (only sets atomics: the same values the audio thread takes each block)
         eqCopy->copyParamsFrom (plugin.eq());
         passesCopy->copyParamsFrom (plugin.filters());
+        heardCopy->copyParamsFrom (plugin.eq());
+        const float depth = link ("EQ/Depth").plain() / 100.0f;
+        for (int k = 0; k < bandCount; ++k)
+        {
+            using namespace fx::resonance;
+            heardCopy->set (bandParam (k, BandParam::mode), 0.0f);
+            heardCopy->set (bandParam (k, BandParam::cut), depth > 0.0f ? cutToShow (k) / depth : 0.0f);
+        }
+    }
+    Live readLive (float seconds)
+    {
+        Live now;
+        const bool b1 = before.update (plugin.before, rate(), seconds), b2 = after.update (plugin.after, rate(), seconds);
+        now.before = before.levelsDb();
+        now.after = after.levelsDb();
+        now.moved = b1 || b2 || now.before.front() > fx::SpectrumAnalyzer::floorDb || now.after.front() > fx::SpectrumAnalyzer::floorDb;
+        if (auto* live = dynamic_cast<fx::ResonanceView*> (&plugin.eq()))
+            for (int k = 0; k < bandCount; ++k) now.cuts[(size_t) k] = live->cutNowDb (k);
+        return now;
+    }
+    // what band k does, as shown: off or Static, its setting now; Dynamic, what it did to the sound heard now, never
+    // past its whole cut as it is set now
+    float cutToShow (int k)
+    {
+        auto* live = dynamic_cast<fx::ResonanceView*> (&plugin.eq());
+        if (live == nullptr) return 0.0f;
+        if (! haveLive || ! on (bandPath (k, "On")) || link (bandPath (k, "Mode")).plain() < 0.5f) return live->cutNowDb (k);
+        const float full = link (bandPath (k, "Cut")).plain() * link ("EQ/Depth").plain() / 100.0f;
+        return std::clamp (shownLive.cuts[(size_t) k], std::min (full, 0.0f), std::max (full, 0.0f));
     }
     double fingerprint()
     {
@@ -863,15 +912,26 @@ struct EeqEditor::Page final : ui::ComponentHost
         learnButton.repaint();
         allButton.repaint();
         if (phase == Learner::Phase::listening || learnNote != shownNote) { shownNote = learnNote; root.repaint(); }
+        plugin.applyParameters();   // (the bars follow a setting at once, also while the host's transport is stopped)
+        // the live readings whose sound is heard now (driven by hand, as the tests do: the newest)
+        if (seconds > 0.0f)
+        {
+            if (timer) shownLive = heardDelay.push (readLive (seconds), plugin.heardClock.secondsToWait (rate(), seconds));
+            else
+            {
+                handClock += std::chrono::duration_cast<std::chrono::steady_clock::duration> (std::chrono::duration<float> (seconds));
+                shownLive = heardDelay.push (readLive (seconds), waitByHand, handClock);
+            }
+            haveLive = true;
+        }
         // what the bands cut now
         float cuts = 0.0f;
-        if (auto* live = dynamic_cast<fx::ResonanceView*> (&plugin.eq()))
-            for (int k = 0; k < bandCount; ++k)
-            {
-                const float c = live->cutNowDb (k);
-                cuts += c * (float) (k + 1);
-                if (std::abs (c - columns[(size_t) k]->cutNow) > 0.05f) { columns[(size_t) k]->cutNow = c; columns[(size_t) k]->repaint(); }
-            }
+        for (int k = 0; k < bandCount; ++k)
+        {
+            const float c = cutToShow (k);
+            cuts += c * (float) (k + 1);
+            if (std::abs (c - columns[(size_t) k]->cutNow) > 0.05f) { columns[(size_t) k]->cutNow = c; columns[(size_t) k]->repaint(); }
+        }
         const double f = fingerprint();
         if (force || f != drawnFrom || std::abs (cuts - drawnCuts) > 0.05f)
         {
@@ -905,11 +965,10 @@ struct EeqEditor::Page final : ui::ComponentHost
         }
         if (seconds <= 0.0f) return;
         const int analyser = (int) std::lround (link ("Panel/Analyser").plain());   // 0 both, 1 after, 2 before, 3 off
-        const bool b1 = before.update (plugin.before, rate(), seconds), b2 = after.update (plugin.after, rate(), seconds);
         static const std::vector<float> none;
         if (analyser == 3) eqGraph.clearSpectrum();
-        else if (b1 || b2 || before.levelsDb().front() > fx::SpectrumAnalyzer::floorDb || after.levelsDb().front() > fx::SpectrumAnalyzer::floorDb)
-            eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : before.levelsDb(), analyser == 2 ? none : after.levelsDb());
+        else if (shownLive.moved)
+            eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : shownLive.before, analyser == 2 ? none : shownLive.after);
     }
 
     // ---------------------------------------------------------------- the panel
@@ -1042,6 +1101,10 @@ void EeqEditor::onAttached()
 }
 void EeqEditor::onRemoved() { if (page != nullptr) page->stopTimer(); }
 void EeqEditor::tick (float seconds) { ensurePage().refresh (false, seconds); }
+void EeqEditor::setHeardWait (double seconds) { ensurePage().waitByHand = seconds; }
+float EeqEditor::shownCutDb (int band) const { return ensurePage().columns[(size_t) band]->cutNow; }
+double EeqEditor::shownCurveDb (float hz) const { return ensurePage().eqGraph.totalDb (hz); }
+const std::vector<float>& EeqEditor::shownSpectrumAfter() const { return ensurePage().shownLive.after; }
 void EeqEditor::pressLearn() { ensurePage().pressLearn(); }
 void EeqEditor::pressClear() { ensurePage().pressClear(); }
 void EeqEditor::pressLearnAll() { ensurePage().pressLearnAll(); }

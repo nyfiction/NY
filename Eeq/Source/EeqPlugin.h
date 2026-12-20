@@ -12,6 +12,7 @@
 #include "Learn.h"
 #include "LearnAll.h"
 #include <EffectsCore/EffectsCore.h>
+#include <HeardTime/HeardTime.h>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -130,7 +131,7 @@ struct EeqState : State<EeqParams>
     }
 };
 
-class EeqPlugin : public StatePlugin<EeqState>
+class EeqPlugin : public StatePlugin<EeqState>, public ny::HostLatencyTarget
 {
 public:
     EeqPlugin();
@@ -186,6 +187,8 @@ public:
 
     // what the panel draws: the input before the EQ and the output after it
     fx::SampleTap before, after;
+    ny::HeardClock heardClock;   // (0.9.1) how long after Eeq has a block it is heard: the panel's live displays wait as long
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // (the host's own figure)
 
 private:
     std::unique_ptr<fx::Effect> effect, passes;   // Resonance EQ; Channel EQ for the HPF and LPF only

@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Eeq VERSION 0.9.0 LANGUAGES C CXX)
+project(Eeq VERSION 0.9.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -65,17 +65,19 @@ set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Eeq: makeasound plug-in part only" FO
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
 # MeterViews (the EQ graph), ResonanceScan (what Learn hears), HostKeys (keys the panel does not use go to the host),
-# InstanceLink (0.4.0: the bus LEARN ALL meets the other Eeqs on, as Ox's auto polarity)
-foreach(lib MeterViews ResonanceScan HostKeys InstanceLink)
+# InstanceLink (0.4.0: the bus LEARN ALL meets the other Eeqs on, as Ox's auto polarity), HeardTime (0.9.1: the panel's
+# live displays wait until their sound is heard)
+foreach(lib MeterViews ResonanceScan HostKeys InstanceLink HeardTime)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}/CMakeLists.txt")
         message(FATAL_ERROR "${lib} not found at Libs/${lib}")
     endif()
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+heardtime_accept_host_latency()   # (the AU hears from the host how long the song holds this track back)
 
 add_library(EeqLearn STATIC Source/Learn.cpp Source/LearnAll.cpp)
 target_include_directories(EeqLearn PUBLIC Source)
-target_link_libraries(EeqLearn PUBLIC EffectsCore::EffectsCore ResonanceScan InstanceLink)
+target_link_libraries(EeqLearn PUBLIC EffectsCore::EffectsCore ResonanceScan InstanceLink HeardTime)
 
 # The panel's background picture, built in (0.9.0; how it is made: Assets/README.md)
 include(cmake/EmbedFile.cmake)

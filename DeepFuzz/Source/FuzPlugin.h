@@ -2,7 +2,8 @@
 // played live. The sound is FuzEngine.h's. Identity: "NY: DeepFuzz", aufx Fuz1 NYsy. No latency. The bass is one sound: a
 // stereo track is summed, and both sides get the result.
 //
-// Every setting of the engine is a parameter; the panel (FuzEditor.h) shows nineteen of the twenty-seven, presets set the rest.
+// Every setting of the engine is a parameter, and every one has a control on the panel (FuzEditor.h; since 0.10.0, the owner: "all parameters
+// used by presets"). Mute and Solo (0.10.0) are the song's, not the presets': they choose the layers heard.
 // Until the first release parameters may still be renamed or dropped; from then on their ids ("Fuzz/Swell") are what songs keep.
 #pragma once
 
@@ -25,6 +26,7 @@ public:
     // centre: the value at the middle of the travel (0 = even steps)
     SettingParam (std::string_view name, float Settings::* field, float min, float max, float centre, std::string unit, int decimals = 0);
     std::string valueToText (float plain) const override;
+    float textToValue (std::string_view text) const override;   // (Wave: its names too)
     float Settings::* const field;
 private:
     std::string unit;
@@ -33,17 +35,19 @@ private:
 
 struct CleanGroup : ParameterGroup
 {
-    CleanGroup() : ParameterGroup ("Clean") { add (level, lowCut, top, even, warmth); }
+    CleanGroup() : ParameterGroup ("Clean") { add (level, lowCut, top, even, warmth, punch, mute, solo); }
     SettingParam level { "Level", &Settings::cleanLevel, -60, 6, -12, "dB", 1 };
     SettingParam lowCut { "Low cut", &Settings::cleanLow, 25, 150, 60, "Hz" };
     SettingParam top { "Top", &Settings::cleanTop, 70, 800, 220, "Hz" };
     SettingParam even { "Even", &Settings::cleanEven, 0, 100, 0, "%" };
     SettingParam warmth { "Warmth", &Settings::warmth, 0, 100, 0, "%" };
+    SettingParam punch { "Punch", &Settings::punch, 0, 100, 0, "%" };   // (0.10.0)
+    BoolParam mute { "Mute" }, solo { "Solo" };
 };
 
 struct SynthGroup : ParameterGroup
 {
-    SynthGroup() : ParameterGroup ("Synth") { add (level, detune, sub, cutoff, resonance, sweep, rise, fall, follow); }
+    SynthGroup() : ParameterGroup ("Synth") { add (level, detune, sub, cutoff, resonance, sweep, rise, fall, follow, wave, width, mute, solo); }
     SettingParam level { "Level", &Settings::synthLevel, -60, 6, -18, "dB", 1 };
     SettingParam detune { "Detune", &Settings::detune, 0, 20, 0, "cents", 1 };
     SettingParam sub { "Sub", &Settings::sub, -60, 0, -18, "dB", 1 };
@@ -53,11 +57,14 @@ struct SynthGroup : ParameterGroup
     SettingParam rise { "Sweep rise", &Settings::sweepRise, 1, 300, 40, "ms" };
     SettingParam fall { "Sweep fall", &Settings::sweepFall, 20, 1000, 150, "ms" };
     SettingParam follow { "Follow", &Settings::follow, 0, 100, 0, "%" };
+    SettingParam wave { "Wave", &Settings::wave, 0, 2, 0, "wave" };   // (0.10.0) Saw, Pulse, Triangle: steps of one
+    SettingParam width { "Width", &Settings::width, 5, 50, 0, "%" };   // (0.10.0) the pulse's; 50 % = a square
+    BoolParam mute { "Mute" }, solo { "Solo" };
 };
 
 struct FuzzGroup : ParameterGroup
 {
-    FuzzGroup() : ParameterGroup ("Fuzz") { add (level, source, lowCut, sustain, tone, swell, swellTime); }
+    FuzzGroup() : ParameterGroup ("Fuzz") { add (level, source, lowCut, sustain, tone, swell, swellTime, mids, bias, octave, mute, solo); }
     SettingParam level { "Level", &Settings::fuzzLevel, -60, 6, -18, "dB", 1 };
     SettingParam source { "Source", &Settings::fuzzSource, 0, 100, 0, "% synth" };
     SettingParam lowCut { "Low cut", &Settings::fuzzLowCut, 60, 400, 140, "Hz" };
@@ -65,6 +72,10 @@ struct FuzzGroup : ParameterGroup
     SettingParam tone { "Tone", &Settings::tone, 0, 100, 0, "%" };
     SettingParam swell { "Swell", &Settings::swell, 0, 100, 0, "%" };
     SettingParam swellTime { "Swell time", &Settings::swellTime, 10, 400, 80, "ms" };
+    SettingParam mids { "Mids", &Settings::mids, -12, 12, 0, "dB", 1 };       // (0.10.0)
+    SettingParam bias { "Bias", &Settings::bias, 0, 100, 0, "%" };            // (0.10.0)
+    SettingParam octave { "Octave", &Settings::octave, 0, 100, 0, "%" };      // (0.10.0)
+    BoolParam mute { "Mute" }, solo { "Solo" };
 };
 
 struct StringGroup : ParameterGroup

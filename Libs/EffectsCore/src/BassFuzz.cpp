@@ -25,6 +25,21 @@ float edge (double t, double d)
 }
 float saw (double t, double d) { return (float) (2 * t - 1) - edge (t, d); }
 double wrap (double t) { return t >= 1 ? t - 1 : t; }
+// one oscillator of the chosen waveform at its turn t (d: a sample's worth of it; width: the pulse's, 0.05-0.5). Every one has its fundamental
+// where a saw's is, so the lock to the string holds whatever is chosen, and about a saw's loudness (the same RMS before the filter).
+float oscillator (int wave, double t, double d, double width)
+{
+    switch (wave)
+    {
+        case pulseWave:   // two saws a width apart, placed so its fundamental is a saw's (at 50 %: a square)
+        {
+            const double from = 0.25 - width / 2, u = wrap (t + from + (from < 0 ? 1 : 0));
+            return (float) (0.2886751 / std::sqrt (width * (1 - width))) * (saw (u, d) - saw (wrap (u + width), d));
+        }
+        case triangleWave: { const double u = wrap (t + 0.75); return (float) (1 - 4 * std::abs (u - 0.5)); }   // (no jumps: nothing to smooth under 2 kHz)
+        default: return saw (t, d);
+    }
+}
 
 // elliptic half-band all-pass coefficients (as EffectsCore's Console Drive)
 std::vector<double> halfBand (int count, double transition)
@@ -55,8 +70,14 @@ const std::vector<std::pair<std::string, float Settings::*>>& settingNames()
         { "Resonance", &S::resonance }, { "Sweep", &S::sweep }, { "Sweep rise", &S::sweepRise }, { "Sweep fall", &S::sweepFall },
         { "Follow", &S::follow }, { "Fuzz", &S::fuzzLevel }, { "Source", &S::fuzzSource }, { "Low cut", &S::fuzzLowCut },
         { "Sustain", &S::sustain }, { "Tone", &S::tone }, { "Swell", &S::swell },
-        { "Swell time", &S::swellTime }, { "Glue", &S::glue }, { "Output", &S::output }, { "Gate", &S::gateDb } };
+        { "Swell time", &S::swellTime }, { "Glue", &S::glue }, { "Output", &S::output }, { "Gate", &S::gateDb }, { "Wave", &S::wave }, { "Width", &S::width }, { "Mids", &S::mids }, { "Bias", &S::bias }, { "Octave", &S::octave }, { "Punch", &S::punch } };
     return list;
+}
+
+const std::vector<std::string>& waveNames()
+{
+    static const std::vector<std::string> names { "Saw", "Pulse", "Triangle" };
+    return names;
 }
 
 ToneShape toneShape (float tone)
@@ -317,7 +338,7 @@ void Engine::reset()
     ladder.reset();
     outer.clear(); inner[0].clear(); inner[1].clear();
     first = second = edges = warm = {};
-    between = turn = turn2 = turnSub = 0;
+    between = turn = turn2 = turnSub = octaveDc = 0;
     re[0] = re[1] = im[0] = im[1] = 0;
     oscHz = 55;
     fresh = true;
@@ -362,12 +383,18 @@ void Engine::block (float* out, int count)
         postTop[0].set (fx::Biquad::lowPass (rate, f, 0.54));
         postTop[1].set (fx::Biquad::lowPass (rate, f, 1.31));
     }
-    if (glide (midNow, tone.mids)) postMid.set (fx::Biquad::peak (rate, 1000, 0.9, std::pow (10.0, midNow / 20)));
+    if (glide (midNow, tone.mids + std::clamp (s.mids, -12.0f, 12.0f))) postMid.set (fx::Biquad::peak (rate, 1000, 0.9, std::pow (10.0, midNow / 20)));
     const float target[9] { gainOf (s.input), gainOf (s.cleanLevel), gainOf (s.synthLevel), gainOf (s.fuzzLevel), s.fuzzSource / 100,
                             s.sustain, gainOf (s.output), gainOf (s.sub), s.resonance };
     if (fresh)
     {
         for (size_t i = 0; i < knobs.size(); ++i) knobs[i].now = target[i];
+        waveNow = waveWas = std::clamp ((int) std::lround (s.wave), 0, waveCount - 1);
+        waveFade = 1;
+        widthNow = std::clamp (s.width, 5.0f, 50.0f) / 100;
+        biasNow = std::clamp (s.bias, 0.0f, 100.0f) / 100;
+        octaveNow = std::clamp (s.octave, 0.0f, 100.0f) / 100;
+        heard[0] = hear.clean ? 1.0f : 0.0f; heard[1] = hear.synth ? 1.0f : 0.0f; heard[2] = hear.fuzz ? 1.0f : 0.0f;
         cutNow = s.cutoff;
         airNow = tone.air;
         warmNow = s.warmth / 100;
@@ -376,7 +403,7 @@ void Engine::block (float* out, int count)
     fresh = false;
 
     const float gateRelease = poleOf (rate, 50), peakDown = poleOf (rate, 90);
-    const float cleanUp = poleOf (rate, 4), cleanDown = poleOf (rate, 120), glueUp = poleOf (rate, 15), glueDown = poleOf (rate, 100);
+    const float cleanUp = s.punch > 0 ? poleOf (rate, 4 + 0.56 * std::min (100.0f, s.punch)) : poleOf (rate, 4), cleanDown = poleOf (rate, 120), glueUp = poleOf (rate, 15), glueDown = poleOf (rate, 100);
     const float gateUp = poleOf (rate, 1.5), gateDown = poleOf (rate, s.release / 6), cleanDownSlow = poleOf (rate, s.release / 3), inStep = (float) (1 / (0.012 * rate)), outStep = (float) (1 / (0.003 * rate));
     const float briefDown = poleOf (rate, 35), sizePole = poleOf (rate, 5), noteDown = poleOf (rate, 2500), liftUp = poleOf (rate, 6), liftDown = poleOf (rate, 1.5);
     constexpr float usualPeak = 0.2f;   // a note of this size is left as it is (-14 dB: what the presets were made with)
@@ -384,6 +411,13 @@ void Engine::block (float* out, int count)
     const float preG = fx::filters::HighPass12::coefficient (preNow, rate), bodyG = fx::filters::HighPass12::coefficient (bodyNow, rate);
     const double coupling = 1 - std::exp (-2 * pi * 60 / (4 * rate)), apart = std::pow (2.0, s.detune / 1200.0);
     const float dt = (float) (1 / rate), cutPole = poleOf (rate, 4);
+    if (const int w = std::clamp ((int) std::lround (s.wave), 0, waveCount - 1); w != waveNow) { waveWas = waveFade < 0.5f ? waveWas : waveNow; waveNow = w; waveFade = 0; }
+    const float waveStep = (float) (1 / (0.02 * rate)), hearStep = (float) (1 / (0.01 * rate));   // a new waveform fades in over 20 ms, a muted layer out over 10: no click
+    const bool hearing[3] { hear.clean, hear.synth, hear.fuzz };
+    const float widthWanted = std::clamp (s.width, 5.0f, 50.0f) / 100;
+    const float biasWanted = std::clamp (s.bias, 0.0f, 100.0f) / 100, octaveWanted = std::clamp (s.octave, 0.0f, 100.0f) / 100;
+    const double octavePole = 1 - std::exp (-2 * pi * 15 / (4 * rate));   // (what the rectified string carries as a steady offset, at 4x)
+    auto towards = [] (float& now, float wanted) { now += 0.002f * (wanted - now); if (std::abs (now - wanted) < 1e-4f) now = wanted; };
 
     for (int i = 0; i < count; ++i)
     {
@@ -451,7 +485,15 @@ void Engine::block (float* out, int count)
         turn2 = wrap (turn2 + d2);
         turnSub = wrap (turnSub + 0.5 * d);
         oscIn = known ? std::min (1.0f, oscIn + inStep) : std::max (0.0f, oscIn - outStep);
-        float osc = s.detune > 0.05f ? 0.62f * (saw (turn, d) + saw (turn2, d2)) : saw (turn, d);
+        float osc;
+        if (waveNow == sawWave && waveFade >= 1) osc = s.detune > 0.05f ? 0.62f * (saw (turn, d) + saw (turn2, d2)) : saw (turn, d);   // (as before 1.17.0, bit for bit)
+        else
+        {
+            widthNow += 0.002f * (widthWanted - widthNow);
+            auto two = [&] (int w) { return s.detune > 0.05f ? 0.62f * (oscillator (w, turn, d, widthNow) + oscillator (w, turn2, d2, widthNow)) : oscillator (w, turn, d, widthNow); };
+            osc = two (waveNow);
+            if (waveFade < 1) { osc = waveFade * osc + (1 - waveFade) * two (waveWas); waveFade = std::min (1.0f, waveFade + waveStep); }
+        }
         osc += knobs[7].to (target[7]) * (saw (turnSub, 0.5 * d) - saw (wrap (turnSub + 0.5), 0.5 * d));
         // (driven hard: its edges must be as sharp as a saw's, or the filter has nothing to open on until the oscillators are in)
         const float square = (float) edges.run (16.0 * stringLow.process (x) / (loud + 0.5f * openAt) + 2.0);
@@ -472,9 +514,16 @@ void Engine::block (float* out, int count)
         outer.up (source, h[0], h[1]);
         inner[0].up (h[0], q[0], q[1]);
         inner[0].up (h[1], q[2], q[3]);
+        towards (biasNow, biasWanted);
+        towards (octaveNow, octaveWanted);
         for (double& v : q)
         {
-            const double one = first.run (v * drive);
+            // OCTAVE: the string rectified (its steady offset taken out) goes in in its place: twice the note. BIAS: the first stage pushed off
+            // its middle, so one side clips sooner (even harmonics; far up, small signals hardly pass: the sputter of a starved fuzz)
+            const double rectified = std::abs (v);
+            octaveDc += octavePole * (rectified - octaveDc);
+            const double in = octaveNow > 0 ? v + octaveNow * octaveNow * octaveNow * (2.4 * (rectified - octaveDc) - v) : v;   // (cubed: the knob even to the ear)
+            const double one = biasNow > 0 ? first.run (in * drive + 1.6 * biasNow) : first.run (in * drive);
             between += coupling * (one - between);
             v = second.run ((one - between) * drive2);
         }
@@ -489,7 +538,8 @@ void Engine::block (float* out, int count)
 
         // ---- the sum
         const float levels[3] { knobs[1].to (target[1]), knobs[2].to (target[2]), knobs[3].to (target[3]) };
-        const float sum = (hear.clean ? levels[0] * clean : 0) + (hear.synth ? levels[1] * synth : 0) + (hear.fuzz ? levels[2] * fuzz : 0);
+        for (int l = 0; l < 3; ++l) heard[l] = hearing[l] ? std::min (1.0f, heard[l] + hearStep) : std::max (0.0f, heard[l] - hearStep);
+        const float sum = levels[0] * clean * heard[0] + levels[1] * synth * heard[1] + levels[2] * fuzz * heard[2];   // (all heard: x 1, the sum as before 1.17.0)
         seen[i] = { x, levels[0] * clean, levels[1] * synth, levels[2] * fuzz, 0 };
         const float overGlue = std::max (0.0f, dbOf (std::abs (sum)) + 20.0f) * 0.5f * glue;
         glueGain = overGlue + (overGlue > glueGain ? glueUp : glueDown) * (glueGain - overGlue);
@@ -556,12 +606,12 @@ private:
             { "Clean low", "Hz", 25, 150, 0 }, { "Even", "%", 0, 100, 0 }, { "Warmth", "%", 0, 100, 0 }, { "Synth", "dB", -60, 6, 1 }, { "Detune", "cents", 0, 20, 1 }, { "Sub", "dB", -60, 0, 1 },
             { "Cutoff", "Hz", 200, 4000, 0 }, { "Resonance", "%", 0, 80, 0 }, { "Sweep", "oct", -2, 4, 1 }, { "Sweep rise", "ms", 1, 300, 0 }, { "Sweep fall", "ms", 20, 1000, 0 },
             { "Follow", "%", 0, 100, 0 }, { "Fuzz", "dB", -60, 6, 1 }, { "Source", "%", 0, 100, 0 }, { "Low cut", "Hz", 60, 400, 0 }, { "Sustain", "%", 0, 100, 0 }, { "Tone", "%", 0, 100, 0 },
-            { "Swell", "%", 0, 100, 0 }, { "Swell time", "ms", 10, 400, 0 }, { "Glue", "%", 0, 100, 0 }, { "Output", "dB", -24, 12, 1 }, { "Gate", "dB", -75, -20, 0 } };
+            { "Swell", "%", 0, 100, 0 }, { "Swell time", "ms", 10, 400, 0 }, { "Glue", "%", 0, 100, 0 }, { "Output", "dB", -24, 12, 1 }, { "Gate", "dB", -75, -20, 0 }, { "Wave", "", 0, (float) (bassfuzz::waveCount - 1), 0 }, { "Width", "%", 5, 50, 0 }, { "Mids", "dB", -12, 12, 1 }, { "Bias", "%", 0, 100, 0 }, { "Octave", "%", 0, 100, 0 }, { "Punch", "%", 0, 100, 0 } };
         std::vector<ParamSpec> specs;
         const bassfuzz::Settings start;
         for (const auto& [name, field] : bassfuzz::settingNames())
             for (const auto& r : ranges)
-                if (name == r.name) specs.push_back ({ name, r.unit, r.lo, r.hi, start.*field, 0, {}, r.decimals });
+                if (name == r.name) specs.push_back ({ name, r.unit, r.lo, r.hi, start.*field, 0, name == "Wave" ? bassfuzz::waveNames() : std::vector<std::string> {}, r.decimals });
         return specs;
     }
 };

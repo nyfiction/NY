@@ -170,23 +170,22 @@ public:
     Link link;
     std::string label;
     float radius;
-    std::function<bool()> idle;     // its setting does nothing now: drawn dim
     bool held = false;              // the knob SPECTRUM is showing, while it is in hand
+    bool compact = false;           // smaller writing, closer under it: two rows in one lane (SYNTH, 0.10.0)
     std::function<void (bool held)> onTurn;   // pressed (true) and let go (false; also a wheel step, a double-click)
 
     static constexpr float top = 11.0f;                  // over the ring (the ticks)
     static float heightFor (float r) { return top + 2 * r + 46; }
+    static float compactHeightFor (float r) { return top + 2 * r + 36; }
 
     void sync() override
     {
         const float n = link.norm();
-        const bool i = idle && idle();
-        if (n != shown || i != shownIdle) { shown = n; shownIdle = i; repaint(); }
+        if (n != shown) { shown = n; repaint(); }
     }
     void paint (ui::Graphics& g) override
     {
         const float pos = shown = link.norm();
-        shownIdle = idle && idle();
         const float w = getLocalBounds().w;
         const Point c { w * 0.5f, top + radius };
         g.setColour (colour::cream.withAlpha (0.7f));
@@ -217,22 +216,19 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         g.setColour (Color::white());
         g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
-        if (shownIdle)
-        {
-            g.setColour (colour::plateBottom.withAlpha (0.6f));
-            fillCircle (g, centred (c, radius * 2 + 2, radius * 2 + 2));       // (no larger than the knob: on the metal it would show)
-        }
+        // (never drawn dim, not even at 0 or off: a dim control reads as disabled. The owner, 2026-12-20, for every plug-in)
         if (held)   // the knob in hand: ringed
         {
             g.setColour (colour::amber);
             g.drawRoundedRect (centred (c, radius * 2 + 20, radius * 2 + 20), radius + 10, 1.6f);
         }
-        g.setColour (shownIdle ? colour::dimCream : colour::cream);
-        g.setFont (uiFont (10.5f, true));
-        g.drawText (label, { -6, c.y + radius + 14, w + 12, 13 }, ui::Justification::Centred);
-        g.setColour (dragging ? colour::cream : shownIdle ? colour::dimCream : colour::amber);
-        g.setFont (uiFont (10.5f));
-        g.drawText (link.text(), { -8, c.y + radius + 29, w + 16, 14 }, ui::Justification::Centred);
+        const float type = compact ? 9.5f : 10.5f, labelAt = compact ? 10.0f : 14.0f, valueAt = compact ? 22.0f : 29.0f;
+        g.setColour (colour::cream);
+        g.setFont (uiFont (type, true));
+        g.drawText (label, { -6, c.y + radius + labelAt, w + 12, 13 }, ui::Justification::Centred);
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (type));
+        g.drawText (link.text(), { -8, c.y + radius + valueAt, w + 16, 14 }, ui::Justification::Centred);
     }
     void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); if (onTurn) onTurn (true); repaint(); }
     void mouseDrag (const ui::MouseEvent& e) override
@@ -254,7 +250,189 @@ public:
 private:
     float shown = -1.0f, dragStart = 0.0f;
     Point downPos;
-    bool dragging = false, shownIdle = false;
+    bool dragging = false;
+};
+
+// WAVE (0.10.0): the synth's waveform, three buttons in a row, each its shape (SAW, PULSE, TRI; the pulse's width is WIDTH under them).
+// The chosen one is light with dark ink, the others dark with light ink (they differ in lightness, not only in colour).
+class WaveChoice final : public Synced
+{
+public:
+    explicit WaveChoice (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+    static constexpr float captionH = 15, buttonW = 22, buttonH = 20, gap = 3;
+    static constexpr float width = 3 * buttonW + 2 * gap, height = captionH + buttonH;
+    int chosen() const { return std::clamp ((int) std::lround (link.plain()), 0, 2); }
+    Rect button (int i) const { return { (buttonW + gap) * (float) i, captionH, buttonW, buttonH }; }
+    void sync() override { if (chosen() != shown) { shown = chosen(); repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = chosen();
+        g.setColour (colour::cream);
+        g.setFont (uiFont (9.5f, true));
+        g.drawText ("WAVE", { -10, 0, getLocalBounds().w + 20, captionH - 3 }, ui::Justification::Centred);
+        for (int i = 0; i < 3; ++i)
+        {
+            const Rect r = button (i), b { r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1 };
+            const bool on = i == shown;
+            g.setColour (on ? colour::cream : Color::fromARGB (0xff1a1a1b));
+            g.fillRoundedRect (b, 3.0f);
+            if (! on && i == over) { g.setColour (Color::white (0.1f)); g.fillRoundedRect (b, 3.0f); }
+            g.setColour (on ? colour::cream : Color::fromARGB (0xff5c5c5c));
+            g.drawRoundedRect (b, 3.0f, 1.0f);
+            g.setColour (on ? colour::stripInk : Color::fromARGB (0xffc4c4c4));
+            shape (g, i, { b.x + 4, b.y + 5, b.w - 8, b.h - 10 });
+        }
+    }
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        if (onHover) onHover (false);
+        for (int i = 0; i < 3; ++i)
+            if (button (i).contains (e.position) && i != chosen()) { link.setPlainOnce ((float) i); sync(); }
+    }
+    void mouseMove (const ui::MouseEvent& e) override
+    {
+        int at = -1;
+        for (int i = 0; i < 3; ++i) if (button (i).contains (e.position)) at = i;
+        if (at != over) { over = at; repaint(); }
+        Synced::mouseMove (e);
+    }
+    void mouseExit (const ui::MouseEvent& e) override { over = -1; repaint(); Synced::mouseExit (e); }
+private:
+    int shown = -1, over = -1;
+    // two cycles of the waveform, in lines
+    static void shape (ui::Graphics& g, int wave, Rect r)
+    {
+        static const std::vector<std::pair<float, float>> points[3] {
+            { { 0, -1 }, { .5f, 1 }, { .5f, -1 }, { 1, 1 }, { 1, -1 } },
+            { { 0, -1 }, { 0, 1 }, { .25f, 1 }, { .25f, -1 }, { .5f, -1 }, { .5f, 1 }, { .75f, 1 }, { .75f, -1 }, { 1, -1 }, { 1, 1 } },
+            { { 0, 0 }, { .125f, 1 }, { .375f, -1 }, { .625f, 1 }, { .875f, -1 }, { 1, 0 } } };
+        const auto& p = points[wave];
+        auto at = [&] (size_t i) { return Point { r.x + r.w * p[i].first, r.y + r.h * 0.5f * (1 - p[i].second) }; };
+        for (size_t i = 1; i < p.size(); ++i) g.drawLine (at (i - 1), at (i), 1.3f);
+    }
+};
+
+// A layer's LEVEL (0.10.0, the owner: "a slider instead of a knob, show clearly where 0 is"; then "to the right of the slider a vertical level
+// meter, showing the level of this section"): the fader, off at the foot, and beside it the layer's meter (what is heard of it: after the
+// fader, nothing while muted), both on the fader's dB scale, so one bright line across them is 0 dB. M and S sit either side (Toggle).
+// Up and down to move (shift: finer), a double click puts it on 0 dB.
+class Fader final : public Synced
+{
+public:
+    Fader (Link l, Color c) : link (l), colour (c) { setInterceptsMouseClicks (true); }
+    Link link;
+    const Color colour;                                    // the meter's: its screen's colour
+    static constexpr float width = 60, height = 146, trackTop = 20, trackBottom = 120, thumbH = 11;
+    static constexpr float trackX = width * 0.5f - 8, meterX = width * 0.5f + 7;   // their middles
+    float meterDb = -100, heldDb = -100;
+    float yOf (float norm) const { return trackBottom - norm * (trackBottom - trackTop); }
+    float normOf (float db) const { return link.param->toNormalized (std::clamp (db, link.param->minValue(), link.param->maxValue())); }
+    void setMeter (float db, float seconds)
+    {
+        meterDb = db;
+        if (db >= heldDb) { heldDb = db; hold = 1.2f; }
+        else if (hold > 0) hold -= seconds;
+        else heldDb = std::max (-100.0f, heldDb - 12.0f * seconds);
+        const float a = normOf (meterDb), b = normOf (heldDb);
+        if (std::abs (a - shownMeter) > 0.002f || std::abs (b - shownHeld) > 0.002f) repaint();
+    }
+    void sync() override { const float n = link.norm(); if (n != shown) { shown = n; repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        const float n = shown = link.norm();
+        g.setColour (colour::cream);
+        g.setFont (uiFont (9.5f, true));
+        g.drawText ("LEVEL", { -10, 0, width + 20, 14 }, ui::Justification::Centred);
+        // the scale: short marks outside the pair
+        g.setColour (colour::dimCream);
+        for (float db : { 6.0f, -6.0f, -12.0f, -24.0f, -40.0f })
+        {
+            const float y = yOf (normOf (db));
+            g.fillRect ({ trackX - 8, y - 0.5f, 4, 1 });
+            g.fillRect ({ meterX + 7, y - 0.5f, 4, 1 });
+        }
+        g.setFont (uiFont (7.5f, true));
+        g.drawText ("off", { trackX - 30, trackBottom - 5, 20, 10 }, ui::Justification::Right);
+        // the fader's slot, lit from the foot up to the thumb
+        g.setColour (Color::black (0.75f));
+        g.fillRoundedRect ({ trackX - 2, trackTop, 4, trackBottom - trackTop }, 2);
+        g.setColour (colour::amber.withAlpha (0.55f));
+        g.fillRoundedRect ({ trackX - 1, yOf (n), 2, trackBottom - yOf (n) }, 1);
+        // the meter, and a thin line for its recent peak
+        const Rect m { meterX - 4, trackTop, 8, trackBottom - trackTop };
+        g.setColour (Color::black (0.75f));
+        g.fillRoundedRect (m, 1.5f);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (m, 1.5f, 1.0f);
+        shownMeter = normOf (meterDb);
+        shownHeld = normOf (heldDb);
+        if (meterDb > -99 && shownMeter > 0) { g.setColour (colour); g.fillRect ({ m.x + 1, yOf (shownMeter), m.w - 2, trackBottom - 0.5f - yOf (shownMeter) }); }
+        if (heldDb > -99 && shownHeld > 0) { g.setColour (Color::white (0.9f)); g.fillRect ({ m.x + 1, yOf (shownHeld) - 0.75f, m.w - 2, 1.5f }); }
+        // 0 dB: one bright line across both (a dark edge: it shows on a lit meter too), its number on the left
+        const float zero = yOf (normOf (0.0f));
+        g.setColour (Color::black (0.85f));
+        g.fillRect ({ trackX - 10, zero - 1.5f, meterX + 13 - (trackX - 10), 3 });
+        g.setColour (colour::cream);
+        g.fillRect ({ trackX - 10, zero - 1, meterX + 13 - (trackX - 10), 2 });
+        g.setFont (uiFont (8.5f, true));
+        g.drawText ("0", { trackX - 30, zero - 6, 18, 12 }, ui::Justification::Right);
+        // the thumb
+        const Rect thumb { trackX - 10, yOf (n) - thumbH * 0.5f, 20, thumbH };
+        g.setColour (Color::black (0.6f));
+        g.fillRoundedRect ({ thumb.x - 0.5f, thumb.y + 1, thumb.w + 1, thumb.h + 1 }, 2.5f);
+        g.setGradient (ui::Gradient::linear ({ thumb.x, thumb.y }, Color::fromARGB (0xffe4e6e8), { thumb.x, thumb.bottom() }, Color::fromARGB (0xff7b7e82)));
+        g.fillRoundedRect (thumb, 2.5f);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff28292c));
+        g.fillRect ({ thumb.x + 3, thumb.y + thumbH * 0.5f - 0.75f, thumb.w - 6, 1.5f });
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (9.5f));
+        g.drawText (link.text(), { -12, height - 16, width + 24, 14 }, ui::Justification::Centred);
+    }
+    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downY = e.position.y; dragging = true; link.begin(); repaint(); }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        if (! dragging) return;
+        link.set (dragStart + (downY - e.position.y) / ((trackBottom - trackTop) * (e.modifiers.shift ? 4.0f : 1.0f)));
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setPlainOnce (0.0f); sync(); }
+    bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f)); sync(); return true; }
+private:
+    float shown = -1, dragStart = 0, downY = 0, hold = 0, shownMeter = -1, shownHeld = -1;
+    bool dragging = false;
+};
+
+// M or S beside a fader: on = light with dark ink, off = dark with light ink
+class Toggle final : public Synced
+{
+public:
+    Toggle (Link l, std::string t) : link (l), letter (std::move (t)) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string letter;
+    bool on() const { return link.plain() > 0.5f; }
+    void sync() override { if (on() != shown) { shown = on(); repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = on();
+        const auto b = getLocalBounds();
+        const Rect r { 0.5f, 0.5f, b.w - 1, b.h - 1 };
+        g.setColour (shown ? colour::cream : Color::fromARGB (0xff1a1a1b));
+        g.fillRoundedRect (r, 3.0f);
+        if (! shown && over) { g.setColour (Color::white (0.1f)); g.fillRoundedRect (r, 3.0f); }
+        g.setColour (shown ? colour::cream : Color::fromARGB (0xff5c5c5c));
+        g.drawRoundedRect (r, 3.0f, 1.0f);
+        g.setColour (shown ? colour::stripInk : Color::fromARGB (0xffc4c4c4));
+        g.setFont (uiFont (9.5f, true));
+        g.drawText (letter, r, ui::Justification::Centred);
+    }
+    void mouseDown (const ui::MouseEvent&) override { if (onHover) onHover (false); link.setPlainOnce (on() ? 0.0f : 1.0f); sync(); }
+    void mouseEnter (const ui::MouseEvent& e) override { over = true; repaint(); Synced::mouseEnter (e); }
+    void mouseExit (const ui::MouseEvent& e) override { over = false; repaint(); Synced::mouseExit (e); }
+private:
+    bool shown = false, over = false;
 };
 
 class Button final : public Synced
@@ -715,6 +893,9 @@ struct FuzEditor::Page final : ui::ComponentHost
     Root root { *this };
     std::map<std::string, MakeASound::Parameter*> params;
     std::vector<std::unique_ptr<Knob>> knobs;
+    std::unique_ptr<WaveChoice> waveChoice;
+    std::vector<std::unique_ptr<Synced>> others;       // the faders, M and S
+    std::array<Fader*, 3> faders {};                   // CLEAN's, SYNTH's, FUZZ's
     std::map<std::string, Synced*> controlFor;
     std::vector<Module> modules;
     // the screens, one a layer
@@ -850,15 +1031,34 @@ struct FuzEditor::Page final : ui::ComponentHost
         knobs.push_back (std::move (k));
         return *knobs.back();
     }
+    Knob& smallKnob (const std::string& path, const std::string& label, float cx, float cy)   // (SYNTH's two rows)
+    {
+        constexpr float r = 13, w = 62;
+        auto& k = knob (path, label, cx, cy, r, w);
+        k.compact = true;
+        k.setBounds ({ cx - w * 0.5f, cy - r - Knob::top, w, Knob::compactHeightFor (r) });
+        return k;
+    }
     template <typename C> void screen (C& c, Rect r) { root.addAndMakeVisible (c); c.setBounds (r); }
 
-    static constexpr float knobStep = 78.0f;
     static float laneTop (int i) { return topRow + laneStep * (float) i; }
     static float laneKnobY (int i) { return laneTop (i) + 86.0f; }
     // the lanes' screens; STRING's and OUTPUT's line up with CLEAN's, the notes with SYNTH's (the owner, 2026-12-19)
     static constexpr float screenH = laneH - titleH - 6 - pad;
     static float screenY (int lane) { return laneTop (lane) + titleH + 6; }
-    static constexpr float firstKnobX = laneX + 228.0f, levelX = laneX + laneW - 50.0f;
+    // 0.10.0: SYNTH and FUZZ have five columns of small knobs in two rows (from the lane's top), SYNTH's first WAVE over WIDTH; every lane
+    // ends in its fader with M and S, after a line at dividerX
+    static constexpr float gridX = laneX + 225.0f, gridStep = 66.0f, gridRowY[2] { 56.0f, 126.0f };   // (FUZZ's knobs on SYNTH's first four columns: the owner, 2026-12-20)
+    static constexpr float dividerX = laneX + laneW - 90.0f, levelMid = laneX + laneW - 46.0f;   // the LEVEL space after the line, and its middle
+    template <typename C> C& add (std::unique_ptr<C> c, const std::string& path, Rect r)
+    {
+        root.addAndMakeVisible (*c);
+        c->setBounds (r);
+        controlFor[path] = c.get();
+        auto& done = *c;
+        others.push_back (std::move (c));
+        return done;
+    }
 
     void layout()
     {
@@ -877,22 +1077,47 @@ struct FuzEditor::Page final : ui::ComponentHost
         knob ("String/Gate", "GATE", sc - 36, 544, 17, 70);
         knob ("String/Release", "RELEASE", sc + 36, 544, 17, 70);
 
-        // the lanes: each a screen, its knobs, its level
+        // the lanes: each a screen, its knobs, its fader with M and S
         struct One { const char *path, *label; };
-        const struct { const char* title; const char* level; WaveView* wave; std::vector<One> knobs; } lanes[3] {
-            { "CLEAN", "Clean/Level", &cleanWave, { { "Clean/Low cut", "LOW CUT" }, { "Clean/Top", "TOP" }, { "Clean/Even", "EVEN" }, { "Clean/Warmth", "WARMTH" } } },
-            { "SYNTH", "Synth/Level", &synthWave, { { "Synth/Cutoff", "CUTOFF" }, { "Synth/Sweep", "SWEEP" }, { "Synth/Sub", "SUB" } } },
-            { "FUZZ", "Fuzz/Level", &fuzzWave, { { "Fuzz/Sustain", "SUSTAIN" }, { "Fuzz/Tone", "TONE" }, { "Fuzz/Swell", "SWELL" }, { "Fuzz/Source", "SOURCE" } } } };
+        const char* layerNames[3] { "Clean", "Synth", "Fuzz" };
+        const One cleanKnobs[5] { { "Clean/Low cut", "LOW CUT" }, { "Clean/Top", "TOP" }, { "Clean/Even", "EVEN" }, { "Clean/Punch", "PUNCH" }, { "Clean/Warmth", "WARMTH" } };
+        WaveView* screens[3] { &cleanWave, &synthWave, &fuzzWave };
         for (int i = 0; i < 3; ++i)
         {
-            modules.push_back ({ lanes[i].title, { laneX, laneTop (i), laneW, laneH } });
-            screen (*lanes[i].wave, { laneX + pad, screenY (i), 172, screenH });
-            for (size_t k = 0; k < lanes[i].knobs.size(); ++k)
-                knob (lanes[i].knobs[k].path, lanes[i].knobs[k].label, firstKnobX + knobStep * (float) k, laneKnobY (i), 23);
-            const std::string level = lanes[i].level;
-            knob (level, "LEVEL", levelX, laneKnobY (i), 27).idle = [this, level] { return link (level).plain() <= -59.9f; };
+            const float top = laneTop (i);
+            modules.push_back ({ i == 0 ? "CLEAN" : i == 1 ? "SYNTH" : "FUZZ", { laneX, top, laneW, laneH } });
+            screen (*screens[i], { laneX + pad, screenY (i), 172, screenH });
+            const std::string at = layerNames[i];
+            screens[i]->bar = false;   // (the fader's meter shows it now)
+            faders[(size_t) i] = &add (std::make_unique<Fader> (link (at + "/Level"), screens[i]->colour), at + "/Level", { levelMid - Fader::width * 0.5f, top + 30, Fader::width, Fader::height });
+            const float middle = top + 30 + (Fader::trackTop + Fader::trackBottom) * 0.5f + 8;   // M left of the pair, S right of it
+            add (std::make_unique<Toggle> (link (at + "/Mute"), "M"), at + "/Mute", { levelMid - 39, middle - 9, 18, 18 });
+            add (std::make_unique<Toggle> (link (at + "/Solo"), "S"), at + "/Solo", { levelMid + 21, middle - 9, 18, 18 });
         }
-        static_cast<Knob*> (controlFor["Synth/Sub"])->idle = [this] { return link ("Synth/Sub").plain() <= -59.9f; };
+        for (int k = 0; k < 5; ++k) knob (cleanKnobs[k].path, cleanKnobs[k].label, gridX + gridStep * (float) k, laneKnobY (0), 23, gridStep);   // (on SYNTH's and FUZZ's columns: the owner, 2026-12-20)
+        // SYNTH (0.10.0): WAVE over WIDTH, then the tone over the movement
+        {
+            const float top = laneTop (1);
+            waveChoice = std::make_unique<WaveChoice> (link ("Synth/Wave"));
+            root.addAndMakeVisible (*waveChoice);
+            waveChoice->setBounds ({ gridX - WaveChoice::width * 0.5f, top + 34, WaveChoice::width, WaveChoice::height });
+            controlFor["Synth/Wave"] = waveChoice.get();
+            smallKnob ("Synth/Width", "WIDTH", gridX, top + gridRowY[1]);
+            const One rows[2][4] { { { "Synth/Cutoff", "CUTOFF" }, { "Synth/Resonance", "RESONANCE" }, { "Synth/Detune", "DETUNE" }, { "Synth/Sub", "SUB" } },
+                                   { { "Synth/Sweep", "SWEEP" }, { "Synth/Sweep rise", "RISE" }, { "Synth/Sweep fall", "FALL" }, { "Synth/Follow", "FOLLOW" } } };
+            for (int r = 0; r < 2; ++r)
+                for (int k = 0; k < 4; ++k)
+                    smallKnob (rows[r][k].path, rows[r][k].label, gridX + gridStep * (float) (k + 1), top + gridRowY[r]);
+        }
+        // FUZZ (0.10.0): what goes in and how hard, over how it grows into a note
+        {
+            const float top = laneTop (2);
+            const One rows[2][5] { { { "Fuzz/Source", "SOURCE" }, { "Fuzz/Low cut", "LOW CUT" }, { "Fuzz/Sustain", "SUSTAIN" }, { "Fuzz/Tone", "TONE" }, { "Fuzz/Mids", "MIDS" } },
+                                   { { "Fuzz/Swell", "SWELL" }, { "Fuzz/Swell time", "SWELL TIME" }, { "Fuzz/Bias", "BIAS" }, { "Fuzz/Octave", "OCTAVE" }, { nullptr, nullptr } } };
+            for (int r = 0; r < 2; ++r)
+                for (int k = 0; k < 5; ++k)
+                    if (rows[r][k].path != nullptr) smallKnob (rows[r][k].path, rows[r][k].label, gridX + gridStep * (float) k, top + gridRowY[r]);
+        }
 
         // what comes out
         const float oc = outX + outW * 0.5f;
@@ -903,7 +1128,8 @@ struct FuzEditor::Page final : ui::ComponentHost
         screen (inMeter, { oc - 34, 240, 22, 168 });
         screen (outMeter, { oc + 12, 240, 22, 168 });
         screen (meterArea, { oc - 40, 240, 80, 168 });
-        knob ("Output/Level", "OUTPUT", oc, 468, 26);
+        knob ("Output/Glue", "GLUE", oc - 36, 468, 19, 70);
+        knob ("Output/Level", "OUTPUT", oc + 36, 468, 19, 70);
         loudnessAt = { outX + 8, 548, outW - 16, 14 };
         screen (match, { oc - 46, 570, 92, 22 });
         match.text = "MATCH";
@@ -1190,12 +1416,21 @@ struct FuzEditor::Page final : ui::ComponentHost
             from = (size_t) std::max (0.0, (double) spare + turn * period);
         }
         for (int l = 0; l < layerCount; ++l) waves[(size_t) l]->show (frames, (Layer) l, from, count, seconds);
+        // the faders' meters: what is heard of each layer (the screens' own reading, which waits for the sound), nothing while muted
+        const auto on = [this] (const char* p) { return link (p).plain() > 0.5f; };
+        const bool solo = on ("Clean/Solo") || on ("Synth/Solo") || on ("Fuzz/Solo");
+        const bool heard[3] { solo ? on ("Clean/Solo") : ! on ("Clean/Mute"), solo ? on ("Synth/Solo") : ! on ("Synth/Mute"), solo ? on ("Fuzz/Solo") : ! on ("Fuzz/Mute") };
+        const Layer layer[3] { clean, synth, fuzz };
+        for (size_t i = 0; i < 3; ++i)
+            if (faders[i] != nullptr) faders[i]->setMeter (heard[i] ? waves[(size_t) layer[i]]->level : -100.0f, seconds);
     }
 
     // ---------------------------------------------------------------- the timer
     void refresh (float seconds)
     {
         for (auto& k : knobs) k->sync();
+        if (waveChoice) waveChoice->sync();
+        for (auto& o : others) o->sync();
         updatePresetBar();
         if (! over.empty() && ! balloon.isVisible() && seconds > 0 && overFor < restSeconds
             && (overFor += seconds) >= restSeconds && Help::shared().wants (over)) showBalloon (over);
@@ -1334,13 +1569,13 @@ struct FuzEditor::Page final : ui::ComponentHost
         g.setColour (colour::moduleEdge);
         const Rect o = modules.back().bounds;
         g.fillRect ({ o.x + 14, 424, o.w - 28, 1 });
-        for (int i = 0; i < 3; ++i) g.fillRect ({ levelX - 50, laneTop (i) + titleH + 10, 1, laneH - titleH - 22 });
+        for (int i = 0; i < 3; ++i) g.fillRect ({ dividerX, laneTop (i) + titleH + 10, 1, laneH - titleH - 22 });
         // TONE's two ends
-        const float tx = firstKnobX + knobStep, ty = laneKnobY (2) - 38;
+        const float tx = gridX + gridStep * 3, ty = laneTop (2) + gridRowY[0] - 33;
         g.setColour (colour::dimCream);
         g.setFont (uiFont (8.0f, true));
-        g.drawText ("GRIT", { tx - 44, ty, 36, 12 }, ui::Justification::Centred);
-        g.drawText ("FIZZ", { tx + 8, ty, 36, 12 }, ui::Justification::Centred);
+        g.drawText ("GRIT", { tx - 38, ty, 30, 10 }, ui::Justification::Centred);
+        g.drawText ("FIZZ", { tx + 8, ty, 30, 10 }, ui::Justification::Centred);
         g.setColour (loudness == "LIMITING" ? colour::amber : colour::cream);
         g.setFont (uiFont (9.5f, true));
         g.drawText (loudness, loudnessAt, ui::Justification::Centred);
@@ -1397,6 +1632,7 @@ float FuzEditor::gateLevel() const { return ensurePage().gateMeter.value; }
 bool FuzEditor::gateOpen() const { return ensurePage().gateMeter.open; }
 float FuzEditor::levelerDb() const { return ensurePage().levelerMeter.value; }
 float FuzEditor::waveLevel (int layer) const { return ensurePage().waves[(size_t) layer]->level; }
+float FuzEditor::laneMeter (int lane) const { return ensurePage().faders[(size_t) lane]->meterDb; }
 void FuzEditor::pressHelp() { ensurePage().pressHelp(); }
 void FuzEditor::openPresets (bool open) { ensurePage().openPresets (open); }
 void FuzEditor::chooseFactory (int index) { ensurePage().chooseFactory (index); }

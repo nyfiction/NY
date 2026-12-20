@@ -1,5 +1,14 @@
 # EffectsCore changelog
 
+## 1.17.0 (2026-12-20)
+Bass Fuzz, additive: `Wave`, the synth layer's waveform (`bassfuzz::Settings::wave`, `waveNames()`; a choice): 0 saw (as before), 1 pulse,
+2 triangle, and `Width`, the pulse's (5-50 %, 50 = a square). Every one has its fundamental where the saw's is, so the lock to the string holds,
+and about the saw's loudness; a change of waveform fades over 20 ms. `Engine::hear` (the layers heard: a panel's mute and solo) now fades a layer
+in or out over 10 ms instead of cutting it. Three fuzz settings: `Mids` (dB at 1 kHz, added to what Tone gives), `Bias` (%: the first
+clipping stage pushed off its middle: even harmonics, then a sputtering, choked fuzz) and `Octave` (%: the fuzz fed by the string rectified, an
+octave up). `Punch` (%): the clean layer's compressor attack, 4 ms (0) to 60 ms (100): the pluck gets through. With Wave, Mids, Bias, Octave and Punch at 0 and every layer heard the sound is the same bit for bit (DeepFuzz's 15 presets,
+rendered). Nothing else changed.
+
 ## 1.16.0 (2026-12-19)
 `Bass Fuzz` (group "Bass", made for DeepFuzz, the owner's plug-in; `EffectsCore/BassFuzz.h`, listed by bassEffects(), kept out of the
 apps' menus), additive: a bass guitar in, a tight synth-like fuzz bass out, with no delay, for playing live. A leveler that judges each

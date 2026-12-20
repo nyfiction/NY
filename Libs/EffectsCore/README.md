@@ -67,12 +67,12 @@ usually known ~50 ms after it starts. `BassPitch` is the real-time pitch followe
 `DeepBassView` reports the note, its partials' levels and their gains now. `deep::liftsFor` (the effect's own decision for a
 note) and `deep::responseDb` (its curve over frequency) are for drawing what a setting does (1.14.0).
 
-## Bass Fuzz (1.16.0, `EffectsCore/BassFuzz.h`)
+## Bass Fuzz (1.16.0; Wave 1.17.0, `EffectsCore/BassFuzz.h`)
 
 Made for DeepFuzz; found by name, listed by `bassEffects()`, kept out of `builtInEffects()`. A bass guitar, one note at a time, into a
 synth-like fuzz bass, live: no delay. Input -> leveler (each note judged at its pluck, its own fade kept) -> a clean layer (compressor, warmth,
-low-pass), a synth layer (two saws and a sub, phase-locked to the string, into Mug's ladder) and a fuzz layer (bass and / or synth into two
-clipping stages at 4x, `toneShape`), all behind one gate -> glue compressor -> Channel Limiter. `bassfuzz::Engine` runs one channel in place and
+low-pass), a synth layer (two oscillators, saw, pulse (`Width`) or triangle (`Wave`, 0 = saw), and a sub, phase-locked to the string, into Mug's ladder) and a fuzz layer (bass and / or synth, `Octave` up, into two
+clipping stages at 4x, `Bias`ed, `toneShape` and `Mids`), all behind one gate -> glue compressor -> Channel Limiter. `bassfuzz::Engine` runs one channel in place and
 has what a panel needs (`shownHz`, `shownLiftDb`, `LayerTap` ...); the Effect sums the channels and gives each the result.
 
 ## Analysis for displays (1.8.0, `EffectsCore/Analysis.h`)

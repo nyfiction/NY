@@ -1,6 +1,6 @@
 // FuzTests: offline checks of DeepFuzz's sound (not shipped). Exit code 1 if any fails.
 //   FuzTests look <in.wav> <seconds> [preset number]   a real part on the panel: the notes it shows (CSV), a picture at the end
-//   FuzTests            all; or one of: follower delay alias rates safe leveler gate plugin panel   (independent: may run side by side)
+//   FuzTests            all; or one of: follower delay alias rates safe leveler gate plugin panel heard wave fuzz   (independent: may run side by side)
 #include "FuzPlugin.h"
 #include "FuzEditor.h"
 #include "Help.h"
@@ -386,10 +386,11 @@ static void plugin()
         for (auto& f : fuz::settingNames()) same = same && std::abs (a.*f.second - b.*f.second) < 1e-3f * std::max (1.0f, std::abs (a.*f.second));
         check (same && q.currentProgram() == -1, "a song's settings come back, marked as changed");
     }
-    int count = 0;
+    int count = 0, toggles = 0;
     fuz::FuzPlugin p;
-    p.parameters().forEach ([&] (MakeASound::Parameter&, std::string_view, std::string_view, bool, bool, auto) { ++count; });
-    check (count == settings && count == 27, "a parameter for every setting", count);
+    p.parameters().forEach ([&] (MakeASound::Parameter& q, std::string_view, std::string_view, bool, bool, auto) { (dynamic_cast<fuz::SettingParam*> (&q) ? count : toggles)++; });
+    check (count == settings && count == 33, "a parameter for every setting", count);
+    check (toggles == 6, "and MUTE and SOLO for each layer", toggles);
     check (p.currentProgram() == 0, "a new DeepFuzz starts on the first preset");
 }
 
@@ -448,6 +449,13 @@ static void panel()
     for (int l = 0; l < fuz::layerCount; ++l) if (l != fuz::synth) all = all && e.waveHeight (l) > 0.9f;
     check (all, "the string, clean, fuzz and the mix fill their screens");
     check (e.waveLevel (fuz::clean) > e.waveLevel (fuz::fuzz) && e.waveLevel (fuz::fuzz) > e.waveLevel (fuz::synth), "Grit's layers: clean over fuzz over synth, by their bars");
+    check (e.laneMeter (0) == e.waveLevel (fuz::clean) && e.laneMeter (1) == e.waveLevel (fuz::synth) && e.laneMeter (2) == e.waveLevel (fuz::fuzz) && e.laneMeter (1) > -60,
+           "each fader's meter shows its own layer", e.laneMeter (1));
+    p.parameters().clean.mute.setOn (true);
+    e.tick();
+    check (e.laneMeter (0) <= -100 && e.laneMeter (1) == e.waveLevel (fuz::synth), "a muted layer's meter shows nothing, the others theirs", e.laneMeter (0));
+    p.parameters().clean.mute.setOn (false);
+    e.tick();
     check (picture ("panel"), "a picture of the panel");
     const float loudLift = e.levelerDb();
     check (e.gateOpen() && e.gateLevel() > -25 && loudLift < 0.5f, "a strong note: the gate lit, the leveler not lifting, dB", loudLift);
@@ -539,7 +547,7 @@ static void panel()
         (has ? shown : hidden)++;
         if (has != (fuz::Help::find (std::string (id)) != nullptr)) check (false, ("a balloon for each knob shown, and no other: " + std::string (id)).c_str());
     });
-    check (shown == 19 && hidden == 8, "knobs shown", shown);
+    check (shown == 39 && hidden == 0, "a control for every parameter", shown);
     bool fits = true;
     for (const auto& c : fuz::Help::controls())
     {
@@ -705,11 +713,221 @@ static void heardTime()
     check (song > 0.27 && song < 0.36 && song > alone, "the host's own figure counts: the wait in a song with slow plug-ins, s", song);
 }
 
+// MIDS, BIAS, OCTAVE (0.10.0): each does what it says to a steady note through the fuzz alone, and stays clean of aliasing
+static void fuzzShape()
+{
+    const double rate = 48000, hz = 110;
+    auto through = [&] (float mids, float bias, float octave)
+    {
+        Samples x ((size_t) rate);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.25 * std::sin (turn * hz * (double) i / rate));
+        auto s = fuz::factoryPresets()[0].settings;
+        s.mids = mids; s.bias = bias; s.octave = octave; s.swell = 0; s.glue = 0; s.gateDb = -75;
+        fuz::Engine e;
+        e.set (s);
+        e.hear = { false, false, true };
+        e.prepare (rate, 128);
+        run (e, x);
+        return x;
+    };
+    auto at = [&] (const Samples& y, double f)   // dB of the partial at f over 0.5-1.0 s
+    {
+        double re = 0, im = 0;
+        for (size_t i = (size_t) (0.5 * rate); i < y.size(); ++i) { re += y[i] * std::cos (turn * f * (double) i / rate); im -= y[i] * std::sin (turn * f * (double) i / rate); }
+        return 10 * std::log10 (re * re + im * im + 1e-20);
+    };
+    auto band = [&] (const Samples& y, double from, double to) { double p = 0; for (double f = hz * std::ceil (from / hz); f <= to; f += hz) p += std::pow (10.0, at (y, f) / 10); return 10 * std::log10 (p); };
+    const auto plain = through (0, 0, 0), up = through (12, 0, 0), down = through (-12, 0, 0);
+    check (band (up, 700, 1400) - band (plain, 700, 1400) > 6, "MIDS +12: 0.7-1.4 kHz up, dB", band (up, 700, 1400) - band (plain, 700, 1400));
+    check (band (down, 700, 1400) - band (plain, 700, 1400) < -6, "MIDS -12: down, dB", band (down, 700, 1400) - band (plain, 700, 1400));
+    const auto biased = through (0, 50, 0);
+    const double even0 = at (plain, 2 * hz) - at (plain, hz), even1 = at (biased, 2 * hz) - at (biased, hz);
+    check (even0 < -60 && even1 > -25, "BIAS 50 %: a second harmonic (none without), dB under the note", even1);
+    const auto half = through (0, 0, 50), full = through (0, 0, 100);
+    const double oct0 = at (plain, 2 * hz) - at (plain, hz), oct1 = at (half, 2 * hz) - at (half, hz), oct2 = at (full, 2 * hz) - at (full, hz);
+    check (oct0 < -60 && std::abs (oct1) < 20, "OCTAVE 50 %: the note and its octave both, dB between them", oct1);
+    check (oct2 > 40, "OCTAVE 100 %: (on a pure tone) the octave alone", oct2);
+    // PUNCH: through the clean layer alone with EVEN up, the pluck stands further over the note held after it
+    {
+        auto clean = [&] (float punch)
+        {
+            Samples x ((size_t) rate);
+            pluck (x, rate, 0.1, 0.8, 55, 0.3f);
+            auto s = fuz::factoryPresets()[0].settings;
+            s.punch = punch; s.cleanEven = 80; s.glue = 0;
+            fuz::Engine e;
+            e.set (s);
+            e.hear = { true, false, false };
+            e.prepare (rate, 128);
+            run (e, x);
+            auto peak = [&] (double from, double to) { float m = 0; for (size_t i = (size_t) (from * rate); i < (size_t) (to * rate); ++i) m = std::max (m, std::abs (x[i])); return 20 * std::log10 (m + 1e-9f); };
+            return peak (0.1, 0.13) - peak (0.4, 0.45);
+        };
+        const double none = clean (0), full = clean (100);
+        check (full - none > 3, "PUNCH 100 %: the pluck over the held note, dB more than without", full - none);
+    }
+    // aliasing with both full, on a high note (as `alias`)
+    {
+        const double ah = 48000.0 * 227 / 32768;
+        auto s = fuz::factoryPresets()[0].settings;
+        s.sustain = 100; s.fuzzSource = 0; s.cleanLevel = s.synthLevel = -60; s.fuzzLevel = -6; s.tone = 100; s.glue = 0; s.swell = 0; s.bias = 100; s.octave = 100; s.mids = 12;
+        Samples x (65536 + 8192);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.4 * std::sin (turn * ah * (double) i / rate));
+        fuz::Engine e;
+        e.set (s);
+        e.prepare (rate, 128);
+        run (e, x);
+        fx::RealFFT fft (15);
+        Samples d (65536);
+        for (size_t i = 0; i < 32768; ++i) d[i] = x[40000 + i] * (float) (0.42 - 0.5 * std::cos (turn * (double) i / 32768) + 0.08 * std::cos (2 * turn * (double) i / 32768));
+        fft.forward (d.data());
+        double tones = 0, rest = 0;
+        for (size_t k = 8; k < 16384; ++k)
+        {
+            const double p = d[2 * k] * d[2 * k] + d[2 * k + 1] * d[2 * k + 1];
+            const size_t m = k % 227;
+            (m < 5 || m > 222 ? tones : rest) += p;
+        }
+        check (10 * std::log10 (rest / tones) < -50, "aliasing with BIAS, OCTAVE and MIDS full, dB under the fuzz", 10 * std::log10 (rest / tones));
+    }
+}
+
+// WAVE (0.10.0): every waveform locks to the string in the same phase as the saw, about as loud, and a change under a note does not click
+static void waves()
+{
+    const double rate = 48000;
+    for (double hz : { 41.2, 98.0, 220.0 })
+    {
+        double sawLoud = 0, sawPhase = 0;
+        const std::pair<int, float> kinds[] { { 0, 50 }, { 1, 50 }, { 1, 20 }, { 1, 5 }, { 2, 50 } };
+        for (auto [w, width] : kinds)
+        {
+            Samples x ((size_t) (1.5 * rate));
+            pluck (x, rate, 0.05, 1.4, hz, 0.3f);
+            const auto string = x;
+            auto s = fuz::factoryPresets()[0].settings;
+            s.wave = (float) w; s.width = width; s.detune = 0; s.sub = -60; s.cutoff = 4000; s.resonance = 0; s.sweep = 0; s.follow = 0; s.glue = 0; s.output = -12;
+            fuz::Engine e;
+            e.set (s);
+            e.hear = { false, true, false };
+            e.prepare (rate, 128);
+            double played = 0;
+            int reads = 0;
+            bool in = true;
+            for (size_t i = 0; i < x.size(); i += 128)
+            {
+                e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i));
+                if (i >= (size_t) (0.6 * rate) && i < (size_t) (1.2 * rate)) { played += e.oscillatorHz(); ++reads; in = in && e.oscillatorsIn() > 0.99f; }
+            }
+            const double cents = 1200 * std::log2 (played / reads / hz);
+            const std::string at = " (" + fx::bassfuzz::waveNames()[(size_t) w] + (w == 1 ? " " + std::to_string ((int) width) + " %" : "") + ", " + std::to_string ((int) hz) + " Hz)";
+            check (std::abs (cents) < 2 && in, ("locked to the string over 0.6-1.2 s, cents" + at).c_str(), cents);
+            // the fundamental of the synth and of the string over 0.6-1.2 s
+            double sr = 0, si = 0, xr = 0, xi = 0, p = 0;
+            for (size_t i = (size_t) (0.6 * rate); i < (size_t) (1.2 * rate); ++i)
+            {
+                const double a = turn * hz * (double) i / rate;
+                sr += x[i] * std::cos (a); si -= x[i] * std::sin (a);
+                xr += string[i] * std::cos (a); xi -= string[i] * std::sin (a);
+                p += x[i] * x[i];
+            }
+            const double loud = 10 * std::log10 (p), phase = std::remainder (std::atan2 (si, sr) - std::atan2 (xi, xr), turn) * 360 / turn;
+            if (w == 0) { sawLoud = loud; sawPhase = phase; continue; }
+            check (std::abs (std::remainder (phase - sawPhase, 360.0)) < 12, ("its fundamental where the saw's is, degrees" + at).c_str(), std::remainder (phase - sawPhase, 360.0));
+            // (a very narrow pulse is quieter, as on an analogue synth: its tall thin peaks are rounded off by the filter's drive)
+            check (width >= 20 ? std::abs (loud - sawLoud) < 1 : loud - sawLoud > -5 && loud - sawLoud < 0, ((width >= 20 ? "as loud as the saw, dB" : "a 5 % pulse a little quieter, dB") + at).c_str(), loud - sawLoud);
+        }
+    }
+    // a change of waveform, of the pulse's width, or a layer muted, under a ringing note: no step larger than the sound's own
+    for (int w = 1; w < fx::bassfuzz::waveCount + 2; ++w)
+    {
+        Samples x ((size_t) (1.2 * rate));
+        pluck (x, rate, 0.05, 1.1, 55, 0.3f);
+        auto s = fuz::factoryPresets()[0].settings;
+        s.glue = 0;
+        if (w == fx::bassfuzz::waveCount) s.wave = 1;
+        fuz::Engine e;
+        e.set (s);
+        e.hear = { false, true, false };
+        e.prepare (rate, 64);
+        const size_t change = (size_t) (0.6 * rate);
+        for (size_t i = 0; i < x.size(); i += 64)
+        {
+            if (i == change)
+            {
+                if (w < fx::bassfuzz::waveCount) s.wave = (float) w;
+                if (w == fx::bassfuzz::waveCount) s.width = 8;   // (under a pulse already playing)
+                e.set (s);
+                if (w == fx::bassfuzz::waveCount + 1) e.hear.synth = false;
+            }
+            e.process (x.data() + i, (int) std::min<size_t> (64, x.size() - i));
+        }
+        auto steepest = [&] (size_t from, size_t to) { float m = 0; for (size_t i = from + 1; i < to; ++i) m = std::max (m, std::abs (x[i] - x[i - 1])); return m; };
+        const float before = steepest (change - (size_t) (0.2 * rate), change), during = steepest (change, change + (size_t) (0.03 * rate)), after = steepest (change + (size_t) (0.1 * rate), change + (size_t) (0.3 * rate));
+        const std::string what = w < fx::bassfuzz::waveCount ? "the wave changes to " + fx::bassfuzz::waveNames()[(size_t) w] : w == fx::bassfuzz::waveCount ? "the width goes 50 -> 8 %" : "the layer is muted";
+        check (during <= 1.2f * std::max (before, w == fx::bassfuzz::waveCount + 1 ? before : after), ("no click when " + what + ": steepest step against the notes'").c_str(), during / std::max (before, after));
+        if (w == fx::bassfuzz::waveCount + 1) check (steepest (change + (size_t) (0.05 * rate), x.size()) == 0, "... and then silent");
+    }
+    // the parameter: its names, and a new DeepFuzz on the saw
+    fuz::FuzPlugin p;
+    auto& wave = p.parameters().synth.wave;
+    check (wave.valueToText (0) == "Saw" && wave.valueToText (1) == "Pulse" && wave.valueToText (2) == "Triangle", "WAVE reads Saw, Pulse, Triangle");
+    check (wave.textToValue ("pulse") == 1 && wave.textToValue ("Tri") == 2, "... and is set by name");
+    check (wave.numSteps() == 2 && wave.get() == 0 && p.parameters().synth.width.get() == 50, "three steps, a new DeepFuzz on the saw, WIDTH at 50 %", wave.get());
+    wave.setValue (1.4f);
+    check (wave.get() == 1, "a value between two steps goes to the nearer", wave.get());
+    // a song or a preset saved before 0.10.0 names no Wave: the saw
+    const auto older = fuz::FuzPlugin::settingsOf ({ { "Fuzz/Tone", 30 } });
+    check (older.wave == 0, "settings from before 0.10.0: the saw");
+    int theirs = 0;
+    for (const auto& pr : fuz::factoryPresets()) if (pr.settings.wave != 0) ++theirs;
+    check (theirs == 4 && fuz::factoryPresets().size() == 19, "four new presets use the other waves, at the end of the list", theirs);
+    // MUTE and SOLO: the layers heard, as the engine hears them; never part of a preset
+    {
+        const double r = 48000;
+        Samples x ((size_t) r);
+        pluck (x, r, 0.1, 0.8, 55, 0.3f);
+        auto through = [&] (fuz::FuzPlugin& q)
+        {
+            auto layout = q.getBusLayout();
+            layout.inputs[0].numChannels = layout.outputs[0].numChannels = 1;
+            MakeASound::ProcessSpec spec;
+            spec.sampleRate = r; spec.maxBlockSize = 512; spec.layout = layout;
+            q.prepare (spec);
+            MakeASound::ProcessContext context;
+            context.prepare (layout);
+            Samples y = x;
+            for (int pos = 0; pos < (int) y.size(); pos += 512)
+            {
+                float* io[1] { y.data() + pos };
+                const int n = std::min (512, (int) y.size() - pos);
+                context.inputs[0] = MakeASound::Buffer (io, 1, n);
+                context.outputs[0] = MakeASound::Buffer (io, 1, n);
+                q.process (context);
+            }
+            return y;
+        };
+        auto engineWith = [&] (fuz::Engine::Layers heard) { fuz::Engine e; e.set (fuz::factoryPresets()[0].settings); e.hear = heard; e.prepare (r, 64); Samples y = x; run (e, y, 64); return y; };
+        auto near = [] (const Samples& a, const Samples& b) { double d = 0; for (size_t i = 0; i < a.size(); ++i) d = std::max (d, (double) std::abs (a[i] - b[i])); return d; };
+        fuz::FuzPlugin q;
+        q.parameters().synth.solo.setOn (true);
+        q.parameters().clean.mute.setOn (true);
+        check (near (through (q), engineWith ({ false, true, false })) < 1e-6, "SOLO on SYNTH: the synth alone (a mute elsewhere does not matter)");
+        q.parameters().synth.solo.setOn (false);
+        check (near (through (q), engineWith ({ false, true, true })) < 1e-6, "MUTE on CLEAN: synth and fuzz");
+        check (q.currentProgram() == 0 && q.equals (fuz::factoryPresets()[0].settings), "MUTE and SOLO leave the preset as it was");
+        const auto kept = q.saveState (MakeASound::StateContext::Session);
+        fuz::FuzPlugin back;
+        back.loadState (kept, MakeASound::StateContext::Session);
+        check (back.parameters().clean.mute.isOn() && ! back.parameters().synth.solo.isOn(), "a song keeps them");
+    }
+}
+
 int main (int argc, char** argv)
 {
     if (argc >= 4 && std::string (argv[1]) == "look") return look (argv[2], std::atof (argv[3]), argc > 4 ? std::atoi (argv[4]) : 0);
     const std::string only = argc > 1 ? argv[1] : "";
-    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel }, { "heard", heardTime } };
+    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel }, { "heard", heardTime }, { "wave", waves }, { "fuzz", fuzzShape } };
     for (auto& [name, test] : tests) if (only.empty() || only == name) test();
     std::printf ("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

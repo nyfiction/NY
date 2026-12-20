@@ -67,7 +67,7 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
 <ol>
   <li>Put DeepFuzz on your bass track. Playing live? Set a small buffer in your music app (64 or 128 samples).</li>
   <li>Click the preset's name at the top and try a few. <b>Grit</b> and <b>Fizz</b> are the two sounds DeepFuzz was made for.</li>
-  <li>Set the balance with the three <span class="ctl">LEVEL</span> knobs, one at the end of each layer.</li>
+  <li>Set the balance with the three <span class="ctl">LEVEL</span> sliders, one at the end of each layer.</li>
   <li>Turn <span class="ctl">TONE</span> in the FUZZ layer: gritty mids to the left, a thin fizz to the right.</li>
   <li>Click <span class="ctl">MATCH</span> and play for three seconds: DeepFuzz becomes as loud as your bass alone, so you can
       compare fairly.</li>
@@ -102,7 +102,10 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
 </div>
 
 <h2 class="page">The three layers</h2>
-<p>Each screen shows its layer live; the thin bar beside it is how loud the layer is in the mix.</p>
+<p>Each screen shows its layer live. At the end of each layer is its <span class="ctl">LEVEL</span>: a slider, with a meter
+beside it showing how loud this layer is in the mix. The bright line across both is 0 dB; a double click puts the slider
+there. <span class="ctl">M</span> (mute) leaves the layer out, <span class="ctl">S</span> (solo) lets you hear only the soloed
+layers; a lit button is light, an unlit one dark. Mute and solo are kept in your song, not in presets.</p>
 <div class="crop" style="--x:190;--y:56;--w:628;--h:182"><img src="images/main.png" alt=""></div>
 <table>
   <tr><th>CLEAN</th><th>Your bass itself: the weight under the sound</th></tr>
@@ -110,23 +113,34 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
   <tr><td>TOP</td><td>Keeps this layer under this frequency. Lows sound hollow? Raise it. Boxy? Lower it. This is the knob that
       differs most from one bass to another.</td></tr>
   <tr><td>EVEN</td><td>Makes loud and quiet notes alike in this layer.</td></tr>
+  <tr><td>PUNCH</td><td>Lets each pluck through before EVEN evens the note out: more definition. Works with EVEN turned up.</td></tr>
   <tr><td>WARMTH</td><td>Adds gentle harmonics, for a bass that sounds thin or plain.</td></tr>
 </table>
-<div class="crop" style="--x:190;--y:242;--w:628;--h:182"><img src="images/main.png" alt=""></div>
+<div class="crop page" style="--x:190;--y:242;--w:628;--h:182"><img src="images/main.png" alt=""></div>
 <table>
   <tr><th>SYNTH</th><th>Two oscillators that play your notes along, in step with the string</th></tr>
+  <tr><td>WAVE</td><td>The waveform: saw (bright and full), pulse or triangle (soft and round).</td></tr>
+  <tr><td>WIDTH</td><td>The pulse's width: 50 % is a hollow square; narrower is thinner and more nasal.</td></tr>
   <tr><td>CUTOFF</td><td>How bright the synth is.</td></tr>
-  <tr><td>SWEEP</td><td>Opens the filter at every note and lets it close; below 0, the opposite.</td></tr>
+  <tr><td>RESONANCE</td><td>Makes the filter ring at CUTOFF: a sharper, vocal edge.</td></tr>
+  <tr><td>DETUNE</td><td>Tunes the two oscillators apart: wider, slowly beating.</td></tr>
   <tr><td>SUB</td><td>Adds a note an octave below. Best for notes high on the neck.</td></tr>
+  <tr><td>SWEEP</td><td>Opens the filter at every note and lets it close; below 0, the opposite.</td></tr>
+  <tr><td>RISE, FALL</td><td>How fast SWEEP opens the filter, and how slowly it lets it close.</td></tr>
+  <tr><td>FOLLOW</td><td>How much the synth's loudness follows the string's; at 0, always the same level.</td></tr>
 </table>
 
 <div class="crop page" style="--x:190;--y:428;--w:628;--h:182"><img src="images/main.png" alt=""></div>
 <table>
   <tr><th>FUZZ</th><th>The distortion</th></tr>
+  <tr><td>SOURCE</td><td>What is distorted: your bass (left), the synth (right), or some of both.</td></tr>
+  <tr><td>LOW CUT</td><td>Takes the lows out before the fuzz: higher is tighter, with less mud.</td></tr>
   <tr><td>SUSTAIN</td><td>How hard the fuzz is driven: higher is denser, and notes last longer.</td></tr>
   <tr><td>TONE</td><td>GRIT, gritty mids, to FIZZ, a thin fizz over a hollow middle.</td></tr>
-  <tr><td>SWELL</td><td>The fuzz grows into every note instead of starting at once.</td></tr>
-  <tr><td>SOURCE</td><td>What is distorted: your bass (left), the synth (right), or some of both.</td></tr>
+  <tr><td>MIDS</td><td>Lifts or cuts the fuzz around 1 kHz: up, it cuts through guitars; down, scooped.</td></tr>
+  <tr><td>SWELL, SWELL TIME</td><td>The fuzz grows into every note instead of starting at once, over this long.</td></tr>
+  <tr><td>BIAS</td><td>Clips one side of the wave harder: warmer, then sputtering and choked.</td></tr>
+  <tr><td>OCTAVE</td><td>Adds a fuzz an octave above the note. Best on notes high on the neck.</td></tr>
 </table>
 
 <h2>OUTPUT</h2>
@@ -135,6 +149,7 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
   <div>
     <ul>
       <li>The screen shows the three layers together, and the meters the level in and out.</li>
+      <li><span class="ctl">GLUE</span>: gently compresses the three layers together into one sound.</li>
       <li><span class="ctl">OUTPUT</span>: the level out of DeepFuzz. A safety limiter after it stops peaks over -1 dB; when it
           works, LIMITING shows over MATCH: turn OUTPUT down.</li>
       <li><span class="ctl">MATCH</span>: sets OUTPUT so that DeepFuzz is as loud as the bass alone. Click it and play: it listens for
@@ -160,8 +175,7 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
     <p>A star after the name means the settings have changed since it was chosen.</p>
     <p><span class="ctl">SAVE</span> keeps the settings you have now under a name of yours. Your presets are at the foot of
     the list; the x on one moves it to the Trash.</p>
-    <p>Some details have no knob and come with the preset, such as how far the two oscillators are apart. So choose the
-    nearest preset first, then turn the knobs.</p>
+    <p>Every setting of a preset has its knob: choose the nearest preset, then turn the knobs.</p>
   </div>
 </div>
 
@@ -175,7 +189,7 @@ clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</
       from the string itself (SHAPING), then the oscillators take over (LOCKED).</li>
   <li><b>Mono:</b> a bass is one sound, so a stereo track is summed, and both sides get the same.</li>
   <li><b>Knobs:</b> drag to turn, hold Shift for fine steps, double-click for the starting value; the mouse wheel works
-      too.</li>
+      too. <b>Sliders:</b> drag up and down (Shift: finer); a double click puts them on 0 dB.</li>
   <li><b>Your music app's keys keep working</b> with DeepFuzz's window in front: the space bar still starts and stops it.</li>
   <li><b>Everything is saved with your song</b>, and every knob can be automated in your music app.</li>
 </ul>

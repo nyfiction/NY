@@ -1,9 +1,9 @@
 // Bass Fuzz (EffectsCore 1.16.0, 2026-12-19; made for DeepFuzz, the owner's plug-in): a bass guitar (one note at a time) in, a tight synth-like fuzz bass out, playable live.
 //
 //   input -> LEVELER (each note judged at its pluck, its own fade kept; the gate and the note finding listen before it)
-//         -+-> CLEAN   compressor -> warmth -> low-pass: the weight under the sound, the bass itself
-//          +-> SYNTH   two saws and an optional sub -> 24 dB ladder, following the string
-//          +-> FUZZ    bass and / or synth -> low cut -> two clipping stages at 4x -> body / top / mids
+//         -+-> CLEAN   compressor (punch: its attack) -> warmth -> low-pass: the weight under the sound, the bass itself
+//          +-> SYNTH   two oscillators (saw, pulse of any width, or triangle) and an optional sub -> 24 dB ladder, following the string
+//          +-> FUZZ    bass and / or synth -> low cut -> (octave up) -> two clipping stages at 4x (biased) -> body / top / mids
 //          sum -> glue compressor -> output -> limiter (no delay)
 //
 // No look-ahead anywhere: a low note's pitch takes about two of its periods to know (E1: 50 ms), which nobody can wait
@@ -54,7 +54,15 @@ struct Settings
     float glue = 40;            // %
     float output = 0;           // dB
     float gateDb = -50;         // dBFS: under this everything closes (the clean layer more slowly, so a note's end is not chopped)
+    float wave = 0;             // the oscillators' waveform (1.17.0): 0 saw (as before), 1 pulse, 2 triangle
+    float width = 50;           // %: the pulse's width (1.17.0): 50 = a square, 5 = a thin buzz
+    float mids = 0;             // dB (1.17.0): the fuzz's 1 kHz, up or down from what TONE gives it (-12 .. +12)
+    float bias = 0;             // % (1.17.0): the fuzz clips one side harder: warmer, then sputtering, choked
+    float octave = 0;           // % (1.17.0): the fuzz fed by the string rectified, an octave up (an octave-fuzz pedal's trick)
+    float punch = 0;            // % (1.17.0): the clean layer's compressor (Even) waits before it holds a note down: the pluck gets through
 };
+enum Wave { sawWave, pulseWave, triangleWave, waveCount };
+const std::vector<std::string>& waveNames();   // "Saw", "Pulse", "Triangle"
 const std::vector<std::pair<std::string, float Settings::*>>& settingNames();
 
 // What TONE does after the clipping: the sound under body and over top is cut, and 1 kHz lifted by mids (dB). The points at
@@ -140,7 +148,7 @@ public:
     float oscillatorsIn() const { return oscIn; }  // 0: the string's own waveform, 1: the oscillators
     double oscillatorHz() const { return playedHz; }   // what they play now, the lock to the string included
     long plucks() const { return pluckCount; }
-    struct Layers { bool clean = true, synth = true, fuzz = true; } hear;   // (tools: one layer alone)
+    struct Layers { bool clean = true, synth = true, fuzz = true; } hear;   // the layers heard (a panel's mute and solo; tools: one layer alone): a change fades over 10 ms
 
 private:
     static constexpr int most = 64;                // a block: longer ones are done in pieces, so glides do not depend on the host
@@ -180,6 +188,9 @@ private:
     fx::BiquadFilter cleanLow;
     fx::BiquadFilter cleanCut[2];
     // synth
+    int waveNow = sawWave, waveWas = sawWave;   // the chosen waveform, and the one it is fading from
+    float waveFade = 1, widthNow = 0.5f, heard[3] { 1, 1, 1 }, biasNow = 0, octaveNow = 0;
+    double octaveDc = 0;
     double turn = 0, turn2 = 0, turnSub = 0, re[2] {}, im[2] {}, oscHz = 55, playedHz = 0;
     float oscIn = 0, cutNow = 900;
     fx::filters::Ladder24 ladder;

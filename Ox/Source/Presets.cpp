@@ -173,6 +173,16 @@ std::vector<Preset> make()
     // 0.12.1 (the owner): refitted with how it lets go after each hit measured per band (refit_hits.py --decay-bands)
     preset ("Kick - Boom", C::drums, "big low end, soft top, tape",
             Recipe {}.hpf (26.699f).lpf (3779.29f).low (0.5f, 63.569f).lowMid (1, 300).comp (-24.5f, 3.5f, 12.936f, 20, 3, true, false, 20, 100).drive (Tape, 55).level (-4.2f));
+    // 0.16.1 (the owner): fitted to the owner's finished kick without its sub octave, from the same take clean; the owner
+    // adds a sub plug-in after Ox, so nothing here reaches below the kick's own lows. 0.16.2 (the owner: weaker than the
+    // original in the song): refitted at the track's real level (hits peaking near -10 dBFS; the first fit used files
+    // raised to 0 dBFS) with the original's loudness: at Lift within 0.1 LU, tone within 0.4 dB rms around the kick and
+    // 2 dB at 500 Hz, null 15 dB. The limiter's -12 dB ceiling and the 12 dB lift together stop peaks at 0 dBFS
+    preset ("Kick - Basement", C::drums, "deep, dark, short and loud: the kick's own lows kept tight, the top rolled off, gated hard; add a sub after it if you like",
+            Recipe {}.hpf (41.8f, 5).set ("Filters/HPF resonance", 52.5f).lpf (4612, 3).low (4.1f, 42.7f, true, 0.69f).lowMid (-3.05f, 253, 1.31f)
+                     .highMid (1.85f, 2709, 2.86f).high (6.85f, 4154).gate (false, -30.2f, 80, 0.051f, 160, 40, 2, 5.9f, 159)
+                     .comp (-21, 2.52f, 32.6f, 30.6f, 10.2f, false, false, 31).set ("Compressor/Auto makeup", 0)
+                     .drive (Console, 24).limiter (0.9f, -12).set ("Limiter/Auto release", 0).set ("Limiter/Release", 57).level (0).lift (12));
     preset ("Snare - Crack", C::drums, "body at 120 Hz, ring down, crack at 3 kHz",
             Recipe {}.low (4.0f, 116, true, 1.80f).lowMid (-3.4f, 341, 1.48f).highMid (3.7f, 3180, 0.33f).high (3.2f, 10100, false, 0.60f).comp (-10.5f, 4.22f, 12, 100).set ("Compressor/Auto makeup", 0).noDrive().set ("Routing/Order", 1).set ("Input/Trim", -0.2f).limiter (0.4f).level (0.0f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
@@ -189,6 +199,11 @@ std::vector<Preset> make()
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Overheads - Bright Cymbals", C::drums, "cymbals only: high-pass, light control",
             Recipe {}.hpf (109.488f).low (-3.9f, 423.871f, false, 1.44f).high (-0.6f, 20000, true, 1).lowMid (-3.8f, 1746.14f, 0.3f).highMid (0.9f, 6520, 0.5f).comp (-11.1f, 2.67f, 3, 100, 6, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("EQ/Q style", 1).set ("Routing/Order", 1).set ("Input/Trim", -3.3f).limiter (5.6f).level (0.0f).lift (1.3f));
+    // 0.14.1 (the owner): overheads fitted to a reference preset on the owner's overheads (Tools/Tuning/fit_overheads.py):
+    // a steep high-pass, nothing else; response within 0.6 dB from 63 Hz up, each drum's hits within 0.5 dB.
+    // Match keeps the loudness; Lift gives the reference's +3.6 LU
+    preset ("Overheads - Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
+            Recipe {}.hpf (164, 4).noDrive().limiter (1.6f).level (0.0f).lift (3.6f));
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Room - Crushed", C::drums, "heavily compressed, bright room sound",
             Recipe {}.hpf (25.428f).lpf (9977.75f).low (-5.2f, 252, false, 0.39f).high (2.9f, 11200, true, 1).lowMid (-0.5f, 890.871f, 1.5f).highMid (1.8f, 8060, 0.4f).comp (-12.9f, 18, 1.094f, 20, 6, false, false, 28, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 25).set ("Routing/Order", 1).set ("Input/Trim", 2.8f).level (-2.7f).lift (5.8f));
@@ -198,6 +213,16 @@ std::vector<Preset> make()
     // 0.12.1 (the owner): refitted to its reference with the hits in each band measured (Tools/Tuning/refit_hits.py)
     preset ("Drum Bus - Impact", C::drums, "punch: hits come through, top lifted, firm bus compression",
             Recipe {}.hpf (44.128f).low (1.35f, 119, false, 0.36f).high (4, 8000, false, 0.5f).lowMid (1, 943.86f, 1.3f).highMid (2.65f, 3270, 1.05f).comp (-20, 2.84f, 14.199f, 60.369f, 24, false, false, 20, 100).set ("Compressor/Auto makeup", 0).drive (Iron, 27.5f).set ("Routing/Order", 1).set ("Input/Trim", 2.6f).level (0).lift (7.7f));
+    // 0.12.1 (the owner): fitted to a reference drum-bus processor on the owner's dry drum bus, each drum's hits
+    // included (audiocompare hits: kick, snare body, snare crack, cymbals within 0.2 dB in their first 30 ms; tone 0.3
+    // dB, dynamics 0.5 dB, PLR within 0.1 dB at Lift): the compressor hears only the snare and cymbals (sidechain
+    // high-pass 440 Hz) and rounds off their first instant (0.1 ms in, 30 ms out), tube drive, a fast zero-latency
+    // limiter taking ~4 dB off the peaks, lows trimmed, top lifted; at Match the kit keeps its loudness
+    preset ("Drum Bus - Sixties", C::drums, "a classic soul kit: snare and cymbal tips rounded, tube colour, top lifted, louder",
+            Recipe {}.hpf (20).low (-1.75f, 120).lowMid (-1.5f, 650, 0.7f).highMid (-1, 4200).high (2, 14000)
+                     .comp (-22.5f, 2, 0.1f, 30, 12, false, false, 440).set ("Compressor/Auto makeup", 0).drive (Tube, 65)
+                     .limiter (13.7f, -1, 0).set ("Limiter/Auto release", 0).set ("Limiter/Release", 17.5f)
+                     .level (-8.1f).lift (5.9f));
     preset ("Drums - Quick", C::drums, "Quick mode (Drums): three faders",
             Recipe {}.quick (2, 6));
 
@@ -244,16 +269,6 @@ std::vector<Preset> make()
             Recipe {}.hpf (100).lowMid (-2, 300).high (1.5f, 12000).comp (-26, 3, 5, 0, 9, true, true, 100).drive (Tube, 15).level (-3.0f));
     preset ("Bus - Instruments", C::mix, "guitars or keys as one: low-mids eased, presence, gentle glue, tape colour",
             Recipe {}.hpf (40).lowMid (-1.5f, 400).highMid (1, 3000).comp (-24, 2, 20, 0, 9, true, false, 80).drive (Tape, 15).level (-3.9f));
-    // 0.12.1 (the owner): fitted to a reference drum-bus processor on the owner's dry drum bus, each drum's hits
-    // included (audiocompare hits: kick, snare body, snare crack, cymbals within 0.2 dB in their first 30 ms; tone 0.3
-    // dB, dynamics 0.5 dB, PLR within 0.1 dB at Lift): the compressor hears only the snare and cymbals (sidechain
-    // high-pass 440 Hz) and rounds off their first instant (0.1 ms in, 30 ms out), tube drive, a fast zero-latency
-    // limiter taking ~4 dB off the peaks, lows trimmed, top lifted; at Match the kit keeps its loudness
-    preset ("Drum Bus - Sixties", C::drums, "a classic soul kit: snare and cymbal tips rounded, tube colour, top lifted, louder",
-            Recipe {}.hpf (20).low (-1.75f, 120).lowMid (-1.5f, 650, 0.7f).highMid (-1, 4200).high (2, 14000)
-                     .comp (-22.5f, 2, 0.1f, 30, 12, false, false, 440).set ("Compressor/Auto makeup", 0).drive (Tube, 65)
-                     .limiter (13.7f, -1, 0).set ("Limiter/Auto release", 0).set ("Limiter/Release", 17.5f)
-                     .level (-8.1f).lift (5.9f));
     // 0.13.1 (the owner): basses put in their place in a mix, the low end held down so it doesn't swamp the mix
     // (tuned on the owner's three basses at -18 LUFS, Tools/Tuning/bass_place.py): lows ~3 dB down against the
     // notes' mids, mud out, 4-8 dB of steady levelling, loudness kept within 0.5 LU. Velvet also rolls off the
@@ -264,11 +279,6 @@ std::vector<Preset> make()
     preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
             Recipe {}.hpf (35).lpf (2600, 3).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-5, 1600)
                      .comp (-27, 3, 30, 250, 12, true, true).limiter (0.7f).level (0.0f));
-    // 0.14.1 (the owner): overheads fitted to a reference preset on the owner's overheads (Tools/Tuning/fit_overheads.py):
-    // a steep high-pass, nothing else; response within 0.6 dB from 63 Hz up, each drum's hits within 0.5 dB.
-    // Match keeps the loudness; Lift gives the reference's +3.6 LU
-    preset ("Overheads - Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
-            Recipe {}.hpf (164, 4).noDrive().limiter (1.6f).level (0.0f).lift (3.6f));
     // 0.15.0 (the owner: "that famous mwah", then: more of it, the excess lows gone, as if a fretless played on both
     // pickups had only its bridge pickup on): a fretless's note swells in the mids after the pluck (around 700 Hz -
     // 1.2 kHz). The EQ is fitted (on renders) so the owner's fretless played on both pickups takes the tone balance
@@ -282,15 +292,6 @@ std::vector<Preset> make()
     preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
             Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
                      .comp (-24, 2, 100, 1500, 10, true).drive (Tube, 25).limiter (0).level (-3.0f));
-    // 0.16.1 (the owner): fitted to the owner's finished kick without its sub octave, from the same take clean (both
-    // peaking near 0 dBFS): band envelopes from 48 Hz to 9 kHz within 0.6-2.9 dB rms over every hit, null 13 dB. The owner
-    // adds a sub plug-in after Ox, so nothing here reaches below the kick's own lows. The gate wants a hot kick (peaks
-    // about -6 to 0 dBFS). Match keeps the loudness, Lift gives the finished kick's
-    preset ("Kick - Basement", C::drums, "deep, dark and short: the kick's own lows kept tight, the top rolled off, gated hard; add a sub after it if you like (for a kick peaking near 0 dB)",
-            Recipe {}.hpf (41, 5).set ("Filters/HPF resonance", 51).lpf (4257, 3).low (5.1f, 42.2f, true, 0.58f).lowMid (-2.2f, 214, 1.6f)
-                     .highMid (1.5f, 1652, 2.2f).high (8.6f, 3276).gate (false, -20.5f, 80, 0.053f, 160, 20, 2, 3.65f, 162)
-                     .comp (-10.3f, 2, 24.5f, 32, 3.9f, false, false, 31).set ("Compressor/Auto makeup", 0)
-                     .drive (Console, 10.8f).limiter (2.3f).level (-4.1f).set ("Output/Lift", 5));
     return p;
 }
 } // namespace
@@ -342,19 +343,37 @@ std::vector<Preset> makeLite()
 
     preset ("Drums - Kick Thud", C::drums, "low thump, box out, beater click, gated",
             Recipe {}.hpf (30).low (3, 60, true, 1.0f).lowMid (-4, 380, 1.5f).highMid (3, 4000).quick (2, 6, -45, 0.5f));
+    // 0.16.1 (the owner): towards Ox's Kick - Basement with OxLite's controls. 0.16.2: refitted at the track's real level
+    // (hits near -10 dBFS) and loudness as Ox's: within about 3 dB rms per band; Quick's gate has a fixed, slower release
+    preset ("Drums - Kick Basement", C::drums, "deep, dark and loud: the kick's own lows kept tight, low-mids eased, the top rolled off, gated; add a sub after it if you like",
+            Recipe {}.hpf (44.6f).lpf (4688).low (-7.95f, 34, false, 1.99f).lowMid (-9.5f, 269, 0.33f).highMid (-3.3f, 1291, 1.7f).high (-8.45f, 7225)
+                     .drive (Tube, 40).quick (2, 10.2f, -27, -0.6f).speed (1).compKey (2).lift (12));
     preset ("Drums - Snare Crack", C::drums, "body at 180 Hz, ring down, crack on top, gated",
             Recipe {}.hpf (80).low (2, 180, true, 1.0f).lowMid (-2, 600, 1.5f).highMid (3, 3500).quick (2, 6, -40, -1));
     preset ("Drums - Toms Full", C::drums, "boxiness out, attack up, gated between hits",
             Recipe {}.hpf (60).lowMid (-3, 450, 1.2f).highMid (2, 3500).quick (2, 6, -42, 1));
-    preset ("Drums - Kit", C::drums, "a whole kit: low-mids eased, air, punchy",
-            Recipe {}.hpf (30).lowMid (-1.5f, 400).high (2, 10000).quick (2, 6, -80, -0.5f));
+    // 0.14.1 (the owner): Ox's Overheads - Lean with OxLite's controls: its standard high-pass, steepened by TONE's
+    // low shelf and a small bump at the corner (OxLite shows no slope); within 1.7 dB of the reference from 79 Hz up.
+    // Quick's compressor and gate off
+    preset ("Drums - Overheads Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
+            Recipe {}.hpf (207).low (-13.5f, 101).lowMid (3.9f, 169, 2.1f).noDrive().quick (2, 0, -80, 1.9f).lift (3.6f));
     preset ("Drums - Ambience Squeezed", C::drums, "rooms or overheads squashed hard for size",
             Recipe {}.hpf (40).lowMid (-2, 300).high (1.5f, 9000).quick (2, 14, -80, -0.5f));
+    preset ("Drums - Kit", C::drums, "a whole kit: low-mids eased, air, punchy",
+            Recipe {}.hpf (30).lowMid (-1.5f, 400).high (2, 10000).quick (2, 6, -80, -0.5f));
     // drum bus / drum mix (the owner, 0.9.1): a whole kit's bus, no gate
     preset ("Drums - Bus Glue", C::drums, "a kit held together: light compression, a little iron, lows and air",
             Recipe {}.hpf (30).low (1, 60).high (1.5f, 10000).drive (Iron, 15).quick (2, 4, -80, -1.5f));
     preset ("Drums - Bus Slam", C::drums, "hard bus compression for energy, tape grit, boxiness out",
             Recipe {}.hpf (35).lowMid (-2, 400).highMid (2, 4000).drive (Tape, 30).quick (2, 14, -80, -1));
+    // 0.12.1 (the owner): Ox's Drum Bus - Sixties with OxLite's controls, fitted to the same reference on the owner's
+    // drum bus, each drum's hits included. Refit with COMP KEY (the owner asked for it for this): at 250 Hz Quick's
+    // compressor hears the snare and cymbals, not the kick, as Ox's does. Tone 0.2 dB, dynamics 0.5 dB; kick +0.3,
+    // snare body +0.2, crack -0.7, cymbals 0.0 dB in their first 30 ms (before COMP KEY: tone 0.4, crack -1.3). Match
+    // keeps the loudness exactly; Quick's limiter stops at -1 dBFS, so at Lift it is ~2 dB louder than Ox's
+    preset ("Drums - Bus Sixties", C::drums, "a classic soul kit: snare and cymbal tips rounded, tube colour, top lifted, louder",
+            Recipe {}.hpf (16).low (0.25f, 113, false, 0.91f).lowMid (-1.5f, 547, 0.7f).highMid (-1, 2650).high (2, 14000)
+                     .drive (Tube, 58).quick (2, 3, -80, -2.9f).speed (0).compKey (2).lift (11.4f));
     preset ("Drums - Mix Weighty", C::drums, "a fuller bottom and tube warmth, the top softened",
             Recipe {}.hpf (28).low (2.5f, 80).lowMid (1, 220).high (-1, 12000).drive (Tube, 20).quick (2, 8, -80, -1.5f));
     preset ("Drums - Mix Crisp", C::drums, "low-mids cleared, snap and cymbals brought forward",
@@ -379,14 +398,6 @@ std::vector<Preset> makeLite()
             Recipe {}.hpf (100).lowMid (-2, 300).high (1.5f, 12000).drive (Tube, 55).quick (4, 19, -80, 6.0f).speed (0));
     preset ("Bus - Instruments", C::mix, "guitars or keys as one: low-mids eased, presence, gentle glue, tape colour",
             Recipe {}.hpf (40).lowMid (-1.5f, 400).highMid (1, 3000).drive (Tape, 35).quick (4, 10, -80, 1.7f));
-    // 0.12.1 (the owner): Ox's Drum Bus - Sixties with OxLite's controls, fitted to the same reference on the owner's
-    // drum bus, each drum's hits included. Refit with COMP KEY (the owner asked for it for this): at 250 Hz Quick's
-    // compressor hears the snare and cymbals, not the kick, as Ox's does. Tone 0.2 dB, dynamics 0.5 dB; kick +0.3,
-    // snare body +0.2, crack -0.7, cymbals 0.0 dB in their first 30 ms (before COMP KEY: tone 0.4, crack -1.3). Match
-    // keeps the loudness exactly; Quick's limiter stops at -1 dBFS, so at Lift it is ~2 dB louder than Ox's
-    preset ("Drums - Bus Sixties", C::drums, "a classic soul kit: snare and cymbal tips rounded, tube colour, top lifted, louder",
-            Recipe {}.hpf (16).low (0.25f, 113, false, 0.91f).lowMid (-1.5f, 547, 0.7f).highMid (-1, 2650).high (2, 14000)
-                     .drive (Tube, 58).quick (2, 3, -80, -2.9f).speed (0).compKey (2).lift (11.4f));
     // 0.13.1 (the owner): Ox's Bass - Seated / Velvet with OxLite's controls (Quick Bass, COMP 10: about the same
     // levelling; Velvet at Slow and the standard low-pass slope, so nothing hidden), loudness within 0.2 LU
     preset ("Bass - Seated", C::bass, "the lows held in place, mud out, the notes defined: sits under a mix",
@@ -394,21 +405,11 @@ std::vector<Preset> makeLite()
     preset ("Bass - Velvet", C::bass, "the lows held in place, string scratch and clicks rolled off: soft and round",
             Recipe {}.hpf (35).lpf (2400).low (-3, 100).lowMid (-2, 260, 1.2f).highMid (1.5f, 700).high (-6, 1600)
                      .quick (3, 10, -80, -0.3f).speed (2));
-    // 0.14.1 (the owner): Ox's Overheads - Lean with OxLite's controls: its standard high-pass, steepened by TONE's
-    // low shelf and a small bump at the corner (OxLite shows no slope); within 1.7 dB of the reference from 79 Hz up.
-    // Quick's compressor and gate off
-    preset ("Drums - Overheads Lean", C::drums, "kick and tom body taken out with a steep cut below 160 Hz: clean cymbals and snare",
-            Recipe {}.hpf (207).low (-13.5f, 101).lowMid (3.9f, 169, 2.1f).noDrive().quick (2, 0, -80, 1.9f).lift (3.6f));
     // 0.15.0 (the owner): Ox's Bass - Fretless Mwah with OxLite's controls: the same tone, Quick Bass at COMP 1 and Slow
     // (Quick's faster levelling would flatten the swell), GAIN for Match (within 0.9 LU); the swell kept within ~2 dB
     preset ("Bass - Fretless Mwah", C::bass, "the fretless mwah: a bridge-pickup tone, the mids lifted at 750 Hz, the excess lows out, slow levelling that keeps each note's swell",
             Recipe {}.hpf (35, 3).lpf (6500).low (-3, 150).lowMid (0.5f, 314, 1).highMid (7.5f, 750, 1.38f)
                      .drive (Tube, 25).quick (3, 1, -80, -5.0f).speed (2));
-    // 0.16.1 (the owner): towards Ox's Kick - Basement with OxLite's controls, fitted on the hits themselves (2-3.4 dB rms
-    // per band): Quick's gate has a fixed release, so the tail between hits is longer. No sub lift. Match keeps the loudness
-    preset ("Drums - Kick Basement", C::drums, "deep and dark: the kick's own lows kept tight, low-mids eased, the top rolled off, gated; add a sub after it if you like (for a kick peaking near 0 dB)",
-            Recipe {}.hpf (39.4f).lpf (4450).low (-7.2f, 34.8f, false, 1.95f).lowMid (-8.7f, 255, 0.4f).highMid (-2.8f, 1095, 1.42f).high (-4.75f, 7058)
-                     .drive (Tube, 25).quick (2, 8.7f, -23.5f, -2.9f).speed (1).compKey (1).set ("Output/Lift", 5));
     return p;
 }
 } // namespace

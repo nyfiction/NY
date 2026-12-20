@@ -120,6 +120,24 @@ static MakeASound::ProcessSpec spec48 (Host& h)
     return spec;
 }
 
+// (0.16.2, the owner) drum presets are listed by type: all kicks, then all snares, toms, overheads, room, kit / bus
+bool drumsByType (const std::vector<ox::Preset>& list)
+{
+    int last = 0;
+    for (const auto& preset : list)
+    {
+        if (preset.category != ox::PresetCategory::drums) continue;
+        int type = 6;   // a whole kit, its bus or mix
+        const std::pair<std::string_view, int> types[] { { "Kick", 1 }, { "Snare", 2 }, { "Tom", 3 }, { "Overheads", 4 },
+                                                         { "Room", 5 }, { "Ambience", 5 } };
+        for (const auto& [word, t] : types)
+            if (preset.name.find (word) != std::string_view::npos) { type = t; break; }
+        if (type < last) { std::printf ("  %s: out of its type's place\n", std::string (preset.name).c_str()); return false; }
+        last = type;
+    }
+    return true;
+}
+
 // (0.16.0) the built-in background picture is there: a title strip's metal at (x, y) is light, the side beside it dark
 bool hasMetal (const std::vector<unsigned char>& png, int x, int y)
 {
@@ -685,6 +703,7 @@ int main()
             }
         }
         CHECK ((int) names.size() == p.numPrograms() && unknown == 0 && outside == 0);
+        CHECK (drumsByType (ox::factoryPresets()) && drumsByType (ox::litePresets()));
         h.set ("Panel/Analyser", 2); h.set ("EQ/Low", 6);
         int kick = -1;
         for (int i = 0; i < p.numPrograms(); ++i) if (p.programName (i) == "Kick - Thump") kick = i;

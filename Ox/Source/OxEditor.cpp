@@ -1586,6 +1586,59 @@ struct OxEditor::Page final : ui::ComponentHost
     mv::GainReductionMeter gateMeter { theme }, limitMeter { theme };
     // OxLite's DUCK column: in DUCK's blue, as in Ox's limiter meter
     mv::GainReductionMeter duckMeter { [] (mv::Theme t) { t.reduction = mv::GainReductionMeter {}.secondColour; return t; } (theme) };
+    // (0.16.3, the owner: the displays showed sounds a bit before they were heard) everything live, read once a tick;
+    // the panel draws the reading whose sound is being heard now (HeardTime)
+    struct Live
+    {
+        std::vector<float> before, after;   // the spectra; moved: one of them has something to show
+        bool moved = false, stereo = false, phaseStereo = false;
+        float compDb = -120.0f, gateDb = -120.0f;   // the detectors
+        float compGain = 1.0f, gateGain = 1.0f, limitGain = 1.0f, duckGain = 1.0f;   // the lowest since the last tick
+        std::array<float, 2> in {}, out {};
+        float driveIn = 0.0f, truePeak = 0.0f, lufsIn = -120.0f, lufsOut = -120.0f, phase = 1.0f;
+        void absorb (const Live& b)   // a late timer passes over the reading before this one: its peaks still show
+        {
+            for (auto [mine, its] : { std::pair { &compGain, b.compGain }, { &gateGain, b.gateGain }, { &limitGain, b.limitGain }, { &duckGain, b.duckGain } })
+                *mine = std::min (*mine, its);
+            for (auto [mine, its] : { std::pair { &in[0], b.in[0] }, { &in[1], b.in[1] }, { &out[0], b.out[0] }, { &out[1], b.out[1] },
+                                      { &driveIn, b.driveIn }, { &truePeak, b.truePeak } })
+                *mine = std::max (*mine, its);
+        }
+    };
+    ny::HeardDelay<Live> heardDelay;
+    Live readLive (float seconds)
+    {
+        auto& strip = plugin.strip();
+        Live now;
+        const bool b1 = before.update (strip.beforeEq, rate(), seconds), b2 = after.update (strip.afterEq, rate(), seconds);
+        now.before = before.levelsDb();
+        now.after = after.levelsDb();
+        now.moved = b1 || b2 || now.before.front() > fx::SpectrumAnalyzer::floorDb || now.after.front() > fx::SpectrumAnalyzer::floorDb;
+        auto detector = [&] (Section section)
+        {
+            auto* view = dynamic_cast<fx::DynamicsView*> (&strip.effect (section));
+            return view != nullptr ? view->detectorDb() : -120.0f;
+        };
+        now.compDb = detector (compressor);
+        now.gateDb = detector (gate);
+        now.compGain = strip.effect (compressor).takeLowestGain();
+        now.gateGain = strip.effect (gate).takeLowestGain();
+        now.limitGain = strip.effect (limiter).takeLowestGain();
+        now.duckGain = strip.effect (duck).takeLowestGain();
+        now.stereo = strip.channelCount() > 1;
+        for (int c = 0; c < 2; ++c)
+        {
+            now.in[(size_t) c] = strip.takeInputPeak (c);
+            now.out[(size_t) c] = strip.takeOutputPeak (c);
+        }
+        now.driveIn = dynamic_cast<fx::DriveView*> (&strip.effect (drive))->takeInputPeak();
+        now.truePeak = strip.loudness.takeTruePeak();
+        now.lufsOut = strip.loudness.shortTermLufs();
+        now.lufsIn = strip.inputLoudness.shortTermLufs();
+        now.phase = strip.correlation.correlation();
+        now.phaseStereo = strip.correlation.isStereo();
+        return now;
+    }
     fx::SpectrumAnalyzer before { 12 }, after { 12 };
     fx::PeakMeter inPeak, outPeak, gatePeak, limitPeak, duckPeak;
     // copies of the effects the displays draw from (their settings copied from the parameters; never processed)
@@ -2619,22 +2672,21 @@ struct OxEditor::Page final : ui::ComponentHost
         }
         if (seconds <= 0.0f) return;
 
+        // the reading whose sound is heard now (driven by hand, as the tests do: the newest)
+        const Live& live = heardDelay.push (readLive (seconds), timer ? plugin.heardClock.secondsToWait (rate(), seconds) : 0.0);
+
         // the spectrum before and after the EQ
-        auto& strip = plugin.strip();
         const int analyser = (int) std::lround (link ("Panel/Analyser").plain());   // 0 both, 1 after, 2 before, 3 off
-        const bool b1 = before.update (strip.beforeEq, rate(), seconds), b2 = after.update (strip.afterEq, rate(), seconds);
         static const std::vector<float> none;
         if (analyser == 3) eqGraph.clearSpectrum();
-        else if (b1 || b2 || before.levelsDb().front() > fx::SpectrumAnalyzer::floorDb || after.levelsDb().front() > fx::SpectrumAnalyzer::floorDb)
-            eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : before.levelsDb(), analyser == 2 ? none : after.levelsDb());
+        else if (live.moved)
+            eqGraph.setSpectrum (before.frequencies(), analyser == 1 ? none : live.before, analyser == 2 ? none : live.after);
         updateSidesHint (seconds);
 
         // the compressor: where the sound is on its curve, and how much it turns down
-        auto& comp = strip.effect (compressor);
         const bool compOn = on ("Compressor/On");
-        if (auto* view = dynamic_cast<fx::DynamicsView*> (&comp))
-            compGraph.setLive (view->detectorDb(), compGraph.curveDb ? compGraph.curveDb (view->detectorDb()) : view->detectorDb(), compOn);
-        const float compReduction = compOn ? -toDb (comp.takeLowestGain()) : 0.0f;
+        compGraph.setLive (live.compDb, compGraph.curveDb ? compGraph.curveDb (live.compDb) : live.compDb, compOn);
+        const float compReduction = compOn ? -toDb (live.compGain) : 0.0f;
         compGraph.pushReduction (compReduction);
         if (lite)
         {
@@ -2647,17 +2699,15 @@ struct OxEditor::Page final : ui::ComponentHost
         // (a section that is off shows no reduction, and forgets what it held)
         if (! on ("Gate/On")) gatePeak.reset();
         if (! on ("Limiter/On")) limitPeak.reset();
-        const float gateGain = strip.effect (gate).takeLowestGain();
-        gatePeak.update (1.0f / std::max (1.0e-6f, gateGain), seconds);
+        gatePeak.update (1.0f / std::max (1.0e-6f, live.gateGain), seconds);
         if (lite)   // the gate's view: what its detector hears against its threshold, shaded where it turned down
         {
             const bool gateOn = on ("Gate/On");
-            auto* gv = dynamic_cast<fx::DynamicsView*> (&strip.effect (gate));
             gateView.setThreshold (link ("Gate/Threshold").plain(), gateOn);
-            gateView.push (gateOn && gv != nullptr ? gv->detectorDb() : -120.0f, gateOn && -toDb (gateGain) > 3.0f);
+            gateView.push (gateOn ? live.gateDb : -120.0f, gateOn && -toDb (live.gateGain) > 3.0f);
         }
         gateMeter.setReduction (std::max (0.0f, gatePeak.levelDb()), std::max (0.0f, gatePeak.heldDb()), on ("Gate/On"));
-        limitPeak.update (1.0f / std::max (1.0e-6f, strip.effect (limiter).takeLowestGain()), seconds);
+        limitPeak.update (1.0f / std::max (1.0e-6f, live.limitGain), seconds);
         limitMeter.setReduction (std::max (0.0f, limitPeak.levelDb()), std::max (0.0f, limitPeak.heldDb()), on ("Limiter/On"));
         // DUCK in the limiter's meter (0.14.0, the owner's option A): while it is on (even with the limiter off), the
         // bar splits, the limiter left, DUCK right in its own colour with its number under it; off, the limiter has
@@ -2665,7 +2715,7 @@ struct OxEditor::Page final : ui::ComponentHost
         // (OxLite: a DUCK column of its own beside LIM, while DUCK is on, 0.14.0)
         const bool duckOn = on ("Duck/On");
         if (! duckOn) duckPeak.reset();
-        duckPeak.update (1.0f / std::max (1.0e-6f, strip.effect (duck).takeLowestGain()), seconds);
+        duckPeak.update (1.0f / std::max (1.0e-6f, live.duckGain), seconds);
         if (lite)
         {
             placeReductions (duckOn);
@@ -2673,11 +2723,11 @@ struct OxEditor::Page final : ui::ComponentHost
         }
         else
             limitMeter.setSecond (std::max (0.0f, duckPeak.levelDb()), std::max (0.0f, duckPeak.heldDb()), duckOn);
-        const bool stereo = strip.channelCount() > 1;
-        inPeak.update (strip.takeInputPeak (0), seconds);
-        inPeakR.update (strip.takeInputPeak (1), seconds);
-        outPeak.update (strip.takeOutputPeak (0), seconds);
-        outPeakR.update (strip.takeOutputPeak (1), seconds);
+        const bool stereo = live.stereo;
+        inPeak.update (live.in[0], seconds);
+        inPeakR.update (live.in[1], seconds);
+        outPeak.update (live.out[0], seconds);
+        outPeakR.update (live.out[1], seconds);
         inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
         outMeter.setLevels (outPeak.levelDb(), outPeak.heldDb(), outPeak.clipped());
         inMeterR.setLevels (inPeakR.levelDb(), inPeakR.heldDb(), inPeakR.clipped());
@@ -2690,21 +2740,19 @@ struct OxEditor::Page final : ui::ComponentHost
 
         // the drive: where the sound is on its curve, and the harmonics it adds there
         const bool driveOn = on ("Drive/On");
-        const float driveIn = dynamic_cast<fx::DriveView*> (&strip.effect (drive))->takeInputPeak();
-        drivePeak = std::max (driveIn, drivePeak * std::exp (-seconds / 0.3f));   // (a slow fall, so the dot is readable)
+        drivePeak = std::max (live.driveIn, drivePeak * std::exp (-seconds / 0.3f));   // (a slow fall, so the dot is readable)
         float h2 = -120.0f, h3 = -120.0f;
         if (driveOn && drivePeak > 0.001f) fx::harmonicsOf (driveView.curve, std::min (drivePeak, 1.0f), h2, h3);
         driveView.setLive (drivePeak, h2, h3, driveOn);
 
         // loudness and true peak at Ox's output; left / right correlation
         truePeak.setHoldSeconds (3.0f);
-        truePeak.update (strip.loudness.takeTruePeak(), seconds);
-        loudnessView.setValues (strip.loudness.shortTermLufs(), truePeak.heldDb(), true);
+        truePeak.update (live.truePeak, seconds);
+        loudnessView.setValues (live.lufsOut, truePeak.heldDb(), true);
         {   // what Ox does to the loudness now: the output's against the input's (0.10.0)
-            const float in = strip.inputLoudness.shortTermLufs(), out = strip.loudness.shortTermLufs();
-            loudnessView.setDelta (out - in, in > -70.0f && out > -70.0f);
+            loudnessView.setDelta (live.lufsOut - live.lufsIn, live.lufsIn > -70.0f && live.lufsOut > -70.0f);
         }
-        phaseView.setValue (strip.correlation.correlation(), strip.correlation.isStereo());
+        phaseView.setValue (live.phase, live.phaseStereo);
     }
 
     // ---------------------------------------------------------------- the panel's own drawing

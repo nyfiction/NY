@@ -10,6 +10,7 @@
 #include "Quick.h"
 #include "Presets.h"
 #include "AutoPolarity.h"
+#include <HeardTime/HeardTime.h>
 #include <atomic>
 #include <map>
 #include <string>
@@ -148,7 +149,7 @@ struct OxState : State<OxParams>
     bool polarityAuto = false, polarityUnsure = false;
 };
 
-class OxPlugin : public StatePlugin<OxState>
+class OxPlugin : public StatePlugin<OxState>, public ny::HostLatencyTarget
 {
 public:
     // liteEdition: OxLite (0.9.0): the same sound and parameters (presets move between the two), Quick always on,
@@ -246,6 +247,10 @@ private:
         std::atomic<uint32_t> written { 0 };
         uint32_t read = 0;
     } sidesRing;
+public:
+    ny::HeardClock heardClock;   // (0.16.3) how long after Ox has a block it is heard: the panel's live displays wait as long
+    void hostLatency (double seconds) noexcept override { heardClock.hostSays (seconds); }   // (0.16.4) the host's own figure
+private:
     std::atomic<double> sidesRate { 0.0 };
     double sidesWatchRate = 0.0;
     ps::PairWatch sidesWatch;

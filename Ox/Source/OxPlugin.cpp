@@ -314,6 +314,7 @@ void OxPlugin::process (ProcessContext& context) noexcept
     applyParameters();
     auto& out = context.mainOutput();
     const int n = out.getNumSamples(), ch = out.getNumChannels();
+    heardClock.rendered (n);
     const Buffer* key = context.inputs.size() > 1 ? &context.inputs[1] : nullptr;
     const bool keyed = key != nullptr && key->getNumChannels() > 0 && key->getNumSamples() >= n;
     for (int pos = 0; pos < n; pos += maxBlock)   // (a host keeps to maxBlockSize; in pieces if not)

@@ -84,6 +84,7 @@ struct WuvApp
     WuvApp()
     {
         for (const auto& a : eacp::Apps::commandLineArgs()) args.push_back (a);
+        ui::loadMetal (platform::resourceFolder());
         if (args.size() >= 3 && args[1] == "--snapshot")
         {
             runSnapshot();

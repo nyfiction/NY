@@ -255,9 +255,7 @@ void TransportBar::refresh()
 
 void TransportBar::paint (ui::Painter& g)
 {
-    g.fillAll (colours::panel);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (0, 0.0f, getWidth());
+    ui::paintPlate (g, getLocalBox(), 0.0f, { 420, 250 });
 }
 
 void TransportBar::resized()

@@ -1,4 +1,5 @@
 #include "Widgets.h"
+#include "Metal.h"
 #include <algorithm>
 #include <cmath>
 #include <sstream>
@@ -35,15 +36,13 @@ void paintRaised (Painter& g, Box r, Color face, float radius, bool over, bool d
 
 Box paintChassis (Painter& g, Box r, float footerHeight)
 {
-    g.setGradient ({ 0.0f, r.getY() }, argb (0xff3a3c41), { 0.0f, r.getBottom() }, argb (0xff2a2c30));
-    g.fillRect (r);
+    // 1.3.0 (the owner): Tarnished Steel - a dark worn frame, the panel a steel plate on it
+    const Point at { r.getWidth() * 1.7f, r.getHeight() * 0.9f };   // (each window's own part of the pictures)
+    paintFrameMetal (g, r, at);
     const auto inner = Box (r.getX() + 8.0f, r.getY() + 6.0f, r.getWidth() - 16.0f, r.getHeight() - 6.0f - (footerHeight > 0.0f ? footerHeight : 6.0f));
-    g.setColour (argb (0xff1c1f24));   // (ends the gradient)
-    g.fillRoundedRect (inner, 12.0f);
-    g.setColour (Color::black().withAlpha (0.5f));
-    g.raw().drawShadow (eacp::UI::ShadowShape (inner, 12.0f, { 0.0f, 1.0f }, 6.0f, 0.0f, true));
-    g.setColour (Color::white().withAlpha (0.07f));   // light on the chassis' rim around it
-    g.drawRoundedRect (inner.expanded (0.5f), 12.5f, 1.0f);
+    g.setColour (Color::black().withAlpha (0.55f));
+    g.raw().drawShadow (eacp::UI::ShadowShape (inner, 6.0f, { 0.0f, 2.0f }, 6.0f));
+    paintPlate (g, inner, 6.0f, { at.y, at.x });
     return inner;
 }
 

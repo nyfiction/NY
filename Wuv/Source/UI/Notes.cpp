@@ -186,9 +186,7 @@ void NotesPanel::timerCallback()
 
 void NotesPanel::paint (ui::Painter& g)
 {
-    g.fillAll (colours::panel);
-    g.setColour (colours::line);
-    g.drawVerticalLine (0, 0.0f, getHeight());
+    ui::paintPlate (g, getLocalBox().withTop (-20), 0.0f, { 610, getY() - 20 });   // (the Meters' plate goes on)
     auto r = getLocalBox().reduced (12, 0).removeFromTop (26).withTrimmedTop (6);
     g.setColour (colours::muted.interpolatedWith (colours::accentLight, flash));
     g.setFont (uiFont (11.0f, true));

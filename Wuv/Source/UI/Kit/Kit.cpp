@@ -234,6 +234,24 @@ void Painter::drawImage (const eacp::Graphics::Image& image, const Box& dest, fl
         g.drawImage (host->getImageCache().get (image), dest, opacity);
 }
 
+void Painter::tileImage (const eacp::Graphics::Image& image, const Box& area, float radius, Point at, float pixelsPerPoint)
+{
+    auto* host = owner.getHost();
+    if (host == nullptr || ! image.isValid() || area.w <= 0 || area.h <= 0) return;
+    const auto ref = host->getImageCache().get (image);
+    const float tw = (float) image.width() / pixelsPerPoint, th = (float) image.height() / pixelsPerPoint;
+    const float x0 = at.x - std::floor (at.x / tw) * tw, y0 = at.y - std::floor (at.y / th) * th;
+    const eacp::UI::RoundedRect shape { area, eacp::UI::CornerRadii::all (radius) };
+    for (float y = -y0; y < area.h; y += th)
+        for (float x = -x0; x < area.w; x += tw)
+        {
+            const float l = std::max (0.0f, x), t = std::max (0.0f, y), r = std::min (area.w, x + tw), b = std::min (area.h, y + th);
+            if (r <= l || b <= t) continue;
+            g.drawImage (ref, Box { (l - x) * pixelsPerPoint, (t - y) * pixelsPerPoint, (r - l) * pixelsPerPoint, (b - t) * pixelsPerPoint },
+                         Box { area.x + l, area.y + t, r - l, b - t }, shape);
+        }
+}
+
 // ------------------------------------------------------------------------------------------ input
 float Mouse::distanceFromDragStart() const
 {

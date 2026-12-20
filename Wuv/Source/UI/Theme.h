@@ -1,6 +1,7 @@
 #pragma once
 // Wuv's dark look (the mockup's colours) and fonts. 0.45.0: on Wuv's UI kit (eacp), no JUCE.
 #include "Kit/Kit.h"
+#include "Kit/Metal.h"
 
 namespace wuv
 {

@@ -65,19 +65,16 @@ ui::Box DocTabs::addButton() const
 
 void DocTabs::paint (ui::Painter& g)
 {
-    g.fillAll (colours::chrome);
+    ui::paintFrameMetal (g, getLocalBox(), { 300, 900 });
     const auto l = layout();
     for (size_t i = 0; i < tabs.size(); ++i)
     {
         const auto& t = tabs[i];
         auto r = l[i].tab;
         const bool on = (int) i == active;
-        if (on || (int) i == hover)
-        {
-            const auto p = topRoundedRect (r.withHeight (r.getHeight() + 8.0f), 8.0f);
-            g.setColour (on ? colours::window : colours::button.withAlpha (0.5f));
-            g.fillPath (p);
-        }
+        // (1.3.0: every tab has a plain background, so no name lies on the metal)
+        g.setColour (on ? colours::window : (int) i == hover ? ui::argb (0xff1d2025) : colours::chrome);
+        g.fillPath (topRoundedRect (r.withHeight (r.getHeight() + 8.0f), 8.0f));
         auto text = r.reduced (14, 0).withTrimmedRight (20);
         if (t.dirty)
         {
@@ -99,7 +96,7 @@ void DocTabs::paint (ui::Painter& g)
     g.drawLine (add.getCentreX(), add.getCentreY() - 6, add.getCentreX(), add.getCentreY() + 6, 1.6f);
     if (tabs.empty())
     {
-        g.setColour (colours::faint);
+        g.setColour (colours::muted);
         g.setFont (uiFont (12.5f));
         g.drawText ("Open a file (Cmd-O) or drop one here", add.withWidth (300).translated (36, 0), ui::Align::left);
     }

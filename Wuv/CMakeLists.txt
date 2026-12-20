@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.2.4 LANGUAGES C CXX)
+project(Wuv VERSION 1.3.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -242,11 +242,18 @@ if(APPLE)
     # The About card's icon (0.46.0): the app icon at 256 px, Contents/Resources/AboutIcon.png
     add_custom_command(TARGET Wuv POST_BUILD COMMAND /usr/bin/sips -z 256 256
         "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AppIcon.png" --out "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/AboutIcon.png" > /dev/null)
+    # The worn metal behind the controls (1.3.0; UI/Kit/Metal)
+    foreach(picture metal-plate.jpg metal-frame.jpg)
+        add_custom_command(TARGET Wuv POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/Resources/${picture}" "$<TARGET_BUNDLE_CONTENT_DIR:Wuv>/Resources/${picture}")
+    endforeach()
 else()
     # Windows: next to Wuv.exe (the installer copies the folder as it is)
     add_custom_command(TARGET Wuv POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_FILE_DIR:Wuv>/Licences.txt"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AboutIcon.png" "$<TARGET_FILE_DIR:Wuv>/AboutIcon.png")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/AboutIcon.png" "$<TARGET_FILE_DIR:Wuv>/AboutIcon.png"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/metal-plate.jpg" "$<TARGET_FILE_DIR:Wuv>/metal-plate.jpg"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Resources/metal-frame.jpg" "$<TARGET_FILE_DIR:Wuv>/metal-frame.jpg")
 endif()
 target_include_directories(Wuv PRIVATE Source)
 target_link_libraries(Wuv

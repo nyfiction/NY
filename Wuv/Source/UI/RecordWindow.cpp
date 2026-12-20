@@ -20,7 +20,7 @@ float fromDbLin (float db) { return std::pow (10.0f, db / 20.0f); }
 bool contains (const std::vector<std::string>& list, const std::string& s) { return std::find (list.begin(), list.end(), s) != list.end(); }
 // (temporary aggregate devices that some audio apps create while they scan: never offered)
 bool isTemporaryAggregate (const std::string& name) { return text::startsWith (name, "_Juce"); }
-const ui::Color scaleText = ui::argb (0xff8d949e);
+const ui::Color scaleText = colours::muted;
 std::filesystem::path musicFolder() { return platform::musicFolder(); }
 }
 

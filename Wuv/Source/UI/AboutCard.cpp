@@ -14,8 +14,6 @@ eacp::Graphics::Image loadIcon()
     if (! std::filesystem::exists (f)) return {};
     return eacp::Graphics::Image::load (eacp::FilePath (f.string()));
 }
-
-const ui::Color cardTop = ui::argb (0xff23262c);   // a little lighter than the panels, fading into them
 } // namespace
 
 AboutCard::AboutCard() : icon (loadIcon())
@@ -49,11 +47,7 @@ void AboutCard::paint (ui::Painter& g)
     g.fillAll (colours::black.withAlpha (0.55f));
     const auto c = card();
 
-    // the card: Wuv's panel colours and a soft rim
-    g.setGradient ({ c.getX(), c.getY() }, cardTop, { c.getX(), c.getBottom() }, colours::panel);
-    g.fillRoundedRect (c, 12);
-    g.setColour (colours::border);
-    g.drawRoundedRect (c, 12, 1.0f);
+    ui::paintPlate (g, c, 8, { 40, 160 });   // the card: a steel plate
 
     const float x = c.getX() + 32, w = c.getWidth() - 64;
     float y = c.getY() + 28;
@@ -98,7 +92,7 @@ void AboutCard::paint (ui::Painter& g)
                    "EffectsCore and AudioInputsMS, NY's own libraries.",
                    { x, y, w, 76 }, ui::Align::topLeft, 1.15f);
 
-    g.setColour (colours::faint);
+    g.setColour (colours::muted);
     g.setFont (uiFont (10));
     g.drawText ("The licence texts are in Licences.txt, inside the app and in the installer.", { x, c.getBottom() - 46, w, 14 });
     g.setFont (uiFont (9.5f));

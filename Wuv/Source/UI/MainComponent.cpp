@@ -240,8 +240,7 @@ void MainComponent::paint (ui::Painter& g)
 {
     g.fillAll (colours::window);
     auto bar = getLocalBox().removeFromBottom (statusHeight);
-    g.setColour (colours::chrome);
-    g.fillRect (bar);
+    ui::paintFrameMetal (g, bar, { 500, 700 });
     bar = bar.withTrimmedLeft (14).withTrimmedRight (layout::rightMargin);
     g.setFont (uiFont (11.5f));
     g.setColour (colours::muted);

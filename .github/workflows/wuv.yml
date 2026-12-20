@@ -136,6 +136,8 @@ jobs:
             ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/Wuv.exe
             ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/Licences.txt
             ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/AboutIcon.png
+            ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/metal-plate.jpg
+            ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/metal-frame.jpg
           if-no-files-found: error
 
   windows-installer:

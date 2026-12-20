@@ -70,9 +70,7 @@ void TransportPanel::refresh()
 
 void TransportPanel::paint (ui::Painter& g)
 {
-    g.fillAll (colours::chrome);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - 1, 0.0f, getWidth());
+    ui::paintPlate (g, getLocalBox(), 0.0f, { 130, 610 });   // 1.3.0 (the owner): Tarnished Steel
     // NY | WUV v<version> (as Chop, Jung and Mug Synth). 1.0.22 (the owner): the letters' middles on the buttons'
     // middle line (measured on the drawn letters: WUV sat 0.5 pt low, the version 3 pt low), and the divider halfway
     // between NY's last letter and WUV's first (it was 3 pt from NY, 9.5 from WUV)

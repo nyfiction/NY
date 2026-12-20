@@ -148,9 +148,8 @@ void Meters::mouseDown (const ui::Mouse&) { maxPeak = 0.0f; hold[0] = hold[1] = 
 
 void Meters::paint (ui::Painter& g)
 {
-    g.fillAll (colours::panel);
-    g.setColour (colours::line);
-    g.drawVerticalLine (0, 0.0f, getHeight());
+    // 1.3.0: one steel plate behind this and the Notes under it (its lower edge is drawn there)
+    ui::paintPlate (g, getLocalBox().withHeight (getHeight() + 20), 0.0f, { 610, getY() });
     auto r = getLocalBox().reduced (12);
     auto caption = [&] (ui::Box area, const std::string& t)
     {
@@ -254,12 +253,12 @@ void Meters::paint (ui::Painter& g)
             const float y = inner.getBottom() - inner.getHeight() * dbToFrac (db);
             if (y - lastY < 11.0f) continue;   // short meters: only the marks whose numbers fit
             lastY = y;
-            g.setColour (ui::argb (0xff8d949e));
+            g.setColour (colours::muted);
             g.fillRect (sx, y - 0.5f, 4.0f, 1.0f);
             g.fillRect (sx + scaleW - 4.0f, y - 0.5f, 4.0f, 1.0f);
             const int v = (int) -db;
             const auto t = v == 0 ? std::string ("0") : std::string ("\xe2\x88\x92") + text::padLeft (std::to_string (v), '0', 2);
-            g.setColour (db == 0.0f || db == -12.0f ? ui::argb (0xffc9ced5) : ui::argb (0xff8d949e));
+            g.setColour (db == 0.0f || db == -12.0f ? ui::argb (0xffc9ced5) : colours::muted);
             g.drawText (t, ui::Box (sx + 5.0f, y - 6.0f, scaleW - 11.0f, 12.0f), ui::Align::right);
         }
     }
@@ -361,7 +360,7 @@ void Meters::paint (ui::Painter& g)
             g.setFont (uiFont (10.0f, true));
             g.drawText (label, ui::Box (spec.getX() + 6, spec.getY() + 3, 14, 12), ui::Align::left);
         }
-        g.setColour (ui::argb (0xff8d949e));
+        g.setColour (colours::muted);
         g.setFont (monoFont (10.0f));
         const float ly = spec.getBottom() + 4;
         for (auto [f, t] : { std::pair { 100.0, "100" }, std::pair { 1000.0, "1k" }, std::pair { 10000.0, "10k" } })

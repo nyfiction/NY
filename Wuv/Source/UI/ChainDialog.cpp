@@ -241,7 +241,7 @@ ChainDialog::ChainDialog (std::shared_ptr<EffectChain> c, AudioDocument& d, Play
         l->setColour (colours::muted);
     }
     flowTitle.setFont (uiFont (11.0f));
-    flowTitle.setColour (ui::argb (0xff8d949e));
+    flowTitle.setColour (colours::muted);
     flow.setColour (ui::argb (0xffb9bec6));
     flow.setJustification (ui::Align::topLeft);
     flow.setWrapping (true);
@@ -589,7 +589,7 @@ void ChainDialog::paint (ui::Painter& g)
 {
     ui::paintChassis (g, getLocalBox(), footerHeight - 1.0f);   // 1.1.0: the owner's window frame
     // the dashed outline of "+ Add effect"
-    g.setColour (ui::argb (0xff3d424b));
+    g.setColour (colours::faint);
     ui::PathBuilder outline;
     outline.addRoundedRect (addStep.getBox().reduced (0.5f), 8.0f);
     g.strokeDashed (outline, 1.0f, 5.0f, 4.0f);

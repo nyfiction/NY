@@ -27,7 +27,7 @@ std::string fmt (double v, int decimals, const char* unit)
 {
     return std::isfinite (v) ? text::fixed (v, decimals) + unit : std::string ("-\xe2\x88\x9e") + unit;
 }
-const ui::Color scaleText = ui::argb (0xff8d949e);
+const ui::Color scaleText = colours::muted;
 } // namespace
 
 // ------------------------------------------------------------------------------------------------ spectrum

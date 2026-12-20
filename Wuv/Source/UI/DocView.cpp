@@ -31,7 +31,7 @@ DocView::~DocView()
     doc->unwatch (watchId);
 }
 
-void DocView::paint (ui::Painter& g) { g.fillAll (colours::window); }
+void DocView::paint (ui::Painter& g) { g.fillAll (colours::window); ui::paintFrameMetal (g, getLocalBox().withHeight (54), { 90, 380 }); }
 
 void DocView::resized()
 {

@@ -53,10 +53,7 @@ void ProgressWindow::timerCallback()
 
 void ProgressWindow::drawCard (ui::Painter& g, const ui::Box& c, const std::string& title, int step, int steps, const std::string& stepName, double seconds)
 {
-    g.setColour (colours::window);
-    g.fillRoundedRect (c, 12);
-    g.setColour (colours::border);
-    g.drawRoundedRect (c, 12, 1.0f);
+    ui::paintPlate (g, c, 8, { 200, 840 });
     const float x = c.getX() + 22, inner = c.getWidth() - 44, y = c.getY();
     g.setColour (colours::text);
     g.setFont (uiFont (14, true));
@@ -89,7 +86,7 @@ void ProgressWindow::drawCard (ui::Painter& g, const ui::Box& c, const std::stri
         g.fillRoundedRect ({ left, bar.getY(), band, bar.getHeight() }, 5);
         g.restore();
     }
-    g.setColour (colours::faint);
+    g.setColour (colours::muted);
     g.setFont (uiFont (11));
     g.drawText ("Wuv is working: " + elapsedText (seconds) + " so far", { x, y + 98, inner, 16 });
 }

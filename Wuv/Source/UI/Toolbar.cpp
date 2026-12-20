@@ -103,7 +103,7 @@ public:
         g.setColour (ui::argb (0xff33373f));
         for (auto& it : owner.items)
             if (it.top && it.gapBefore >= 13 && it.button->getX() > 4)
-                g.fillRect (it.button->getX() - 7, it.button->getBox().getCentreY() - 10, 1, 20);
+                ui::paintGroove (g, it.button->getX() - 7, it.button->getBox().getCentreY() - 10, 20);
     }
 };
 
@@ -276,16 +276,13 @@ void Toolbar::refresh()
 
 void Toolbar::paint (ui::Painter& g)
 {
-    g.fillAll (colours::window);
-    g.setColour (colours::line);
-    g.drawHorizontalLine (getHeight() - 1, 0.0f, getWidth());
+    ui::paintPlate (g, getLocalBox(), 0.0f, { 760, 80 });
     // separators
-    g.setColour (ui::argb (0xff33373f));
     if (chainBox != nullptr)
-        g.fillRect (chainBox->getX() - 7, chainBox->getBox().getCentreY() - 10, 1, 20);
+        ui::paintGroove (g, chainBox->getX() - 7, chainBox->getBox().getCentreY() - 10, 20);
     for (auto& it : items)
         if (! it.top && it.gapBefore >= 13 && it.button->getX() > 20)
-            g.fillRect (it.button->getX() - 7, it.button->getBox().getCentreY() - 10, 1, 20);
+            ui::paintGroove (g, it.button->getX() - 7, it.button->getBox().getCentreY() - 10, 20);
 }
 
 namespace

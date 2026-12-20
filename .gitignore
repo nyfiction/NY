@@ -35,6 +35,7 @@
 !/Libs/ResonanceScan/
 !/Libs/EchoScan/
 !/Libs/HostKeys/
+!/Libs/HeardTime/
 !/Libs/PresetViews/
 
 # Never: working notes, system files, builds

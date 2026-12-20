@@ -1,5 +1,6 @@
 #include "EeqEditor.h"
 #include "EeqPlugin.h"
+#include "PanelPicture.h"   // Assets/panel-background.jpg, built in (CMake: eeq_embed_file)
 
 #include <EffectsCore/EffectsCore.h>
 #include <HostKeys/HostKeys.h>
@@ -47,10 +48,7 @@ constexpr float panelH = bottomRow + bottomH + margin;
 namespace colour
 {
     const Color panel = Color::fromARGB (0xff212226);
-    const Color cheek = Color::fromARGB (0xff17181b);
-    const Color moduleEdge = Color::fromARGB (0xff4f5257);
-    const Color plateTop = Color::fromARGB (0xff36383d), plateBottom = Color::fromARGB (0xff27292d);
-    const Color stripTop = Color::fromARGB (0xffd6d8d6), stripBottom = Color::fromARGB (0xffa2a5a4);
+    const Color plate = Color::fromARGB (0xff2f3236);   // the metal plates' colour, for what is dimmed on them
     const Color stripInk = Color::fromARGB (0xff22252a);
     const Color amberLight = Color::fromARGB (0xfff8c36c), amberDark = Color::fromARGB (0xffcf7f22);
     const Color beigeTop = Color::fromARGB (0xffdfe0dc), beigeBottom = Color::fromARGB (0xffa3a5a2);
@@ -122,6 +120,13 @@ void fillInk (ui::Graphics& g, const Rect& r, float radius)
     vGradient (g, r, colour::inkBottom, colour::inkTop); g.fillRoundedRect (r, radius); g.clearGradient();
     g.setColour (Color::fromARGB (0xff060708)); g.drawRoundedRect (r, radius, 1);
 }
+// the panel's background, decoded once for every Eeq (invalid: the plain panel colour stays)
+const eacp::Graphics::Image& panelPicture()
+{
+    static const auto picture = eacp::Graphics::Image::decode (PanelPicture, PanelPictureSize);
+    return picture;
+}
+Color mixed (Color a, Color b, float amountOfB) { return { a.r + (b.r - a.r) * amountOfB, a.g + (b.g - a.g) * amountOfB, a.b + (b.b - a.b) * amountOfB }; }
 Rect centred (Point c, float w, float h) { return { c.x - w * 0.5f, c.y - h * 0.5f, w, h }; }
 Point onCircle (Point c, float angle, float radius) { return { c.x + std::sin (angle) * radius, c.y - std::cos (angle) * radius }; }
 void fillCircle (ui::Graphics& g, const Rect& r) { g.fillRoundedRect (r, std::min (r.w, r.h) * 0.5f); }
@@ -181,7 +186,7 @@ public:
         const Point c { w * 0.5f, 28.0f };
         const float radius = 15.0f;
         const int steps = link.steps();
-        g.setColour (colour::cream.withAlpha (0.7f));
+        g.setColour (colour::cream.withAlpha (shownIdle ? 0.28f : 0.7f));
         const int ticks = steps > 0 && steps < 12 ? steps + 1 : 11;
         for (int i = 0; i < ticks; ++i)
         {
@@ -209,10 +214,10 @@ public:
         const float angle = startAngle + pos * (endAngle - startAngle);
         g.setColour (Color::white());
         g.drawLine (onCircle (c, angle, radius * 0.62f), onCircle (c, angle, radius * 0.97f), 2.2f);
-        if (shownIdle)   // (dimmed: the plate's colour over it, half through)
+        if (shownIdle)   // (dimmed: the plate's colour over it, half through; the knob only: wider, it shows on the metal)
         {
-            g.setColour (colour::plateBottom.withAlpha (0.6f));
-            fillCircle (g, centred (c, radius * 2 + 12, radius * 2 + 12));
+            g.setColour (colour::plate.withAlpha (0.6f));
+            fillCircle (g, { knob.x - 1, knob.y, knob.w + 2, knob.h + 2 });
         }
         g.setColour (shownIdle ? colour::dimCream : colour::cream);
         g.setFont (uiFont (8.5f, true));
@@ -377,7 +382,7 @@ struct EeqEditor::Page final : ui::ComponentHost
             const int kind = std::clamp ((int) std::lround (page.link (page.bandPath (band, "Kind")).plain()), 0, 7);
             // the title: number and kind, in the kind's colour; dim while off
             const Rect strip { 2, 0, b.w - 4, 20 };
-            if (on) { vGradient (g, strip, kindColours[(size_t) kind], kindColours[(size_t) kind].withAlpha (0.75f)); g.fillRoundedRect (strip, 4); g.clearGradient(); }
+            if (on) { vGradient (g, strip, kindColours[(size_t) kind], mixed (kindColours[(size_t) kind], colour::plate, 0.25f)); g.fillRoundedRect (strip, 4); g.clearGradient(); }
             else fillInk (g, strip, 4);
             g.setColour (on ? Color::black() : colour::dimCream);
             g.setFont (uiFont (9.5f, true));
@@ -913,16 +918,10 @@ struct EeqEditor::Page final : ui::ComponentHost
         const auto b = root.getLocalBounds();
         g.setColour (colour::panel);
         g.fillRect (b);
-        // cheeks: dark, a faint grain
-        for (const float x : { 0.0f, b.w - cheekW })
-        {
-            const Rect r { x, 0, cheekW, b.h };
-            vGradient (g, r, Color::fromARGB (0xff1d1e22), colour::cheek);
-            g.fillRect (r);
-            g.clearGradient();
-            g.setColour (Color::white (0.03f));
-            for (float y = 3; y < b.h; y += 7) g.fillRect ({ x + 3, y, cheekW - 6, 0.7f });
-        }
+        // (0.9.0, the owner, 2026-12-19: Tarnished Steel) the whole background - the frame with its sides and screws, the
+        // plates, their title strips - is one picture, 2 pixels a point, made for this layout (Assets/panel.json)
+        if (const auto& metal = panelPicture(); metal.isValid())
+            if (auto* host = root.getHost()) g.drawImage (host->getImageCache().get (metal), b);
         // the title lockup: NY | Eeq, RESONANCE EQ (NY's rule for new plug-ins: NY and the subtitle centred on the
         // name's ink height, the line that height, midway between NY's last ink and the name's first; measured on the
         // drawn letters: see EeqTests' header check)
@@ -945,27 +944,13 @@ struct EeqEditor::Page final : ui::ComponentHost
         char buf[48];
         std::snprintf (buf, sizeof (buf), "LATENCY %.1f ms", 1000.0 * latency / rate());
         g.drawText (buf, { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
-        // the modules: raised plates with light title strips (Ox's)
+        // the modules' titles, on the picture's strips
+        g.setColour (colour::stripInk);
+        g.setFont (uiFont (9.5f, true));
+        g.setLetterSpacing (1.5f);
         for (const auto& m : modules)
-        {
-            const auto& mb = m.bounds;
-            g.setColour (Color::black (0.55f));
-            g.drawShadow (ui::ShadowShape (mb, 6, { 0, 2 }, 7));
-            vGradient (g, mb, colour::plateTop, colour::plateBottom);
-            g.fillRoundedRect (mb, 6);
-            g.clearGradient();
-            g.setColour (Color::fromARGB (0xff0d0e10));
-            g.drawRoundedRect (mb, 6, 1);
-            const Rect strip { mb.x + 3, mb.y + 3, mb.w - 6, titleH - 6 };
-            vGradient (g, strip, colour::stripTop, colour::stripBottom);
-            g.fillRoundedRect (strip, 3);
-            g.clearGradient();
-            g.setColour (colour::stripInk);
-            g.setFont (uiFont (9.5f, true));
-            g.setLetterSpacing (1.5f);
-            g.drawText (m.title, strip, ui::Justification::Centred);
-            g.setLetterSpacing (0.0f);
-        }
+            g.drawText (m.title, { m.bounds.x + 3, m.bounds.y + 3, m.bounds.w - 6, titleH - 6 }, ui::Justification::Centred);
+        g.setLetterSpacing (0.0f);
         // LEARN: what it says, and what it is finding
         g.setColour (colour::cream);
         g.setFont (uiFont (8.5f, true));

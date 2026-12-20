@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Eeq VERSION 0.8.0 LANGUAGES C CXX)
+project(Eeq VERSION 0.9.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -77,6 +77,10 @@ add_library(EeqLearn STATIC Source/Learn.cpp Source/LearnAll.cpp)
 target_include_directories(EeqLearn PUBLIC Source)
 target_link_libraries(EeqLearn PUBLIC EffectsCore::EffectsCore ResonanceScan InstanceLink)
 
+# The panel's background picture, built in (0.9.0; how it is made: Assets/README.md)
+include(cmake/EmbedFile.cmake)
+eeq_embed_file(EeqPanelPicture PanelPicture "${CMAKE_CURRENT_SOURCE_DIR}/Assets/panel-background.jpg")
+
 # "NY: Eeq", aufx Eeqx NYsy, bundle id com.NY.Eeq. Output: <build>/AU/Eeq.component (<build>/VST3/Eeq.vst3)
 makeasound_add_plugin(Eeq
     FORMATS ${EEQ_FORMATS}
@@ -87,12 +91,12 @@ makeasound_add_plugin(Eeq
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/EeqPlugin.cpp Source/EeqEditor.cpp)
 target_link_libraries(Eeq PUBLIC EeqLearn MakeASoundPluginUI MeterViews)
-target_link_libraries(Eeq PRIVATE HostKeys)   # (its sources compile here, once: never PUBLIC)
+target_link_libraries(Eeq PRIVATE HostKeys EeqPanelPicture)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(Eeq PUBLIC EEQ_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host) and EeqLab (Learn and render a file, for AudioCompare). Not shipped.
 foreach(tool EeqTests EeqLab)
     add_executable(${tool} Tools/${tool}.cpp Source/EeqPlugin.cpp Source/EeqEditor.cpp)
-    target_link_libraries(${tool} PRIVATE EeqLearn MakeASoundPlugin MakeASoundPluginUI MeterViews HostKeys)
+    target_link_libraries(${tool} PRIVATE EeqLearn MakeASoundPlugin MakeASoundPluginUI MeterViews HostKeys EeqPanelPicture)
     target_compile_definitions(${tool} PRIVATE EEQ_VERSION_STRING="${PROJECT_VERSION}" EEQ_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 endforeach()

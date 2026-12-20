@@ -2,6 +2,8 @@
 // sounds whose resonances are known, the panel (every parameter has a control; a picture). Run by Tools/build.sh.
 #include "EeqPlugin.h"
 #include "EeqEditor.h"
+#include "PanelPicture.h"
+#include <eacp/Graphics/Graphics.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -344,6 +346,24 @@ int main()
         h.run (b, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
         editor.tick();
         shot ("panel.png");
+        // (0.9.0) the metal background: built in, made for this panel's size, and drawn (an empty part of the frame, at
+        // the bottom left by the screw, looks as in the picture)
+        {
+            using eacp::Graphics::Image;
+            const auto metal = Image::decode (eeq::PanelPicture, eeq::PanelPictureSize);
+            const auto [w, hgt] = editor.size();
+            CHECK (metal.isValid() && metal.width() == w * 2 && metal.height() == hgt * 2);
+            const auto png = editor.snapshotPNG (2.0f);
+            const auto drawn = Image::decode (png.data(), (int) png.size());
+            CHECK (drawn.width() == metal.width() && drawn.height() == metal.height());
+            double apart = 0.0;
+            int n = 0;
+            for (int y = metal.height() - 60; y < metal.height() - 10; ++y)
+                for (int x = 4; x < 40; ++x, ++n)
+                    apart += std::abs (metal.at (x, y).g - drawn.at (x, y).g);
+            std::printf ("  background: %.4f from the picture\n", apart / n);
+            CHECK (apart / n < 0.02);
+        }
         // CLEAR: every setting but the Source at its default (the filters too), not learned; every click; also while
         // Learn listens; and the panel opening again afterwards does not start Learn (the bands stay cleared)
         CHECK (h.plugin.hasLearned());

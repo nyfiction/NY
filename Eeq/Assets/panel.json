@@ -1,0 +1,3 @@
+{ "name": "eeq", "size": [1040, 640], "seed": 21, "side": 22, "header": 48, "title": 18, "radius": 6,
+  "plates": [[32,52,120,258],[160,52,620,258],[788,52,220,258],[32,318,848,312],[888,318,120,312]],
+  "mattes": ["eeq-black.png", "eeq-white.png"], "inks": { "cream": "e8e6dc", "amber": "f2a33a", "dim": "989a98" } }

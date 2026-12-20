@@ -35,6 +35,8 @@ public:
 
     // ---- test tool ----------------------------------------------------------------------------------------------
     void tick();                                       // one pass of the timer (displays, preset box, SAVE, ...)
+    void tickHeardLater (int ticks);                     // as the timer does: show the reading of `ticks` ticks ago
+    long waveSamplesShown() const;                     // sound the waveform display has taken in
     bool showsParameter (const std::string& paramId) const;
     void showHelp (bool shown);
     void showModMatrix (bool shown);

@@ -1599,6 +1599,35 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= report ("stereo", render (proc, wavFile (outDir / "mug_default.wav")));
     }
 
+    // 1.5.1: the displays wait until their sound is heard: a reading shows the given number of ticks later, and each
+    // piece of sound is drawn exactly once, also when the wait changes; the plug-in tells the clock its block size.
+    {
+        Player g;
+        MugEditorMS editor (g.proc);
+        auto noteShown = [&] { const auto c = editor.voiceMonitorColumns(); return c[0].second == 1 && c[0].first == 60; };
+        const double tick = 1.0 / 30.0;
+        const int before = g.proc.heardClock.ticksToWait (8000.0, tick);
+        for (int i = 0; i < 4; ++i) editor.tickHeardLater (2);
+        g.at (0.0, Msg::on (1, 60, 100));
+        g.runUntil (0.032);   // 1536 samples, every 2nd fed to the waveform display
+        std::string seen;
+        for (int i = 0; i < 4; ++i)
+        {
+            editor.tickHeardLater (2);
+            seen += noteShown() ? '1' : '0';
+            seen += editor.waveSamplesShown() > 0 ? 'w' : '-';
+        }
+        const long once = editor.waveSamplesShown();
+        editor.tickHeardLater (3);   // a longer wait shows the same reading again: its sound is not drawn twice
+        const bool counted = once == 768 && editor.waveSamplesShown() == 768;
+        editor.tickHeardLater (0);
+        const int after = g.proc.heardClock.ticksToWait (8000.0, tick);   // (512 samples at 8 kHz: a wait on any device)
+        const bool good = seen == "0-0-1w1w" && counted && before == 0 && after > 0;
+        std::printf ("displays wait for the sound: a 2-tick wait shows %s, %ld of 768 samples drawn, clock %d -> %d ticks: %s\n",
+                     seen.c_str(), editor.waveSamplesShown(), before, after, good ? "ok" : "FAILED");
+        ok &= good;
+    }
+
     // 32 voices (1.4.7): 13 keys held, one released: the voice monitor widens to 16 columns with the count line.
     {
         Player g;

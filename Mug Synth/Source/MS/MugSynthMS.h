@@ -16,6 +16,7 @@
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
 
 #include "../Engine.h"
+#include <HeardTime/HeardTime.h>
 #include "../ParamSpecs.h"
 
 #include <map>
@@ -70,6 +71,8 @@ public:
     void setCurrentProgram (int index) override;
 
     Engine& getEngine() { return engine; }   // the panel and the test tool read its displays
+    ny::HeardClock heardClock;   // 1.5.1: how long after Mug makes a block it is heard; the panel's displays wait as long
+    double currentSampleRate() const { return sampleRate; }
 
     // The panel (1.4.0: Mug's own editor, MugEditorMS.h).
     MS::OwningPointer<MS::Editor> createEditor() override;

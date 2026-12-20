@@ -15,9 +15,9 @@ on:
   push:
     branches: [main]
     tags: ["mug-v*"]
-    paths: ["Mug Synth/**", "Libs/EffectsCore/**", "Libs/PerKeyPressure/**", ".github/workflows/mug.yml"]
+    paths: ["Mug Synth/**", "Libs/EffectsCore/**", "Libs/PerKeyPressure/**", "Libs/HeardTime/**", ".github/workflows/mug.yml"]
   pull_request:
-    paths: ["Mug Synth/**", "Libs/EffectsCore/**", "Libs/PerKeyPressure/**", ".github/workflows/mug.yml"]
+    paths: ["Mug Synth/**", "Libs/EffectsCore/**", "Libs/PerKeyPressure/**", "Libs/HeardTime/**", ".github/workflows/mug.yml"]
   workflow_dispatch:
     inputs:
       tag:

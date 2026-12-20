@@ -156,6 +156,7 @@ void MugSynthMS::process (MS::ProcessContext& context) noexcept
     MS::ScopedNoDenormals noDenormals;   // no slow "denormal" floats in decaying filters
     auto& out = context.mainOutput();
     const int numSamples = out.getNumSamples();
+    heardClock.rendered (numSamples);
 
     blockMidi.clear();
     for (const auto& event : context.mainMidiIn())

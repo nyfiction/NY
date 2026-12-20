@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(MugSynth VERSION 1.5.0 LANGUAGES C CXX)
+project(MugSynth VERSION 1.5.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (1.2.0)
 endif()
@@ -80,6 +80,13 @@ if(NOT EXISTS "${PRESETVIEWS_DIR}/include/PresetViews/PresetViews.h")
 endif()
 add_subdirectory("${PRESETVIEWS_DIR}" "${CMAKE_BINARY_DIR}/PresetViews" EXCLUDE_FROM_ALL)
 
+# HeardTime (DEV/Libs/HeardTime, 1.5.1): the panel's live displays wait until their sound is heard
+set(HEARDTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/HeardTime")
+if(NOT EXISTS "${HEARDTIME_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "HeardTime not found at ${HEARDTIME_DIR} (expected in Libs, next to this project)")
+endif()
+add_subdirectory("${HEARDTIME_DIR}" "${CMAKE_BINARY_DIR}/HeardTime" EXCLUDE_FROM_ALL)
+
 # The Audio Unit: "NY: Mug Synth", aumu Mug1 NYsy, bundle id com.NY.MugSynth (all as since 0.1.0, so songs and hosts
 # find it). Output: <build>/AU/Mug Synth.component. The VST3 (Windows, 1.4.8): <build>/VST3/Mug Synth.vst3, its class
 # id from the same codes (IdScheme::JUCE).
@@ -100,7 +107,7 @@ makeasound_add_plugin(MugSynth
     COMPANY "NY"
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
-target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI PresetViews)   # Mug's own panel on eacp
+target_link_libraries(MugSynth PUBLIC MakeASoundPluginUI PresetViews HeardTime)   # Mug's own panel on eacp
 target_include_directories(MugSynth PUBLIC "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
 target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION}")
 
@@ -108,7 +115,7 @@ target_compile_definitions(MugSynth PUBLIC MUG_VERSION_STRING="${PROJECT_VERSION
 # Output: <build>/MugSynthTool_artefacts/Release/MugSynthTool.
 add_executable(MugSynthTool Tools/MugSynthTool.cpp Source/MS/MugSynthMS.cpp Source/MS/MugEditorMS.cpp ${MUG_HOST_KEYS})
 target_include_directories(MugSynthTool PRIVATE "${PERKEY_DIR}/include" "${EFFECTSCORE_DIR}/include")
-target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews)
+target_link_libraries(MugSynthTool PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews HeardTime)
 target_compile_definitions(MugSynthTool PRIVATE MUG_VERSION_STRING="${PROJECT_VERSION}")
 set_target_properties(MugSynthTool PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MugSynthTool_artefacts/Release")
 

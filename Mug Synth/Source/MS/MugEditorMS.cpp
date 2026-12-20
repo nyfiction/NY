@@ -761,6 +761,58 @@ struct MugEditorMS::Page final : ui::ComponentHost
     };
 
     // ---------------------------------------------------------------- displays
+    // Everything live, read once a tick (1.5.1, the owner: the displays showed sounds a bit before they were heard, since a
+    // music app processes audio ahead of time). The panel draws `live`: the reading whose sound is being heard now
+    // (Libs/HeardTime). Nothing below reads the engine's displays directly.
+    struct Live
+    {
+        struct Voice { int note = -1, state = 0; float pressure = 0, levelL = 0, levelR = 0; };
+        struct Envelope { int stage = -1; float level = 0, progress = 0; };
+        float bend = 0, modWheel = 0, ribbon = 0, pressure = 0;
+        int scale = 0;
+        std::array<float, mug::mod::numSrc> sources {};
+        std::array<Envelope, 2> envelopes {};
+        std::array<Voice, Engine::numVoices> voices {};
+        std::vector<float> scopeL, scopeR, waveL, waveR;   // the sound that arrived since the tick before
+        long number = 0;                                   // which reading: its sound is drawn once
+    };
+    Live live;
+    ny::HeardDelay<Live> heardDelay;
+    long readings = 0;
+    bool newSound = false;   // `live` is a reading not drawn before
+    static constexpr int timerHz = 30;
+
+    Live readLive()
+    {
+        constexpr auto relaxed = std::memory_order_relaxed;
+        auto& e = plugin.getEngine();
+        Live now;
+        now.bend = e.bendDisplay.load (relaxed);
+        now.modWheel = e.modWheelDisplay.load (relaxed);
+        now.ribbon = e.ribbonDisplay.load (relaxed);
+        now.pressure = e.pressureDisplay.load (relaxed);
+        now.scale = e.scaleDisplay.load (relaxed);
+        for (size_t r = 0; r < now.sources.size(); ++r) now.sources[r] = e.modSourceDisplay[r].load (relaxed);
+        for (size_t i = 0; i < 2; ++i)
+            now.envelopes[i] = { e.envelopeDisplay.stage[i].load (relaxed), e.envelopeDisplay.level[i].load (relaxed),
+                                 e.envelopeDisplay.progress[i].load (relaxed) };
+        const auto& vm = e.voiceMonitor;
+        for (size_t i = 0; i < now.voices.size(); ++i)
+            now.voices[i] = { vm.note[i].load (relaxed), vm.state[i].load (relaxed), vm.pressure[i].load (relaxed),
+                              vm.levelL[i].load (relaxed), vm.levelR[i].load (relaxed) };
+        e.scope.pull (now.scopeL, now.scopeR, 1024);
+        e.wave.pull (now.waveL, now.waveR, WaveDisplay::keep);
+        now.number = ++readings;
+        return now;
+    }
+
+    void showReading (int ticksToWait)
+    {
+        const long before = live.number;
+        live = heardDelay.push (readLive(), ticksToWait);
+        newSound = live.number != before;
+    }
+
     struct WheelsDisplay final : ui::Component
     {
         Page& page;
@@ -769,9 +821,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
 
         bool refresh()
         {
-            auto& e = page.plugin.getEngine();
-            const float b = e.bendDisplay.load (std::memory_order_relaxed), m = e.modWheelDisplay.load (std::memory_order_relaxed);
-            const float rb = e.ribbonDisplay.load (std::memory_order_relaxed), pr = e.pressureDisplay.load (std::memory_order_relaxed);
+            const float b = page.live.bend, m = page.live.modWheel, rb = page.live.ribbon, pr = page.live.pressure;
             const bool modMoved = std::abs (m - mod) > 0.001f;
             if (std::abs (b - bend) > 0.001f || modMoved || std::abs (rb - ribbon) > 0.002f || std::abs (pr - pressure) > 0.002f)
             {
@@ -893,9 +943,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
         void refresh()
         {
             updateShapes (false);   // an envelope slider moved: setting the shapes repaints the view
-            auto& d = page.plugin.getEngine().envelopeDisplay;
-            const float st = (float) d.stage[index].load (std::memory_order_relaxed);
-            const float lv = d.level[index].load (std::memory_order_relaxed), pr = d.progress[index].load (std::memory_order_relaxed);
+            const auto& now = page.live.envelopes[(size_t) index];
+            const float st = (float) now.stage, lv = now.level, pr = now.progress;
             if (st != lastStage || std::abs (lv - lastLevel) > 0.002f || std::abs (pr - lastProgress) > 0.002f)
             {
                 lastStage = st; lastLevel = lv; lastProgress = pr;
@@ -923,12 +972,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (accent.withAlpha (0.85f));
             g.fillPath (outline);
 
-            auto& disp = page.plugin.getEngine().envelopeDisplay;
-            const int stage = disp.stage[index].load (std::memory_order_relaxed);
+            const auto& now = page.live.envelopes[(size_t) index];
+            const int stage = now.stage;
             if (stage >= 0)
             {
-                const float progress = std::clamp (disp.progress[index].load (std::memory_order_relaxed), 0.0f, 1.0f);
-                const float level = std::clamp (disp.level[index].load (std::memory_order_relaxed), 0.0f, 1.0f);
+                const float progress = std::clamp (now.progress, 0.0f, 1.0f);
+                const float level = std::clamp (now.level, 0.0f, 1.0f);
                 const float starts[] { x0, xA, xD, xS }, ends[] { xA, xD, xS, xR };
                 const float x = starts[stage] + (ends[stage] - starts[stage]) * progress, y = bottom - level * curve.h;
                 g.setColour (accent.withAlpha (0.3f));
@@ -943,17 +992,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
     {
         Page& page;
         explicit VoiceMonitor (Page& p) : page (p) {}
-        struct Column { int note = -1, state = 0; float pressure = 0, levelL = 0, levelR = 0; };
+        using Column = Live::Voice;
         std::array<Column, Engine::numVoices> last {};
 
         std::array<Column, Engine::numVoices> columns() const
         {
-            std::array<Column, Engine::numVoices> cols {};
-            const auto& vm = page.plugin.getEngine().voiceMonitor;
-            for (int i = 0; i < Engine::numVoices; ++i)
-                cols[(size_t) i] = { vm.note[i].load (std::memory_order_relaxed), vm.state[i].load (std::memory_order_relaxed),
-                                     vm.pressure[i].load (std::memory_order_relaxed),
-                                     vm.levelL[i].load (std::memory_order_relaxed), vm.levelR[i].load (std::memory_order_relaxed) };
+            auto cols = page.live.voices;
             // Always in pitch order (the user's rule, 0.7.1): sounding notes low to high, the fading tail of a note before
             // the held one, free voices last.
             std::stable_sort (cols.begin(), cols.end(), [] (const Column& a, const Column& b)
@@ -1075,17 +1119,17 @@ struct MugEditorMS::Page final : ui::ComponentHost
     struct StereoScope final : ui::Component
     {
         Page& page;
-        std::vector<float> l, r, newL, newR;
+        std::vector<float> l, r;
         float correlation = 1.0f;
         explicit StereoScope (Page& p) : page (p) {}
 
         void refresh()
         {
             // Nothing new since the last look (audio paused, or two looks within one block): keep showing the last points.
-            if (page.plugin.getEngine().scope.pull (newL, newR, 1024) == 0)
+            if (! page.newSound || page.live.scopeL.empty())
                 return;
-            l.swap (newL);
-            r.swap (newR);
+            l = page.live.scopeL;
+            r = page.live.scopeR;
             double lr = 0, ll = 0, rr = 0;
             for (size_t i = 0; i < l.size(); ++i) { lr += l[i] * r[i]; ll += l[i] * l[i]; rr += r[i] * r[i]; }
             const double energy = std::sqrt (ll * rr);
@@ -1147,8 +1191,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
     struct WaveDisplay final : ui::Component
     {
         Page& page;
-        std::vector<float> histL, histR, newL, newR;
+        std::vector<float> histL, histR;
         float peakHold = 0.0f;
+        long taken = 0;              // test tool: samples taken in so far
         int points = 0;              // test tool: points in each trace last built
         float drawnHeight = 0.0f;    // test tool: how tall the taller trace is, 0..1 of its screen
         ui::PathShape traceL { *this }, traceR { *this };
@@ -1167,8 +1212,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
 
         void refresh()
         {
-            if (page.plugin.getEngine().wave.pull (newL, newR, keep) == 0)
+            const auto& newL = page.live.waveL;
+            const auto& newR = page.live.waveR;
+            if (! page.newSound || newL.empty())
                 return;
+            taken += (long) newL.size();
             histL.insert (histL.end(), newL.begin(), newL.end());
             histR.insert (histR.end(), newR.begin(), newR.end());
             if ((int) histL.size() > keep)
@@ -1646,17 +1694,17 @@ struct MugEditorMS::Page final : ui::ComponentHost
         void refresh (bool force)
         {
             bool changed = force;
-            auto& e = page.plugin.getEngine();
+            const auto& now = page.live;
             for (int r = 0; r < mod::numSrc; ++r)
             {
-                const float v = e.modSourceDisplay[r].load (std::memory_order_relaxed);
+                const float v = now.sources[(size_t) r];
                 changed |= std::abs (v - shown[r]) > 0.004f;
                 shown[r] = v;
             }
             for (int i = 0; i < Engine::numVoices; ++i)
             {
-                const bool down = e.voiceMonitor.state[i].load (std::memory_order_relaxed) == 1;
-                const float v = down ? e.voiceMonitor.pressure[i].load (std::memory_order_relaxed) : 0.0f;
+                const auto& voice = now.voices[(size_t) i];
+                const float v = voice.state == 1 ? voice.pressure : 0.0f;
                 changed |= std::abs (v - keyPressure[i]) > 0.004f;
                 keyPressure[i] = v;
             }
@@ -1665,8 +1713,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
             bendRange->sync();
             bendMode->sync();
             bendOctave->sync();
-            const int scale = e.scaleDisplay.load (std::memory_order_relaxed);
-            const float bend = e.bendDisplay.load (std::memory_order_relaxed);
+            const int scale = now.scale;
+            const float bend = now.bend;
             changed |= scale != shownScale || std::abs (bend - shownBend) > 0.004f;
             shownScale = scale;
             shownBend = bend;
@@ -2080,7 +2128,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
 
     ~Page() override { timer.reset(); }
 
-    void startTimer() { timer.emplace ([this] { refresh (false); }, 30); }
+    void startTimer() { timer.emplace ([this]
+    {
+        constexpr double tickSeconds = 1.0 / timerHz;
+        showReading (plugin.heardClock.ticksToWait (plugin.currentSampleRate(), tickSeconds));
+        refresh (false);
+    }, timerHz); }
     void stopTimer() { timer.reset(); }
 
     Link link (const char* pid) { return Link { plugin, *plugin.params.find (pid) }; }
@@ -2406,8 +2459,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
     }
 
     // ---------------------------------------------------------------- the timer: displays, indicators, preset box
+    // The timer has chosen the reading to show; a redraw in between (a preset chosen) keeps it. Without a timer (the test
+    // tool, the pictures) it is the newest.
     void refresh (bool force)
     {
+        if (! timer && force) showReading (0);
         updateMorphKnobs();
         for (auto& c : controls) c->sync();
         if (wheels.refresh() || force) updateWheelArc();
@@ -2416,6 +2472,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         voiceMonitor.refresh();
         scope.refresh();
         waveDisplay.refresh();
+        newSound = false;
         updatePressureIndicators();
         if (modPanel->isVisible() || force) modPanel->refresh (force);
         if (force || ++ticks % 8 == 0)   // ~4 Hz
@@ -2476,12 +2533,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
         using namespace mug;
         auto amount = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
         std::vector<float> keys;
-        const auto& vm = plugin.getEngine().voiceMonitor;
-        for (int i = 0; i < Engine::numVoices; ++i)
-        {
-            const float pr = vm.pressure[i].load (std::memory_order_relaxed);
-            if (vm.state[i].load (std::memory_order_relaxed) == 1 && pr > 0.01f) keys.push_back (pr);
-        }
+        for (const auto& voice : live.voices)
+            if (voice.state == 1 && voice.pressure > 0.01f) keys.push_back (voice.pressure);
         float strongest = 0.0f;
         for (float k : keys) strongest = std::max (strongest, k);
 
@@ -2801,6 +2854,8 @@ void MugEditorMS::onAttached() { ensurePage().refresh (true); ensurePage().start
 void MugEditorMS::onRemoved() { if (page != nullptr) page->stopTimer(); }
 
 void MugEditorMS::tick() { ensurePage().refresh (true); }
+void MugEditorMS::tickHeardLater (int ticks) { auto& p = ensurePage(); p.showReading (ticks); p.refresh (false); }
+long MugEditorMS::waveSamplesShown() const { return ensurePage().waveDisplay.taken; }
 bool MugEditorMS::showsParameter (const std::string& pid) const { return ensurePage().showsParameter (pid); }
 int MugEditorMS::panelMetalWidth() const { return panelMetal().isValid() ? panelMetal().width() : 0; }
 int MugEditorMS::panelMetalHeight() const { return panelMetal().isValid() ? panelMetal().height() : 0; }

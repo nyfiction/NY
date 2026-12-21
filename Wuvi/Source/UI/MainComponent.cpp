@@ -4,6 +4,7 @@
 #include "Core/FrameRates.h"
 #include "Core/Geometry.h"
 #include "Core/Naming.h"
+#include "Core/Windows.h"
 #include "MacWindow.h"
 #include "Core/ProjectFile.h"
 #include "Kit/FileDialogs.h"
@@ -762,6 +763,7 @@ void MainComponent::timerCallback()
         checkFrameSizes();
         if (! gallery) { sources.repaint(); pictures.repaint(); }   // (problems come and go)
     }
+    if (ticks % 30 == 10) findWindows();
     // the inputs' delays the engine learned while not recording: kept in the project (alignMs), so a Record with
     // nothing to hear just before it still lines them up, and a camera's picture follows its microphone
     if (ticks % 30 == 0 && ! recording())
@@ -784,6 +786,76 @@ void MainComponent::timerCallback()
     if (slow && ticks % 10 == 0) updateStream();
     if (noteUntil > 0 && now() > noteUntil) { noteUntil = 0; note.clear(); repaint(); }
     if (saveAt > 0 && now() > saveAt) save();
+}
+
+void MainComponent::findWindows()
+{
+    auto isWindow = [] (const VideoSource& v) { return v.kind == VideoKind::window && v.device != "self"; };
+    bool any = std::any_of (proj.audio.begin(), proj.audio.end(), [] (const AudioSource& a) { return a.kind == AudioKind::app; });
+    for (const auto& s : proj.shots) for (const auto& v : s.video) any = any || isWindow (v) || v.kind == VideoKind::app;
+    if (! any) return;
+    const auto list = eng->windowList();
+    if (list.empty()) return;   // (no permission)
+    bool sync = false, structural = false, noted = false;
+    // an app's process now, by a window on the screen (0: not running, or hidden)
+    auto processOf = [&] (const std::string& app)
+    {
+        for (const auto& w : list) if (w.app == app && w.onScreen) return w.pid;
+        return 0;
+    };
+    // an app source: made anew when the app runs again as another process, or after a problem (at most every 5 s)
+    auto appBack = [&] (Seen& seen, const std::string& app, bool problem)
+    {
+        const int pid = processOf (app);
+        if (pid == 0) return false;
+        const bool again = seen.pid != 0 && seen.pid != pid;
+        seen.pid = pid;
+        if (! again && ! (problem && now() - seen.renewedAt > 5)) return false;
+        seen.renewedAt = now();
+        return true;
+    };
+    for (auto& s : proj.shots)
+        for (auto& v : s.video)
+        {
+            auto& seen = windowsSeen[v.id];
+            const bool problem = ! eng->problem (v.id).empty();
+            if (v.kind == VideoKind::app && appBack (seen, v.device, problem)) { eng->renewCapture (v.id); sync = true; }
+            if (! isWindow (v)) continue;
+            const auto* w = windows::current (v, list);
+            if (w != nullptr && w->onScreen)
+            {
+                noted = windows::remember (v, *w) || noted;
+                seen.toldSeveral = false;
+                seen.beside.clear();
+                for (const auto& o : list) if (o.app == w->app && o.id != w->id && o.onScreen) seen.beside.insert (o.id);
+                // (it was hidden when its capture was made)
+                if (problem && now() - seen.renewedAt > 5) { seen.renewedAt = now(); eng->renewCapture (v.id); sync = true; }
+                continue;
+            }
+            bool several = false;
+            if (const auto* found = windows::find (v, list, seen.beside, &several))
+            {
+                v.device = found->id;
+                windows::remember (v, *found);
+                structural = true;
+                message ("Found \"" + v.name + "\" again");
+            }
+            else if (several && ! seen.toldSeveral)
+            {
+                seen.toldSeveral = true;
+                message ("Several windows look like \"" + v.name + "\": choose the right one with its Edit button");
+            }
+            else if (w == nullptr && std::any_of (list.begin(), list.end(), [&] (const auto& o) { return o.id == v.device; }))
+            {
+                v.device = "closed";   // (its old number is another app's window now: never that one)
+                structural = true;
+            }
+        }
+    if (! recording() && streamShot.empty())
+        for (auto& a : proj.audio)
+            if (a.kind == AudioKind::app && appBack (windowsSeen[a.id], a.device, ! eng->problem (a.id).empty())) { eng->renewAppSound (a.device); sync = true; }
+    if (structural || sync) changed (structural);
+    else if (noted && saveAt <= 0) saveAt = now() + 0.5;
 }
 
 void MainComponent::save()
@@ -863,10 +935,21 @@ void MainComponent::toggleRecord()
 }
 
 // ------------------------------------------------------------------------------------------ the project
-void MainComponent::setProject (Project p, std::filesystem::path f)
+bool MainComponent::setProject (Project p, std::filesystem::path f)
 {
-    if (recording()) return;
+    if (recording() || completing) { message ("Stop recording to open another project"); return false; }
+    if (! streamShot.empty()) { message ("Stop the stream to open another project"); return false; }
+    // whatever is open belongs to the old project: its ids mean other things in the new one
+    endTextEditing();
+    for (Overlay* o : { (Overlay*) &sourceDialog, (Overlay*) &shotDialogView, (Overlay*) &streamDialog }) if (o->isVisible()) o->cancel();
+    if (shotView.layerDialog().isVisible()) shotView.layerDialog().hide();
     if (saveAt > 0) save();
+    bigMixer.content().closePlugins();   // (before the engine lets the plug-ins go)
+    eng->forgetProject();
+    lookSequences.clear();
+    lineUpPending.clear();
+    windowsSeen.clear();
+    lookPanel.forget();
     proj = std::move (p);
     file = std::move (f);
     current = proj.shots.empty() ? std::string() : proj.shots.front().id;
@@ -877,6 +960,7 @@ void MainComponent::setProject (Project p, std::filesystem::path f)
     refreshAll();
     if (onTitleChanged) onTitleChanged();
     if (onStateChanged) onStateChanged();
+    return true;
 }
 
 bool MainComponent::openProject (const std::filesystem::path& f)
@@ -884,8 +968,7 @@ bool MainComponent::openProject (const std::filesystem::path& f)
     Project p;
     std::string error;
     if (! projectfile::load (f, p, error)) { message ("Can't open " + f.filename().string() + ": " + error); return false; }
-    setProject (std::move (p), f);
-    return true;
+    return setProject (std::move (p), f);
 }
 
 std::string MainComponent::windowTitle() const
@@ -929,8 +1012,7 @@ bool MainComponent::perform (int id)
             ui::chooseToSave (spec, [this] (std::vector<std::filesystem::path> p)
             {
                 if (p.empty()) return;
-                setProject (projectfile::starter(), p.front());
-                save();
+                if (setProject (projectfile::starter(), p.front())) save();
             });
             return true;
         }
@@ -1121,7 +1203,7 @@ void MainComponent::resized()
     // what each needs, the mixer at least minMixer; it scrolls); the values kept as they are, so a wider window gives
     // them back
     {
-        constexpr float minSources = 280, maxSources = 640, minLook = 380, maxLook = 520, minMixer = 200;
+        constexpr float minSources = 280, maxSources = 640, minLook = 420, maxLook = 560, minMixer = 200;
         auto& st = proj.settings;
         st.sourcesWidth = std::clamp (st.sourcesWidth, (double) minSources, (double) maxSources);
         st.lookWidth = std::clamp (st.lookWidth, (double) minLook, (double) maxLook);

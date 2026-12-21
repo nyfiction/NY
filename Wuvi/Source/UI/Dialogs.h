@@ -16,11 +16,11 @@ public:
     void mouseDown (const ui::Mouse&) override;   // (clicks outside the card do nothing)
     void mouseDrag (const ui::Mouse&) override;
     void mouseUp (const ui::Mouse&) override { grabbing = false; }
+    void cancel() { cancelled(); setVisible (false); }
 protected:
     virtual float cardHeight() const = 0;
     virtual void layoutCard (ui::Box card) = 0;
     virtual void confirm() = 0;
-    void cancel() { cancelled(); setVisible (false); }
     virtual void cancelled() {}   // (Cancel or Escape: a dialog that changed something live puts it back)
     ui::Box card() const;
     static constexpr float cardW = 440;

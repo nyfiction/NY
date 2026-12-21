@@ -620,6 +620,7 @@ void SourceDialog::confirm()
             v->kind = vkind;
             v->device = ch.id;
             v->deviceName = ch.name;
+            v->windowApp.clear();   // (another window: what it looks like is seen anew)
             if (givenName && ! typed)
                 v->name = vkind != VideoKind::display ? ch.name.substr (0, std::min<size_t> (ch.name.size(), 40))
                         : v->name.rfind ("Display ", 0) == 0 ? v->name : Project::freeName (*shot, "Display");

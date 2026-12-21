@@ -6,6 +6,7 @@
 //
 // One interface, one implementation per platform: macOS today (Engine.mm: ScreenCaptureKit, eacp's cameras, Core
 // Image, AVAssetWriter, makeasound); Windows later. Call it from the main thread.
+#include "Core/Windows.h"
 #include "Core/Look.h"
 #include "Core/Model.h"
 #include <eacp/Graphics/Image/Image.h>
@@ -116,6 +117,9 @@ public:
     // After every change: the engine copies the project, starts the sources the active shots (and `shown`, the
     // shots on screen) need, stops the others.
     virtual void sync (const Project&, const std::set<std::string>& shown) = 0;
+    // Before the first sync of ANOTHER project: everything kept by the ids of the one before (its plug-ins, learned
+    // delays, Match, previews) is let go of, as both projects have an "s1", an "a2" ... Not while recording or streaming.
+    virtual void forgetProject() = 0;
     // The previews' size (the longest side, pixels) for a shot on screen
     virtual void setPreviewSize (const std::string& shotId, int longestSide) = 0;
     // Match being worked out (just turned on, or the cameras changed: about a second; the Look panel shows it)
@@ -151,6 +155,11 @@ public:
     // A window or app source: seconds since its last new picture (macOS sends one only when it changes on screen; an
     // app may stop drawing a window that's covered); -1 for other sources or not running
     virtual double secondsWithoutPicture (const std::string& sourceId) = 0;
+    // Windows and apps closed and opened again (MainComponent::findWindows): every app's windows now; and a capture
+    // (a picture source's, or an app's sound by its bundle id) made anew at the next sync
+    virtual std::vector<windows::Info> windowList() = 0;
+    virtual void renewCapture (const std::string& sourceId) = 0;
+    virtual void renewAppSound (const std::string& bundleId) = 0;
 
     // Wuvi's own window as a Window source ("self"; the owner, 2026-12-15): the part of the window (content points,
     // from its top-left; the window's content size) that its picture shows as a still, else it would show itself

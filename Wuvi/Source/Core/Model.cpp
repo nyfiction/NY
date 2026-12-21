@@ -42,6 +42,12 @@ std::string Project::freeAudioName (const std::string& stem) const
     }
 }
 
+bool takesLook (const VideoSource& v)
+{
+    if (v.kind == VideoKind::testPattern) return v.device.rfind ("picture:screen|", 0) != 0;
+    return v.kind == VideoKind::camera;
+}
+
 double autoSharpness (VideoKind k)
 {
     switch (k)

@@ -103,6 +103,7 @@ struct RenderShot
     bool preview = false;
     int previewSide = 960;
     int writer = -1;                                        // recording: its writer
+    int projectRun = 0;                                     // (which project its ids belong to: forgetProject)
     struct Sound { Feed feed; double gain = 1; std::string id; double alignMs = 0; };
     std::vector<Sound> sounds;                              // its audio sources (Disco / Jazz listen to them)
 };
@@ -241,6 +242,9 @@ public:
     std::vector<Choice> displays() override { return screen::displays(); }
     std::vector<Choice> apps() override { return screen::apps(); }
     std::vector<Choice> windows() override { return screen::windows(); }
+    std::vector<wuvi::windows::Info> windowList() override { return screen::windowList(); }
+    void renewCapture (const std::string& id) override { if (auto k = sourceKeys.find (id); k != sourceKeys.end()) videos.erase (k->second); }
+    void renewAppSound (const std::string& bundleId) override { if (! isRecording()) screenAudio.erase (bundleId); }   // (a take keeps its rings)
     void setOwnWindowHole (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnHole (x, y, w, h, cw, ch); }
     void setOwnWindowCover (float x, float y, float w, float h, float cw, float ch) override { screen::setOwnCover (x, y, w, h, cw, ch); }
     void snapOwnWindow (std::function<void()> done) override { screen::snapOwnWindow (std::move (done)); }
@@ -270,6 +274,31 @@ public:
     bool startRecording (const std::filesystem::path& folder, std::string& error) override { @autoreleasepool { return startNow (folder, error); } }
     void stopRecording (std::function<void (RecordResult)> done) override { @autoreleasepool { stopNow (std::move (done)); } }
 
+    int projectRun = 0;      // (main thread: one more for each project shown)
+    int renderedRun = 0;     // (the render thread's: the project `held` and `beats` belong to)
+    void forgetProject() override
+    {
+        ++projectRun;
+        plugins.clear();     // (the chains keep theirs until the next sync gives them the new project's)
+        pluginIds.clear();
+        for (auto& [id, key] : stagePlugins) key = "(another project's)";
+        lastAlignment.clear();
+        learned.clear();
+        learnedAt.clear();
+        learnedHistory.clear();
+        problems.clear();
+        sourceKeys.clear();
+        previewSides.clear();
+        {
+            std::lock_guard l (lock);
+            renderShots.clear();   // (no more pictures of the old one)
+        }
+        if (renderQueue != nullptr) dispatch_sync (renderQueue, ^{});   // (a picture being made is finished first)
+        std::lock_guard l (previewLock);
+        previews.clear();
+        lookSources.clear();
+    }
+
     void syncNow (const Project& p, const std::set<std::string>& shownShots)
     {
         project = p;
@@ -290,6 +319,7 @@ public:
             rs.shot = shot;
             rs.audio = p.audio;
             rs.look = p.settings.cameraLook;
+            rs.projectRun = projectRun;
             rs.preview = shown.count (shot.id) > 0;
             if (auto it = previewSides.find (shot.id); it != previewSides.end()) rs.previewSide = it->second;
             for (const auto& v : shot.video)
@@ -1586,13 +1616,14 @@ private:
         learning = true;
         if (learnQueue == nullptr) learnQueue = dispatch_queue_create ("wuvi.learn", DISPATCH_QUEUE_SERIAL);
         auto stillHere = alive;
+        const int run = projectRun;
         dispatch_async (learnQueue, ^{
             std::map<std::string, double> found;
             for (const auto& tracks : shots)
                 for (const auto& [id, ms] : measureDelays (tracks, now)) found[id] = ms;
             dispatch_async (dispatch_get_main_queue(), ^{
                 if (! stillHere->load()) return;
-                for (const auto& [id, ms] : found) keepLearned (id, ms);
+                if (run == projectRun) for (const auto& [id, ms] : found) keepLearned (id, ms);
                 learning = false;
             });
         });
@@ -1672,6 +1703,12 @@ private:
             rec = recording.get();
             stream = live;
             if (rec != nullptr) t = host - rec->startHost;
+        }
+        if (! shots.empty() && shots.front().projectRun != renderedRun)
+        {
+            held.clear();
+            beats.clear();
+            renderedRun = shots.front().projectRun;
         }
         ++ticks;
         const bool many = shots.size() > 2;
@@ -2014,15 +2051,17 @@ private:
         std::map<std::string, int> counts;
         int waited = 0;
         bool frozen = false;
-        std::vector<look::Stats> list;
-        std::vector<size_t> which;
-        std::vector<look::ColourFix> fixes;
-        int reference = -1;
+        // what was worked out, by camera (its source's id: a picture's place in the shot changes, the owner 2026-12-21:
+        // a look had moved onto a screen), and Look's light correction. The latest one is used while another set of
+        // cameras is worked out; every set seen is kept (a camera muted and shown again: at once as it was)
+        struct Result { std::map<std::string, look::ColourFix> fixes; look::ColourFix light; };
+        std::optional<Result> latest;
+        std::map<std::string, Result> known;   // (by key)
         // worked out away from the render thread (finding the faces takes 0.2-0.6 s on an M1 Ultra, the first time
         // most): the job's inputs (each camera's averaged pixels and a picture to find its face in), then its result
         struct Job
         {
-            std::vector<size_t> which;
+            std::vector<std::string> ids;
             std::vector<std::vector<look::Rgb>> pixels;
             std::vector<Frame> pictures;
             std::atomic<bool> done { false };
@@ -2140,33 +2179,34 @@ private:
         ShotLook out;
         const auto& shot = rs.shot;
         const auto& cl = rs.look;
-        // (Disco / Jazz run on their own too, the owner 2026-12-15: then the cameras keep their colour, only the moves)
-        const bool colourOn = cl.lookOn || cl.matchOn, beatOn = cl.beat != "off";
-        if (! colourOn) held.erase (shot.id);
+        // the cameras shown (a muted one takes no part in matching, the owner 2026-12-21); by source, in any order
+        std::vector<size_t> cams;
+        std::vector<std::string> parts;
+        for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
+        {
+            const auto& v = shot.video[i];
+            if (! takesLook (v) || ! v.layer.visible) continue;
+            cams.push_back (i);
+            parts.push_back (v.id + "|" + v.device + "|" + std::to_string (v.modeW) + "x" + std::to_string (v.modeH) + ";");
+        }
+        std::sort (parts.begin(), parts.end());
+        std::string key;
+        for (const auto& part : parts) key += part;
+        if (! cl.lookOn && ! cl.matchOn) held.erase (shot.id);
+        // (Disco / Jazz run on their own too, the owner 2026-12-15: then the cameras keep their colour, only the moves;
+        // the knobs too, the owner 2026-12-21: then on each camera as it is)
+        const look::Adjust knobs { cl.lookBrightness, cl.lookContrast, cl.lookHue, cl.lookSaturation,
+                                   cl.lookHighlights, cl.lookMidtones, cl.lookShadows, cl.lookBlacks };
+        const bool worked = ! cams.empty() && (cl.lookOn || (cl.matchOn && cams.size() >= 2));
+        const bool colourOn = worked || (! cams.empty() && ! knobs.none()), beatOn = cl.beat != "off";
         if (! colourOn && ! beatOn) { beats.erase (shot.id); return out; }
         out.on = true;
         out.colour = colourOn;
         out.preset = cl.lookOn ? cl.look : std::string ("natural");
-        // the cameras (and test patterns; a sample picture standing in for a screen is a screen)
-        std::vector<size_t> cams;
-        std::string key;
-        for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
+        out.fixes.resize (shot.video.size());
+        if (! worked)
         {
-            const auto& v = shot.video[i];
-            if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
-            if (v.device.rfind ("picture:screen|", 0) == 0) continue;
-            cams.push_back (i);
-            key += v.id + "|" + v.device + "|" + std::to_string (v.modeW) + "x" + std::to_string (v.modeH) + ";";
-        }
-        std::vector<look::Stats> list;
-        std::vector<size_t> which;
-        std::vector<look::ColourFix> fixes;
-        int reference = -1;
-        if (! colourOn)
-        {
-            which = cams;   // (the moves only)
-            list.resize (cams.size());
-            fixes.resize (cams.size());
+            for (auto i : cams) out.fixes[i].emplace();   // (the knobs and / or the moves only)
         }
         else
         {
@@ -2175,7 +2215,15 @@ private:
             // (look::evenOut: its darks, brights, middle and colour strength), then Match compares the evened pictures;
             // the result is held until Match / Look is turned off or the cameras change (another camera, device or size)
             auto& h = held[shot.id];
-            if (h.key != key) h = Held { key };
+            if (h.key != key)
+            {
+                Held fresh;
+                fresh.key = key;
+                fresh.latest = std::move (h.latest);
+                fresh.known = std::move (h.known);
+                if (const auto it = fresh.known.find (key); it != fresh.known.end()) { fresh.latest = it->second; fresh.frozen = true; }
+                h = std::move (fresh);
+            }
             if (! h.frozen && h.job == nullptr && ticks % 4 == 0)
             {
                 bool all = true;
@@ -2204,7 +2252,7 @@ private:
                         if (n <= 0) continue;
                         auto px = h.sums[id];
                         for (auto& q : px) for (auto& c : q) c /= n;
-                        job->which.push_back (i);
+                        job->ids.push_back (id);
                         job->pixels.push_back (std::move (px));
                         job->pictures.push_back (frames[i]);
                     }
@@ -2215,22 +2263,28 @@ private:
             }
             if (! h.frozen && h.job != nullptr && h.job->done.load())
             {
-                h.list = h.job->list;
-                h.which = h.job->which;
-                h.fixes = h.job->fixes;
-                h.reference = h.job->reference;
+                Held::Result r;
+                for (size_t k = 0; k < h.job->ids.size(); ++k) r.fixes[h.job->ids[k]] = h.job->fixes[k];
+                if (h.job->reference >= 0) r.light = look::lightFix (h.job->list[(size_t) h.job->reference]);
+                h.known[key] = r;
+                h.latest = std::move (r);
                 h.frozen = true;
                 h.job.reset();
             }
             if (! h.frozen) ++busyNow;
-            if (h.frozen) { list = h.list; which = h.which; fixes = h.fixes; reference = h.reference; }
+            if (h.latest)
+            {
+                for (auto i : cams)
+                {
+                    const auto it = h.latest->fixes.find (shot.video[i].id);
+                    out.fixes[i] = it != h.latest->fixes.end() ? it->second : look::ColourFix {};   // (a new one: its own colours till then)
+                }
+                if (cl.lookOn) out.common = h.latest->light;
+            }
         }
-        if (cl.lookOn && reference >= 0) out.common = look::lightFix (list[(size_t) reference]);
-        if (cl.lookOn) out.adjust = { cl.lookBrightness, cl.lookContrast, cl.lookHue, cl.lookSaturation };
+        out.adjust = knobs;
         if (beatOn) out.beat = beatOf (rs, pictureHost, rec);
         else beats.erase (shot.id);
-        out.fixes.resize (shot.video.size());
-        for (size_t k = 0; k < which.size(); ++k) out.fixes[which[k]] = fixes[k];
         return out;
     }
     // Disco / Jazz (the owner, 2026-12-14): the shot's sound (its sources, after their faders; muted ones left out),
@@ -2333,8 +2387,7 @@ private:
         for (size_t i = 0; i < shot.video.size() && i < frames.size(); ++i)
         {
             const auto& v = shot.video[i];
-            if (v.kind != VideoKind::camera && v.kind != VideoKind::testPattern) continue;
-            if (v.device.rfind ("picture:screen|", 0) == 0 || ! frames[i] || ! v.layer.visible) continue;
+            if (! takesLook (v) || ! frames[i] || ! v.layer.visible) continue;
             if (v.layer.w * v.layer.h > biggest) { biggest = v.layer.w * v.layer.h; main = (int) i; }
         }
         if (main < 0) return out;

@@ -577,6 +577,8 @@ const std::vector<Preset>& presets()
 }
 
 // a pixel tinted past white is dimmed as a whole (keeps its colour) instead of cut channel by channel
+static Rgb fit (Rgb c);
+
 static Rgb fit (Rgb c)
 {
     for (auto& v : c) v = std::max (0.0, v);
@@ -584,12 +586,40 @@ static Rgb fit (Rgb c)
     return c;
 }
 
+double toneCurve (const Adjust& a, double x)
+{
+    x = clamp01 (x);
+    if (! a.tones()) return x;
+    constexpr double reach = 0.12;
+    std::vector<std::array<double, 2>> pts;
+    const double b = std::clamp (a.blacks, -1.0, 1.0);
+    if (b < 0) pts.push_back ({ -0.08 * b, 0 });   // (the darkest tones down to black)
+    pts.push_back ({ 0.25, 0.25 + reach * std::clamp (a.shadows, -1.0, 1.0) });
+    pts.push_back ({ 0.5, 0.5 + reach * std::clamp (a.midtones, -1.0, 1.0) });
+    pts.push_back ({ 0.75, 0.75 + reach * std::clamp (a.highlights, -1.0, 1.0) });
+    const double y = clamp01 (smoothCurve (pts, x));
+    const double lift = b > 0 ? reach * b : 0;   // (black raised: a faded look)
+    return lift + (1 - lift) * y;
+}
+
 Rgb adjust (const Adjust& a, const Rgb& in)
 {
     if (a.none()) return in;
     Rgb c = clamp01 (in);
-    if (a.brightness != 0) c = gamma (c, std::pow (2.0, -0.8 * std::clamp (a.brightness, -1.0, 1.0)));
+    // (1.5 times the first range, the owner 2026-12-21: the middle grey 0.5 goes to 0.74 at the top, 0.20 at the bottom)
+    if (a.brightness != 0) c = gamma (c, std::pow (2.0, -1.2 * std::clamp (a.brightness, -1.0, 1.0)));
     if (a.contrast != 0) c = contrast (c, 1 + 0.4 * std::clamp (a.contrast, -1.0, 1.0));
+    if (a.tones())
+    {
+        // on the brightness, each pixel keeping its colour; a lifted black is added evenly (grey, as film's)
+        const double lift = a.blacks > 0 ? 0.12 * std::min (1.0, a.blacks) : 0;
+        Adjust curveOnly = a;
+        curveOnly.blacks = std::min (0.0, a.blacks);
+        const double l = luma (c), to = toneCurve (curveOnly, l);
+        if (l > 1e-4) c = fit ({ c[0] * to / l, c[1] * to / l, c[2] * to / l });
+        else c = { to, to, to };
+        c = { lift + (1 - lift) * c[0], lift + (1 - lift) * c[1], lift + (1 - lift) * c[2] };
+    }
     if (a.hue != 0)
     {
         // turned around the grey axis (YIQ: the brightness kept, the colour's direction turned)

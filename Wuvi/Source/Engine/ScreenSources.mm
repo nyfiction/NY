@@ -10,6 +10,7 @@
 #import <CoreImage/CoreImage.h>
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
+#include <map>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -361,7 +362,7 @@ public:
         }
         if (filter == nil || w <= 0 || h <= 0)
         {
-            output.problem = kind == VideoKind::window ? @"That window is closed or hidden"
+            output.problem = kind == VideoKind::window ? @"That window is closed or hidden. When it's open again, Wuvi shows it by itself"
                            : kind == VideoKind::app ? @"That app isn't running" : @"That display isn't connected";
             return;
         }
@@ -645,16 +646,46 @@ std::vector<Choice> windows()
         Choice c;
         c.id = std::to_string (w.windowID);
         const auto app = str (w.owningApplication.applicationName);
-        const auto title = str (w.title);
-        const auto size = std::to_string ((int) w.frame.size.width) + " \xC3\x97 " + std::to_string ((int) w.frame.size.height);
-        c.name = title.empty() ? app + ": untitled window " + size : app + ": " + title;
-        if (c.name.size() > 70) c.name = c.name.substr (0, 67) + "...";
+        c.name = windows::shownName (app, str (w.title), (int) w.frame.size.width, (int) w.frame.size.height);
         c.width = (int) std::lround (w.frame.size.width * scale);
         c.height = (int) std::lround (w.frame.size.height * scale);
         c.detail = app;
         out.push_back (std::move (c));
     }
     std::stable_sort (out.begin(), out.end(), [] (const Choice& a, const Choice& b) { return a.detail < b.detail; });
+    return out;
+}
+
+std::vector<wuvi::windows::Info> windowList()
+{
+    std::vector<wuvi::windows::Info> out;
+    if (permission() != Permission::granted) return out;   // (no titles without it)
+    NSArray* all = CFBridgingRelease (CGWindowListCopyWindowInfo (kCGWindowListOptionAll | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    std::map<int, std::pair<std::string, std::string>> apps;   // pid -> bundle id, name
+    for (NSDictionary* w in all)
+    {
+        const int layer = [w[(id) kCGWindowLayer] intValue], pid = [w[(id) kCGWindowOwnerPID] intValue];
+        CGRect r = CGRectZero;
+        CGRectMakeWithDictionaryRepresentation ((__bridge CFDictionaryRef) w[(id) kCGWindowBounds], &r);
+        // (the same windows as in the menu: see windows())
+        if (layer < 0 || layer > 8 || r.size.width < 80 || r.size.height < 60 || pid == getpid()) continue;
+        auto it = apps.find (pid);
+        if (it == apps.end())
+        {
+            NSRunningApplication* a = [NSRunningApplication runningApplicationWithProcessIdentifier: pid];
+            it = apps.emplace (pid, std::pair { str (a.bundleIdentifier), str (w[(id) kCGWindowOwnerName]) }).first;
+        }
+        wuvi::windows::Info i;
+        i.id = std::to_string ([w[(id) kCGWindowNumber] unsignedIntValue]);
+        i.app = it->second.first;
+        i.appName = it->second.second;
+        i.title = str (w[(id) kCGWindowName]);
+        i.width = (int) r.size.width;
+        i.height = (int) r.size.height;
+        i.pid = pid;
+        i.onScreen = [w[(id) kCGWindowIsOnscreen] boolValue];
+        out.push_back (std::move (i));
+    }
     return out;
 }
 

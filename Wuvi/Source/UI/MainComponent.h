@@ -97,7 +97,7 @@ public:
     std::string windowTitle() const;
 
     // ---- the project ----
-    void setProject (Project, std::filesystem::path file);
+    bool setProject (Project, std::filesystem::path file);   // (false: not while recording or streaming)
     bool openProject (const std::filesystem::path&);
     void toggleRecord();
     // Something asks Wuvi to quit (Cmd-Q, the menu, the Dock, the window's close button): true if it may. While
@@ -111,6 +111,7 @@ public:
 
     // ---- for the snapshot mode ----
     void openLayerDialog (const std::string& sourceId) { shotView.openLayer (sourceId); }
+    void showToneCurve() { lookPanel.holdCurve(); }
     void openStreamDialog() { streamDialog.setBounds (getLocalBox()); streamDialog.open(); }
     bool streamDialogShown() const { return streamDialog.isVisible(); }
     void pressStream();          // the Stream button: opens the dialog; while streaming, stops the stream
@@ -194,6 +195,11 @@ private:
     void updateRates();
     void updatePreviewSizes();
     void checkFrameSizes();
+    // Every second: a window source whose window is gone takes it again once it's open (Core/Windows); an app that
+    // was restarted is captured anew (the owner, 2026-12-21)
+    void findWindows();
+    struct Seen { std::set<std::string> beside; int pid = 0; double renewedAt = -1e9; bool toldSeveral = false; };
+    std::map<std::string, Seen> windowsSeen;   // source id -> the other windows open next to it, its app's process
     void save();
     void keepPluginStates();
     ui::Box mainArea() const;

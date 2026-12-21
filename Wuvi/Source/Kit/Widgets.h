@@ -98,9 +98,12 @@ public:
     void mouseUp (const Mouse&) override { dragging = false; repaint(); }
     void mouseDoubleClick (const Mouse&) override { setValue (0, true); }
     Box labelBox() const;   // where its label is (for lining things up with it)
+    bool isDragging() const { return dragging; }
+    void setMaxDiameter (float d) { maxDiameter = d; repaint(); }   // (34 pt; a small one: less)
 private:
     Box knobBox() const;
     std::string label;
+    float maxDiameter = 34;
     double value = 0, dragFrom = 0;
     bool dragging = false;
 };

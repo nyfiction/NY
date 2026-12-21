@@ -88,6 +88,8 @@ void TextButton::paint (Painter& g)
     const auto& wc = widgetColours();
     const auto r = getLocalBox().reduced (0.5f, 0.5f).withTrimmedBottom (1.f);
     auto c = toggled ? bgOn.value_or (wc.buttonOn) : bg.value_or (wc.button);
+    // (its own colour when on: an edge of that colour, lighter; else the accent's)
+    const auto edgeOn = bgOn ? shade (*bgOn, 1.3f) : withMultipliedAlpha (wc.accent, 0.55f);
     if (! isEnabled()) c = withMultipliedAlpha (c, 0.5f);
     const float radius = 6.f;
     g.save();
@@ -98,9 +100,9 @@ void TextButton::paint (Painter& g)
         if (connected & left) wide = wide.withLeft (wide.x - radius);
         if (connected & right) wide = wide.withRight (wide.getRight() + radius);
         g.clipTo (r.expanded (0.5f, 2.f));
-        drawRaised (g, wide, radius, c, toggled ? withMultipliedAlpha (wc.accent, 0.55f) : wc.border, over && isEnabled(), down || toggled);
+        drawRaised (g, wide, radius, c, toggled ? edgeOn : wc.border, over && isEnabled(), down || toggled);
     }
-    else drawRaised (g, r, radius, c, toggled ? withMultipliedAlpha (wc.accent, 0.55f) : wc.border, over && isEnabled(), down);
+    else drawRaised (g, r, radius, c, toggled ? edgeOn : wc.border, over && isEnabled(), down);
     g.restore();
     if (connected & right)
     {
@@ -182,7 +184,7 @@ void Knob::mouseDrag (const Mouse& m)
 Box Knob::knobBox() const
 {
     const float labelH = 12;
-    const float d = std::min ({ getWidth(), getHeight() - labelH - 2, 34.f });
+    const float d = std::min ({ getWidth(), getHeight() - labelH - 2, maxDiameter });
     const float top = std::max (0.f, (getHeight() - d - labelH - 1) / 2);   // (the knob and its label together, centred)
     return { (getWidth() - d) / 2, top, d, d };
 }

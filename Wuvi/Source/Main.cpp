@@ -186,6 +186,9 @@ struct WuviApp
     std::unique_ptr<ui::Window> window;
     std::unique_ptr<VideoCapture> probe;   // (--probe-window)
     std::vector<std::string> args;
+    std::function<void()> tryLog;          // (--try-window)
+    struct TryTimer : ui::Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } };
+    std::unique_ptr<TryTimer> tryTimer;
 
     WuviApp()
     {
@@ -236,7 +239,39 @@ struct WuviApp
             keychain::useMemoryOnly();
             StreamDialog::forChecks = true;
             main = std::make_unique<MainComponent> (commands, fs::path(), false);
-            main->setProject (demoProject(), {});
+            {
+                // --try-window "<name as in the menu>" <log>: the first shot also shows that window (found by its name,
+                // as a source from before 0.6.2), and every second the log says which window it has and how it fares
+                auto demo = demoProject();
+                if (const auto w = value ("--try-window"); ! w.empty())
+                {
+                    VideoSource v;
+                    v.id = demo.newId ('v');
+                    v.kind = VideoKind::window;
+                    v.name = "Tried window";
+                    v.device = "closed";
+                    v.deviceName = w;
+                    v.nativeW = 1200; v.nativeH = 800;
+                    v.layer = { 0, 0, 960, 640 };
+                    demo.shots.front().video.push_back (v);
+                    const auto at = std::find (args.begin(), args.end(), "--try-window") - args.begin();
+                    const fs::path log = args.size() > (size_t) at + 2 ? fs::path (args[(size_t) at + 2]) : fs::path();
+                    tryLog = [this, id = v.id, log]
+                    {
+                        const auto* shot = main->currentShot();
+                        const auto* src = shot != nullptr ? const_cast<Shot*> (shot)->findVideo (id) : nullptr;
+                        if (src == nullptr || log.empty()) return;
+                        std::ofstream f (log, std::ios::app);
+                        f << "window " << src->device << " | app " << src->windowApp << " | " << src->windowW << "x" << src->windowH
+                          << " | no new picture for " << (int) main->engine().secondsWithoutPicture (id) << " s | "
+                          << main->engine().problem (id) << std::endl;
+                    };
+                    tryTimer = std::make_unique<TryTimer>();
+                    tryTimer->f = [this] { if (tryLog) tryLog(); };
+                    tryTimer->startTimer (1000);
+                }
+                main->setProject (demo, {});
+            }
             StreamDialog::checkServer = value ("--demo-window");
             std::error_code gone;
             fs::remove (fs::temp_directory_path() / "wuvi-check-streams.json", gone);
@@ -374,7 +409,11 @@ struct WuviApp
             auto& cl = demo.settings.cameraLook;   // (global: every shot)
             if (const auto l = value ("--look"); ! l.empty()) { cl.lookOn = true; cl.look = l; }
             if (has ("--match")) cl.matchOn = true;   // (Match: needs two cameras)
+            if (has ("--mute-camera")) first.video.back().layer.visible = false;   // (with no --samples: one camera of two left)
             if (const auto b = value ("--beat"); ! b.empty()) cl.beat = b;   // (disco / jazz)
+            // --tones h,m,s,b: the tone knobs (highlights, midtones, shadows, blacks), the curve shown over the looks
+            if (const auto t = value ("--tones"); ! t.empty())
+                std::sscanf (t.c_str(), "%lf,%lf,%lf,%lf", &cl.lookHighlights, &cl.lookMidtones, &cl.lookShadows, &cl.lookBlacks);
             if (has ("--text") || has ("--edit-text"))
             {
                 // a title on the first shot, at its natural size, in the lower middle (Auto Arrange's place)
@@ -397,6 +436,7 @@ struct WuviApp
             if (const auto n = value ("--arrange"); ! n.empty()) arrange::apply (first, std::atoi (n.c_str()) - 1);
             else if (has ("--portrait")) arrange::apply (first, 0);
             main->setProject (demo, {});
+            if (has ("--tones")) main->showToneCurve();
             if (has ("--text") || has ("--edit-text"))
                 if (auto* shot = main->currentShot(); shot != nullptr && ! shot->video.empty() && shot->video.back().kind == VideoKind::text)
                 {

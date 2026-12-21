@@ -43,7 +43,8 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   camera's Edit dialog can measure how late its picture is (Measure: clap a few times).
 - **Look**: at the right of the bottom bar. ON fixes each camera's brightness and colour, matches the cameras to
   each other and applies a look (Natural, Orange & Teal, Blue Moon, Warm Film, Clean & Bright, Moody, Vintage,
-  Black & White), the same for every shot. Screens, apps and titles keep their colours.
+  Black & White), the same for every shot; knobs for brightness, contrast, hue, saturation and the tones
+  (highlights, midtones, shadows, blacks), with Look on or off. Cameras only: screens, apps and titles keep their colours.
 - **Recording**: the format (MOV or MP4; H.264, HEVC or ProRes 422), the frame rate and the sound format are on the
   top bar. Press Record; each active shot becomes a file in the recordings folder (~/Movies/Wuvi unless you choose
   another): one shot, its file named with the date and time; several, a folder for the take. The Gallery tab shows all the shots side by side.

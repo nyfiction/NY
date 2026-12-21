@@ -58,7 +58,7 @@ struct Compositor::Impl
     }
 
     // Disco / Jazz's moves: Core Image's own filters (cheap every frame; the colour table would be remade each time),
-    // the same order and the same curves as look::adjust - brightness bends the middle (a power), contrast the soft S
+    // the same order and the same curves as look::adjust (brightness at its own, first range) - brightness bends the middle (a power), contrast the soft S
     // (a tone curve through look::adjust's points: black and white stay), then hue, then saturation
     CIImage* beatFilters (CIImage* img, const look::Adjust& a)
     {
@@ -112,7 +112,7 @@ struct Compositor::Impl
             if (! src.layer.visible || ! frame || src.layer.w < 1 || src.layer.h < 1) continue;
             CIImage* img = [CIImage imageWithCVPixelBuffer: frame.get() options: @{ kCIImageColorSpace: (__bridge id) colourSpace }];
             // a camera's colour (the shot's look: cameras only)
-            if (look != nullptr && look->on && i < look->fixes.size() && look->fixes[i])
+            if (look != nullptr && look->on && takesLook (src) && i < look->fixes.size() && look->fixes[i])
             {
                 if (look->colour) img = colour (img, src.id, *look->fixes[i], look->common, look->preset, look->adjust);
                 if (! look->beat.none()) img = beatFilters (img, look->beat);

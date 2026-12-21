@@ -1,6 +1,7 @@
 #pragma once
 // The engine's captures (macOS): each running picture source keeps its latest frame (a CVPixelBuffer) for the
 // compositor to take; each running sound source writes into an AudioRing. Shared by every shot that uses them.
+#include "Core/Windows.h"
 #include "AudioRing.h"
 #include "Engine.h"
 #include <CoreVideo/CoreVideo.h>
@@ -92,6 +93,7 @@ namespace screen
 std::vector<Choice> displays();
 std::vector<Choice> apps();
 std::vector<Choice> windows();
+std::vector<windows::Info> windowList();   // every app's windows but Wuvi's, on the screen or not (quick: a few ms)
 // kind: display / app / window; device: the display id / app bundle id / window id
 std::unique_ptr<VideoCapture> makeVideo (VideoKind, const std::string& device, int fps, bool showCursor);
 // Wuvi's own window as a source (device "self"): the part of it (content points, from the top-left) shown as a still

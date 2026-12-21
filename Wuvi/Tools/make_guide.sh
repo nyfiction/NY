@@ -35,8 +35,8 @@ snap main --text --look natural
 snap layer --layer
 snap text --edit-text --text-bg
 snap look --look orangeTeal
-# (the Look panel alone: the bottom bar's right end, at 2x - LookPanel::width 400 pt, the bottom bar 210 pt)
-/usr/bin/sips -c 448 840 --cropOffset 1340 2012 "$WORK/page/images/look.png" --out "$WORK/page/images/look.png" >/dev/null || exit 1
+# (the Look panel alone: the bottom bar's right end, at 2x - LookPanel::width 440 pt, the bottom bar 210 pt)
+/usr/bin/sips -c 448 906 --cropOffset 1340 1946 "$WORK/page/images/look.png" --out "$WORK/page/images/look.png" >/dev/null || exit 1
 snap gallery --gallery
 snap mixer --big-mixer
 snap newshot --shot-dialog

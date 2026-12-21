@@ -113,7 +113,13 @@ TopBar::TopBar (App& a) : app (a)
     };
     separate.onClick = [setMix] { setMix (false); };
     mix.onClick = [setMix] { setMix (true); };
-    for (auto* b : { &separate, &mix }) { b->setFont (uiFont (12, true)); addAndMakeVisible (*b); }
+    // the chosen one in the Record button's colour (the owner, 2026-12-21: which one was on wasn't clear)
+    for (auto* b : { &separate, &mix })
+    {
+        b->setFont (uiFont (12, true));
+        b->setColours ({}, colours::record, {}, ui::argb (0xffffffff));
+        addAndMakeVisible (*b);
+    }
     tracksLabel.setColour (colours::muted);
     tracksLabel.setFont (uiFont (12));
     addAndMakeVisible (tracksLabel);

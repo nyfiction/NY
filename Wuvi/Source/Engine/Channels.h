@@ -76,6 +76,19 @@ struct ChannelStage
     std::int64_t pos = -1;             // the next sample of `in` to process
     std::vector<std::vector<float>> work;
     static constexpr int block = 512;
+    // A stereo pair with sound on one side only (the owner, 2026-12-21: a mic on one input of a stereo pair): that
+    // side fills both (a mono source made from the pair: that side alone, not half of it). The other side counts as
+    // empty after 1.5 s under -60 dBFS while this one reached -40 dBFS; it's stereo again as soon as the other side
+    // passes -50 dBFS. Faded over 20 ms either way.
+    struct OneSide
+    {
+        double quiet[2] = { 0, 0 };   // seconds each side has been under -60 dBFS
+        double heard[2] = { 9, 9 };   // seconds since each side last reached -40 dBFS
+        int lone = -1;                // the side with the sound (-1: both, as they are)
+        float amount = 0;             // 0 .. 1: how far the lone side fills the other
+        void listen (const float* l, const float* r, int n, double rate);
+    } oneSide;
+    int lastLone = 0;   // (the side that had the sound: while it fades back to stereo)
     // The new samples of `in` through the chain into `out` (the channel thread)
     void run();
 };

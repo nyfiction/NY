@@ -70,12 +70,19 @@ struct VideoSource
     // A camera's mode (the owner, 2026-12-17: chosen in its Edit dialog): its picture size; 0 x 0 = Auto (16:9 first,
     // then the most pixels up to 4K that keep up with the frame rate)
     int modeW = 0, modeH = 0;
+    // A window: what it looked like when last seen (its app's bundle id, title, size in points), to find it again when
+    // it's closed and opened, or its app or Wuvi restarts (Core/Windows; the owner, 2026-12-21). Empty: not seen yet
+    std::string windowApp, windowTitle;
+    int windowW = 0, windowH = 0;
     Layer layer;
 };
 
 // A picture's sharpness as set (its Auto default when it's Auto): cameras 0.3 (soft detail, noise kept down),
 // screens / apps / windows 0.5 (letters and lines); texts 0
 double sharpnessOf (const VideoSource&);
+// Looks, Match, Disco and Jazz are for cameras only (the owner, 2026-12-21), never a display, app, window or text (test
+// patterns stand in for cameras; a sample picture standing in for a screen is a screen)
+bool takesLook (const VideoSource&);
 double autoSharpness (VideoKind);
 // How strongly to sharpen it when it's drawn at `scale` of its own pixels (0..1 times its sharpness): none at 97 % and
 // up (its own size, or larger), growing to full by 67 % (a third smaller)
@@ -183,6 +190,8 @@ struct CameraLook
     // each attack (Disco) or every second one (Jazz), attacks at least 120 ms apart
     std::string beat = "off";   // "off", "disco", "jazz"
     std::string look = "natural";
+    // the second column of knobs (the owner, 2026-12-21): the tone curve, each -1..1, 0 = none (look::Adjust)
+    double lookHighlights = 0, lookMidtones = 0, lookShadows = 0, lookBlacks = 0;
 };
 
 struct GeneralSettings
@@ -205,7 +214,7 @@ struct GeneralSettings
     bool mixdown = false;
     // The bottom bar's panels (the owner, 2026-12-15: the gaps between them are dragged): the Sources and Look
     // panels' widths (points); the mixer takes the rest
-    double sourcesWidth = 330, lookWidth = 400;
+    double sourcesWidth = 330, lookWidth = 440;
     CameraLook cameraLook;
 };
 
@@ -217,7 +226,10 @@ struct Project
     GeneralSettings settings;
     int nextId = 1;
 
-    std::string newId (char prefix);   // "s14", "v15" ...
+    // A new shot's, source's or plug-in slot's id ("s14", "v15" ...): never changed, never given again in the project
+    // (nextId is saved), and the only thing they are referred to by - never a name, never a place in a list (the
+    // owner, 2026-12-21). Two projects do share ids: Engine::forgetProject before showing another one.
+    std::string newId (char prefix);
     Shot* findShot (const std::string& id);
     const Shot* findShot (const std::string& id) const;
     std::vector<Shot*> activeShots();

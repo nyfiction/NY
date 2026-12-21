@@ -150,6 +150,23 @@ double eqResponseDb (const ChannelStrip& c, double hz)
     return 20.0 * std::log10 (std::max (1.0e-9, m));
 }
 
+void ChannelStage::OneSide::listen (const float* l, const float* r, int n, double rate)
+{
+    const float* side[2] = { l, r };
+    float peak[2] = { 0, 0 };
+    for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) peak[c] = std::max (peak[c], std::abs (side[c][i]));
+    const double t = n / rate;
+    for (int c = 0; c < 2; ++c)
+    {
+        quiet[c] = peak[c] < 0.001f ? quiet[c] + t : 0;     // (-60 dBFS)
+        heard[c] = peak[c] >= 0.01f ? 0 : heard[c] + t;     // (-40 dBFS)
+    }
+    if (lone >= 0 && peak[1 - lone] >= 0.00316f) lone = -1;   // (the other side passed -50 dBFS: stereo again)
+    if (lone < 0)
+        for (int c = 0; c < 2; ++c)
+            if (quiet[1 - c] >= 1.5 && heard[c] <= 1.5) lone = c;
+}
+
 void ChannelStage::run()
 {
     if (in == nullptr || out == nullptr) return;
@@ -166,13 +183,32 @@ void ChannelStage::run()
     while (pos < end)
     {
         const int n = (int) std::min<std::int64_t> (block, end - pos);
-        if (channels == 1 && count >= 2)
+        if (count >= 2)
         {
-            // mono from a stereo pair: both sides together
-            in->read (first, pos, n, work[0].data());
-            if (other.size() < (size_t) n) other.resize ((size_t) block);
-            in->read (first + 1, pos, n, other.data());
-            for (int i = 0; i < n; ++i) work[0][(size_t) i] = 0.5f * (work[0][(size_t) i] + other[(size_t) i]);
+            // a pair: its two sides, then one alone filling both if the other is empty (see OneSide)
+            if (other.size() < (size_t) block) other.resize ((size_t) block);
+            float* side[2] = { work[0].data(), channels > 1 ? work[1].data() : other.data() };
+            in->read (first, pos, n, side[0]);
+            in->read (first + 1, pos, n, side[1]);
+            oneSide.listen (side[0], side[1], n, in->rate());
+            const float step = (float) (1.0 / (0.02 * in->rate()));   // (20 ms)
+            for (int i = 0; i < n; ++i)
+            {
+                oneSide.amount = std::clamp (oneSide.amount + (oneSide.lone >= 0 ? step : -step), 0.f, 1.f);
+                const float a = oneSide.amount;
+                float& l = side[0][(size_t) i];
+                float& r = side[1][(size_t) i];
+                if (a > 0)
+                {
+                    // the lone side's sound in place of the empty one's (`keep` is the side with the sound)
+                    const int keep = oneSide.lone >= 0 ? oneSide.lone : lastLone;
+                    if (keep == 0) r = r * (1 - a) + l * a;
+                    else l = l * (1 - a) + r * a;
+                }
+                // mono from the pair: both sides together (each now full where one was empty)
+                if (channels == 1) l = 0.5f * (l + r);
+            }
+            if (oneSide.lone >= 0) lastLone = oneSide.lone;
         }
         else
             for (int c = 0; c < channels; ++c) in->read (first + std::min (c, count - 1), pos, n, work[(size_t) c].data());

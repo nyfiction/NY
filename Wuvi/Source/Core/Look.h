@@ -99,16 +99,25 @@ struct Preset { const char* id; const char* name; };
 const std::vector<Preset>& presets();     // "natural" first
 Rgb applyLook (const std::string& presetId, const Rgb&);
 
-// 4. The shot's own adjustments (the owner, 2026-12-14: four knobs in the Look panel), after the preset; each -1..1
+// 4. The shot's own adjustments (the owner, 2026-12-14: four knobs in the Look panel), after Match, the light correction
+// and the preset - and on their own with Look and Match off (the owner, 2026-12-21); each -1..1
 // (hue: -1..1 = -180..180 degrees), 0 = none. Brightness bends the middle (black and white stay); contrast is the
 // presets' soft S (black and white stay); hue turns the colours around the grey; saturation 0..2 times the colour.
+// The second column (the owner, 2026-12-21): a tone curve on each pixel's brightness, its colour kept - highlights,
+// midtones and shadows raise or lower the brightness around 3/4, 1/2 and 1/4 (by at most 0.12; black and white
+// stay), blacks lifts black (up to 0.12: a faded look) or deepens the darkest tones to black (up to 0.08).
+// Order: brightness, contrast, the tone curve, hue, saturation.
 struct Adjust
 {
     double brightness = 0, contrast = 0, hue = 0, saturation = 0;
-    bool none() const { return brightness == 0 && contrast == 0 && hue == 0 && saturation == 0; }
+    double highlights = 0, midtones = 0, shadows = 0, blacks = 0;
+    bool tones() const { return highlights != 0 || midtones != 0 || shadows != 0 || blacks != 0; }
+    bool none() const { return brightness == 0 && contrast == 0 && hue == 0 && saturation == 0 && ! tones(); }
     bool operator== (const Adjust&) const = default;
 };
 Rgb adjust (const Adjust&, const Rgb&);
+// The tone curve alone: a brightness 0..1 in, out (the Look panel draws it while those knobs turn)
+double toneCurve (const Adjust&, double brightness);
 
 // Disco / Jazz's ears (the owner, 2026-12-14: kicks and snares every time; hi-hats don't matter). Tuned on the owner's
 // album (16 songs, offline: Wuvi/CLAUDE.md): three bands - the kick (35-150 Hz), a snare's body (150-400 Hz) and its

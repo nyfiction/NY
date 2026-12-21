@@ -8,6 +8,7 @@
 #include "Core/Geometry.h"
 #include "Core/Look.h"
 #include "Core/Naming.h"
+#include "Core/Windows.h"
 #include "Core/ProjectFile.h"
 #include "Engine/Engine.h"
 #include "Engine/AudioSources.h"
@@ -320,6 +321,115 @@ static void testRates()
     CHECK (rates::choose (20, { 24, 25, 30 }) == 24);
 }
 
+// A window source finds its window again after it, its app or Wuvi was restarted (the owner, 2026-12-21)
+static void testWindows()
+{
+    std::cout << "== windows found again ==" << std::endl;
+    using windows::Info;
+    const Info synth { "10", "com.a.host", "Host", "", 1014, 764, 1, true };
+    const Info main { "11", "com.a.host", "Host", "Song - Tracks", 1920, 1009, 1, true };
+    VideoSource v;
+    v.kind = VideoKind::window;
+    v.device = "10";
+    v.deviceName = "Host: untitled window 1014 \xC3\x97 764";
+    // from before 0.6.2 (nothing remembered): by its shown name
+    CHECK (windows::current (v, { main, synth }) != nullptr && windows::shownName ("Host", "", 1014, 764) == v.deviceName);
+    auto synth2 = synth; synth2.id = "90"; synth2.pid = 2;
+    auto main2 = main; main2.id = "91"; main2.pid = 2;
+    const std::vector<Info> restarted { main2, synth2 };
+    CHECK (windows::current (v, restarted) == nullptr);
+    const auto* f = windows::find (v, restarted, {});
+    CHECK (f != nullptr && f->id == "90");
+    // remembered: an untitled one by app and size
+    CHECK (windows::remember (v, synth) && ! windows::remember (v, synth));
+    f = windows::find (v, restarted, {});
+    CHECK (f != nullptr && f->id == "90");
+    // the same size in another app, or hidden: no; two alike: no guess, unless one was open beside it before
+    auto other = synth2; other.app = "com.b.other";
+    auto hidden = synth2; hidden.onScreen = false;
+    CHECK (windows::find (v, { main2, other, hidden }, {}) == nullptr);
+    auto twin = synth2; twin.id = "92";
+    bool several = false;
+    CHECK (windows::find (v, { synth2, twin }, {}, &several) == nullptr && several);
+    const std::vector<Info> l1 { synth2, twin };
+    f = windows::find (v, l1, { "92" }, &several);
+    CHECK (f != nullptr && f->id == "90" && ! several);
+    // a titled one: by its title at any size; two of that title: the same size; a new title: the same size
+    VideoSource t;
+    t.kind = VideoKind::window;
+    t.device = "11";
+    windows::remember (t, main);
+    auto resized = main2; resized.width = 1200;
+    const std::vector<Info> l2 { synth2, resized };
+    f = windows::find (t, l2, {});
+    CHECK (f != nullptr && f->id == "91");
+    auto big = main2; big.id = "93";
+    const std::vector<Info> l3 { resized, big };
+    f = windows::find (t, l3, {});
+    CHECK (f != nullptr && f->id == "93");
+    auto renamed = main2; renamed.title = "Other song - Tracks";
+    const std::vector<Info> l4 { synth2, renamed };
+    f = windows::find (t, l4, {});
+    CHECK (f != nullptr && f->id == "91");
+    // its number now another app's: not its window
+    auto reused = other; reused.id = "11";
+    CHECK (windows::current (t, { reused }) == nullptr);
+    // kept in the project
+    Project p;
+    auto& s = p.addShot ("W", 640, 360);
+    t.id = p.newId ('v');
+    s.video.push_back (t);
+    const auto back = projectfile::fromJson (projectfile::toJson (p));
+    const auto& b = back.shots[0].video[0];
+    CHECK (b.windowApp == "com.a.host" && b.windowTitle == "Song - Tracks" && b.windowW == 1920 && b.windowH == 1009);
+}
+
+// Every shot, source and plug-in slot has an id of its own that stays (the owner, 2026-12-21)
+static void testIds()
+{
+    std::cout << "== ids ==" << std::endl;
+    auto all = [] (const Project& p)
+    {
+        std::vector<std::string> ids;
+        for (const auto& s : p.shots) { ids.push_back (s.id); for (const auto& v : s.video) ids.push_back (v.id); }
+        for (const auto& a : p.audio) { ids.push_back (a.id); for (const auto& x : a.strip.plugins) ids.push_back (x.id); }
+        for (const auto& x : p.master.strip.plugins) ids.push_back (x.id);
+        return ids;
+    };
+    auto unique = [] (const std::vector<std::string>& ids)
+    {
+        return std::set<std::string> (ids.begin(), ids.end()).size() == ids.size() && std::count (ids.begin(), ids.end(), "") == 0;
+    };
+    // everything with the same name: told apart all the same; saved and read back: the same ids, renamed or moved
+    Project p;
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& s = p.addShot ("Same", 640, 360);
+        for (int k = 0; k < 2; ++k) s.video.push_back (pattern (p, "320x180"));
+        auto a = tone (p, "440", "Same");
+        a.strip.plugins.push_back ({ p.newId ('p'), "x", "Same", "", true });
+        p.audio.push_back (a);
+    }
+    const auto ids = all (p);
+    CHECK (unique (ids));
+    CHECK (all (projectfile::fromJson (projectfile::toJson (p))) == ids);
+    // a deleted one's id is never given again, also after a save
+    const auto gone = p.addShot ("Gone", 640, 360).id;
+    p.removeShot (gone);
+    auto back = projectfile::fromJson (projectfile::toJson (p));
+    CHECK (back.addShot ("New", 640, 360).id != gone);
+    // a file with ids missing or there twice: the first keeps its own, the others get new ones
+    auto bad = p;
+    bad.shots[1].id = bad.shots[0].id;
+    bad.shots[1].video[0].id = bad.shots[0].video[0].id;
+    bad.shots[1].video[1].id.clear();
+    bad.audio[1].id = "master";
+    bad.audio[1].strip.plugins[0].id = bad.audio[0].strip.plugins[0].id;
+    const auto fixed = projectfile::fromJson (projectfile::toJson (bad));
+    CHECK (unique (all (fixed)) && fixed.audio[1].id != "master");
+    CHECK (fixed.shots[0].id == p.shots[0].id && fixed.shots[0].video[0].id == p.shots[0].video[0].id && fixed.audio[0].id == p.audio[0].id);
+}
+
 static void testProjectFile (const fs::path& out)
 {
     Project p = projectfile::starter();
@@ -379,9 +489,10 @@ static void testProjectFile (const fs::path& out)
     // the Look panel, global (2026-12-15): kept in the settings; an older file's per-shot look becomes everyone's
     {
         Project l = projectfile::starter();
-        l.settings.cameraLook = { true, true, 0.25, -0.5, 0.1, 0.3, "jazz", "moody" };
+        l.settings.cameraLook = { true, true, 0.25, -0.5, 0.1, 0.3, "jazz", "moody", 0.2, -0.4, 0.6, -0.8 };
         Project back = projectfile::fromJson (projectfile::toJson (l));
         const auto& c = back.settings.cameraLook;
+        CHECK (near (c.lookHighlights, 0.2, 1e-9) && near (c.lookMidtones, -0.4, 1e-9) && near (c.lookShadows, 0.6, 1e-9) && near (c.lookBlacks, -0.8, 1e-9));
         CHECK (c.lookOn && c.matchOn && near (c.lookBrightness, 0.25, 1e-9) && near (c.lookContrast, -0.5, 1e-9)
                && near (c.lookSaturation, 0.3, 1e-9) && c.beat == "jazz" && c.look == "moody");
         json::Value old;
@@ -530,6 +641,132 @@ static void testMatchHeld()
     CHECK (! engine->matching());   // (held: not worked out again)
 }
 
+// Looks and Match are for cameras only (the owner, 2026-12-21): a screen's picture never changes, whatever is moved
+// around it while a look is on; a muted camera takes no part in matching
+static void testLookCamerasOnly (const fs::path& out)
+{
+    std::cout << "== looks: cameras only ==" << std::endl;
+    // a "screen": a flat orange picture (as the grey:0 camera's)
+    const auto orange = out / "Orange.png";
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    {
+        CGContextRef c = CGBitmapContextCreate (nullptr, 320, 180, 8, 0, cs, kCGImageAlphaPremultipliedLast);
+        CGContextSetRGBFillColor (c, 200 / 255.0, 120 / 255.0, 60 / 255.0, 1);
+        CGContextFillRect (c, CGRectMake (0, 0, 320, 180));
+        CGImageRef img = CGBitmapContextCreateImage (c);
+        CGImageDestinationRef d = CGImageDestinationCreateWithURL ((__bridge CFURLRef) [NSURL fileURLWithPath: [NSString stringWithUTF8String: orange.c_str()]],
+                                                                   CFSTR ("public.png"), 1, nullptr);
+        CGImageDestinationAddImage (d, img, nullptr);
+        CGImageDestinationFinalize (d);
+        CFRelease (d);
+        CGImageRelease (img);
+        CGContextRelease (c);
+    }
+    Project p;
+    auto& s = p.addShot ("Cameras only", 640, 360);
+    const auto id = s.id;
+    auto source = [&] (const std::string& device, double x)
+    {
+        auto v = pattern (p, "320x180");
+        v.device = device;
+        v.layer.x = x; v.layer.y = 0; v.layer.w = 320; v.layer.h = 180;
+        return v;
+    };
+    const auto camera = source ("grey:0", 0), screen = source ("picture:screen|" + orange.string(), 320);
+    s.video = { camera, screen };
+    p.settings.cameraLook.lookOn = true;
+    p.settings.cameraLook.look = "mono";
+    auto engine = Engine::create();
+    engine->sync (p, { id });
+    engine->setPreviewSize (id, 640);
+    // how colourful (red less blue) the picture is around x, in a still of the shot
+    auto colourAt = [&] (int x) -> double
+    {
+        const auto file = out / "Cameras only.png";
+        std::error_code ec;
+        fs::remove (file, ec);
+        bool answered = false;
+        engine->takeScreenshot (id, file, [&] (bool, std::string) { answered = true; });
+        for (int i = 0; i < 80 && ! answered; ++i) runFor (0.05);
+        CGImageSourceRef src = CGImageSourceCreateWithURL ((__bridge CFURLRef) [NSURL fileURLWithPath: [NSString stringWithUTF8String: file.c_str()]], nullptr);
+        CGImageRef img = src != nullptr ? CGImageSourceCreateImageAtIndex (src, 0, nullptr) : nullptr;
+        double result = -1;
+        if (img != nullptr)
+        {
+            std::vector<std::uint8_t> px (640 * 360 * 4);
+            CGContextRef c = CGBitmapContextCreate (px.data(), 640, 360, 8, 640 * 4, cs, kCGImageAlphaPremultipliedLast);
+            CGContextDrawImage (c, CGRectMake (0, 0, 640, 360), img);
+            const auto* q = px.data() + (90 * 640 + x) * 4;   // (the top row of layers)
+            result = q[0] - q[2];
+            CGContextRelease (c);
+            CGImageRelease (img);
+        }
+        if (src != nullptr) CFRelease (src);
+        return result;
+    };
+    auto settle = [&]
+    {
+        runFor (0.2);
+        for (int i = 0; i < 60 && engine->matching(); ++i) runFor (0.05);
+        runFor (0.1);
+    };
+    settle();
+    double cam = colourAt (160), scr = colourAt (480);
+    std::cout << "  Black & White on: the camera's colour " << cam << ", the screen's " << scr << std::endl;
+    CHECK (std::abs (cam) < 12 && scr > 90);
+    // the pictures' order changed, the look still on: the look stays with the camera
+    p.findShot (id)->video = { screen, camera };
+    engine->sync (p, { id });
+    settle();
+    cam = colourAt (160); scr = colourAt (480);
+    std::cout << "  after a new order: the camera " << cam << ", the screen " << scr << std::endl;
+    CHECK (std::abs (cam) < 12 && scr > 90);
+    // the camera's source changed to a screen (its Edit dialog: the same source, another kind of picture)
+    p.findShot (id)->video[1].device = screen.device;
+    engine->sync (p, { id });
+    settle();
+    cam = colourAt (160);
+    std::cout << "  the camera made a screen: " << cam << std::endl;
+    CHECK (cam > 90);
+
+    // Match: a muted camera takes no part, so with one left there is nothing to match
+    auto second = source ("320x180", 320);
+    second.layer.visible = false;
+    p.findShot (id)->video = { camera, second };
+    p.settings.cameraLook = {};
+    p.settings.cameraLook.matchOn = true;
+    engine->sync (p, { id });
+    bool worked = false;
+    for (int i = 0; i < 20; ++i) { runFor (0.05); worked = worked || engine->matching(); }
+    CHECK (! worked);
+    // shown: matched; muted and shown again: as it was matched, not worked out again
+    auto show = [&] (bool on) { p.findShot (id)->video[1].layer.visible = on; engine->sync (p, { id }); };
+    show (true);
+    for (int i = 0; i < 20 && ! worked; ++i) { runFor (0.05); worked = engine->matching(); }
+    CHECK (worked);
+    settle();
+    CHECK (! engine->matching());
+    show (false);
+    runFor (0.2);
+    show (true);
+    worked = false;
+    for (int i = 0; i < 20; ++i) { runFor (0.05); worked = worked || engine->matching(); }
+    CHECK (! worked);
+    // the knobs with Look and Match off (the owner, 2026-12-21): on the camera, never the screen
+    p.findShot (id)->video = { camera, screen };
+    p.settings.cameraLook = {};
+    engine->sync (p, { id });
+    settle();
+    const double camBefore = colourAt (160);
+    p.settings.cameraLook.lookBrightness = 1;
+    engine->sync (p, { id });
+    settle();
+    cam = colourAt (160); scr = colourAt (480);
+    std::cout << "  Brightness up, Look off: the camera " << camBefore << " -> " << cam << ", the screen " << scr << std::endl;
+    CHECK (std::abs (cam - camBefore) > 20 && scr > 135 && scr < 145);
+    CGColorSpaceRelease (cs);
+}
+
 static void testMatch()
 {
     std::cout << "== Match ==" << std::endl;
@@ -674,10 +911,29 @@ static void testLook()
         const Rgb mid { 0.4, 0.4, 0.4 }, red { 0.7, 0.2, 0.15 };
         auto same = [] (const Rgb& a, const Rgb& b) { return std::abs (a[0] - b[0]) + std::abs (a[1] - b[1]) + std::abs (a[2] - b[2]) < 1e-3; };
         CHECK (same (adjust ({}, red), red));
+        // brightness's range (the owner, 2026-12-21: 1.5 times the first one): the middle grey from 0.20 to 0.74
+        CHECK (std::abs (adjust ({ 1, 0, 0, 0 }, { 0.5, 0.5, 0.5 })[0] - 0.743) < 0.01 && std::abs (adjust ({ -1, 0, 0, 0 }, { 0.5, 0.5, 0.5 })[0] - 0.203) < 0.01);
         CHECK (adjust ({ 0.5, 0, 0, 0 }, mid)[0] > 0.45 && same (adjust ({ 0.5, 0, 0, 0 }, { 0, 0, 0 }), { 0, 0, 0 }) && same (adjust ({ 0.5, 0, 0, 0 }, { 1, 1, 1 }), { 1, 1, 1 }));
         CHECK (adjust ({ 0, 0.8, 0, 0 }, { 0.3, 0.3, 0.3 })[0] < 0.3 && adjust ({ 0, 0.8, 0, 0 }, { 0.7, 0.7, 0.7 })[0] > 0.7 && same (adjust ({ 0, 0.8, 0, 0 }, { 1, 1, 1 }), { 1, 1, 1 }));
         const auto turned = adjust ({ 0, 0, 1.0 / 3, 0 }, red);   // (a third of a half turn: 60 degrees)
         CHECK (same (adjust ({ 0, 0, 0.7, 0 }, mid), mid) && ! same (turned, red) && turned[0] < red[0]);
+        // the tone curve (the owner, 2026-12-21): none = as it was; each tone moves its own part, black and white stay
+        // (blacks: lifted to 0.12, or the darkest 0.08 down to black); never falls back as it rises; colours kept
+        auto tone = [] (double h, double m, double s, double b, double x) { return toneCurve ({ 0, 0, 0, 0, h, m, s, b }, x); };
+        CHECK (std::abs (tone (0, 0, 0, 0, 0.3) - 0.3) < 1e-9);
+        CHECK (std::abs (tone (0, 0, 1, 0, 0.25) - 0.37) < 1e-6 && std::abs (tone (0, 0, 1, 0, 0.75) - 0.75) < 0.02 && tone (0, 0, 1, 0, 0) < 1e-9);
+        CHECK (std::abs (tone (-1, 0, 0, 0, 0.75) - 0.63) < 1e-6 && std::abs (tone (-1, 0, 0, 0, 1) - 1) < 1e-9);
+        CHECK (std::abs (tone (0, 1, 0, 0, 0.5) - 0.62) < 1e-6);
+        CHECK (std::abs (tone (0, 0, 0, 1, 0) - 0.12) < 1e-9 && std::abs (tone (0, 0, 0, 1, 1) - 1) < 1e-9 && tone (0, 0, 0, -1, 0.08) < 1e-9);
+        bool rising = true;
+        for (double h : { -1.0, 1.0 }) for (double m : { -1.0, 1.0 }) for (double s : { -1.0, 1.0 }) for (double b : { -1.0, 1.0 })
+        {
+            double last = -1;
+            for (int k = 0; k <= 200; ++k) { const double y = tone (h, m, s, b, k / 200.0); rising = rising && y >= last - 1e-9; last = y; }
+        }
+        CHECK (rising);
+        const auto lighter = adjust ({ 0, 0, 0, 0, 0, 1, 0, 0 }, red);
+        CHECK (lighter[0] > red[0] && std::abs (lighter[1] / lighter[0] - red[1] / red[0]) < 1e-6);
         const auto grey = adjust ({ 0, 0, 0, -1 }, red);
         CHECK (std::abs (grey[0] - grey[1]) < 1e-3 && std::abs (grey[1] - grey[2]) < 1e-3);
     }
@@ -1460,6 +1716,71 @@ static void testSharpening (const fs::path& out)
 }
 
 // The mixer's channels (the owner, 2026-12-15: the big mixer): EQ, compressor, limiter and pan, on their own
+// A stereo pair with sound on one side only (the owner, 2026-12-21): after 1.5 s that side fills both; sound on the
+// other side again: stereo again at once; a mono source from such a pair: that side at its full level
+static void testOneSide()
+{
+    std::cout << "== one side of a stereo pair ==" << std::endl;
+    const double rate = 48000;
+    for (const int channels : { 2, 1 })
+    {
+        auto ring = std::make_shared<AudioRing> (2, rate, 8.0);
+        ChannelStage st;
+        st.in = ring;
+        st.first = 0;
+        st.count = 2;
+        st.channels = channels;
+        st.out = std::make_shared<AudioRing> (channels, rate, 8.0);
+        st.chain.prepare (rate, channels, ChannelStage::block);
+        std::int64_t at = 0;
+        // `seconds` of a 0.25 tone on the left, the right silent (or a 0.1 tone too); the outputs' levels over its last 0.2 s
+        auto feed = [&] (double seconds, bool rightToo)
+        {
+            const int n = (int) (seconds * rate);
+            std::vector<float> l ((size_t) n), r ((size_t) n);
+            for (int i = 0; i < n; ++i)
+            {
+                l[(size_t) i] = 0.25f * (float) std::sin (2 * M_PI * 440 * (double) (at + i) / rate);
+                r[(size_t) i] = rightToo ? 0.1f * (float) std::sin (2 * M_PI * 660 * (double) (at + i) / rate) : 0.f;
+            }
+            for (int k = 0; k < n; k += 480)
+            {
+                const float* p[2] = { l.data() + k, r.data() + k };
+                ring->push (p, 2, std::min (480, n - k));
+                st.run();
+            }
+            at += n;
+            std::array<double, 2> level {};
+            const int m = (int) (0.2 * rate);
+            std::vector<float> x ((size_t) m);
+            for (int c = 0; c < channels; ++c)
+            {
+                st.out->read (c, st.out->written() - m, m, x.data());
+                double sum = 0;
+                for (float v : x) sum += (double) v * v;
+                level[(size_t) c] = std::sqrt (2 * sum / m);   // (a sine's amplitude)
+            }
+            return level;
+        };
+        const auto first = feed (1.0, false);    // not yet: as it is
+        const auto later = feed (1.5, false);    // the left fills both
+        const auto both = feed (0.5, true);      // the right has sound: stereo again
+        if (channels == 2)
+        {
+            std::cout << "  stereo: after 1 s " << first[0] << " / " << first[1] << ", after 2.5 s " << later[0] << " / " << later[1]
+                      << ", the right heard again " << both[0] << " / " << both[1] << std::endl;
+            CHECK (near (first[0], 0.25, 0.01) && first[1] < 0.01);
+            CHECK (near (later[0], 0.25, 0.01) && near (later[1], 0.25, 0.01));
+            CHECK (near (both[0], 0.25, 0.01) && near (both[1], 0.1, 0.01));
+        }
+        else
+        {
+            std::cout << "  mono from the pair: after 1 s " << first[0] << ", after 2.5 s " << later[0] << std::endl;
+            CHECK (near (first[0], 0.125, 0.01) && near (later[0], 0.25, 0.01));
+        }
+    }
+}
+
 static void testChannels()
 {
     std::cout << "== the mixer's channels ==" << std::endl;
@@ -1543,7 +1864,16 @@ static void testPluginSlot()
     p.audio.push_back (a);
     auto engine = Engine::create();
     engine->sync (p, {});
-    CHECK (engine->plugin (p.audio[0].strip.plugins[0].id) != nullptr && ! engine->pluginState (p.audio[0].strip.plugins[0].id).empty());
+    const auto slot = p.audio[0].strip.plugins[0].id;
+    CHECK (engine->plugin (slot) != nullptr && ! engine->pluginState (slot).empty());
+    // another project with the same ids (each counts from 1): its own plug-in, not the one before with its settings
+    const auto* before = engine->plugin (slot);
+    engine->sync (p, {});
+    CHECK (engine->plugin (slot) == before);   // (the same project: the same one)
+    engine->forgetProject();
+    CHECK (engine->plugin (slot) == nullptr);
+    engine->sync (p, {});
+    CHECK (engine->plugin (slot) != nullptr && engine->plugin (slot) != before);
 }
 
 // The channels in the files: a separate track carries its channel's EQ; the Mix track its pan and the Master
@@ -2200,6 +2530,8 @@ int main (int argc, char** argv)
         testGeometry();
         testArrange();
         testRates();
+        testIds();
+        testWindows();
         testProjectFile (out);
         testNaming();
         testLook();
@@ -2232,12 +2564,14 @@ int main (int argc, char** argv)
         testSynthAlignment();
         testMixdown (out);
         testSharpening (out);
+        testOneSide();
         testChannels();
         testPluginSlot();
         testChannelsInFiles (out);
         testStreaming();
         testScreenshot (out);
         testMatchHeld();
+        testLookCamerasOnly (out);
         testText (out);
         testAlignment (out, true);
         testAlignment (out, false);

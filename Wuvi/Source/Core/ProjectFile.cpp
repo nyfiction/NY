@@ -1,4 +1,5 @@
 #include "ProjectFile.h"
+#include <set>
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -105,6 +106,8 @@ json::Value toJson (const Project& p)
                                             { "richText", v.richText }, { "font", v.font },
                                             { "textBackground", v.textBackground }, { "sharpness", v.sharpness },
                                             { "modeW", v.modeW }, { "modeH", v.modeH },
+                                            { "windowApp", v.windowApp }, { "windowTitle", v.windowTitle },
+                                            { "windowW", v.windowW }, { "windowH", v.windowH },
                                             { "layer", layerJson (v.layer) } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
                                         { "active", s.active },
@@ -132,6 +135,8 @@ json::Value toJson (const Project& p)
                                      { "cameraLook", json::Object { { "lookOn", l.lookOn }, { "matchOn", l.matchOn }, { "look", l.look },
                                                                     { "lookBrightness", l.lookBrightness }, { "lookContrast", l.lookContrast },
                                                                     { "lookHue", l.lookHue }, { "lookSaturation", l.lookSaturation },
+                                                                    { "lookHighlights", l.lookHighlights }, { "lookMidtones", l.lookMidtones },
+                                                                    { "lookShadows", l.lookShadows }, { "lookBlacks", l.lookBlacks },
                                                                     { "beat", l.beat } } } } },
         { "audio", std::move (audio) },
         { "master", json::Object { { "gainDb", m.gainDb }, { "mute", m.mute }, { "mono", m.mono }, { "strip", stripJson (m.strip) } } },
@@ -149,6 +154,10 @@ CameraLook lookFrom (const json::Value& j)
     l.lookContrast = std::clamp (j["lookContrast"].num (0.0), -1.0, 1.0);
     l.lookHue = std::clamp (j["lookHue"].num (0.0), -1.0, 1.0);
     l.lookSaturation = std::clamp (j["lookSaturation"].num (0.0), -1.0, 1.0);
+    l.lookHighlights = std::clamp (j["lookHighlights"].num (0.0), -1.0, 1.0);
+    l.lookMidtones = std::clamp (j["lookMidtones"].num (0.0), -1.0, 1.0);
+    l.lookShadows = std::clamp (j["lookShadows"].num (0.0), -1.0, 1.0);
+    l.lookBlacks = std::clamp (j["lookBlacks"].num (0.0), -1.0, 1.0);
     l.beat = j["beat"].str ("off");
     if (l.beat != "disco" && l.beat != "jazz") l.beat = "off";
     l.look = j["look"].str ("natural");
@@ -174,7 +183,7 @@ Project fromJson (const json::Value& j)
     p.settings.alignAudio = g["alignAudio"].flag (true);
     p.settings.mixdown = g["mixdown"].flag (false);
     p.settings.sourcesWidth = std::clamp (g["sourcesWidth"].num (330.0), 200.0, 2000.0);
-    p.settings.lookWidth = std::clamp (g["lookWidth"].num (400.0), 200.0, 2000.0);
+    p.settings.lookWidth = std::clamp (g["lookWidth"].num (440.0), 200.0, 2000.0);
     bool hasLook = g["cameraLook"].isObject();
     if (hasLook) p.settings.cameraLook = lookFrom (g["cameraLook"]);
     int highest = 0;
@@ -248,6 +257,10 @@ Project fromJson (const json::Value& j)
             v.modeW = std::clamp (vj["modeW"].integer (0), 0, 8192);
             v.modeH = std::clamp (vj["modeH"].integer (0), 0, 8192);
             if (v.modeW == 0 || v.modeH == 0) v.modeW = v.modeH = 0;
+            v.windowApp = vj["windowApp"].str();
+            v.windowTitle = vj["windowTitle"].str();
+            v.windowW = std::max (0, vj["windowW"].integer());
+            v.windowH = std::max (0, vj["windowH"].integer());
             if (v.sharpness >= 0) v.sharpness = std::min (v.sharpness, 1.0);
             else v.sharpness = -1;
             v.layer = layerFrom (vj["layer"]);
@@ -267,18 +280,24 @@ Project fromJson (const json::Value& j)
         p.shots.push_back (std::move (s));
     }
     p.nextId = std::max (j["nextId"].integer (1), highest + 1);
-    // ids that were missing get new ones
+    // every id is there and unique (a file changed by hand, or a damaged one): a missing one, or one something before
+    // it has already, is replaced by a new one ("master" is the Master's channel)
+    std::set<std::string> seen { "master" };
+    auto own = [&] (std::string& id, char prefix)
+    {
+        while (id.empty() || ! seen.insert (id).second) id = p.newId (prefix);
+    };
     for (auto& s : p.shots)
     {
-        if (s.id.empty()) s.id = p.newId ('s');
-        for (auto& v : s.video) if (v.id.empty()) v.id = p.newId ('v');
+        own (s.id, 's');
+        for (auto& v : s.video) own (v.id, 'v');
     }
     for (auto& a : p.audio)
     {
-        if (a.id.empty()) a.id = p.newId ('a');
-        for (auto& x : a.strip.plugins) if (x.id.empty()) x.id = p.newId ('p');
+        own (a.id, 'a');
+        for (auto& x : a.strip.plugins) own (x.id, 'p');
     }
-    for (auto& x : p.master.strip.plugins) if (x.id.empty()) x.id = p.newId ('p');
+    for (auto& x : p.master.strip.plugins) own (x.id, 'p');
     if (p.shots.empty()) p.addShot();
     return p;
 }

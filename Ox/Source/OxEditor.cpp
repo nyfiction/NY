@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <set>
@@ -308,9 +309,11 @@ public:
         // lit: an amber key; a switch that is off: a dark key; a choice (its value shown) or a plain button: cream-grey
         const bool dark = isSwitch() && ! lit && ! neverLit;
         if (lit) fillAmber (g, pill, 4); else if (dark) fillInk (g, pill, 4); else fillBeige (g, pill, 4);
-        g.setColour (lit ? Color::black() : dark ? colour::dimCream : colour::stripInk);
+        // (0.16.6, the owner's rule: nothing at zero or off may look disabled) an off switch is a dark key in full-bright
+        // letters saying OFF, not dim letters still saying ON
+        g.setColour (lit ? Color::black() : dark ? colour::cream : colour::stripInk);
         // the value as it fits: whole, else without its note in brackets ("Clean (feed-forward)" -> "Clean"), else smaller
-        std::string text = isSwitch() ? (shown < 0.5f && ! offText.empty() ? offText : onText) : link.text();
+        std::string text = isSwitch() ? (shown < 0.5f ? (! offText.empty() ? offText : onText == "ON" ? std::string ("OFF") : onText) : onText) : link.text();
         g.setFont (uiFont (big ? 11.5f : 9.5f, true));
         if (g.measureText (text) > pill.w - 6)
             if (const auto cut = text.find (" ("); cut != std::string::npos) text = text.substr (0, cut);
@@ -386,7 +389,7 @@ public:
         {
             const Rect seg { pill.x + (float) i * w, pill.y, w, pill.h };
             if (i == shown) fillAmber (g, seg, 4);
-            g.setColour (i == shown ? Color::black() : colour::dimCream);
+            g.setColour (i == shown ? Color::black() : colour::cream);   // (0.16.6: the other choices in full-bright letters)
             g.setFont (uiFont (fontSize, true));
             if (g.measureText (labels[(size_t) i]) > w - 4) g.setFont (uiFont (fontSize - 1.0f, true));
             g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
@@ -425,7 +428,7 @@ public:
         if (shown) { g.setColour (colour::amber.withAlpha (0.35f)); fillCircle (g, { dot.x - 2, dot.y - 2, dot.w + 4, dot.h + 4 }); }
         g.setColour (shown ? colour::amberLight : Color::fromARGB (0xff4a3b22));
         fillCircle (g, dot);
-        g.setColour (shown ? colour::cream : colour::dimCream);
+        g.setColour (colour::cream);   // (0.16.6: OFF as bright as ON)
         g.setFont (uiFont (9.0f, true));
         g.drawText (shown ? "ON" : "OFF", { 14, 0, b.w - 16, b.h }, ui::Justification::Centred);
     }
@@ -1258,6 +1261,46 @@ struct OxEditor::Page final : ui::ComponentHost
         }
     };
 
+    // (0.17.0, the owner: "maybe show a warning to the user for first time use") the first time TUBE is chosen: it adds
+    // 1.5 ms of latency, and the music app is told. Once per user (a mark beside the user presets)
+    struct TubeNotice final : ui::Component
+    {
+        Rect box, ok;
+        TubeNotice() { setInterceptsMouseClicks (true); }
+        void resized() override
+        {
+            const auto b = getLocalBounds();
+            box = centred (b.center(), 420, 150);
+            ok = { box.right() - 40 - 110, box.bottom() - 46, 110, 26 };
+        }
+        void paint (ui::Graphics& g) override
+        {
+            g.setColour (Color::black (0.55f));
+            g.fillRect (getLocalBounds());
+            g.setColour (colour::module);
+            g.fillRoundedRect (box, 8);
+            g.setColour (colour::amber);
+            g.drawRoundedRect (box, 8, 1);
+            g.setFont (uiFont (10.5f, true));
+            g.setLetterSpacing (1.5f);
+            g.drawText ("TUBE", { box.x + 20, box.y + 14, box.w - 40, 16 }, ui::Justification::Left);
+            g.setLetterSpacing (0.0f);
+            g.setColour (colour::cream);
+            g.setFont (uiFont (10.0f));
+            g.drawText ("Tube catches peaks 1.5 ms ahead, so Ox now adds 1.5 ms of latency.", { box.x + 20, box.y + 40, box.w - 40, 16 }, ui::Justification::Left);
+            g.drawText ("Your music app is told and keeps every track in time.", { box.x + 20, box.y + 56, box.w - 40, 16 }, ui::Justification::Left);
+            g.setColour (colour::amber);
+            g.fillRoundedRect (ok, 4);
+            g.setColour (Color::black());
+            g.setFont (uiFont (9.5f, true));
+            g.drawText ("OK", ok, ui::Justification::Centred);
+        }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            if (ok.contains (e.position) || ! box.contains (e.position)) setVisible (false);
+        }
+    };
+
     // (0.15.0, the owner's design) Auto polarity's dialog: every Ox (OxLite: every OxLite) in the session by its track's
     // name, ticks for who takes part, the reference (the user's choice), then START: play; the proposals show and settle;
     // APPLY (after 10 s of playing) or CANCEL. Nothing changes the sound before APPLY.
@@ -1543,6 +1586,8 @@ struct OxEditor::Page final : ui::ComponentHost
     Root root { *this };
     LockLayer lockLayer { *this };
     Confirm confirm { *this };
+    TubeNotice tubeNotice;
+    float shownCharacter = -1.0f;   // (0.17.0) the compressor's character last seen, for TUBE's first-time notice
     PresetBar presetBar { *this };
     Browser browser { *this };
     SavePrompt savePrompt { *this };
@@ -1695,7 +1740,7 @@ struct OxEditor::Page final : ui::ComponentHost
         setRootComponent (root);
         root.addAndMakeVisible (lockLayer);
         root.addAndMakeVisible (presetBar);
-        for (ui::Component* c : { (ui::Component*) &confirm, (ui::Component*) &browser, (ui::Component*) &savePrompt,
+        for (ui::Component* c : { (ui::Component*) &confirm, (ui::Component*) &tubeNotice, (ui::Component*) &browser, (ui::Component*) &savePrompt,
                                   (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
         {
             root.addChildComponent (*c);
@@ -1822,8 +1867,8 @@ struct OxEditor::Page final : ui::ComponentHost
             sidesHint.setBounds ({ g.x + std::clamp (x0, r.x + 2.0f, r.right() - w - 2.0f), g.y + r.y + 2.0f, w, SidesHint::h + 6 });
             sidesHint.setVisible (true);
             sidesHint.toFront();   // (above the display; the overlays stay above it)
-            for (ui::Component* c : { (ui::Component*) &lockLayer, (ui::Component*) &presetBar, (ui::Component*) &confirm, (ui::Component*) &browser,
-                                      (ui::Component*) &savePrompt, (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
+            for (ui::Component* c : { (ui::Component*) &lockLayer, (ui::Component*) &presetBar, (ui::Component*) &confirm, (ui::Component*) &tubeNotice,
+                                      (ui::Component*) &browser, (ui::Component*) &savePrompt, (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
                 if (c->isVisible()) c->toFront();
             sidesHint.repaint();
             root.repaint();
@@ -2229,6 +2274,7 @@ struct OxEditor::Page final : ui::ComponentHost
         setBounds ({ 0, 0, width, height });
         root.setBounds ({ 0, 0, width, height });
         confirm.setBounds ({ 0, 0, width, height });
+        tubeNotice.setBounds ({ 0, 0, width, height });
         lockLayer.setBounds ({ 0, 0, width, height });
         savePrompt.setBounds ({ 0, 0, width, height });
         deletePrompt.setBounds ({ 0, 0, width, height });
@@ -2630,7 +2676,24 @@ struct OxEditor::Page final : ui::ComponentHost
         autoKey.sync();
         if (polarityDialog.isVisible()) polarityDialog.update();
         const double f = fingerprint();
-        if (plugin.loadCount() != seenLoads) { takeKeptPreset(); force = true; }
+        const bool restored = plugin.loadCount() != seenLoads;
+        if (restored) { takeKeptPreset(); force = true; }
+        {   // (0.17.0) TUBE chosen by the user (not a song or preset opening with it): the notice, once per user
+            const float character = link ("Compressor/Character").plain();
+            if (! lite && character >= 1.5f && shownCharacter >= 0.0f && shownCharacter < 1.5f && ! restored)
+            {
+                const auto mark = userPresets.folder() / ".tube-latency-shown";
+                std::error_code ec;
+                if (! std::filesystem::exists (mark, ec))
+                {
+                    std::filesystem::create_directories (userPresets.folder(), ec);
+                    std::ofstream (mark) << "Ox: TUBE's latency notice was shown\n";
+                    tubeNotice.setVisible (true);
+                    tubeNotice.toFront();
+                }
+            }
+            shownCharacter = character;
+        }
         if (plugin.currentProgram() != seenProgram)   // the host's preset menu chose one
         {
             seenProgram = plugin.currentProgram();
@@ -2667,7 +2730,9 @@ struct OxEditor::Page final : ui::ComponentHost
             char buf[64];
             std::snprintf (buf, sizeof (buf), "LATENCY %.1f ms", 1000.0 * latency / rate());
             if (latencyText != buf) { latencyText = buf; root.repaint(); }
-            std::snprintf (buf, sizeof (buf), latency == 0 ? "0 ms" : "%.1f ms", 1000.0 * latency / rate());
+            // (0.17.0) the LIMITER's note: its own delay only (TUBE's is the compressor's; the header shows the whole)
+            const int limiterLatency = plugin.limiterLatencySamples();
+            std::snprintf (buf, sizeof (buf), limiterLatency == 0 ? "0 ms" : "%.1f ms", 1000.0 * limiterLatency / rate());
             latencyNote = buf;
         }
         if (seconds <= 0.0f) return;
@@ -2882,6 +2947,8 @@ bool OxEditor::saveUserPreset (const std::string& name, const std::string& folde
     p.saveUserPreset (name);
     return ! p.chosenUser.empty() && utf8Name (p.chosenUser) == ox::UserPresets::cleanName (name);
 }
+bool OxEditor::tubeNoticeShown() const { return ensurePage().tubeNotice.isVisible(); }
+void OxEditor::closeTubeNotice() { ensurePage().tubeNotice.setVisible (false); }
 void OxEditor::useUserPresetFolder (const std::string& folder)
 {
     auto& p = ensurePage();

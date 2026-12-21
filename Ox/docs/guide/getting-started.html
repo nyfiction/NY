@@ -287,7 +287,7 @@ compressor (in the order set in OUTPUT) &rarr; drive &rarr; duck &rarr; limiter 
   <li><span class="ctl">ATTACK</span> / <span class="ctl">RELEASE</span>: how fast it reacts and lets go (a slower attack
     lets drum hits through, for punch). <span class="ctl">AUTO REL</span>: the release follows the music.</li>
   <li><span class="ctl">DETECT</span>: <b>Peak</b> (catches every hit) or <b>RMS</b> (follows loudness, smoother).
-    <span class="ctl">CHAR</span>: <b>Clean</b> or <b>Smooth</b> (the gentler, older feedback style, for buses).</li>
+    <span class="ctl">CHAR</span>: <b>Clean</b>, <b>Smooth</b> (the gentler, older feedback style, for buses) or <b>Tube</b>: a warm, dense tube compressor. THRESH works as its drive: lower it to push harder. The lows are compressed apart from the rest, the very top stays open, deep notes get a little grit, and peaks are caught. Tube looks 1.5 ms ahead, so it adds 1.5 ms of latency; your music app is told and keeps every track in time.</li>
   <li><span class="ctl">MAKEUP</span> brings the level back up (or <span class="ctl">AUTO GAIN</span> does it for you).
     <span class="ctl">MIX</span> below 100 % blends in the uncompressed sound (&ldquo;parallel&rdquo; compression).</li>
   <li><span class="ctl">SC HPF</span>: the compressor ignores the low end, so a bass note doesn&rsquo;t pump the whole mix.

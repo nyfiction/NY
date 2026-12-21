@@ -258,6 +258,14 @@ std::vector<Preset> make()
     preset ("Mix - Warm", C::mix, "a gentle smile, tube colour and light levelling, pushed into a brickwall limiter",
             Recipe {}.low (1.5f, 60).lowMid (-1.4f, 700, 0.5f).highMid (0, 3000).high (1.0f, 10000).comp (-8, 1.5f, 30, 300, 12).set ("Compressor/Auto makeup", 0)
                      .drive (Tube, 20).limiter (9.3f, -0.5f, 2).level (-7.9f).lift (7.9f));
+    // 0.17.0 (the owner): Mix - Warm's reference processor pushed harder (its drive at +12), now in reach with the TUBE
+    // compressor, with Tape drive for its odd harmonics (no more on bass tones than the reference): fitted on two mixes,
+    // checked on drum, voice and snare buses (tone 0.3-0.8 dB, dynamics 0.3-0.6 dB from it); its gain goes into the limiter,
+    // the output takes it back at Match
+    preset ("Mix - Cook", C::mix, "a dense, warm tube squash: lows and top lifted, pushed into a brickwall limiter",
+            Recipe {}.low (1.5f, 74).lowMid (-0.5f, 564, 1.77f).highMid (0, 3000).high (1.8f, 5050)
+                     .comp (-1.8f, 2.86f, 1.1f, 26, 7.7f).set ("Compressor/Character", 2).set ("Compressor/Auto makeup", 0).set ("Compressor/Makeup", 9.7f)
+                     .drive (Tape, 59).limiter (6.6f, -0.5f, 2).set ("Limiter/Auto release", 1).level (-12).lift (12));
     // 0.12.0 (the owner): the Mix Bus presets renamed Mix - (above); four more mix and group-bus presets, Ox's own, their
     // gain reduction set on mixes at -21 LUFS, their level so the loudness stays (Mix - Loud: at Lift, its push)
     preset ("Mix - Clean", C::mix, "transparent glue: slow, gentle compression and no colour",

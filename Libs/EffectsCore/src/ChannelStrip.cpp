@@ -541,7 +541,7 @@ public:
     ChannelCompressor() : Effect ("Channel Compressor", {
         level ("Threshold", -60, 0, -18), value ("Ratio", ":1", 1, 20, 4, 1, 4), level ("Knee", 0, 24, 6),
         time ("Attack", 0.05f, 100, 10), time ("Release", 20, 2000, 150), onOff ("Auto release", false),
-        options ("Detector", { "Peak", "RMS" }, 0), options ("Character", { "Clean (feed-forward)", "Smooth (feedback)" }, 0),
+        options ("Detector", { "Peak", "RMS" }, 0), options ("Character", { "Clean (feed-forward)", "Smooth (feedback)", "Tube (1.5 ms look-ahead)" }, 0),
         freq ("Sidechain high-pass", 20, 500, 20), options ("Sidechain", { "Internal", "External" }, 0),
         amount ("Stereo link", 100), level ("Makeup", 0, 24, 0), onOff ("Auto makeup", false), amount ("Mix", 100) }) {}
 
@@ -552,8 +552,11 @@ public:
         perChannel.assign ((size_t) channels, {});
         holdSpan = std::max<std::int64_t> (1, (std::int64_t) std::lround (0.01 * r));
         for (auto& p : perChannel) p.held.reserve ((int) holdSpan + 1);
+        tube.prepare (r, channels);
         reset();
     }
+    // Tube (1.18.0) looks 1.5 ms ahead to catch peaks cleanly: the only character with a delay
+    int latencySamples() const override { return get (character) >= 1.5f ? tube.lookAhead : 0; }
     void reset() override
     {
         for (auto& p : perChannel) { p.key.clear(); p.held.clear(); p.meanSquare = p.reduction = p.lastOut = 0.0f; }
@@ -565,6 +568,9 @@ public:
         deepest = 1.0f;
         detected = -200.0f;
         reduction = 0.0f;
+        tube.reset();
+        wasTube = get (character) >= 1.5f;
+        switchFade = 1.0f;
     }
     void setSidechain (const Buffer* k) override { key = k; }
     float takeLowestGain() override { return deepest.exchange (1.0f); }
@@ -572,16 +578,24 @@ public:
     float gainDb() const override { return -reduction.load(); }
     float curveDb (float in) const override
     {
-        return in - overshoot (in, get (threshold), get (knee)) * (1.0f - 1.0f / get (ratio)) + makeupTarget();
+        const float k = get (character) >= 1.5f ? get (knee) * Tube::kneeScale : get (knee);
+        return in - overshoot (in, get (threshold), k) * (1.0f - 1.0f / get (ratio)) + makeupTarget();
     }
     std::string summary() const override
     {
-        return valueText (threshold) + ", " + valueText (ratio) + ", " + (get (character) < 0.5f ? "clean" : "smooth");
+        return valueText (threshold) + ", " + valueText (ratio) + ", " + (get (character) < 0.5f ? "clean" : get (character) < 1.5f ? "smooth" : "tube");
     }
 
     void process (Buffer& b) override
     {
         const int n = b.numFrames(), ch = std::min (b.numChannels(), channels);
+        const bool tubeNow = get (character) >= 1.5f;
+        if (tubeNow != wasTube && switchFade <= 0.0f)
+        {   // silent for a moment: the other path starts from rest, its delay already in place
+            wasTube = tubeNow;
+            if (tubeNow) tube.reset(); else for (auto& p : perChannel) { p.held.clear(); p.meanSquare = p.reduction = p.lastOut = 0.0f; }
+        }
+        if (wasTube) { processTube (b, n, ch, tubeNow); return; }
         if (std::abs (get (keyHighPass) - designedFor) > 0.01f)
         {
             designedFor = get (keyHighPass);
@@ -595,6 +609,7 @@ public:
         const float rmsPole = poleFor (rate, 25.0), averagePole = poleFor (rate, 500.0), glide = poleFor (rate, 20.0);
         const float linked = get (link) / 100.0f, mixTarget = get (mix) / 100.0f, makeupTo = makeupTarget();
         const bool autoRel = get (autoRelease) >= 0.5f;
+        const float fadeStep = (float) (1.0 / (0.005 * rate));
         float levels[8], blockDeepest = 1.0f, blockLevel = -200.0f;
         for (int i = 0; i < n; ++i)
         {
@@ -637,13 +652,14 @@ public:
             makeupNow = makeupTo + glide * (makeupNow - makeupTo);
             mixNow = mixTarget + glide * (mixNow - mixTarget);
             // 3. the gain, and the dry signal mixed back in
+            switchFade = tubeNow ? std::max (0.0f, switchFade - fadeStep) : std::min (1.0f, switchFade + fadeStep);
             for (int c = 0; c < ch; ++c)
             {
                 auto& p = perChannel[(size_t) std::min (c, 7)];
                 const float x = b.sampleAt (c, i), g = fromDecibels (-p.reduction);
                 p.lastOut = x * g;
                 const float wet = p.lastOut * fromDecibels (makeupNow);
-                b.setSampleAt (c, i, mixNow >= 1.0f ? wet : x + (wet - x) * mixNow);
+                b.setSampleAt (c, i, (mixNow >= 1.0f ? wet : x + (wet - x) * mixNow) * switchFade);
             }
             blockDeepest = std::min (blockDeepest, fromDecibels (-most));
             ++frame;
@@ -663,6 +679,148 @@ private:
         SlidingQueue<float> held;
         float meanSquare = 0.0f, reduction = 0.0f, lastOut = 0.0f;
     };
+
+    // Tube (1.18.0, made for Ox; measured on the owner's tube compressor-limiter with a drive pushed, and fitted to it on
+    // tones, drums, bass and voice): a very wide soft knee into a ceiling; the lows (under 247 Hz) and the rest each
+    // ridden by their own detector, which follows the wave with no hold, so the gain ripples inside low cycles (grit in
+    // the lows only, levelling off) while higher notes stay clean; over 2 kHz hardly any reduction (the top stays open);
+    // nothing split while the two gains agree (x times the high gain, plus the low band's and the top's differences only:
+    // the crossovers never smear a hit); then peaks caught 1.5 ms ahead and let go in 2 ms (clean, no pumping highs).
+    struct Tube
+    {
+        static constexpr float kneeScale = 3.0569f;
+        struct Section { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+                         double run (double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; } };
+        struct Lane { Section low[2], high[2], top[2]; };
+        struct Band { double env = 0, slow = 0, fast = 0; };
+        std::vector<Lane> lanes;
+        Band band[2];
+        std::vector<double> delayed, dryDelayed;   // channels x (lookAhead + 1), interleaved by position
+        std::vector<double> needs, ramps;          // lookAhead + 1 each: the ceiling's needed gain, its lowest ahead
+        SlidingQueue<double> lowest;
+        double rampSum = 0, ceilingGain = 1, rate = 48000;
+        int lookAhead = 72, channels = 2, warming = 0;   // warming: samples until the delayed output is real
+        std::int64_t at = 0;
+        Section design (double fc, bool high) const
+        {
+            const double w0 = 2 * 3.14159265358979 * fc / rate, c = std::cos (w0), al = std::sin (w0) / (2 * 0.70710678), a0 = 1 + al;
+            Section s; s.b0 = (high ? (1 + c) / 2 : (1 - c) / 2) / a0; s.b1 = (high ? -(1 + c) : (1 - c)) / a0; s.b2 = s.b0;
+            s.a1 = -2 * c / a0; s.a2 = (1 - al) / a0; return s;
+        }
+        void prepare (double r, int ch)
+        {
+            rate = r; channels = std::max (1, ch);
+            lookAhead = std::max (1, (int) std::lround (0.0015 * r));
+            lanes.assign ((size_t) channels, {});
+            delayed.assign ((size_t) (channels * (lookAhead + 1)), 0.0);
+            dryDelayed.assign (delayed.size(), 0.0);
+            needs.assign ((size_t) (lookAhead + 1), 1.0);
+            ramps.assign ((size_t) (lookAhead + 1), 0.0);
+            lowest.reserve (lookAhead + 2);
+            reset();
+        }
+        void reset()
+        {
+            for (auto& l : lanes)
+                for (int k = 0; k < 2; ++k)
+                {
+                    l.low[k] = design (247.0, false); l.high[k] = design (247.0, true); l.top[k] = design (2002.0, true);
+                }
+            band[0] = band[1] = {};
+            std::fill (delayed.begin(), delayed.end(), 0.0);
+            std::fill (dryDelayed.begin(), dryDelayed.end(), 0.0);
+            std::fill (needs.begin(), needs.end(), 1.0);
+            std::fill (ramps.begin(), ramps.end(), 0.0);
+            lowest.clear(); rampSum = 0; ceilingGain = 1; at = 0; warming = lookAhead + (int) std::lround (0.005 * rate);
+        }
+    } tube;
+    bool wasTube = false;
+    float switchFade = 1.0f;
+
+    void processTube (Buffer& b, int n, int ch, bool tubeNow)
+    {
+        const double t = get (threshold), w = get (knee) * Tube::kneeScale, slope = 1.0 - 1.0 / get (ratio);
+        const auto pole = [this] (double ms) { return ms <= 0.0 ? 0.0 : std::exp (-1000.0 / (ms * rate)); };
+        const double attLow = pole (get (attack)), attHigh = pole (get (attack) / 30.0);
+        const double relLow = pole (get (release)), relHigh = pole (get (release));
+        const double fastLow = pole (0.3142), fastHigh = pole (2.324), ceilRel = pole (2.0), share = 0.5591, topDepth = 0.0087;
+        const double ceiling = 0.70794578;   // -3 dBFS
+        const float mixTarget = get (mix) / 100.0f, makeupTo = makeupTarget(), glide = poleFor (rate, 20.0);
+        const float fadeStep = (float) (1.0 / (0.005 * rate));
+        const int L = tube.lookAhead, span = L + 1;
+        float blockDeepest = 1.0f, blockLevel = -200.0f;
+        auto over = [&] (double x) { return (double) overshoot ((float) x, (float) t, (float) w); };
+        for (int i = 0; i < n; ++i)
+        {
+            makeupNow = makeupTo + glide * (makeupNow - makeupTo);
+            mixNow = mixTarget + glide * (mixNow - mixTarget);
+            double x[8] = {}, low[8] = {}, high[8] = {}, top[8] = {}, aLow = 0, aHigh = 0;
+            for (int c = 0; c < ch && c < 8; ++c)
+            {
+                auto& l = tube.lanes[(size_t) c];
+                x[c] = b.sampleAt (c, i);
+                low[c] = l.low[1].run (l.low[0].run (x[c]));
+                high[c] = l.high[1].run (l.high[0].run (x[c]));
+                top[c] = l.top[1].run (l.top[0].run (x[c]));
+                aLow = std::max (aLow, std::abs (low[c])); aHigh = std::max (aHigh, std::abs (high[c]));
+            }
+            blockLevel = std::max (blockLevel, decibels ((float) std::max (aLow, aHigh)));
+            double red[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                auto& s = tube.band[k];
+                const double a = k == 0 ? aLow : aHigh, fast = k == 0 ? fastLow : fastHigh;
+                s.env = a > s.env ? a : a + fast * (s.env - a);
+                const double want = over (20.0 * std::log10 (s.env + 1.0e-12)) * slope;
+                const double att = k == 0 ? attLow : attHigh, rel = k == 0 ? relLow : relHigh;
+                s.fast = want > s.fast ? want + att * (s.fast - want) : want + fast * (s.fast - want);
+                s.slow = want > s.slow ? want + att * (s.slow - want) : want + rel * (s.slow - want);
+                red[k] = share * s.fast + (1.0 - share) * s.slow;
+            }
+            const double mk = fromDecibels (makeupNow);
+            const double gLow = std::pow (10.0, -red[0] / 20.0) * mk, gHigh = std::pow (10.0, -red[1] / 20.0) * mk;
+            const double gTop = std::pow (10.0, -topDepth * red[1] / 20.0) * mk;
+            // the ceiling: what this sample needs, the lowest of the next 1.5 ms, ramped over that time
+            double y[8] = {}, peak = 0;
+            for (int c = 0; c < ch && c < 8; ++c)
+            {
+                y[c] = x[c] * gHigh + low[c] * (gLow - gHigh) + top[c] * (gTop - gHigh);
+                peak = std::max (peak, std::abs (y[c]));
+            }
+            const double need = peak > ceiling ? ceiling / peak : 1.0;
+            const int slot = (int) (tube.at % span);
+            tube.needs[(size_t) slot] = need;
+            while (! tube.lowest.empty() && tube.lowest.back().second >= need) tube.lowest.popBack();
+            tube.lowest.pushBack (tube.at, need);
+            while (tube.lowest.front().first < tube.at - L) tube.lowest.popFront();
+            const double lowestNow = tube.lowest.front().second;   // over the delayed sample's next 1.5 ms
+            tube.rampSum += lowestNow - tube.ramps[(size_t) slot];   // (the mean of the last span values)
+            tube.ramps[(size_t) slot] = lowestNow;
+            const int oldest = (int) ((tube.at + 1) % span);
+            const double wantGain = std::min (lowestNow, tube.rampSum / (double) std::min<std::int64_t> (tube.at + 1, span));
+            tube.ceilingGain = wantGain < tube.ceilingGain ? wantGain : wantGain + ceilRel * (tube.ceilingGain - wantGain);
+            // out: the sample of 1.5 ms ago
+            for (int c = 0; c < ch && c < 8; ++c)
+            {
+                const size_t in = (size_t) (slot * tube.channels + c), out = (size_t) (oldest * tube.channels + c);
+                tube.delayed[in] = y[c]; tube.dryDelayed[in] = x[c];
+                const double wet = (L == 0 ? y[c] : tube.delayed[out]) * tube.ceilingGain;
+                const double dry = L == 0 ? x[c] : tube.dryDelayed[out];
+                b.setSampleAt (c, i, (float) ((mixNow >= 1.0f ? wet : dry + (wet - dry) * mixNow) * switchFade));
+            }
+            // (after a switch: silent until the delayed output and the band filters have settled, then a 5 ms fade in)
+            if (tube.warming > 0) { --tube.warming; switchFade = 0.0f; }
+            else switchFade = tubeNow ? std::min (1.0f, switchFade + fadeStep) : std::max (0.0f, switchFade - fadeStep);
+            ++tube.at;
+            const float most = (float) std::max (red[0], red[1]) + std::max (0.0f, -decibels ((float) tube.ceilingGain));
+            blockDeepest = std::min (blockDeepest, fromDecibels (-most));
+            for (auto& p : perChannel) p.reduction = most;
+        }
+        key = nullptr;
+        lowerTo (deepest, blockDeepest);
+        detected = blockLevel;
+        reduction = perChannel.empty() ? 0.0f : perChannel[0].reduction;
+    }
     double rate = 48000.0;
     int channels = 2;
     std::int64_t holdSpan = 480, frame = 0;

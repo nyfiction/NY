@@ -52,7 +52,9 @@ public:
     bool sidesHintShown();                                 // the EQ display's L + R hint is up (tests)
     void clickSidesHint();                                 // its FIXES IT key (tests)
     bool saveUserPreset (const std::string& name, const std::string& folder);   // as SAVE, into a folder
-    void useUserPresetFolder (const std::string& folder);  // user presets from this folder (tests' pictures)
+    void useUserPresetFolder (const std::string& folder);
+    bool tubeNoticeShown() const;   // (0.17.0) TUBE's first-time latency notice
+    void closeTubeNotice();  // user presets from this folder (tests' pictures)
 
     struct Page;
 

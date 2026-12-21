@@ -59,7 +59,7 @@ void Strip::prepare (double r, int ch, int maxBlock)
     dry.resize (channels, maxFrames);
     beforeEq.prepare (16384);
     afterEq.prepare (16384);
-    delayLine.assign ((size_t) channels, std::vector<float> ((size_t) (maxLatencySamples() + 1), 0.0f));
+    for (auto& d : delays) d.line.assign ((size_t) channels, std::vector<float> ((size_t) (maxLatencySamples() + 1), 0.0f));
     loudness.prepare (rate, channels);
     inputLoudness.prepare (rate, channels);
     correlation.prepare (rate);
@@ -72,11 +72,10 @@ void Strip::reset()
 {
     for (auto& e : effects) e->reset();
     for (int s = 0; s < sectionCount; ++s) state[(size_t) s].mix = settings.on[(size_t) s] ? 1.0f : 0.0f;
-    for (auto& line : delayLine) std::fill (line.begin(), line.end(), 0.0f);
+    for (auto& d : delays) { for (auto& line : d.line) std::fill (line.begin(), line.end(), 0.0f); d.at = 0; }
     loudness.reset();
     inputLoudness.reset();
     correlation.reset();
-    delayAt = 0;
     inGain = { inTargetOf (0, channels), inTargetOf (1, channels) };
     outGain = gainOf (settings.outputDb);
     width = settings.widthPercent / 100.0f;
@@ -85,13 +84,14 @@ void Strip::reset()
 int Strip::latencySamples() const
 {
     const int filtering = settings.on[filters] ? effects[filters]->latencySamples() : 0;
-    return filtering + effects[limiter]->latencySamples();
+    return filtering + effects[compressor]->latencySamples() + effects[limiter]->latencySamples();
 }
 
 int Strip::maxLatencySamples() const
 {
     // a Vintage filter (31) and the Brickwall at its longest look-ahead (10 ms) plus its interpolation (32)
-    return 31 + 2 * (int) std::lround (0.01 * rate / 2.0) - 1 + 32 + 8;
+    // ... and the compressor's Tube (0.16.6: 1.5 ms)
+    return 31 + 2 * (int) std::lround (0.01 * rate / 2.0) - 1 + 32 + 8 + (int) std::lround (0.0015 * rate) + 1;
 }
 
 float Strip::inTargetOf (int channel, int channelCount) const noexcept
@@ -154,8 +154,10 @@ void Strip::process (fx::Buffer& audio, const fx::Buffer* key)
 }
 
 // Feeds the limiter's delay line with this block; the delayed block goes into `dry`, or (replace) into the audio
-void Strip::delayForLimiter (fx::Buffer& audio, int frames, int latency, bool replace)
+void Strip::delayFor (Delay& d, fx::Buffer& audio, int frames, int latency, bool replace)
 {
+    auto& delayLine = d.line;
+    int& delayAt = d.at;
     const int len = (int) delayLine[0].size();
     latency = std::min (latency, len - 1);
     for (int c = 0; c < audio.numChannels(); ++c)
@@ -181,15 +183,16 @@ void Strip::run (Section s, fx::Buffer& audio, const fx::Buffer* key, int frames
     auto& st = state[(size_t) s];
     auto& effect = *effects[(size_t) s];
     const bool wanted = settings.on[(size_t) s];
-    const int latency = s == limiter ? effect.latencySamples() : 0;
+    const int latency = s == limiter || s == compressor ? effect.latencySamples() : 0;
+    Delay& delay = delays[s == limiter ? 0 : 1];
     if (! wanted && st.mix <= 0.0f)   // off: untouched (the limiter's delay kept)
     {
-        if (latency > 0) delayForLimiter (audio, frames, latency, true);
+        if (latency > 0) delayFor (delay, audio, frames, latency, true);
         return;
     }
     if (wanted && st.mix <= 0.0f) effect.reset();   // switched on: from silence, not from where it was left
     const bool fading = wanted ? st.mix < 1.0f : true;
-    if (latency > 0) delayForLimiter (audio, frames, latency, false);
+    if (latency > 0) delayFor (delay, audio, frames, latency, false);
     else if (fading)
         for (int c = 0; c < audio.numChannels(); ++c) dry.copyIn (c, 0, audio, c, 0, frames);
 

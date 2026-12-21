@@ -1,5 +1,14 @@
 # EffectsCore changelog
 
+## 1.18.0 (2026-12-20)
+Channel Compressor, additive: a third `Character`, "Tube (1.5 ms look-ahead)" (made for Ox): a very wide soft knee (Knee x 3.06)
+into a clean ceiling at -3 dBFS; the lows (under 247 Hz) and the rest each ridden by their own detector, which follows the wave
+with no hold, so the gain ripples inside low cycles (grit in the lows only, levelling off) while higher notes stay clean; over
+2 kHz hardly any reduction; nothing split while the two gains agree (the crossovers never smear a hit); peaks caught 1.5 ms
+ahead and let go in 2 ms. Threshold, Ratio, Knee, Attack (the highs at a 30th of it), Release, Makeup and Mix apply; the
+sidechain filter, external key, stereo link and detector don't. latencySamples() is 1.5 ms in Tube (0 otherwise). A change to or
+from Tube is silent until the new path has settled, then fades in over 5 ms. Clean and Smooth: the same sound, bit for bit.
+
 ## 1.17.0 (2026-12-20)
 Bass Fuzz, additive: `Wave`, the synth layer's waveform (`bassfuzz::Settings::wave`, `waveNames()`; a choice): 0 saw (as before), 1 pulse,
 2 triangle, and `Width`, the pulse's (5-50 %, 50 = a square). Every one has its fundamental where the saw's is, so the lock to the string holds,

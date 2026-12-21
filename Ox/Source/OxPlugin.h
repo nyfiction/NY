@@ -230,7 +230,10 @@ private:
     double rate = 48000.0;
     // the latency, worked out from the parameters by copies of the two effects that delay the sound (set and asked on
     // the message thread; never processed)
-    mutable std::unique_ptr<fx::Effect> filtersProbe, limiterProbe;
+    mutable std::unique_ptr<fx::Effect> filtersProbe, limiterProbe, compressorProbe;   // (0.17.0: Tube's look-ahead)
+public:
+    int limiterLatencySamples() const { latencySamples(); return limiterProbe->latencySamples(); }   // the limiter's own part
+private:
     int reportedLatency = 0;
     int program = -1;
     bool lite = false;

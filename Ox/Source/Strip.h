@@ -86,14 +86,16 @@ private:
     double rate = 48000.0;
     int channels = 2, maxFrames = 512;
     fx::Buffer dry;                                // a block before a section, for its cross-fade
-    std::vector<std::vector<float>> delayLine;     // the limiter's input, delayed as much as the limiter delays
-    int delayAt = 0;
+    // a section that delays (the limiter's look-ahead; 0.16.6: the compressor's Tube) is matched on its dry side, and
+    // its delay is kept while it is off, so turning it on or off never moves the sound in time
+    struct Delay { std::vector<std::vector<float>> line; int at = 0; };
+    std::array<Delay, 2> delays;   // 0 the limiter, 1 the compressor
     std::array<float, 2> inGain { 1.0f, 1.0f };   // per channel: the polarity may flip one side (0.15.0)
     float inTargetOf (int channel, int channels) const noexcept;
     float outGain = 1.0f, width = 1.0f, smooth = 0.0f, fadeStep = 0.0f;
     std::array<std::atomic<float>, 2> inputPeak {}, outputPeak {};
 
     void run (Section s, fx::Buffer& audio, const fx::Buffer* key, int frames);
-    void delayForLimiter (fx::Buffer& audio, int frames, int latency, bool replace);
+    void delayFor (Delay& d, fx::Buffer& audio, int frames, int latency, bool replace);
 };
 } // namespace ox

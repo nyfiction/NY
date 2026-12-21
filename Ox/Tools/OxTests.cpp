@@ -267,7 +267,86 @@ int main()
         CHECK (h.plugin.takeLatencyChanged() && ! h.plugin.takeLatencyChanged());
         h.set ("Filters/On", 0);
         CHECK (h.plugin.latencySamples() == 0);
-        CHECK (h.plugin.maxLatencySamples() >= 31 + 480 + 31);
+        CHECK (h.plugin.maxLatencySamples() >= 31 + 480 + 31 + 72);
+    }
+    // (0.17.0) the compressor's Tube: 1.5 ms (72 samples at 48 kHz), reported and kept while the compressor is off; with
+    // the Brickwall limiter both add up
+    {
+        for (int lim = 0; lim < 2; ++lim)
+            for (int on = 0; on < 2; ++on)
+            {
+                Host h;
+                h.set ("Drive/On", 0);
+                h.set ("Compressor/Character", 2);
+                h.set ("Compressor/On", (float) on);
+                h.set ("Limiter/On", (float) lim);
+                h.set ("Limiter/Mode", lim ? 2.0f : 0.0f);
+                h.plugin.applyParameters();
+                h.plugin.strip().reset();
+                fx::Buffer imp (2, 6000);
+                imp.setSampleAt (0, 1000, 0.1f);
+                imp.setSampleAt (1, 1000, 0.1f);
+                h.run (imp);
+                int at = -1;
+                for (int i = 0; i < 6000 && at < 0; ++i) if (std::abs (imp.sampleAt (0, i)) > 0.03f) at = i;
+                const int want = 72 + (lim ? h.plugin.latencySamples() - 72 : 0);
+                CHECK (h.plugin.latencySamples() >= 72 && at - 1000 == h.plugin.latencySamples() && want == h.plugin.latencySamples());
+                if (at - 1000 != h.plugin.latencySamples()) std::printf ("  tube, limiter %d, comp on %d: %d late, says %d\n", lim, on, at - 1000, h.plugin.latencySamples());
+            }
+        Host h;
+        h.set ("Compressor/Character", 2);
+        CHECK (h.plugin.latencySamples() == 72 && h.plugin.takeLatencyChanged());
+        h.set ("Compressor/Character", 1);
+        CHECK (h.plugin.latencySamples() == 0 && h.plugin.takeLatencyChanged());
+        // switching to and from Tube while playing: no burst (it dips for 5 ms each way)
+        h.set ("Compressor/On", 1);
+        fx::Buffer b = tone (2, 48000, 220, rate, 0.3f);
+        h.run (b, nullptr, 256, [&] (int pos) { if (pos == 12032) h.set ("Compressor/Character", 2); if (pos == 30208) h.set ("Compressor/Character", 0); });
+        const double burst = burstDb (b, 10000, 40000, rate);
+        CHECK (burst < -50.0);
+        if (burst >= -50.0) std::printf ("  tube switch: %.1f dBFS over 6 kHz\n", burst);
+    }
+    // (0.17.0) TUBE's notice: when the user picks it, once per user (a mark beside the user presets), never when a song
+    // or preset opens with it
+    {
+        const auto folder = std::filesystem::path (OX_TEST_OUTPUT) / "tube-notice";
+        std::filesystem::remove_all (folder);
+        std::filesystem::create_directories (folder);
+        Host h;
+        h.set ("Panel/Quick panel", 1);
+        OxEditor editor (h.plugin);
+        editor.useUserPresetFolder (folder.string());
+        editor.tick();
+        CHECK (! editor.tubeNoticeShown());
+        {   // the same panel with CHAR on Clean, beside the Tube picture below: the compressor on, sound going through
+            h.set ("Compressor/On", 1); h.set ("Compressor/Threshold", -24); h.set ("Compressor/Ratio", 3);
+            fx::Buffer b = tone (2, 48000, 110, rate, 0.4f);
+            h.run (b, nullptr, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+            editor.tick();
+            const auto off = editor.snapshotPNG (2.0f);
+            std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-tube-off.png", std::ios::binary).write ((const char*) off.data(), (std::streamsize) off.size());
+        }
+        h.set ("Compressor/Character", 2);
+        editor.tick();
+        CHECK (editor.tubeNoticeShown() && std::filesystem::exists (folder / ".tube-latency-shown"));
+        const auto png = editor.snapshotPNG (2.0f);
+        std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-tube-notice.png", std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        editor.closeTubeNotice();
+        {
+            fx::Buffer b = tone (2, 48000, 110, rate, 0.4f);
+            h.run (b, nullptr, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
+        }
+        editor.tick();
+        const auto chosen = editor.snapshotPNG (2.0f);   // CHAR showing Tube, the latency in the header
+        std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / "panel-tube.png", std::ios::binary).write ((const char*) chosen.data(), (std::streamsize) chosen.size());
+        CHECK (! editor.tubeNoticeShown());
+        OxEditor again (h.plugin);
+        again.useUserPresetFolder (folder.string());
+        h.set ("Compressor/Character", 0);
+        again.tick();
+        h.set ("Compressor/Character", 2);
+        again.tick();
+        CHECK (! again.tubeNoticeShown());   // (seen once already)
     }
     // mono
     {

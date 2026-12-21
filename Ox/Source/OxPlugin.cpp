@@ -92,7 +92,8 @@ OxParams::OxParams()
 
 // ------------------------------------------------------------------------------------------------ the plug-in
 OxPlugin::OxPlugin (bool liteEdition)
-    : filtersProbe (fx::createEffect ("Channel EQ")), limiterProbe (fx::createEffect ("Channel Limiter")), lite (liteEdition)
+    : filtersProbe (fx::createEffect ("Channel EQ")), limiterProbe (fx::createEffect ("Channel Limiter")),
+      compressorProbe (fx::createEffect ("Channel Compressor")), lite (liteEdition)
 {
     AutoPolarity::Hooks hooks;
     hooks.trackName = [this] { return trackInfo().name; };
@@ -281,6 +282,7 @@ void OxPlugin::prepare (const ProcessSpec& spec)
     sound.prepare (rate, std::max (1, spec.layout.getMainOutputChannels()), maxBlock);
     filtersProbe->prepare (rate, 1, 64);
     limiterProbe->prepare (rate, 1, 64);
+    compressorProbe->prepare (rate, 1, 64);
     reportedLatency = latencySamples();
 }
 
@@ -353,13 +355,14 @@ int OxPlugin::latencySamples() const noexcept
     int filtering = 0;
     for (const auto& group : params.sectionGroups)
     {
-        auto* probe = group->section == filters ? filtersProbe.get() : group->section == limiter ? limiterProbe.get() : nullptr;
+        auto* probe = group->section == filters ? filtersProbe.get() : group->section == limiter ? limiterProbe.get()
+                    : group->section == compressor ? compressorProbe.get() : nullptr;
         if (probe == nullptr) continue;
         for (size_t i = 0; i < group->settings.size(); ++i)
             probe->set (group->settings[i].second, effectiveValue (*group->settings[i].first, group->quickSlots[i]));
         if (group->section == filters) filtering = group->on.isOn() ? probe->latencySamples() : 0;
     }
-    return filtering + limiterProbe->latencySamples();
+    return filtering + compressorProbe->latencySamples() + limiterProbe->latencySamples();
 }
 
 int OxPlugin::maxLatencySamples() const noexcept { return sound.maxLatencySamples(); }

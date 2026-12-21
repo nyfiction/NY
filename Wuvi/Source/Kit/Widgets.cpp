@@ -221,7 +221,7 @@ void Knob::paint (Painter& g)
     g.drawLine (a.x, a.y, b.x, b.y, 2.f);
     // the label; turning it: the value
     g.setFont (uiFont (9.f, dragging));
-    g.setColour (dimmed (dragging ? wc.accentLight : (value != 0 ? wc.textSoft : wc.muted), on));
+    g.setColour (dimmed (dragging ? wc.accentLight : wc.textSoft, on));   // (the same at 0: grey would look switched off, the owner 2026-12-20)
     char buf[16];
     std::snprintf (buf, sizeof buf, "%+d", (int) std::lround (value * 100));
     g.drawText (dragging ? std::string (buf) : label, labelBox(), Align::centred);

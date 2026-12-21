@@ -140,6 +140,7 @@ echo "== uploaded the macOS pieces (draft $TAG-mac)"
 mkdir -p "$DEV/INSTALLERS"
 cp "$MAC_ZIP" "$DEV/INSTALLERS/"
 echo "== $(basename "$MAC_ZIP") is in DEV/INSTALLERS"
+"$DEV/.github/tidy_installers.sh"   # only the newest version of each installer stays there (the owner, 2026-12-20)
 
 if [[ -n "$DISPATCH" ]]; then
     gh workflow run "$APP.yml" -R "$REPO" --ref main -f tag="$TAG"   # (main's workflow, building the tag)

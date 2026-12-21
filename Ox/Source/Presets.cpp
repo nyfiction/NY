@@ -265,7 +265,7 @@ std::vector<Preset> make()
     preset ("Mix - Cook", C::mix, "a dense, warm tube squash: lows and top lifted, pushed into a brickwall limiter",
             Recipe {}.low (1.5f, 74).lowMid (-0.5f, 564, 1.77f).highMid (0, 3000).high (1.8f, 5050)
                      .comp (-1.8f, 2.86f, 1.1f, 26, 7.7f).set ("Compressor/Character", 2).set ("Compressor/Auto makeup", 0).set ("Compressor/Makeup", 9.7f)
-                     .drive (Tape, 59).limiter (6.6f, -0.5f, 2).set ("Limiter/Auto release", 1).level (-12).lift (12));
+                     .drive (Tape, 59).limiter (6.6f, -0.5f, 2).set ("Limiter/Auto release", 1).level (-13.5f).lift (12));   // 0.17.1: Match nearer the mix (Lift is at its maximum)
     // 0.12.0 (the owner): the Mix Bus presets renamed Mix - (above); four more mix and group-bus presets, Ox's own, their
     // gain reduction set on mixes at -21 LUFS, their level so the loudness stays (Mix - Loud: at Lift, its push)
     preset ("Mix - Clean", C::mix, "transparent glue: slow, gentle compression and no colour",

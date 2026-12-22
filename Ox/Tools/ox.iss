@@ -47,4 +47,4 @@ Type: filesandordirs; Name: "{app}\Ox.vst3"
 Type: filesandordirs; Name: "{app}\OxLite.vst3"
 
 [Messages]
-FinishedLabel=Setup has installed [name] as VST3 effect plug-ins. If your music app was open, close it and open it again (or let it rescan its plug-ins); Ox and OxLite are listed under NY.
+FinishedLabel=Setup has installed [name] as VST3 effect plug-ins in C:\Program Files\Common Files\VST3, where music apps look for them (the "NY Plug-ins" folder holds only the guides). Close your music app and open it again; Ox and OxLite are listed under NY. If they are not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".

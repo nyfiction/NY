@@ -1,10 +1,16 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Windows (0.17.4): Microsoft's C++ runtime built into the plug-ins (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll,
+# which a PC may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes
+# the fetched ones with an older CMake minimum follow it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # macOS: Apple Silicon only (as the other NY plug-ins). Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.17.3 LANGUAGES C CXX)
+project(Ox VERSION 0.17.4 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
 endif()
@@ -158,3 +164,7 @@ res_embed_add(OxTests FILES "${OX_METAL}/ox-background.jpg" "${OX_METAL}/oxlite-
 add_executable(OxLab Tools/OxLab.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(OxLab PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews GuideButton)
 target_compile_definitions(OxLab PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}")
+
+if(WIN32)
+    add_executable(OxLoadTest Tools/OxLoadTest.cpp)   # (CI: each built VST3 loads as a music app loads it)
+endif()

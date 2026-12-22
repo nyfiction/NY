@@ -35,6 +35,8 @@ for n in Ox OxLite; do
         compgen -G "$B/Contents/$a*/$n.vst3" >/dev/null || { echo "error: the merged $n bundle lacks $a" >&2; exit 1; }
     done
 done
+# (a PC without Microsoft's Visual C++ runtime must load them too: the runtime is built in)
+python "$ROOT/../.github/check_windows_runtime.py" "$WORK/bundles"
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
@@ -62,13 +64,24 @@ INSTALL
 1. Double-click "$SETUP".
 2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate.
    Click "More info", then "Run anyway".
-3. Follow the installer. It installs both Ox and OxLite; to install only one, choose "Choose" on the Select
-   Components page and untick the other. They go into C:\\Program Files\\Common Files\\VST3, the folder every VST3
-   host scans.
-4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then insert Ox or OxLite
-   as an effect on a track or bus: they are listed under NY.
+3. Follow the installer. It needs nothing else installed first. It installs both Ox and OxLite; to install only
+   one, choose "Choose" on the Select Components page and untick the other.
 
-Then open the guides (in this folder):
+WHERE THEY GO
+-------------
+The plug-ins: C:\\Program Files\\Common Files\\VST3\\Ox.vst3 and OxLite.vst3
+   That is the folder every VST3 music app looks in. Ox and OxLite are listed there and in your music app under NY.
+The guides:   C:\\Program Files\\NY Plug-ins
+   That folder holds only the guides (the small "?" in each plug-in's window opens its guide). The plug-ins are not in it.
+
+FINDING THEM IN YOUR MUSIC APP
+------------------------------
+If your music app was open, close it and open it again, then insert Ox or OxLite as an effect on a track or bus.
+If they aren't listed, have the app scan its plug-ins again:
+- Ableton Live: Preferences > Plug-ins: turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".
+- Other apps: in their plug-in settings, make sure the folder above is scanned, then rescan.
+
+Then open the guides (in this folder too):
     "$GUIDE"     - the presets, QUICK mode and every section of Ox's panel
     "$LITE_GUIDE" - OxLite's source buttons, faders, meters, displays and presets
 (The guides show the Mac version; the Windows plug-ins are the same, and their presets are kept in

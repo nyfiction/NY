@@ -18,7 +18,7 @@ What only Logic can show is how Logic treats it. About 15 minutes:
    should be on the main strip, snare on Out 2, hats on Out 3, cymbals on Out 4, the bass on Out 9.
 4. **Saving.** Save the project, close it, open it again: Jung Next comes back with the same preset and outputs (play
    it).
-5. **MPE pressure.** With the PolyBrute (track's MIDI Out Channel = All): hold C4 and E1, press each harder; the drums
+5. **MPE pressure.** With an MPE keyboard (track's MIDI Out Channel = All): hold C4 and E1, press each harder; the drums
    and the bass react separately, as with Jung.
 6. **Your songs** stay on Jung: nothing to do. (A song moves to the makeasound build automatically in the next step,
    when it takes Jung's own name and code; tested already in the check tool.)

@@ -387,7 +387,7 @@ private:
     float swingTarget = 0.5f;          // the Swing parameter this block (applied on beats)
     int modWheel = 0;
     std::array<bool, 128> keyDown {};     // notes held now (any channel)
-    // The keys held per MIDI channel, so MPE channel pressure (one channel per key, the PolyBrute 12) counts
+    // The keys held per MIDI channel, so MPE channel pressure (one channel per key) counts
     // per key (0.36.0; the PerKeyPressure library since 0.38.0, see DEV/Libs/PerKeyPressure/README.md).
     perkey::KeyRouter keyRouter;
     int numKeysDown = 0;

@@ -24,7 +24,7 @@ constexpr int patternKeyVoice = 72 - jung::JungEngine::firstTestNote;   // Hit.v
 
 using Log = std::vector<jung::JungEngine::TriggerRecord>;
 
-// A message at a time (s), for the tests that send MIDI on several channels (the PolyBrute's MPE).
+// A message at a time (s), for the tests that send MIDI on several channels (an MPE keyboard).
 struct Ev
 {
     enum Kind { on, off, pressure } kind;
@@ -675,7 +675,7 @@ struct BassSuite final : Suite
         // (The old suite's last check here, that the JUCE shell tells the host it supports MPE, is a shell check.)
         section ("Through the plugin (0.36.0): MPE keyboards (one channel per key, channel pressure): per-key pressure");
         {
-            // As the PolyBrute 12 sends it: each key on its own channel, its pressure as channel pressure there.
+            // As an MPE keyboard sends it: each key on its own channel, its pressure as channel pressure there.
             auto runMpe = [&] (const std::vector<Ev>& evs, float& drums, float& bassP, int& drumLevel, int& bassLevel)
             {
                 Transport head;

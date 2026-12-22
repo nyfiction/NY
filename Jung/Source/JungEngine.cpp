@@ -1131,7 +1131,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
     }
 
     // Per-key pressure (0.36.0; since 0.38.0 the shared PerKeyPressure library's KeyRouter): an MPE
-    // keyboard (the PolyBrute 12, a Seaboard...) plays every key on its own MIDI channel and sends that
+    // keyboard plays every key on its own MIDI channel and sends that
     // key's pressure as CHANNEL pressure there. The router gives channel pressure on a channel with
     // exactly one key held to the key still held; Jung then handles it exactly like poly aftertouch
     // (re-sent as one): on a pattern key the drums' polyrhythm, on a bass key the bass variations, on a

@@ -44,7 +44,7 @@
 // Swing (0.15.0), 0.5..0.75, 0.5 = straight (the hits are not touched at all, bit-identical to
 // before swing existed): on a fixed grid of 8th notes (0.5 quarter from the bar start, whatever the
 // meter), the 16th in the middle of each 8th moves to `swing` of it (0.58 = the 16th lands at 58 %
-// of the 8th, MPC style), and every finer hit moves in proportion (Pushy's 32nds), so hits keep
+// of the 8th), and every finer hit moves in proportion (Pushy's 32nds), so hits keep
 // their order and never leave their 8th. Rolls and double-time are swung after they are built.
 // With polyrhythm the tuplet grid takes over; in verses and choruses the cymbals keep their
 // groove at the larger of this swing and the polyrhythm's (see forEachPoly).

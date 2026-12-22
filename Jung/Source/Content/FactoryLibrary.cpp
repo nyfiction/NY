@@ -1649,7 +1649,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
     auto doc = json::Value::object();
     doc.set ("version", 1);
     if (! catalog::publicOnly())
-    doc.set ("note", "Jung factory library " JUNG_VERSION ". Generated with Jung's own engine; Acoustic, Jungle94_Acoustic, Pushy, their breaks and the Bass folder's fretless and electric basses are made from the owner's own samples, cleared for distribution; BigApple, Tower and Bass/Bass Upright Jazz from public-domain (CC0) libraries.");
+    doc.set ("note", "Jung factory library " JUNG_VERSION ", a private build, not for distribution.");
     else   // 1.7.0
     doc.set ("note", "Jung factory library " JUNG_VERSION ". Generated with Jung's own engine; the Bass folder's fretless and electric basses are the owner's own recordings; BigApple and Bass/Bass Upright Jazz from public-domain (CC0) libraries.");
     doc.set ("samples", entries);

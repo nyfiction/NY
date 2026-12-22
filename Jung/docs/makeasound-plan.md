@@ -68,7 +68,7 @@ MIDI devices. Known makeasound difference (Chop): the AU's "present preset" is s
 
 **For the owner in Logic (a checklist I'll write then):** Jung Next in Stereo and Multi-Output (9xStereo), switching
 between them, OUTPUTS Stereo / Multi, every output strip, your demo songs (Jung Demo, Jung Demo Multi) opened with
-Jung Next swapped in, MPE pressure from the PolyBrute, the second keyboard, presets from Logic's menu.
+Jung Next swapped in, MPE pressure from an MPE keyboard, the second keyboard, presets from Logic's menu.
 
 ## Step 4 (after the owner's Logic OK): the window, then the real identity, then no JUCE: DONE in 1.1.0 (2026-12-10)
 The window on eacp, following Wuv's kit (`DEV/Wuv/Source/UI/Kit`: copied into Jung, not linked; it may be worth a

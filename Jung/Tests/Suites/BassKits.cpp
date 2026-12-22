@@ -479,20 +479,20 @@ struct TwoKeyboardSuite final : Suite
         {
             jung::KeyboardRoles r;
             check (r.needsListening() && r.routingMask() == 0);
-            auto c = r.observe ("PolyBrute 12", 2, "Pushy");
+            auto c = r.observe ("Test Keys 12", 2, "Pushy");
             check (c.has_value() && c->title == "Main Keyboard");
-            check (! r.observe ("PolyBrute 12", 3, "Pushy").has_value(), "more channels of the main one: no card");
+            check (! r.observe ("Test Keys 12", 3, "Pushy").has_value(), "more channels of the main one: no card");
             c = r.observe ("Launchkey", 16, "Pushy");
             check (c.has_value() && c->title == "Preset Keyboard" && jung::text::contains (c->subtitle, "channel 16") && jung::text::contains (c->subtitle, "Pushy"));
             same ((int) r.routingMask(), (int) jung::KeyboardRoles::bit (16));
             check (! r.needsListening());
             check (! r.observe ("Third", 5, "Pushy").has_value(), "a third keyboard is ignored");
-            c = r.observe ("PolyBrute 12", 16, "Pushy");
+            c = r.observe ("Test Keys 12", 16, "Pushy");
             check (c.has_value() && c->title == "Same Channel!", "both on channel 16");
             same ((int) r.routingMask(), 0, "a clash routes nothing");
             const auto s = r.swap();
             check (s.title == "Keyboards Swapped");
-            check (r.mainDevice == "Launchkey" && r.presetDevice == "PolyBrute 12" && r.needsListening() && r.routingMask() == 0);
+            check (r.mainDevice == "Launchkey" && r.presetDevice == "Test Keys 12" && r.needsListening() && r.routingMask() == 0);
         }
 
         section ("The preset keyboard's list (0.80.0): from C2, every preset in the menu's order, category by category; below C2 nothing");
@@ -536,14 +536,14 @@ struct TwoKeyboardSuite final : Suite
                 Transport head;
                 TestJung p;
                 make (p, head);
-                p.engine.testDeviceNote ("PolyBrute 12", 76, 3, jung::JungEngine::nowMs() - 5.0);
+                p.engine.testDeviceNote ("Test Keys 12", 76, 3, jung::JungEngine::nowMs() - 5.0);
                 noteOn (p, 76, 1);
                 p.engine.updateKeyboards();
-                same (p.engine.getKeyboardRoles().mainDevice, std::string ("PolyBrute 12"), "matched on another channel");
+                same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"), "matched on another channel");
                 noteOff (p, 76, 1);
                 played (p, "Launchkey Mini", 62, 1);
                 same (p.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"));
-                same (p.engine.getKeyboardRoles().mainDevice, std::string ("PolyBrute 12"));
+                same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"));
                 const auto cards = p.engine.takeKeyboardCards();
                 check (! cards.empty() && cards.back().title == "Same Channel!");
             }
@@ -555,9 +555,9 @@ struct TwoKeyboardSuite final : Suite
                 noteOn (p, 76, 2);
                 p.engine.updateKeyboards();
                 check (p.engine.getKeyboardRoles().mainDevice.empty());
-                p.engine.testDeviceNote ("PolyBrute 12", 76, 2, jung::JungEngine::nowMs() + 50.0);
+                p.engine.testDeviceNote ("Test Keys 12", 76, 2, jung::JungEngine::nowMs() + 50.0);
                 p.engine.updateKeyboards();
-                same (p.engine.getKeyboardRoles().mainDevice, std::string ("PolyBrute 12"), "Logic's note waited");
+                same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"), "Logic's note waited");
                 noteOff (p, 76, 2);
             }
             // (3) the main keyboard never seen as a device (the user's report): its pattern note still counts, so the
@@ -595,8 +595,8 @@ struct TwoKeyboardSuite final : Suite
             noteOn (p, 30, 2);   // Logic's copy with no device note: identifies nothing
             p.engine.updateKeyboards();
             check (p.engine.getKeyboardRoles().mainDevice.empty());
-            played (p, "PolyBrute 12", 76, 2);
-            same (p.engine.getKeyboardRoles().mainDevice, std::string ("PolyBrute 12"));
+            played (p, "Test Keys 12", 76, 2);
+            same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"));
             played (p, "Launchkey Mini", 62, 1);
             same (p.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"));
             const auto cards = p.engine.takeKeyboardCards();
@@ -641,13 +641,13 @@ struct TwoKeyboardSuite final : Suite
             // swap: roles change, channels are learnt again (until then nothing loads presets)
             p.engine.setSecondKeyboard (true);
             p.engine.swapKeyboards();
-            check (p.engine.getKeyboardRoles().presetDevice == "PolyBrute 12");
+            check (p.engine.getKeyboardRoles().presetDevice == "Test Keys 12");
             const int before = p.engine.currentProgram();
             noteOn (p, 50, 1);
             p.engine.applyPendingPresetKey();
             same (p.engine.currentProgram(), before, "channels unknown after a swap: no preset");
             noteOff (p, 50, 1);
-            played (p, "PolyBrute 12", 63, 2);
+            played (p, "Test Keys 12", 63, 2);
             played (p, "Launchkey Mini", 64, 1);
             same ((int) p.engine.getKeyboardRoles().routingMask(), (int) jung::KeyboardRoles::bit (2));
         }
@@ -663,7 +663,7 @@ struct TwoKeyboardSuite final : Suite
             p.prepare (48000.0, 256);
             p.set (jung::id::endOnOne, 1.0f);
             p.engine.setSecondKeyboard (true);
-            played (p, "PolyBrute 12", 30, 2);              // the main keyboard is known
+            played (p, "Test Keys 12", 30, 2);              // the main keyboard is known
             p.engine.testDeviceNote ("Launchkey Mini", 76, 1, jung::JungEngine::nowMs() - 5.0);
             noteOn (p, 76, 1);                              // the preset keyboard's first key, a pattern key: a pattern starts
             render (p, {}, 0.2, 512, false);

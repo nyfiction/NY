@@ -190,7 +190,7 @@ its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, between
     to change; <span class="ctl">Default order</span> puts the menu&rsquo;s order back. It is saved with the song. The main keyboard&rsquo;s <kbd>C3</kbd>&ndash;<kbd>B3</kbd> do nothing meanwhile; everything else on it works as usual.</li>
   <li><b>Each keyboard needs its own MIDI channel.</b> Logic passes on a note&rsquo;s channel but not which keyboard sent it,
     so once the keyboards are recognised, Jung tells them apart by channel. Set the preset keyboard to a channel the main
-    keyboard doesn&rsquo;t use (an MPE keyboard such as the PolyBrute uses channels 2&ndash;16, so channel 1 suits the preset
+    keyboard doesn&rsquo;t use (an MPE keyboard uses channels 2&ndash;16, so channel 1 suits the preset
     keyboard). If both send on one channel, a card says so, and the preset keyboard does nothing until it has its own
     channel. Also keep the track&rsquo;s <i>MIDI Out Channel</i> on <b>All</b> (Inspector), or Logic puts every note on one
     channel.</li>
@@ -385,20 +385,19 @@ late, so the beat rolls instead of ticking. The 8th notes themselves, and so the
 <p>With a keyboard that has <b>per-key</b> aftertouch, pressure on a held <b>bass key</b> (C1&ndash;B2) varies the bass
 line, while pressure on the pattern keys keeps doing the polyrhythm above. Your two hands control different things.
 Pressure on any other key does nothing here. Both kinds of per-key keyboard work: those that send <i>poly aftertouch</i>,
-and <b>MPE</b> keyboards such as the PolyBrute 12, which play each key on its own MIDI channel and send its pressure on
+and <b>MPE</b> keyboards, which play each key on its own MIDI channel and send its pressure on
 that channel. A plain keyboard with one shared (channel) aftertouch can&rsquo;t tell the keys apart: with one key held its
 pressure goes to that key, with several it stays the drums&rsquo;. The PRESSURE section has a meter for each: <b>DRUMS</b>
 and <b>BASS</b>, both using the same LEVEL 1 / LEVEL 2 marks. Bass pressure switches on the next beat, and adds to whatever
 the mod wheel brings in:</p>
 <p><b>Which per-key pressure works best:</b> <i>poly aftertouch</i> names the key in every message, so it always
-works, whatever Logic does with the MIDI channels. <i>MPE</i> (each key on its own channel, the PolyBrute 12&rsquo;s
-mode) only works if Logic keeps those channels: in the track Inspector (left of the tracks) Jung&rsquo;s track needs
+works, whatever Logic does with the MIDI channels. <i>MPE</i> (each key on its own channel) only works if Logic keeps those channels: in the track Inspector (left of the tracks) Jung&rsquo;s track needs
 <span class="ctl">MIDI Out Channel</span> = <b>All</b>. A new track in Logic often starts with <b>1</b>
 (Logic 13 does, even for Track &gt; New Software Instrument Track), so check it on every new Jung track; then Logic puts every key on channel 1 and Jung can only tell the keys apart while you hold one key: with
 two keys held their pressure goes to the drums. So if your keyboard can send poly aftertouch instead of MPE, choose that;
 otherwise set MIDI Out Channel to All (it is saved with the song). Check it
 with the meters: press a bass key harder and only BASS should move. LEVEL 1 and LEVEL 2 start at 40 % and 80 %, because
-keyboards like the PolyBrute 12 send fairly high pressure even on a light touch; set them to suit your keyboard.</p>
+some MPE keyboards send fairly high pressure even on a light touch; set them to suit your keyboard.</p>
 <ul>
   <li><b>Level 1, human</b>: an uneven touch (softer and harder notes), an <b>approach note</b> a 16th before a note that
     changes pitch (a half step from below, or the scale step above), and sometimes a ghosted &ldquo;dead&rdquo; note there.</li>

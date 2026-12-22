@@ -205,7 +205,10 @@ PictureDelay measurePictureDelay (const std::vector<double>& t, const std::vecto
     std::vector<double> delays;
     for (const double a : claps)
     {
-        // the strongest stop near the sound: the most motion just before frame j, the least just after
+        // the strongest stop near the sound: the most motion just before frame j, the least just after. A stop only
+        // counts if the picture then STAYS still for 40 ms (at least the next 2 frames): a moving picture sampled
+        // often changes by uneven steps, and a dip between two steps is no stop (the test camera, 4 ms apart: half
+        // its claps were measured 40 ms early).
         double bestS = 0, peak = 0, after = 0;
         size_t bestJ = 0;
         for (size_t j = 3; j + 2 < frames; ++j)
@@ -213,7 +216,12 @@ PictureDelay measurePictureDelay (const std::vector<double>& t, const std::vecto
             if (t[j] < a + minDelay || t[j] > a + maxDelay) continue;
             const double p = std::max ({ m[j - 2], m[j - 1], m[j] });
             const double f = (m[j + 1] + m[j + 2]) / 2;
-            if (p - f > bestS) { bestS = p - f; bestJ = j; peak = p; after = f; }
+            if (p - f <= bestS) continue;
+            const double low = still + 0.25 * (p - still);
+            bool stays = true;
+            for (size_t q = j + 1; q < frames && (q <= j + 2 || t[q] - t[j] <= 0.04); ++q)
+                if (m[q] > low) { stays = false; break; }
+            if (stays) { bestS = p - f; bestJ = j; peak = p; after = f; }
         }
         if (bestJ == 0 || peak < 2 * still + 1) continue;   // (no real movement: a clap out of view)
         // where the motion falls through half its height, between intervals' middles

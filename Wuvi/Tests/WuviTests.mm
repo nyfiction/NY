@@ -511,6 +511,42 @@ static void testProjectFile (const fs::path& out)
     CHECK (! fits (Container::mp4, VideoCodec::prores422) && fits (Container::mov, VideoCodec::prores422));
 }
 
+// Measure Picture Delay's "hands meet" point, without the engine's timing: pictures 4 ms apart whose movement comes in
+// uneven steps (7, 14, 0, 7 ...: a bar crossing a coarse grid), stopping 80 ms after each clap. A dip between two
+// steps must not count as the stop (the engine test measured ~42 ms like that, now and then).
+static void testPictureStop()
+{
+    std::cout << "== align: the picture's stop, moving in uneven steps ==" << std::endl;
+    const double rate = 48000, late = 0.08;
+    std::vector<float> audio ((size_t) (rate * 6.5), 0.0f);
+    std::uint32_t seed = 99;
+    auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / (float) (1u << 24) * 2.0f - 1.0f; };
+    for (int c = 1; c <= 5; ++c)
+        for (int i = 0; i < (int) (0.1 * rate); ++i) audio[(size_t) (c * rate) + (size_t) i] = 0.5f * rnd();
+    std::vector<double> t, m;
+    const double cycle[4] = { 7, 14, 0, 7 };
+    for (int k = 0; k * 0.004 < 6.4; ++k)
+    {
+        const double at = k * 0.004;
+        double motion = 0;
+        for (int c = 1; c <= 5; ++c)
+        {
+            const double stop = c + late, from = stop - 0.15;
+            if (at > from && at <= stop)
+            {
+                const int last = (int) std::floor ((stop - at) / 0.004 + 1e-9);   // 0 = the last moving picture
+                motion = last <= 2 ? 7.0 : cycle[k % 4];                             // (ends in even steps)
+            }
+        }
+        t.push_back (at);
+        m.push_back (motion);
+    }
+    const auto r = align::measurePictureDelay (t, m, audio, 0.0, rate);
+    std::cout << "  measured " << r.seconds * 1000 << " ms from " << r.used << " claps (spread " << r.spread * 1000 << " ms)" << std::endl;
+    CHECK (r.found && r.used >= 4);
+    CHECK (std::abs (r.seconds - late) <= 0.008);
+}
+
 static void testAlign()
 {
     // a noisy "voice" heard by two microphones: b 37.5 ms later, quieter, with its own hiss
@@ -2538,6 +2574,7 @@ int main (int argc, char** argv)
         testMatch();
         testEvenOut();
         testAlign();
+        testPictureStop();
         {
             // the monitor opens the default output and runs (with nothing to play: silent)
             Monitor m;

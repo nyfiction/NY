@@ -8,12 +8,6 @@ if(CMAKE_BINARY_DIR MATCHES "/Library/CloudStorage/" OR CMAKE_BINARY_DIR MATCHES
                         "(it builds to ~/Library/Caches/NY Builds/Chop), or pass -B with a folder outside Drive.")
 endif()
 
-# Windows (2.21.6): Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll,
-# which a PC may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes
-# the fetched ones with an older CMake minimum follow it too.
-set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
 # Apple Silicon only. Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")

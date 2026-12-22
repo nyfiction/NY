@@ -2,7 +2,7 @@
 # Publishes the current NirPic installer to GitHub Releases (user's rule, 2026-12-06):
 # repo nyfiction/nirpic-releases, tag v<version>, title "NirPic <version>", with the
 # "NirPic <version>.pkg" from the "Utilities Inst" folder beside the project attached exactly as built. Nothing else is
-# uploaded (never source code). If the tag already exists, its .pkg is replaced (--clobber)
+# uploaded (never source code on the download page; the source is in nyfiction/NY, folder NirPic). If the tag already exists, its .pkg is replaced (--clobber)
 # instead of making a duplicate release. Older releases are never deleted.
 #
 # Screenshot (user's rule, 2026-12-06): every publish takes a fresh picture of the main window with

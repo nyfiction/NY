@@ -41,7 +41,7 @@ inline const std::vector<Kit>& factoryKits()
 {
     static const std::vector<Kit> list = [] {
     std::vector<Kit> list {
-        // Real acoustic drums (the owner's own samples) sped up and through a 12-bit sampler
+        // Real acoustic drums (private samples, not in the public builds) sped up and through a 12-bit sampler
         // stage, as on the 1994 records; the synthesized Jungle '94 kit when not installed.
         { "jungle94-acoustic", "Jungle '94 (Acoustic)",
           { { { "factory:Jungle94_Acoustic/Drum Kick Jungle", { { "level", -9.5f } }, "factory:Jungle94/Drum Kick Lo-Fi" },
@@ -60,7 +60,7 @@ inline const std::vector<Kit>& factoryKits()
               { "factory:Classic/Drum Hihat Open Pedal Classic", {} }, { "factory:Classic/Drum Snare Ghost Classic", {} }, { "factory:Classic/Drum Tom Classic", {} },
               { "factory:Classic/Drum Ride Classic", {} },
               { "factory:Breaks/Drum Break Two-Step 3", {}, "factory:Breaks/Drum Break Two-Step 2" } } } },   // 0.81.0: at 174, straight
-        // The owner's own samples, unprocessed; the Classic kit when not installed.
+        // Private samples (not in the public builds), unprocessed; the Classic kit when not installed.
         { "acoustic", "Acoustic",
           { { { "factory:Acoustic/Drum Kick Acoustic", { { "level", -9.0f } }, "factory:Classic/Drum Kick Classic" },
               { "factory:Acoustic/Drum Snare Acoustic", { { "level", -10.0f } }, "factory:Classic/Drum Snare Classic" },
@@ -70,7 +70,7 @@ inline const std::vector<Kit>& factoryKits()
               { "factory:Acoustic/Drum Tom Acoustic", { { "level", -13.0f } }, "factory:Classic/Drum Tom Classic" },
               { "factory:Acoustic/Drum Ride Acoustic", { { "level", -19.0f } }, "factory:Classic/Drum Ride Classic" },
               { "factory:Breaks/Drum Break Jungle 6", { { "level", -13.0f } }, "factory:Breaks/Drum Break Two-Step 3" } } } },   // 0.81.0: straight
-        // A tight dry kit (the owner's own samples) sped up 150 -> 180. 2 dB down in 0.10.0: as the
+        // A tight dry kit (private samples, not in the public builds) sped up 150 -> 180. 2 dB down in 0.10.0: as the
         // default kit it must stay clean on every Groove at full pressure.
         { "pushy", "Flats Push",   // 0.106.0: was "Pushy"; 0.109.0: was "Fretless Push" (the preset's names)
          

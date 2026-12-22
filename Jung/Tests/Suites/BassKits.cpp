@@ -482,7 +482,7 @@ struct TwoKeyboardSuite final : Suite
             auto c = r.observe ("Test Keys 12", 2, "Pushy");
             check (c.has_value() && c->title == "Main Keyboard");
             check (! r.observe ("Test Keys 12", 3, "Pushy").has_value(), "more channels of the main one: no card");
-            c = r.observe ("Launchkey", 16, "Pushy");
+            c = r.observe ("Test Pads", 16, "Pushy");
             check (c.has_value() && c->title == "Preset Keyboard" && jung::text::contains (c->subtitle, "channel 16") && jung::text::contains (c->subtitle, "Pushy"));
             same ((int) r.routingMask(), (int) jung::KeyboardRoles::bit (16));
             check (! r.needsListening());
@@ -492,7 +492,7 @@ struct TwoKeyboardSuite final : Suite
             same ((int) r.routingMask(), 0, "a clash routes nothing");
             const auto s = r.swap();
             check (s.title == "Keyboards Swapped");
-            check (r.mainDevice == "Launchkey" && r.presetDevice == "Test Keys 12" && r.needsListening() && r.routingMask() == 0);
+            check (r.mainDevice == "Test Pads" && r.presetDevice == "Test Keys 12" && r.needsListening() && r.routingMask() == 0);
         }
 
         section ("The preset keyboard's list (0.80.0): from C2, every preset in the menu's order, category by category; below C2 nothing");
@@ -541,8 +541,8 @@ struct TwoKeyboardSuite final : Suite
                 p.engine.updateKeyboards();
                 same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"), "matched on another channel");
                 noteOff (p, 76, 1);
-                played (p, "Launchkey Mini", 62, 1);
-                same (p.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"));
+                played (p, "Test Pads Mini", 62, 1);
+                same (p.engine.getKeyboardRoles().presetDevice, std::string ("Test Pads Mini"));
                 same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"));
                 const auto cards = p.engine.takeKeyboardCards();
                 check (! cards.empty() && cards.back().title == "Same Channel!");
@@ -572,9 +572,9 @@ struct TwoKeyboardSuite final : Suite
                 p.engine.updateKeyboards();
                 std::this_thread::sleep_for (std::chrono::milliseconds (750));
                 p.engine.updateKeyboards();
-                played (p, "Launchkey Mini", 62, 1);
-                same (p.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"), "the second keyboard loads presets");
-                check (p.engine.getKeyboardRoles().mainDevice != "Launchkey Mini", "not announced as the main keyboard");
+                played (p, "Test Pads Mini", 62, 1);
+                same (p.engine.getKeyboardRoles().presetDevice, std::string ("Test Pads Mini"), "the second keyboard loads presets");
+                check (p.engine.getKeyboardRoles().mainDevice != "Test Pads Mini", "not announced as the main keyboard");
                 const auto cards = p.engine.takeKeyboardCards();
                 check (cards.size() == 1 && cards[0].title == "Preset Keyboard", cards.empty() ? "no card" : cards[0].title);
                 noteOn (p, 49, 1);   // the preset keyboard's C#2 loads its list's second preset
@@ -597,8 +597,8 @@ struct TwoKeyboardSuite final : Suite
             check (p.engine.getKeyboardRoles().mainDevice.empty());
             played (p, "Test Keys 12", 76, 2);
             same (p.engine.getKeyboardRoles().mainDevice, std::string ("Test Keys 12"));
-            played (p, "Launchkey Mini", 62, 1);
-            same (p.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"));
+            played (p, "Test Pads Mini", 62, 1);
+            same (p.engine.getKeyboardRoles().presetDevice, std::string ("Test Pads Mini"));
             const auto cards = p.engine.takeKeyboardCards();
             check (cards.size() == 2 && cards[0].title == "Main Keyboard" && cards[1].title == "Preset Keyboard");
 
@@ -626,7 +626,7 @@ struct TwoKeyboardSuite final : Suite
             q.prepare (48000.0, 256);
             q.loadState (song);
             check (q.engine.isSecondKeyboardOn());
-            same (q.engine.getKeyboardRoles().presetDevice, std::string ("Launchkey Mini"));
+            same (q.engine.getKeyboardRoles().presetDevice, std::string ("Test Pads Mini"));
             noteOn (q, 62, 1);
             q.engine.applyPendingPresetKey();
             same (q.engine.currentProgram(), q.engine.presetForPresetKeyboardNote (62));
@@ -648,7 +648,7 @@ struct TwoKeyboardSuite final : Suite
             same (p.engine.currentProgram(), before, "channels unknown after a swap: no preset");
             noteOff (p, 50, 1);
             played (p, "Test Keys 12", 63, 2);
-            played (p, "Launchkey Mini", 64, 1);
+            played (p, "Test Pads Mini", 64, 1);
             same ((int) p.engine.getKeyboardRoles().routingMask(), (int) jung::KeyboardRoles::bit (2));
         }
 
@@ -664,7 +664,7 @@ struct TwoKeyboardSuite final : Suite
             p.set (jung::id::endOnOne, 1.0f);
             p.engine.setSecondKeyboard (true);
             played (p, "Test Keys 12", 30, 2);              // the main keyboard is known
-            p.engine.testDeviceNote ("Launchkey Mini", 76, 1, jung::JungEngine::nowMs() - 5.0);
+            p.engine.testDeviceNote ("Test Pads Mini", 76, 1, jung::JungEngine::nowMs() - 5.0);
             noteOn (p, 76, 1);                              // the preset keyboard's first key, a pattern key: a pattern starts
             render (p, {}, 0.2, 512, false);
             check (p.engine.playingPattern.load() >= 0 || p.engine.pendingPattern.load() >= 0, "a pattern from the unknown keyboard");

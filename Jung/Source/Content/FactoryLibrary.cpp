@@ -548,7 +548,7 @@ const std::vector<BreakDef>& jungleBreaks()
 }
 
 //==============================================================================
-// Kits made from the user's own samples (Content/Imported, see SOURCES.md there). Optional:
+// Kits made from private samples, not in the public builds (Content/Imported, see SOURCES.md there). Optional:
 // without that folder the library is written without them, and presets fall back to synth.
 
 // Reads an imported file as stereo at the library rate, with leading silence removed.
@@ -1124,7 +1124,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
         }
     }
 
-    // Kits from the user's own samples (optional)
+    // Kits from private samples, not in the public builds (optional)
     int imported = 0;
     if (std::filesystem::is_directory (importDir))
     {

@@ -8,7 +8,7 @@
 //              "recording" chain, and patterns rendered with the synth kit (M10)
 //   Names (0.47.0): "<Instrument> <Type> <Character> [Number]", see SampleNames.h
 //   Kicks/ Snares/ Hats/ Percussion/   synth-designed one-shots (M10)
-//   Acoustic/ Jungle94_Acoustic/ Pushy/   made from the user's own samples (0.4.0, optional)
+//   Acoustic/ Jungle94_Acoustic/ Pushy/   made from private samples, not in the public builds (0.4.0, optional)
 //
 // Used by JungTool (factory-library) and by the tests; not compiled into the plugin.
 
@@ -23,7 +23,7 @@ namespace jung
 {
 // Writes the library into `root` (replacing only the folders and file it writes). Returns the
 // number of files written, or -1 on an error.
-// `importDir` (optional) is the project's Content/Imported folder: the user's own samples, from
+// `importDir` (optional) is the project's Content/Imported folder: private samples, not in the public builds, from
 // which the Acoustic, Jungle94_Acoustic and Pushy kits and breaks are made.
 int writeFactoryLibrary (const std::filesystem::path& root, std::string& log, const std::filesystem::path& importDir = {});
 

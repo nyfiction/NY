@@ -127,10 +127,21 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build _out/mug-build --target MugSynth-VST3 MugSynthTool -- -k 0   # (every error at once)
+        run: cmake --build _out/mug-build --target MugSynth-VST3 MugSynthTool MugLoadTest -- -k 0   # (every error at once)
 
       - name: Test
         run: _out/mug-build/MugSynthTool_artefacts/Release/MugSynthTool.exe "$(cygpath -m "$RUNNER_TEMP")/mug-tests"
+
+      # A PC without Microsoft's Visual C++ runtime must still load it: the runtime is built in (CMakeLists.txt)
+      - name: Needs no runtime files
+        run: python .github/check_windows_runtime.py _out/mug-build/VST3
+
+      - name: Loads as a music app loads it
+        run: |
+          shopt -s nullglob
+          files=("_out/mug-build/VST3/Mug Synth.vst3/Contents/"*-win/"Mug Synth.vst3")
+          [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built Mug Synth.vst3, found ${#files[@]}"; exit 1; }
+          _out/mug-build/MugLoadTest.exe "$(cygpath -w "${files[0]}")"
 
       - name: Keep the plug-in
         uses: actions/upload-artifact@v4

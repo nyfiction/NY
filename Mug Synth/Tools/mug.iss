@@ -37,4 +37,4 @@ Source: "{#GuideDir}\Mug Synth - Getting Started.pdf"; DestDir: "{commonpf64}\NY
 Type: filesandordirs; Name: "{app}"
 
 [Messages]
-FinishedLabel=Setup has installed [name] as a VST3 instrument plug-in. If your music app was open, close it and open it again (or let it rescan its plug-ins); Mug Synth is listed under NY.
+FinishedLabel=Setup has installed [name] as a VST3 instrument plug-in in C:\Program Files\Common Files\VST3, where music apps look for it (the "NY Plug-ins" folder holds only the guide). Close your music app and open it again; Mug Synth is listed under NY: load it on an instrument (MIDI) track. If it is not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".

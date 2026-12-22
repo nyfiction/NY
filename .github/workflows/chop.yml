@@ -146,10 +146,21 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build _out/chop-build --target Chop-VST3 ChopTests -- -k 0   # (every error at once)
+        run: cmake --build _out/chop-build --target Chop-VST3 ChopTests ChopLoadTest -- -k 0   # (every error at once)
 
       - name: Test
         run: _out/chop-build/ChopTests.exe "$(cygpath -m "$RUNNER_TEMP")/chop-tests"
+
+      # A PC without Microsoft's Visual C++ runtime must still load it: the runtime is built in (Chop/CMakeLists.txt)
+      - name: Needs no runtime files
+        run: python .github/check_windows_runtime.py _out/chop-build/VST3
+
+      - name: Loads as a music app loads it
+        run: |
+          shopt -s nullglob
+          files=(_out/chop-build/VST3/Chop.vst3/Contents/*-win/Chop.vst3)
+          [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built Chop.vst3, found ${#files[@]}"; exit 1; }
+          _out/chop-build/ChopLoadTest.exe "$(cygpath -w "${files[0]}")"
 
       - name: Keep the plug-in
         uses: actions/upload-artifact@v4

@@ -8,11 +8,17 @@ if(CMAKE_BINARY_DIR MATCHES "/Library/CloudStorage/" OR CMAKE_BINARY_DIR MATCHES
                         "(it builds to ~/Library/Caches/NY Builds/Chop), or pass -B with a folder outside Drive.")
 endif()
 
+# Windows (2.21.6): Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll,
+# which a PC may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes
+# the fetched ones with an older CMake minimum follow it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # Apple Silicon only. Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Chop VERSION 2.21.5 LANGUAGES C CXX)
+project(Chop VERSION 2.21.6 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code, the Standalone's menus, the Trash
 endif()
@@ -153,6 +159,10 @@ elseif(WIN32)
 endif()
 
 # Unit tests: the core, without a window, plain C++ (1.3.0: Chop's own runner, Tests/Check.h). Not shipped.
+if(WIN32)
+    add_executable(ChopLoadTest Tools/ChopLoadTest.cpp)   # (2.21.6, CI: the built VST3 loads as a music app loads it)
+endif()
+
 add_executable(ChopTests Tests/ChopTests.cpp ${SC_CORE_SOURCES})
 target_compile_features(ChopTests PRIVATE cxx_std_20)
 target_compile_definitions(ChopTests PRIVATE CHOP_VERSION="${PROJECT_VERSION}")

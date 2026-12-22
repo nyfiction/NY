@@ -36,6 +36,8 @@ ls "$BUNDLE/Contents"
 for a in x86_64-win arm64; do
     compgen -G "$BUNDLE/Contents/$a*/Chop.vst3" >/dev/null || { echo "error: the merged bundle lacks $a" >&2; exit 1; }
 done
+# (2.21.6: a PC without Microsoft's Visual C++ runtime must load it too: the runtime is built in)
+python "$ROOT/../.github/check_windows_runtime.py" "$BUNDLE"
 
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
 mkdir -p "$WORK/guide"
@@ -59,10 +61,23 @@ INSTALL
 1. Double-click "Chop $VERSION Setup.exe".
 2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate.
    Click "More info", then "Run anyway".
-3. Follow the installer. It puts "Chop.vst3" in C:\\Program Files\\Common Files\\VST3, the folder every VST3 host
-   scans, and the factory presets in C:\\ProgramData\\NY\\Chop\\Factory Presets.
-4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then load Chop as an
-   instrument on an instrument track: it is listed under NY > Chop.
+3. Follow the installer. It needs nothing else installed first.
+
+WHERE IT GOES
+-------------
+The plug-in:       C:\\Program Files\\Common Files\\VST3\\Chop.vst3
+   That is the folder every VST3 music app looks in. Chop is listed there and in your music app under NY.
+The presets:       C:\\ProgramData\\NY\\Chop\\Factory Presets
+The guide:         C:\\Program Files\\NY Plug-ins\\Chop - Getting Started.pdf
+   That folder holds only the guide (the small "?" in the Chop window opens it). The plug-in is not in it.
+
+FINDING IT IN YOUR MUSIC APP
+----------------------------
+Chop is an instrument: load it on an instrument (MIDI) track, not as an effect. If your music app was open, close it
+and open it again. If Chop isn't listed, have the app scan its plug-ins again:
+- Ableton Live: Preferences > Plug-ins: turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".
+  Chop is then under Plug-ins > VST3 > NY.
+- Other apps: in their plug-in settings, make sure the folder above is scanned, then rescan.
 
 Then open "Chop - Getting Started.pdf" (in this folder): a short illustrated guide. It shows the Mac version; on
 Windows Chop runs inside your music app (there is no separate Chop app yet), and its folders are:

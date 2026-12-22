@@ -8,7 +8,7 @@ Same behaviour and the owner's rules, unchanged (Chop's CLAUDE.md 0.11.0, 0.12.0
 
 - **InputDetect** (no devices): Auto Detect's listening - every input heard at once; "heard" after ~150 ms of sound
   15 dB over its own floor (or loud and moving); the LOUDEST clear signal wins (-45 dBFS or more); stereo only as
-  1+2, 3+4...; `skippedInputs` (GoliathHD 31, 32, 64); `isAudioInterface`.
+  1+2, 3+4...; `skippedInputs` (inputs never chosen on a device); `isAudioInterface`.
 - **RecordSetup** (no devices): `channelOptions`, `findOption`, `channelsText` / `channelsFrom`, `chooseFormat`
   (48 kHz / 24-bit), `formatText`, `recordingName`, `safeName`, `uniqueFile`.
 - **Recorder**: one input device (makeasound's DeviceManager, input only): peaks, a 10 s min / max ring for a rolling

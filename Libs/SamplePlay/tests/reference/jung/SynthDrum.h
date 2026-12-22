@@ -3,7 +3,7 @@
 //
 //   Kick : sine with a pitch envelope (starts pitchEnv semitones high, falls to freq)
 //   Snare: two sines (freq and 1.62 x freq, the drum head's main modes) + bright noise
-//   Hat  : six square waves at the TR-808's inharmonic ratios, band-passed ("metal") + noise
+//   Hat  : six square waves at inharmonic ratios, band-passed ("metal") + noise
 //
 // The synthesis parameters are captured when the hit starts, like most drum machines; the
 // voice's filter, level and pan react live. The noise generator is reseeded on every hit,

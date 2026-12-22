@@ -13,7 +13,7 @@
   `BassPlaySettings::bandLimited`, `DrumPlaySettings::bandLimited` = false gives the 4-point Hermite of before, sample
   for sample (the tests against Jung's BassVoice / DrumVoice use it).
 - Measured (Chop's `ChopTool alias`, the error in the audible band under 16 kHz against an ideal resampling): a bright
-  synth take an octave up -41 -> -67 dB, 19 semitones up -28 -> -58, 23 up -23 -> -57; a CS-80 23 up -41 -> -70; a voice
+  synth take an octave up -41 -> -67 dB, 19 semitones up -28 -> -58, 23 up -23 -> -57; an analog synth 23 up -41 -> -70; a voice
   19 up -38 -> -79. Tests: a 15 kHz tone an octave up (30 kHz: must vanish) -96 dB (Hermite: 0 dB, folded to 18 kHz),
   General and drums; 5 kHz an octave up unchanged; the kernel exact at whole frames, within -68 dB between them.
 - Cost: 24 taps at the sample's pitch, 48 an octave up (Hermite: 4). Chop, 10 keys held, a 128-frame block: 367 us at

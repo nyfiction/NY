@@ -4,7 +4,7 @@
 //
 // ChannelDetector listens to every input channel of one device at once (the scan only LOOKS like it steps through the
 // channels: all of them are heard all the time). The first 0.25 s after opening are ignored (a device starts with
-// digital silence, which made a channel's steady signal look like a sudden sound: GoliathHD input 64 in a quiet room).
+// digital silence, which made a channel's steady signal look like a sudden sound, even in a quiet room).
 // 0.50.2: no "learning the loudest as normal" any more - when the owner was already playing as the dialog opened,
 // the playing became the input's normal and the scan looped forever. Per channel, in 10 ms blocks:
 //   - its own noise floor: the quietest it has been, creeping up 2 dB a second (so a hum or a noisy preamp becomes
@@ -14,7 +14,7 @@
 //     its level MOVES (3 dB+ within 0.5 s, near its top: plucks, strums, a voice; a hum or a drone is steady);
 //   - its score: hot blocks with a short memory (x 0.98 per block, ~0.5 s), so a few plucks or a held note count and
 //     a lone click doesn't. A channel is heard once its score reaches 12 (about 150 ms of sound in the last half second);
-//   - inputs that are never chosen (skippedInputs, the owner: GoliathHD inputs 31, 32 and 64, which carried -20 dBFS
+//   - inputs that are never chosen (skippedInputs, the owner: some inputs of one interface, which carried -20 dBFS
 //     of playback the whole time); sound already playing elsewhere when the scan starts is NOT skipped (the owner);
 //   - the winner (the owner: room mics on other inputs hear the same sound; choose "a loud signal and not just any
 //     weak signal"): of the heard channels, the LOUDEST in dBFS while it sounds (its hot blocks' level, held, falling
@@ -39,7 +39,7 @@ namespace audioinputs
 inline namespace ms   // (AudioInputsMS: its symbols never clash with JUCE AudioInputs')
 {
 bool isAudioInterface (const std::string& name, const std::string& transport, int inputs);
-// inputs Auto Detect never picks on a device (1-based, as the panel shows them): the owner's GoliathHD 31, 32, 64
+// inputs Auto Detect never picks on a device (1-based, as the panel shows them)
 std::vector<int> skippedInputs (const std::string& device);
 
 class ChannelDetector

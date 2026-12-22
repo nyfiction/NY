@@ -30,7 +30,7 @@ real debugging time; skipping them will reproduce the same bugs.
 2. **MPE** (MIDI Polyphonic Expression): each key is played on its **own MIDI channel** and its
    pressure is sent as **channel pressure** (`Dn value`) on that channel, plus per-key pitch bend
    and CC74. There is no key number in the pressure message: the channel is the only link.
-   - Measured: the **Arturia PolyBrute 12** sends MPE only (its "poly aftertouch" is MPE; it
+   - Measured: one MPE synth keyboard sends MPE only (its "poly aftertouch" is MPE; it
      cannot be switched to `An` messages). Even a light touch sends ~80/127, so its pressure
      reaches high values easily.
 

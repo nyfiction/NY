@@ -21,7 +21,7 @@ FOLDERS = {"wuv": "Wuv", "wuvi": "Wuvi", "chop": "Chop", "mug": "Mug Synth", "ox
            "deep": "Deep", "deepfuzz": "DeepFuzz"}
 THIRD_PARTY = {"lame": "LAME", "flac": "FLAC", "signalsmith": "Signalsmith"}      # folders in Libs -> the word the licence file must hold
 FETCHED = {"makeasound": "MakeASound", "jungzlib": "zlib"}                        # fetched by the build -> the same
-LICENCE_FILES = ("docs/licenses.txt", "Resources/Licences.txt", "docs/credits.txt")
+LICENCE_FILES = ("docs/licenses.txt", "Resources/Licences.txt", "docs/credits.txt", "Tools/make_credits.sh")
 PRIVATE = [(r"/Users/(?!<|\$|you\b|name\b|Shared\b|runner\b)[A-Za-z0-9._-]+", "a private path"),
            (r"\b[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com|anthropic\.com|example\.)[A-Za-z0-9-]+\.(?:com|net|org|io|co)\b", "an e-mail address"),
            (r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN (?:RSA |EC )?PRIVATE KEY|sk-ant-[A-Za-z0-9-]{10,}", "a key or token"),
@@ -135,6 +135,7 @@ def check(app, ref):
     for lib in sorted(fetched):
         if lib not in FETCHED: bad.append(f"{folder}: the build fetches {lib}, which this check doesn't know (its licence?)")
         elif FETCHED[lib].lower() not in licence.lower(): bad.append(f"{folder}: the licence file says nothing about {FETCHED[lib]}")
+    if "makeasound" in fetched and not re.search(r"VST ?3", licence): bad.append(f"{folder}: the licence file says nothing about the VST3 SDK (makeasound brings it)")
     done, new, last = approvals(folder), [], None
     if done:
         last = done[-1]; new = new_since(last[3], commit, folder, libs)

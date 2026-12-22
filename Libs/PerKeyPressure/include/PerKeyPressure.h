@@ -6,7 +6,7 @@
 //   perkey::KeyRouter       which held key a pressure message belongs to. Understands both kinds
 //                           of per-key pressure keyboards send:
 //                             - poly aftertouch (An note value): names the key itself
-//                             - MPE (e.g. Arturia PolyBrute 12, ROLI Seaboard): every key on its own
+//                             - MPE (an MPE keyboard): every key on its own
 //                               MIDI channel, its pressure as CHANNEL pressure (Dn value) there
 //                           Rule: channel pressure on a channel with exactly ONE key held is that
 //                           key's pressure; with several keys held (a plain keyboard, or a host

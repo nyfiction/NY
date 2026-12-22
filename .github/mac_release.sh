@@ -6,7 +6,7 @@
 #
 # 1. Checks out the app's release tag (<app>-v<version>, the version in <App>/CMakeLists.txt on main, unless
 #    NY_RELEASE_VERSION says otherwise) into a clean folder outside Drive: the build uses exactly the tagged code,
-#    never uncommitted files. The tag must already be pushed.
+#    never uncommitted files. The tag must already be pushed, and cleared by .github/legal_check.py.
 # 2. Runs what GitHub's macOS job used to run there: build, tests, installer, guide, screenshot, and the pieces the
 #    Windows installer shares (guides, Chop's factory presets and credits, Jung's sample library).
 #    (Mug, Ox, Eeq and Deep: the auval / Stressor checks are not run here, because they install into this Mac: the app's own
@@ -44,6 +44,10 @@ VERSION="${NY_RELEASE_VERSION:-$(sed -n 's/^project([A-Za-z]* VERSION \([0-9.]*\
 TAG="$APP-v$VERSION"
 git -C "$DEV" fetch -q origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null \
     || { echo "error: tag $TAG isn't on GitHub: commit, tag and push it first" >&2; exit 1; }
+
+# Legal: nothing is released before the Legal Dept. session approved this version (the owner, 2026-12-22); a version with
+# no new text, sound, picture or library since its last approval passes by itself.
+"$DEV/.github/legal_check.py" check "$APP" "$TAG" || { echo "error: $TAG isn't cleared by the legal check" >&2; exit 1; }
 
 # Everything outside Drive.
 WORK="$HOME/Library/Caches/NY Builds/mac-release/$TAG"

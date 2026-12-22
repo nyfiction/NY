@@ -47,7 +47,7 @@ Source: "{#Redist}"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: del
 Type: filesandordirs; Name: "{app}\DeepFuzz.vst3"
 
 [Messages]
-FinishedLabel=Setup has installed [name] (and, if this PC needed it, Microsoft's Visual C++ runtime) as a VST3 effect plug-in in C:\Program Files\Common Files\VST3, where music apps look for it (the "NY Plug-ins" folder holds only the guide). Close your music app and open it again; DeepFuzz is listed under NY. If it is not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".
+FinishedLabel=Setup has installed [name] as a VST3 effect plug-in in C:\Program Files\Common Files\VST3, where music apps look for it (the "NY Plug-ins" folder holds only the guide). Close your music app and open it again; DeepFuzz is listed under NY. If it is not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan". If this PC needed it, Setup also installed Microsoft's Visual C++ runtime.
 
 #ifndef ScanOnly
 [Code]

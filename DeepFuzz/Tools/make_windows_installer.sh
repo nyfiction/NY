@@ -53,18 +53,25 @@ for t in "${TOOLSETS[@]}"; do   # (the runtime must be at least as new as the co
     echo "toolset $t: runtime $REDIST_VERSION is new enough"
 done
 
-cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
-cat >> "$WORK/Licenses.txt" <<'TXT'
-
+# (Microsoft's terms first: Setup's licence page, which the user must accept, is where they agree to them, Microsoft's
+# installer being run quietly; then the libraries' licences)
+cat > "$WORK/Licenses.txt" <<'TXT'
 ------------------------------------------------------------------------------
 Microsoft Visual C++ Redistributable (Windows only)
 ------------------------------------------------------------------------------
 The Windows installer includes Microsoft's own installer for the Microsoft Visual C++ Redistributable
-(vc_redist.x64.exe), unchanged and signed by Microsoft, and runs it when the PC needs it. It is distributed as
-Microsoft's licence terms for Visual Studio allow. The Redistributable is Microsoft's software, under Microsoft's
-licence terms, which come with it; it is not covered by the licences above.
+(vc_redist.x64.exe), unchanged and signed by Microsoft. If the PC needs it, Setup runs it without showing
+Microsoft's own licence page.
+The Redistributable is Microsoft's software. It is not covered by the other licences in this file. Microsoft
+licenses it to you under its own terms, "Microsoft Visual C++ V14 Redistributable and Runtime":
+https://aka.ms/VisualStudioLicenses
+By accepting this text in Setup you agree to those terms too. Among other things, you may not reverse engineer
+the Redistributable, remove Microsoft's notices from it, or pass it on by itself, apart from this installer. It
+comes "as is", without any warranty from Microsoft or from NY. If you don't agree, cancel Setup.
 Copyright (c) Microsoft Corporation. All rights reserved.
+
 TXT
+cat "$ROOT/docs/licenses.txt" >> "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
 mkdir -p "$WORK/guide"
 cp "$GUIDES/$GUIDE" "$WORK/guide/DeepFuzz - Getting Started.pdf"

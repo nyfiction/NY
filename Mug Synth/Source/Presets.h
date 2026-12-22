@@ -637,7 +637,7 @@ inline const std::vector<Preset>& factoryPresets()
 
         // ================================================================ ADDED IN 0.13.0
         // Presets built on the oscillator stacks (STACK / SPREAD / PHASE, 0.12.0). A stack is
-        // summed at the oscillator, so it still goes through one analog-style filter per side.
+        // summed at the oscillator, so it still goes through one ladder filter per side.
 
         // ---------------------------------------------------------------- LEAD
         { "Lead", "Supersaw Hero", {

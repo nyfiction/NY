@@ -123,7 +123,7 @@ cat > "$README_FILE" <<EOF
 
 $PRODUCT is a polyphonic, analog-style synthesizer: an Audio Unit plug-in for the Mac. Every note plays through two complete sound chains, one for the left side and one for the
 right, so pads, brass and strings can breathe and drift across the stereo field while basses stay
-solid in the centre. It has three stackable oscillators, a analog ladder and a brighter bright
+solid in the centre. It has three stackable oscillators, a warm ladder filter and a brighter bright
 filter, a modulation matrix, expressive velocity, aftertouch (including MPE) and ribbon control,
 a hall reverb, and dozens of ready-to-play presets.
 

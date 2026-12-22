@@ -128,13 +128,9 @@ jobs:
       - name: Test
         run: _out/wuv-build/WuvTests_artefacts/Release/WuvTests.exe "$(cygpath -m "$RUNNER_TEMP")/wuv-tests"
 
-      # A PC without Microsoft's Visual C++ runtime must still start it: the runtime is built in (CMakeLists.txt)
-      - name: Needs no runtime files
-        run: python .github/check_windows_runtime.py _out/wuv-build/Wuv_artefacts/Release
-
       - name: Starts
         run: |
-          # (a missing runtime file stops a program at once; Wuv must still be running after 15 seconds)
+          # (a missing file stops a program at once; Wuv must still be running after 15 seconds)
           exe="$(cygpath -w _out/wuv-build/Wuv_artefacts/Release/Wuv.exe)"
           start_ok=0
           _out/wuv-build/Wuv_artefacts/Release/Wuv.exe & pid=$!
@@ -157,10 +153,23 @@ jobs:
             ${{ github.workspace }}/_out/wuv-build/Wuv_artefacts/Release/metal-frame.jpg
           if-no-files-found: error
 
+      # (not shipped: the compiler version, for the installer's check that Microsoft's runtime is new enough)
+      - name: Keep the compiler version
+        run: |
+          mkdir -p _out/tools
+          echo "$VCToolsVersion" > _out/tools/toolset.txt
+          cat _out/tools/toolset.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wuv-tools-${{ matrix.arch }}
+          path: ${{ github.workspace }}/_out/tools/
+          if-no-files-found: error
+
+  # Made on every push, to be tested; only a tag's (with the Mac pieces, so the real guide) is published. Without the Mac
+  # pieces it holds a stand-in guide page.
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
-    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -172,20 +181,95 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Set up the MSVC environment (for Microsoft's runtime installer)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: A stand-in guide (no Mac pieces, so a test build, never published)
+        if: needs.macos.outputs.ready != 'true'
+        run: |
+          mkdir -p artifacts/wuv-guide
+          printf '%%PDF-1.1\n%% stand-in guide for a test build\n%%%%EOF\n' > "artifacts/wuv-guide/Wuv - Getting Started.pdf"
       - name: Make the installer
         run: |
           GUIDE="$(find artifacts/wuv-guide -name '*.pdf' | head -1)"
-          Wuv/Tools/make_windows_installer.sh artifacts/wuv-windows-x64 artifacts/wuv-windows-arm64 "$GUIDE" out
+          Wuv/Tools/make_windows_installer.sh artifacts/wuv-windows-x64 artifacts/wuv-windows-arm64 "$GUIDE" out \
+              "$(tr -d '\r' < artifacts/wuv-tools-x64/toolset.txt)" "$(tr -d '\r' < artifacts/wuv-tools-arm64/toolset.txt)"
       - uses: actions/upload-artifact@v4
         with:
           name: wuv-windows
           path: out/Wuv-*-Windows.zip
           if-no-files-found: error
+      # (for a virus scanner: the installer without the guide and Microsoft's installer; never published)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wuv-windows-scan-copy
+          path: out/scan/
+          if-no-files-found: error
+
+  # Installs it silently on an x64 and an Arm64 machine, Microsoft's runtime installer forced to run, checks the files,
+  # starts the installed Wuv (it must still be running after 15 seconds), then uninstalls. These machines already have the
+  # runtime: it proves the installer runs Microsoft's installer and that the installed Wuv starts, not that a PC without
+  # the runtime gets it.
+  windows-install-test:
+    name: Windows install test (${{ matrix.arch }})
+    needs: [windows-installer]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wuv-windows
+          path: artifacts/wuv-windows
+      - name: Install, check, start, uninstall
+        run: |
+          set -euo pipefail
+          Z="$(ls artifacts/wuv-windows/Wuv-*-Windows.zip)"
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$Z")' -DestinationPath zip"
+          SETUP="$(ls zip/*/"Wuv "*" Setup.exe")"
+          echo "Installing: $SETUP"
+          LOG="$PWD/setup.log"
+          MSYS_NO_PATHCONV=1 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCERUNTIME=1 "/LOG=$(cygpath -w "$LOG")"
+          grep -E "Visual C\+\+ runtime" "$LOG"
+          code="$(sed -n 's/.*runtime installer exit code: \(-\?[0-9]*\).*/\1/p' "$LOG" | tail -1)"
+          [[ "$code" == 0 || "$code" == 1638 || "$code" == 3010 ]] || { echo "error: Microsoft's runtime installer gave '$code'"; exit 1; }
+          APP="/c/Program Files/Wuv"
+          for f in "$APP/Wuv.exe" "$APP/Licences.txt" "$APP/metal-plate.jpg" "/c/Program Files/NY Plug-ins/Wuv - Getting Started.pdf"; do
+              [[ -s "$f" ]] || { echo "error: not installed: $f"; exit 1; }; echo "installed: $f"
+          done
+          # (the right build for the machine: an Arm64 Wuv.exe on Arm, an x64 one elsewhere; PE machine field)
+          machine="$(python -c "import struct,sys; b=open(sys.argv[1],'rb').read(4096); pe=struct.unpack_from('<I',b,0x3C)[0]; print(hex(struct.unpack_from('<H',b,pe+4)[0]))" "$APP/Wuv.exe")"
+          want="$([[ "${{ matrix.arch }}" == arm64 ]] && echo 0xaa64 || echo 0x8664)"
+          [[ "$machine" == "$want" ]] || { echo "error: installed Wuv.exe is for machine $machine, not $want"; exit 1; }
+          echo "installed Wuv.exe: machine $machine"
+          start_ok=0
+          "$APP/Wuv.exe" & pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then start_ok=1; fi
+          tasklist //FI "IMAGENAME eq Wuv.exe"
+          taskkill //F //IM Wuv.exe >/dev/null 2>&1 || true
+          if [[ $start_ok -ne 1 ]]; then code=0; wait "$pid" || code=$?; echo "error: the installed Wuv stopped by itself (exit code $code)"; exit 1; fi
+          echo "the installed Wuv started and was still running after 15 seconds"
+          sleep 2
+          MSYS_NO_PATHCONV=1 "$APP/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          for i in $(seq 30); do [[ -e "$APP/Wuv.exe" ]] || break; sleep 1; done
+          [[ ! -e "$APP/Wuv.exe" ]] || { echo "error: the uninstaller left $APP/Wuv.exe"; exit 1; }
+          echo "OK: installed, started and uninstalled"
 
   release:
     name: Publish on wuv-releases
     if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/wuv-v') && needs.macos.outputs.ready == 'true'
-    needs: [macos, windows-installer]
+    needs: [macos, windows-installer, windows-install-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

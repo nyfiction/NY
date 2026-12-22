@@ -18,13 +18,17 @@
 #   3. make_guide   prints the Getting Started guide to PDF (Tools/make_guide.sh); the zip must contain it.
 #   4. ditto        zips the .pkg, read-me, licences and guide the way Finder would.
 #
-# The package is NOT signed with a Developer ID or notarized (no certificate on this Mac), so the recipient approves
-# it once in System Settings > Privacy & Security (the read-me explains how).
+# Signing (.github/apple_sign.sh): on a Mac with the Developer ID certificates, the plug-in and the package are signed and
+# Apple checks the package. Elsewhere they are not, and the recipient approves the package once in System Settings >
+# Privacy & Security (the read-me explains how).
 
 set -euo pipefail
 
 . "$(dirname "$0")/paths.sh"          # ROOT, BUILD_DIR, COMPONENT
 check_build_dir
+. "$ROOT/../.github/apple_sign.sh"  # NY_SIGNED, ny_sign_bundle, NY_PKG_SIGN, ny_notarize
+# NY_COMPONENT=<bundle>: pack that plug-in instead of the last build (signing an already released version again).
+COMPONENT="${NY_COMPONENT:-$COMPONENT}"
 WORK="$BUILD_DIR/installer"
 if [[ $# -ge 1 ]]; then
     [[ -d "$1" ]] || { echo "error: output folder '$1' does not exist" >&2; exit 1; }
@@ -67,9 +71,8 @@ ROOTDIR="$WORK/root"
 mkdir -p "$ROOTDIR"
 ditto "$COMPONENT" "$ROOTDIR/Deep.component"
 xattr -cr "$ROOTDIR"          # no Finder / quarantine metadata in the payload
-# Apple Silicon loads only signed code: re-sign the whole bundle ad hoc ("-": no certificate), then verify strictly.
-codesign --force --sign - --timestamp=none "$ROOTDIR/Deep.component"
-codesign --verify --deep --strict "$ROOTDIR/Deep.component"
+# Apple Silicon loads only signed code: sign the whole bundle, then verify strictly.
+ny_sign_bundle "$ROOTDIR/Deep.component"
 # The installer may otherwise "relocate": update a copy with the same bundle id found elsewhere on the disk (a
 # developer's ~/Library copy) instead of installing into /Library. Turn that off.
 pkgbuild --analyze --root "$ROOTDIR" "$WORK/Deep.plist" >/dev/null
@@ -130,9 +133,27 @@ EOF
 productbuild --distribution "$WORK/distribution.xml" \
              --resources "$WORK/resources" \
              --package-path "$WORK" \
+             ${NY_PKG_SIGN[@]+"${NY_PKG_SIGN[@]}"} \
              "$WORK/zip/$FOLDER/$PKG_NAME" >/dev/null
+ny_notarize "$WORK/zip/$FOLDER/$PKG_NAME"
 
 # --- 3. Read-me, licences, guide, zip -------------------------------------------------------------------------
+OPEN_STEP=""; N=1
+if [[ -z "$NY_SIGNED" ]]; then
+    N=2
+    OPEN_STEP="2. macOS will probably say it \"can't be opened\" / \"Apple could not verify\" it.
+   That's because this installer isn't signed with a paid Apple developer
+   certificate. It's expected. Click \"Done\" (not \"Move to Trash\"), then:
+
+     - Open System Settings > Privacy & Security
+     - Scroll down to the Security section. You'll see a note about
+       \"$PKG_NAME\" with an \"Open Anyway\" button. Click it.
+     - Confirm with your password or Touch ID, then click \"Open Anyway\" again.
+
+   (On older macOS versions you can instead right-click the .pkg > Open > Open.)
+
+"
+fi
 cat > "$WORK/zip/$FOLDER/READ ME FIRST.txt" <<EOF
 Deep $VERSION - a bass shaper (Audio Unit effect) by NY
 =====================================================
@@ -149,21 +170,10 @@ INSTALL
 -------
 1. Double-click "$PKG_NAME".
 
-2. macOS will probably say it "can't be opened" / "Apple could not verify" it.
-   That's because this installer isn't signed with a paid Apple developer
-   certificate. It's expected. Click "Done" (not "Move to Trash"), then:
-
-     - Open System Settings > Privacy & Security
-     - Scroll down to the Security section. You'll see a note about
-       "$PKG_NAME" with an "Open Anyway" button. Click it.
-     - Confirm with your password or Touch ID, then click "Open Anyway" again.
-
-   (On older macOS versions you can instead right-click the .pkg > Open > Open.)
-
-3. Follow the installer. It asks for your Mac's password because it installs
+$OPEN_STEP$((N + 1)). Follow the installer. It asks for your Mac's password because it installs
    for all users, into /Library/Audio/Plug-Ins/Components.
 
-4. If your music app was open, quit it completely (Cmd-Q) and open it again.
+$((N + 2)). If your music app was open, quit it completely (Cmd-Q) and open it again.
 
 
 USE

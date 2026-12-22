@@ -23,13 +23,18 @@
 #   3. make_guide   prints both Getting Started guides to PDF (Tools/make_guide.sh); the zip must contain them.
 #   4. ditto        zips the .pkg, read-me, licences and guides the way Finder would.
 #
-# The package is NOT signed with a Developer ID or notarized (no certificate on this Mac), so the recipient
-# approves it once in System Settings > Privacy & Security (the read-me explains how).
+# Signing (.github/apple_sign.sh): on a Mac with the Developer ID certificates, the plug-in and the package are signed and
+# Apple checks the package. Elsewhere they are not, and the recipient approves the package once in System Settings >
+# Privacy & Security (the read-me explains how).
 
 set -euo pipefail
 
 . "$(dirname "$0")/paths.sh"          # ROOT, BUILD_DIR, COMPONENT, LITE_COMPONENT
 check_build_dir
+. "$ROOT/../.github/apple_sign.sh"  # NY_SIGNED, ny_sign_bundle, NY_PKG_SIGN, ny_notarize
+# NY_COMPONENT=<bundle>: pack that Ox (NY_LITE_COMPONENT: that OxLite) instead of the last build (signing an already released version again).
+COMPONENT="${NY_COMPONENT:-$COMPONENT}"
+LITE_COMPONENT="${NY_LITE_COMPONENT:-$LITE_COMPONENT}"
 WORK="$BUILD_DIR/installer"
 if [[ $# -ge 1 ]]; then
     [[ -d "$1" ]] || { echo "error: output folder '$1' does not exist" >&2; exit 1; }
@@ -78,10 +83,8 @@ component_package()   # name, the built component, identifier
     mkdir -p "$root"
     ditto "$built" "$root/$name.component"
     xattr -cr "$root"          # no Finder / quarantine metadata in the payload
-    # Apple Silicon loads only signed code. Re-sign the whole bundle ad hoc ("-": no certificate) so the bundle is
-    # sealed, not only its binary, then verify strictly.
-    codesign --force --sign - --timestamp=none "$root/$name.component"
-    codesign --verify --deep --strict "$root/$name.component"
+    # Apple Silicon loads only signed code: sign the whole bundle, not only its binary, then verify strictly.
+    ny_sign_bundle "$root/$name.component"
     # The installer may otherwise "relocate": update a copy with the same bundle id found elsewhere on the disk
     # (a developer's ~/Library copy) instead of installing into /Library. Turn that off.
     pkgbuild --analyze --root "$root" "$WORK/$name.plist" >/dev/null
@@ -152,15 +155,34 @@ EOF
 productbuild --distribution "$WORK/distribution.xml" \
              --resources "$WORK/resources" \
              --package-path "$WORK" \
+             ${NY_PKG_SIGN[@]+"${NY_PKG_SIGN[@]}"} \
              "$WORK/zip/$FOLDER/$PKG_NAME" >/dev/null
+ny_notarize "$WORK/zip/$FOLDER/$PKG_NAME"
 
 # --- 3. Read-me, licences, guides, zip ------------------------------------------------------------------------
+OPEN_STEP=""; N=1
+if [[ -z "$NY_SIGNED" ]]; then
+    N=2
+    OPEN_STEP="2. macOS will probably say it \"can't be opened\" / \"Apple could not verify\" it.
+   That's because this installer comes from a friend, not the App Store, and isn't
+   signed with a paid Apple developer certificate. It's expected. Click \"Done\" (not
+   \"Move to Trash\"), then:
+
+     - Open System Settings > Privacy & Security
+     - Scroll down to the Security section. You'll see a note about
+       \"$PKG_NAME\" with an \"Open Anyway\" button. Click it.
+     - Confirm with your password or Touch ID, then click \"Open Anyway\" again.
+
+   (On older macOS versions you can instead right-click the .pkg > Open > Open.)
+
+"
+fi
 cat > "$WORK/zip/$FOLDER/READ ME FIRST.txt" <<EOF
 Ox and OxLite $VERSION - channel strips (Audio Unit effects) by NY
 ==================================================================
 
 Ox: the full channel strip. OxLite: Ox's sound behind three faders.
-One installer puts in both (or just one: see step 3).
+One installer puts in both (or just one: see step $((N + 1))).
 
 Requirements: a Mac with Apple Silicon (M1 or later), macOS 12 or later,
 and an Audio Unit host such as Logic Pro or GarageBand.
@@ -170,24 +192,12 @@ INSTALL
 -------
 1. Double-click "$PKG_NAME".
 
-2. macOS will probably say it "can't be opened" / "Apple could not verify" it.
-   That's because this installer comes from a friend, not the App Store, and isn't
-   signed with a paid Apple developer certificate. It's expected. Click "Done" (not
-   "Move to Trash"), then:
-
-     - Open System Settings > Privacy & Security
-     - Scroll down to the Security section. You'll see a note about
-       "$PKG_NAME" with an "Open Anyway" button. Click it.
-     - Confirm with your password or Touch ID, then click "Open Anyway" again.
-
-   (On older macOS versions you can instead right-click the .pkg > Open > Open.)
-
-3. Follow the installer. It installs both Ox and OxLite; to install only one,
+$OPEN_STEP$((N + 1)). Follow the installer. It installs both Ox and OxLite; to install only one,
    click "Customize" at the Installation Type step and untick the other.
    It asks for your Mac's password because it installs for all users, into
    /Library/Audio/Plug-Ins/Components.
 
-4. Quit Logic / GarageBand completely (Cmd-Q) if it was open, and reopen it.
+$((N + 2)). Quit Logic / GarageBand completely (Cmd-Q) if it was open, and reopen it.
    Logic checks new plug-ins on launch.
 
 

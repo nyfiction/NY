@@ -34,6 +34,7 @@ folder.)
 1. Put your LAME source (changed, or another version) into `Libs/lame`, in place of the one there. It is built with
    `Libs/lame/CMakeLists.txt` (the target `mp3lame`): keep that file, or bring your own with the same target.
 2. Run `Wuv/Web/build.sh` again.
-3. Replace `wuv.js` and `wuv.wasm` in the browser version's files with the new ones (in `js/`, next to `engine.js`),
+3. Get the browser version's own files (its page, scripts and styles) by saving them from https://nyfiction.com/wuv/:
+   they are served as readable source. Replace `wuv.js` and `wuv.wasm` there with the new ones (in `js/`, next to `engine.js`),
    and serve the page from your own computer or server. The page needs the COOP / COEP headers for its threads; its
    `sw.js` adds them.

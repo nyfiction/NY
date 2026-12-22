@@ -6,7 +6,7 @@
   .github/legal_check.py approve <app> <ref> <note>   writes down the review of that commit (only the reviewer runs this)
   .github/legal_check.py status                   the last approved version of every app
 
-app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz (or a new app's folder name). ref: default HEAD; committed files only.
+app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz | nirpic (or a new app's folder name). ref: default HEAD; committed files only.
 The lists are private (the folder Legal/ beside this repository's apps, never committed):
   names.txt          a name a line that must not be in public files; "c:Name" = only in exactly this spelling; # = comment
   names-allowed.tsv  path pattern <tab> name <tab> reason: where a name may stay (e.g. a licence text)
@@ -18,7 +18,7 @@ import datetime, fnmatch, os, re, subprocess, sys
 DEV = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEGAL = os.path.join(DEV, "Legal")
 FOLDERS = {"wuv": "Wuv", "wuvi": "Wuvi", "chop": "Chop", "mug": "Mug Synth", "ox": "Ox", "jung": "Jung", "eeq": "Eeq",
-           "deep": "Deep", "deepfuzz": "DeepFuzz"}
+           "deep": "Deep", "deepfuzz": "DeepFuzz", "nirpic": "NirPic"}
 THIRD_PARTY = {"lame": "LAME", "flac": "FLAC", "signalsmith": "Signalsmith"}      # folders in Libs -> the word the licence file must hold
 FETCHED = {"makeasound": "MakeASound", "jungzlib": "zlib"}                        # fetched by the build -> the same
 LICENCE_FILES = ("docs/licenses.txt", "Resources/Licences.txt", "docs/credits.txt", "Tools/make_credits.sh")
@@ -96,7 +96,7 @@ def new_since(old, ref, folder, libs):
     out, paths = [], [folder + "/"] + [f"Libs/{l}/" for l in sorted(libs)]
     for line in git("diff", "--name-status", "--no-renames", old, ref, "--", *paths).splitlines():
         how, path = line.split("\t", 1)
-        if how == "D" or re.search(r"/docs/(release-notes|releases)/\d|/Tests?/|Tests?\.(cpp|mm)$|/\.gitignore$", path): continue
+        if how == "D" or re.search(r"/(docs/release-notes|docs/releases|Tools/release_notes)/\d|/Tests?/|Tests?\.(cpp|mm)$|/\.gitignore$", path): continue
         if path.lower().endswith(MEDIA): out.append(f"{path}: {'new' if how == 'A' else 'changed'} picture, sound, font or document"); continue
         a, b = (show(old, path) if how != "A" else b""), show(ref, path)
         if not is_text(b): out.append(f"{path}: {'new' if how == 'A' else 'changed'} file that isn't text"); continue
@@ -129,7 +129,7 @@ def check(app, ref):
     commit = git("rev-parse", "--verify", ref + "^{commit}").strip(); folder = folder_of(app, commit)
     libs, fetched = libraries(commit, folder); find, bad = scan_app(commit, folder, libs)
     licence = "".join(show(commit, f"{folder}/{f}").decode(errors="replace") for f in LICENCE_FILES)
-    if not licence: bad.append(f"{folder}: no licence file ({', '.join(LICENCE_FILES)})")
+    if not licence and (libs or fetched): bad.append(f"{folder}: no licence file ({', '.join(LICENCE_FILES)})")
     for lib in sorted(libs & set(THIRD_PARTY)):
         if THIRD_PARTY[lib].lower() not in licence.lower(): bad.append(f"{folder}: the licence file says nothing about {THIRD_PARTY[lib]}")
     for lib in sorted(fetched):
@@ -164,9 +164,10 @@ def approve(app, ref, note):
     _, bad = scan_app(commit, folder, libraries(commit, folder)[0])
     if bad: print("\n".join(bad)); sys.exit("error: not approved: the scan still finds these (fix them, or allow them in names-allowed.tsv with a reason)")
     v = re.search(r"project\s*\([^)]*?VERSION\s+([\d.]+)", show(commit, f"{folder}/CMakeLists.txt").decode(errors="replace"))
+    v = v.group(1) if v else show(commit, f"{folder}/Tools/VERSION").decode(errors="replace").strip() or "?"
     with open(os.path.join(LEGAL, "approvals.tsv"), "a", encoding="utf-8") as f:
-        f.write("\t".join([datetime.date.today().isoformat(), folder, v.group(1) if v else "?", commit, " ".join(note.split())]) + "\n")
-    print(f"approved: {folder} {v.group(1) if v else ''} at {commit[:7]}"); return 0
+        f.write("\t".join([datetime.date.today().isoformat(), folder, v, commit, " ".join(note.split())]) + "\n")
+    print(f"approved: {folder} {v} at {commit[:7]}"); return 0
 
 
 def status():

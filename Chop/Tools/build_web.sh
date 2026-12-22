@@ -25,6 +25,8 @@ echo "== site"
 mkdir -p "$WEB/site"
 find "$WEB/site" -mindepth 1 -delete   # its contents, not the folder: a running serve_web.sh keeps serving
 cp "$ROOT/Web/page/index.html" "$ROOT/Web/page/coi.js" "$ROOT/Web/page/share.png" "$WEB/site/"
+# About's licences line (the Legal Dept.): the libraries this build holds, beside the page
+"$ROOT/Tools/make_credits.sh" "$WEB/site/credits-and-licenses.txt" web > /dev/null
 # 2.13.1 (the owner): the app's icon for the browser tab, bookmarks and a phone's home screen (from Resources/AppIcon.png)
 for px in 32 180 512; do
     sips -z $px $px "$ROOT/Resources/AppIcon.png" --out "$WEB/site/icon-$px.png" > /dev/null

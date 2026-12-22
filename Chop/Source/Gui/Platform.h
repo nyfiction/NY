@@ -41,6 +41,10 @@ struct Platform
     std::function<void (const std::string&)> openLink;
     // 2.21.1, the web: move the page down by so many points (a browser window lower than Chop's least height scrolls)
     std::function<void (float)> scrollPage;
+    // About's line on the licences: the Mac's and Windows' are in the download; the web's file sits beside the page,
+    // so there the line names it and a click opens it (openLink)
+    std::string licencesNote = "Their licences: \xe2\x80\x9c" "Credits and Licenses.txt\xe2\x80\x9d, in the download.";
+    std::string licencesUrl;
 };
 
 Platform& platform();

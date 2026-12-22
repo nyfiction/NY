@@ -1,5 +1,6 @@
 #include "About.h"
 #include "Look.h"
+#include "Platform.h"
 #include <algorithm>
 
 namespace sc::gui
@@ -168,8 +169,19 @@ void AboutPanel::draw (Canvas& g)
     }
 
     // the licences, beside Close
-    g.colour (look::dimText);
-    g.text ("Their licences: \xe2\x80\x9c" "Credits and Licenses.txt\xe2\x80\x9d, in the download.",
-            { margin, (float) height - margin - 30, r.w - 2 * margin - 120, 30 }, Type::plain (11.5f));
+    const bool link = platform().openLink && ! platform().licencesUrl.empty();
+    g.colour (link ? look::accent : look::dimText);
+    g.text (platform().licencesNote, licencesBox(), Type::plain (11.5f));
+}
+
+Box AboutPanel::licencesBox() const
+{
+    return { margin, (float) height - margin - 30, (float) width - 2 * margin - 120, 30 };
+}
+
+void AboutPanel::mouseUp (const MouseEvent& e)
+{
+    if (platform().openLink && ! platform().licencesUrl.empty() && licencesBox().contains (e.position.x, e.position.y))
+        platform().openLink (platform().licencesUrl);
 }
 } // namespace sc::gui

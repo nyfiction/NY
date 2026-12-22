@@ -26,10 +26,12 @@ public:
     void draw (Canvas&) override;
     void resized() override;
     bool key (const KeyEvent&);   // Return / Escape close
+    void mouseUp (const MouseEvent&) override;   // the web: the licences line opens their file
 
     static constexpr int width = 600, height = 570;
 
 private:
     Button closeButton { "Close" };
+    Box licencesBox() const;
 };
 } // namespace sc::gui

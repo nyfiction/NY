@@ -250,6 +250,9 @@ int main()
     p.revealLabel = "Download";
     p.openLink = [] (const std::string& url) { pageOpenLink (url.c_str()); };   // 2.19.1: PLAYING and the links in the empty window
     p.scrollPage = [] (float points) { pageScroll (points); };
+    // About: the web version's licences, a file beside the page (Tools/build_web.sh makes it)
+    p.licencesNote = "Their licences: Credits and Licenses.txt, beside this page (click to open).";
+    p.licencesUrl = "credits-and-licenses.txt";
     // Write (the owner): the files go to the computer as one zip, where chosen each time; no preset
     p.writeMakesPresets = false;
     // (the owner: one zip at a time, straight to the folder chosen - Downloads too)

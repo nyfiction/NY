@@ -2404,7 +2404,7 @@ check::Group inputDetectTests ("Auto Detect", []
         that (! r.stereo, "2+3 is not a pair");
     }
     that (sc::record::skippedInputs ("GoliathHD") == std::vector<int> { 31, 32, 64 });
-    that (sc::record::skippedInputs ("GOLTH-TR8S").empty());
+    that (sc::record::skippedInputs ("Aggregate Device 1").empty());
 
     section ("Playing already when listening starts (pressed Auto Detect and went on playing / singing)");
     {
@@ -2440,8 +2440,8 @@ check::Group inputDetectTests ("Auto Detect", []
 
     section ("What counts as an audio interface");
     using sc::record::isAudioInterface;
-    that (isAudioInterface ("GoliathHD", "Thunderbolt", 64));
-    that (isAudioInterface ("GOLTH-TR8S", "Unknown", 64));
+    that (isAudioInterface ("Studio Interface 64", "Thunderbolt", 64));
+    that (isAudioInterface ("Aggregate Device 1", "Unknown", 64));
     that (isAudioInterface ("Scarlett 2i2 USB", "USB", 2));
     that (isAudioInterface ("Thunderbolt(R) Audio", "USB", 2));
     that (! isAudioInterface ("Studio Display Microphone", "USB", 1));
@@ -2495,12 +2495,12 @@ check::Group settingsTests ("Settings: Chop Settings.json, the older file's valu
     const auto data = outputDir / "settings-data";
     fresh (data);
     writeTextFile (data / "Chop.settings", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n<PROPERTIES>\n"
-        "  <VALUE name=\"recordFolder\" val=\"/Users/someone/Down &amp; loads\"/>\n  <VALUE name=\"recordDevice\" val=\"GoliathHD\"/>\n"
-        "  <VALUE name=\"recordChannels/GoliathHD\" val=\"33+34\"/>\n  <VALUE name=\"instrument\" val=\"1\"/>\n</PROPERTIES>\n");
+        "  <VALUE name=\"recordFolder\" val=\"/Users/someone/Down &amp; loads\"/>\n  <VALUE name=\"recordDevice\" val=\"Studio Interface 64\"/>\n"
+        "  <VALUE name=\"recordChannels/Studio Interface 64\" val=\"33+34\"/>\n  <VALUE name=\"instrument\" val=\"1\"/>\n</PROPERTIES>\n");
     setDataDir (data);
     {
         sc::Settings s;
-        that (s.get ("recordDevice") == "GoliathHD" && s.get ("recordChannels/GoliathHD") == "33+34" && s.get ("instrument") == "1");
+        that (s.get ("recordDevice") == "Studio Interface 64" && s.get ("recordChannels/Studio Interface 64") == "33+34" && s.get ("instrument") == "1");
         that (s.get ("recordFolder") == "/Users/someone/Down & loads", "XML entities read");
         that (isFile (data / "Chop Settings.json"), "the new file made at once");
         s.set ("instrument", "3");
@@ -2512,7 +2512,7 @@ check::Group settingsTests ("Settings: Chop Settings.json, the older file's valu
         other.set ("recordFolder", "/tmp");   // writes on top of what is in the file now, not its own old copy
         sc::Settings again;
         that (again.get ("instrument") == "3" && again.get ("recordDevice") == "Studio Display Microphone"
-              && again.get ("recordFolder") == "/tmp" && again.get ("recordChannels/GoliathHD") == "33+34");
+              && again.get ("recordFolder") == "/tmp" && again.get ("recordChannels/Studio Interface 64") == "33+34");
         that (again.get ("missing", "x") == "x" && ! again.has ("missing"));
     }
     clearDataDir();

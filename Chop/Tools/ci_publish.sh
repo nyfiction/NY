@@ -37,10 +37,10 @@ WIN_ZIP="$(find "$ART" -name "$PRODUCT-$VERSION-Windows.zip" | head -1)"   # (2.
 [[ -n "$MAC_PKG" ]] || { echo "error: no macOS installer (.pkg) for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { echo "error: no screenshot in $ART" >&2; exit 1; }
 
-# Release notes, for users: never paths, e-mail addresses, private recording names, internal tools or tests.
+# Release notes, for users: never paths, e-mail addresses, internal tools or tests (names are checked by legal_check.py).
 NOTES_FILE="$ROOT/docs/releases/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { echo "error: no release notes: Chop/docs/releases/$VERSION.md" >&2; exit 1; }
-if grep -Eiq '(/Users|~/|[A-Za-z]:\\|DEV/|Builds/|Downloads|Library/|@|ChopTool|ChopTests|au-check|auval|snapshot|unit test|Fodera|Spector|Nir Voice|Voice Samples|Recording 20|\.(wav|aif|aiff|flac|mp3|mid)\b)' "$NOTES_FILE"; then
+if grep -Eiq '(/Users|~/|[A-Za-z]:\\|DEV/|Builds/|Downloads|Library/|@|ChopTool|ChopTests|au-check|auval|snapshot|unit test|Recording 20|\.(wav|aif|aiff|flac|mp3|mid)\b)' "$NOTES_FILE"; then
     echo "error: the release notes mention something private or internal; fix Chop/docs/releases/$VERSION.md" >&2
     exit 1
 fi

@@ -1386,9 +1386,14 @@ struct MugEditorMS::Page final : ui::ComponentHost
     struct AboutOverlay final : ui::Component
     {
         AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
-        Rect card() const { return centred (getLocalBounds().center(), 520, 290); }
+#if defined (__EMSCRIPTEN__)
+        static constexpr float extraH = 15.0f;   // the browser version names one more line of libraries (1.6.6)
+#else
+        static constexpr float extraH = 0.0f;
+#endif
+        Rect card() const { return centred (getLocalBounds().center(), 520, 290 + extraH); }
         Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
-        Rect licenceLine() const { const auto c = card(); return rect (c.x + 36, c.y + 236, c.w - 72, 14); }
+        Rect licenceLine() const { const auto c = card(); return rect (c.x + 36, c.y + 236 + extraH, c.w - 72, 14); }
 
         void paint (ui::Graphics& g) override
         {
@@ -1439,11 +1444,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
                             "Steinberg's VST 3 SDK (MIT licence).\n"   // the Windows VST3 (1.4.8)
 #elif defined (__EMSCRIPTEN__)
                             "Emscripten and its C / C++ libraries (MIT and LLVM licences).\n"   // the browser version (1.6.6)
+                            "stb by Sean Barrett and the DejaVu fonts, inside eacp.\n"
 #else
                             "Apple's AudioUnitSDK (Apache License 2.0).\n"
 #endif
                             "EffectsCore and PerKeyPressure, NY's own libraries.",
-                         rect (x, c.y + 158, w, 96), 15.0f);
+                         rect (x, c.y + 158, w, 96 + extraH), 15.0f);
             g.setColour (colour::dimCream);
             g.setFont (uiFont (9.5f));
 #if defined (__EMSCRIPTEN__)

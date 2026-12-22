@@ -1,3 +1,4 @@
+// Based on coi-serviceworker, Copyright (c) 2021 Guido Zuidhof, MIT licence (text in licenses.txt).
 // Mug Synth for the web (copied from Chop's page): cross-origin isolation for a host that can't send the headers itself. Mug's sound thread needs
 // SharedArrayBuffer, which a browser gives only to a page served with COOP / COEP. Loaded twice: in the page it
 // registers itself as the page's service worker (one reload the first time); as the service worker it adds the two

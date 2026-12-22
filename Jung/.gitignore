@@ -1,0 +1,21 @@
+# JUCE is its own git clone (tag 9.0.6 of https://github.com/juce-framework/JUCE.git).
+# Recreate it with:  /usr/bin/git clone --depth 1 --branch 9.0.6 https://github.com/juce-framework/JUCE.git JUCE
+JUCE/
+
+# Builds live outside the project (~/Builds/Jung); ignore any accidental in-tree build.
+build/
+
+.DS_Store
+renders/
+
+# 0.107.0: the add-on pack's source breaks, local only, never in git
+Content/JungleOG/
+
+# 1.5.4: the presets that exist only in the owner's own builds (Grooves, their tests): local only, never in git
+Content/Private/
+
+# 2026-12-07: generated output never lives in the project (build, test output, logs, reports, staging: ~/Library/Caches/NY Builds/Jung).
+auval-report.txt
+renders/
+test-output/
+*.log

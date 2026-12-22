@@ -225,7 +225,7 @@ Loaded load (const std::string& name)
     for (const auto& r : roots())
         if (const auto d = r / cleanName (name); isPreset (d))
             return loadFolder (d);
-    if (name == "Specta")   // 2.21.4: the factory bass was renamed; songs made before name it so
+    if (name == "Spector")   // 2.21.4: the factory bass was renamed; songs made before name it so
         return load ("Specta");
     return {};
 }

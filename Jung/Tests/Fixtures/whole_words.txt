@@ -1,0 +1,30 @@
+Drum Kick Funky	Kick	1
+Drum Kick Funky	Hihat	0
+Drum Kick Funky	808	0
+Drum Kick Funky	Ride	0
+Drum Kick Funky	Bell	0
+Drum Break Jungle 6 Kick	Kick	1
+Drum Break Jungle 6 Kick	Hihat	0
+Drum Break Jungle 6 Kick	808	0
+Drum Break Jungle 6 Kick	Ride	0
+Drum Break Jungle 6 Kick	Bell	0
+Drum Hihat Open Pedal Funky	Kick	0
+Drum Hihat Open Pedal Funky	Hihat	1
+Drum Hihat Open Pedal Funky	808	0
+Drum Hihat Open Pedal Funky	Ride	0
+Drum Hihat Open Pedal Funky	Bell	0
+Kicker	Kick	0
+Kicker	Hihat	0
+Kicker	808	0
+Kicker	Ride	0
+Kicker	Bell	0
+808 Sub	Kick	0
+808 Sub	Hihat	0
+808 Sub	808	1
+808 Sub	Ride	0
+808 Sub	Bell	0
+Drum Ride-Bell	Kick	0
+Drum Ride-Bell	Hihat	0
+Drum Ride-Bell	808	0
+Drum Ride-Bell	Ride	1
+Drum Ride-Bell	Bell	1

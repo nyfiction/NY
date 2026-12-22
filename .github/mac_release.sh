@@ -55,6 +55,7 @@ SAID=
 until mkdir "$LOCK" 2>/dev/null; do
     OTHER="$(cat "$LOCK/pid" 2>/dev/null || true)"
     if [[ -n "$OTHER" ]] && ! kill -0 "$OTHER" 2>/dev/null; then rm -rf "$LOCK"; continue; fi   # (left by a stopped one)
+    if [[ -z "$OTHER" && -n "$(find "$LOCK" -maxdepth 0 -mmin +2 2>/dev/null)" ]]; then rm -rf "$LOCK"; continue; fi   # (stopped before it wrote its number)
     [[ -n "$SAID" ]] || { echo "== $TAG waits: another release is running ($(cat "$LOCK/tag" 2>/dev/null || true))"; SAID=1; }
     sleep 10
 done

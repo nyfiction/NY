@@ -2016,6 +2016,8 @@ check::Group presetTests ("Presets (0.36.0)", []
         same (join (order, " "), std::string ("General/Rec 1 General/Rec 2 General/Rec 10 Bass/Boutique* Bass/Specta* Bass/My Bass"));
         const auto s = sc::presets::load ("Specta");
         that (s.ok && s.factory && s.category == "Bass");
+        const auto before = sc::presets::load ("Specta");
+        that (before.ok && before.name == "Specta" && before.zoneWav == s.zoneWav, "2.21.4: a song naming the factory bass by its earlier name finds it");
         same (sc::presets::uniqueName ("Specta"), std::string ("Specta 2"), "a factory name is taken");
         same (sc::presets::nameOf (s.zoneWav), std::string ("Specta"));
         // a 0.35.0 preset (no category) takes its instrument's

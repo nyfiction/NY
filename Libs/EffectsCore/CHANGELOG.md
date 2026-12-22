@@ -1,7 +1,7 @@
 # EffectsCore changelog
 
 ## 1.18.1 (2026-12-21)
-Channel EQ: the 24 dB ladder slope's name is "24 dB (Ladder)". Its place in the list, its sound and saved settings are the same.
+Channel EQ: two slopes' names: "24 dB (Ladder)" and "12 dB (Bright)". Their places in the list, their sound and saved settings are the same.
 
 ## 1.18.0 (2026-12-20)
 Channel Compressor, additive: a third `Character`, "Tube (1.5 ms look-ahead)" (made for Ox): a very wide soft knee (Knee x 3.06)

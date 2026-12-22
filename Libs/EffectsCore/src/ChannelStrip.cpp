@@ -142,7 +142,7 @@ struct VintageHighPass24
 const std::vector<std::string> passTypes { "6 dB", "12 dB", "18 dB", "24 dB", "36 dB", "48 dB",
                                            "12 dB (Bright)", "24 dB (Ladder)", "24 dB Vintage" };
 constexpr int cleanTypes = 6;
-constexpr int typeCs = 6, typeLadder = 7, typeVintage = 8;
+constexpr int typeBright = 6, typeLadder = 7, typeVintage = 8;
 int orderOf (int type) { static const int o[] = { 1, 2, 3, 4, 6, 8 }; return o[std::clamp (type, 0, cleanTypes - 1)]; }
 
 // One high-pass or low-pass slot: its own state for every type, so a type change can cross-fade from the old one
@@ -159,7 +159,7 @@ struct PassChannel
     void clearType (int type)
     {
         if (type < cleanTypes) for (auto& s : clean) s.clear();
-        else if (type == typeCs) { csLow.reset(); csHigh.reset(); }
+        else if (type == typeBright) { csLow.reset(); csHigh.reset(); }
         else if (type == typeLadder) { ladderLow.reset(); ladderHigh.reset(); }
         else { vintageLow.reset(); vintageHigh.reset(); }
     }
@@ -434,7 +434,7 @@ private:
         }
         const float in = x * characterHeadroom, k = 3.6f * p.res;
         float y;
-        if (type == typeCs)
+        if (type == typeBright)
             y = isHigh ? st.csHigh.process (in, p.hz, 0.9f * p.res, rate) : st.csLow.process (in, p.hz, 0.9f * p.res, rate);
         else if (type == typeLadder)
             y = isHigh ? st.ladderHigh.process (in, std::tan (filters::piF * filters::corner (p.hz, rate) / (float) rate), k)
@@ -481,7 +481,7 @@ private:
         const double run = type == typeVintage ? 2.0 * r : r;
         const double w = std::tan (pi * std::min (f, r * 0.4999) / run) / std::tan (pi * fc / run);
         const std::complex<double> s (0.0, w);
-        if (type == typeCs)
+        if (type == typeBright)
         {
             const double k = 2.0 - 1.85 * 0.9 * rs;
             return std::abs ((isHigh ? s * s : std::complex<double> (1.0)) / (s * s + k * s + 1.0));

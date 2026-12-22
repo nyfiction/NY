@@ -98,7 +98,7 @@ namespace id
     inline constexpr const char* pitchEnv = "pitchEnv";   // filter contour -> oscillator pitch
     inline constexpr const char* hpCutoff = "hpCutoff";   // post-ladder high-pass
 
-    // Added in 0.11.0 for CS-80-style sounds. Their defaults reproduce the earlier sound exactly.
+    // Added in 0.11.0 for early-80s poly sounds. Their defaults reproduce the earlier sound exactly.
     inline constexpr const char* fSlope    = "fSlope";    // 0 = 24 dB ladder, 1 = 12 dB bright, 2 = 24 dB Vintage ladder (0.34.0)
     inline constexpr const char* lfoPw     = "lfoPw";     // LFO -> pulse width (PWM)
     inline constexpr const char* atPitch   = "atPitch";   // key pressure -> pitch bend
@@ -301,7 +301,7 @@ struct Settings
     float pitchEnv = 0;        // semitones the filter contour adds to oscillator pitch (0..48)
     float hpCutoff = 20;       // Hz; 20 = off (bypassed)
 
-    bool slope12 = false;      // filter: false = 24 dB ladder, true = 12 dB (Bright)
+    bool slope12 = false;      // filter: false = 24 dB ladder, true = 12 dB (bright)
     bool vintage = false;      // 0.34.0: the 24 dB Vintage ladder (every stage saturating, 2x oversampled)
     float lfoPw = 0;           // 0..1 -> the LFO moves pulse widths by up to +-40 points
     float atPitch = 0;         // -1..1 -> key pressure bends pitch by up to +-2 semitones

@@ -426,7 +426,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= good;
     }
 
-    // bright features (0.11.0). Their defaults are the old sound (the per-preset numbers
+    // bright-filter features (0.11.0). Their defaults are the old sound (the per-preset numbers
     // below are unchanged); here each must actually do what it says.
     {
         bool good = true;
@@ -488,7 +488,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         const double bend2 = bendRatio (2), bend12 = bendRatio (12);
         const bool bendOk = bend2 > 1.09 && bend2 < 1.16 && bend12 > 1.9 && bend12 < 2.1;
         good = slopeOk && pwmOk && atOk && bendOk;
-        std::printf ("CS features: 12 dB energy above 2 kHz x%.1f (peak %.2f at full emphasis+drive) %s; PWM change %.0f%% %s; "
+        std::printf ("Bright-filter features: 12 dB energy above 2 kHz x%.1f (peak %.2f at full emphasis+drive) %s; PWM change %.0f%% %s; "
                      "AT > Pitch x%.3f %s; bend x%.3f (range 2) x%.3f (range 12) %s\n",
                      bright, hot.peak, slopeOk ? "ok" : "FAIL", pwmChange * 100.0f, pwmOk ? "ok" : "FAIL",
                      atRatio, atOk ? "ok" : "FAIL", bend2, bend12, bendOk ? "ok" : "FAIL");

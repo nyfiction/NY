@@ -602,15 +602,15 @@ inline const std::vector<Preset>& factoryPresets()
 
         // ================================================================ ADDED IN 0.8.0
         // ---------------------------------------------------------------- BRASS
-        // Early-80s film-score poly brass in the style of the CS-80 (retuned in 0.11.0 with the
-        // bright features). What makes it:
+        // Early-80s film-score poly brass of the time (retuned in 0.11.0 with the
+        // bright-filter features). What makes it:
         //   - the 12 dB filter (Filter Slope = 12 dB): brighter and more nasal than the ladder,
         //     swelling open (slow filter attack) and settling, with moderate emphasis
         //   - a saw plus a pulse whose width the slow LFO sweeps (PWM): the CS shimmer.
         //     The R side reads the LFO 90 degrees later, so the shimmer moves across the stereo field
         //   - a quiet 16' saw for body, and a hi-pass to keep chords clean
         //   - pressure is the expression: brighter, louder, slow vibrato and a slight upward
-        //     bend as you lean in (AT > Pitch), like the CS-80's after-touch
+        //     bend as you lean in (AT > Pitch), as poly after-touch does
         //   - BEND RANGE 12: the wheel (or a ribbon) slides a full octave, for the big fall-offs
         //   - L and R chains slightly detuned with offset envelopes, a long dark delay for space
         //     (add a big hall reverb in the host for the full effect)
@@ -745,8 +745,8 @@ inline const std::vector<Preset>& factoryPresets()
         } },
 
         // ---------------------------------------------------------------- BRASS
-        // The best CS-80 film brass Mug can make, bigger and wider than Android: every layer is
-        // a stack (the CS-80's two detuned layers, multiplied), the 12 dB bright filter swells
+        // The best film brass Mug can make, bigger and wider than Android: every layer is
+        // a stack (two detuned layers, multiplied), the 12 dB bright filter swells
         // open, the stacked pulse shimmers with PWM, and the stereo field spreads it all wide:
         // the right side blooms later (ENV OFFSET), the LFO moves the sides apart, and pressing
         // harder widens it further (L/R). Lean in for brightness, vibrato and a slight bend up;
@@ -775,7 +775,7 @@ inline const std::vector<Preset>& factoryPresets()
         { "Brass", "Section Swell", {
             { velAmp, 0.5f }, { velFilterEnv, 0.6f }, { velAttack, 0.6f },    // velocity: blow harder: brassier, faster
             { atFilter, 0.9f }, { atVibrato, 0.3f }, { atAmp, 0.3f }, { atDrive, 0.15f }, { atSpread, 0 },   // press: swell
-            // A warm analog-style brass section: three saw stacks (players never quite in tune)
+            // A warm ladder-style brass section: three saw stacks (players never quite in tune)
             // through the 24 dB ladder, a quick brassy filter blip and a short swell.
             { osc1Range, 2 }, { osc1Wave, 1 }, { osc1Stack, 2 }, { osc1Spread, 14 }, { osc1Phase, 0.4f },
             { osc2Range, 2 }, { osc2Wave, 1 }, { osc2Stack, 2 }, { osc2Spread, 10 }, { osc2Phase, 0.7f }, { osc2Detune, 0.05f },
@@ -1397,7 +1397,7 @@ inline std::vector<std::string> presetCharacters() { return { "Classic", "Stack"
 inline std::string presetCharacter (std::string_view name)
 {
     static const std::vector<std::pair<std::string_view, std::string_view>> table {
-        // Classic: analog-style basses and leads, the bright brass, analog drum machines, film nods
+        // Classic: ladder-style basses and leads, the film brass, analog drum machines, film nods
         { "Basic Saws", "Classic" }, { "Ladder Floor", "Classic" }, { "Rubber Pluck", "Classic" }, { "Acid Glide", "Classic" },
         { "Sub Thump", "Classic" }, { "Growl Engine", "Classic" }, { "Distorted Reese", "Classic" },
         { "Classic Ladder", "Classic" }, { "Square Hero", "Classic" }, { "Fifth Scream", "Classic" },

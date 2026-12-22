@@ -173,7 +173,7 @@ inline const std::vector<ParamSpec>& parameterSpecs()
         centred (id::hpCutoff, "Hi-Pass", 20.0f, 8000.0f, 400.0f, 20.0f, [] (float v)
                  { return v <= 20.5f ? std::string ("Off") : v < 1000 ? whole (v) + " Hz" : fixed (v / 1000.0f, 2) + " kHz"; });
 
-        // CS-80-style additions (0.11.0)
+        // Early-80s poly additions (0.11.0)
         choice (id::fSlope, "Filter Slope", { "24 dB (Ladder)", "12 dB (Bright)", "24 dB Vintage" }, 0);   // 0.34.0: Vintage appended
         real (id::lfoPw, "LFO > Pulse Width", 0.0f, 1.0f, 0.0f, pct);
         real (id::atPitch, "AT > Pitch", -1.0f, 1.0f, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + fixed (v * 2.0f, 2) + " st"; });

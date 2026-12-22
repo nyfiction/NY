@@ -157,6 +157,19 @@ struct Release105Suite final : Suite
             same (b.engine.getPresetForKey (0), jung::presetIndex ("Amino Jungle (Synth Kit)"), "the old name in the key table");
             same (b.engine.getGrooves().getName(), std::string ("Amino Jungle"), "the new Groove name");
             check (! b.engine.grooveEdited.load(), "not edited");
+
+            // A pattern name the user typed keeps its words: only the factory names are translated.
+            if (g != nullptr)
+            {
+                auto copy = jung::state::unpackText (g->get (jung::state::jsonGzAttr));
+                copy = jung::text::replaced (copy, "\"Verse 3 - Amen + Hats\"", "\"My Amen Fill\"");
+                g->set (jung::state::jsonGzAttr, jung::state::packText (copy));
+            }
+            TestJung c;
+            c.loadState (jung::xml::toBinary (tree));
+            check (c.engine.getGrooves().getJson().find ("\"My Amen Fill\"") != std::string::npos, "the user's own name kept");
+            check (c.engine.getGrooves().getJson().find ("\"Verse 1 - Amino\"") != std::string::npos, "the factory names translated");
+            check (c.engine.grooveEdited.load(), "a renamed pattern is an edit");
         }
 
         section ("Flats Push: open hats closed by the pedal in verses 1, 3, 4 and choruses 6, 7, every meter");

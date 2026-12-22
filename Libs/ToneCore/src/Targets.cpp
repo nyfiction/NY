@@ -58,7 +58,7 @@ namespace
         return t;
     }
 
-    // Upright: Big Apple (a jazz upright played pizzicato, EQ'd for twang at the owner's request; OG Hot Pants plays the
+    // Upright: Big Apple (a jazz upright played pizzicato, EQ'd for twang at the owner's request; a private preset plays the
     // same bass), the only one so far: its levels +-2.5 dB. sub -23.9, bass -0.5, mud -10.5, low mid -20.0,
     // presence -21.1, twang -28.3, top -31.9 (the string's attack and the fingers carry far up).
     TargetSet makeUpright()

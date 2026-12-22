@@ -12,6 +12,25 @@
 
 namespace jung
 {
+namespace
+{
+    // 1.7.2: the jungle Groove's names renamed (Amen -> Amino, the owner's decision). Only the factory names: a pattern
+    // name the user typed stays as it is.
+    std::string renamedJungleNames (std::string json)
+    {
+        static constexpr std::pair<const char*, const char*> names[] {
+            { "\"Jungle (Amen-style)\"",       "\"Amino Jungle\"" },
+            { "\"Verse 1 - Amen\"",            "\"Verse 1 - Amino\"" },
+            { "\"Verse 2 - Amen + Break\"",    "\"Verse 2 - Amino + Break\"" },
+            { "\"Verse 3 - Amen + Hats\"",     "\"Verse 3 - Amino + Hats\"" },
+            { "\"Verse 4 - Stripped Amen\"",   "\"Verse 4 - Stripped Amino\"" },
+            { "\"Chorus 1 - Busy Amen\"",      "\"Chorus 1 - Busy Amino\"" } };
+        for (const auto& [before, now] : names)
+            json = text::replaced (json, before, now);
+        return json;
+    }
+}
+
 namespace json = samplecore::json;
 
 namespace
@@ -1840,8 +1859,7 @@ void JungEngine::loadState (const void* data, size_t size)
     // Renamed factory Grooves (1.5.4, 1.7.2): a song saved earlier holds the old names; this is the same Groove.
     const auto savedGroove = savedGrooveId == "spector"
                                  ? text::replaced (text::replaced (content.grooveJson, "Spector Funk", "Specta Funk"), "Spector Pocket", "Specta Pocket")
-                           : savedGrooveId == "jungle"
-                                 ? text::replaced (text::replaced (content.grooveJson, "\"Jungle (Amen-style)\"", "\"Amino Jungle\""), "Amen", "Amino")
+                           : savedGrooveId == "jungle" ? renamedJungleNames (content.grooveJson)
                                  : content.grooveJson;
     if (! savedGroove.empty() && grooves.setFromJson (savedGroove, grooveError))
     {

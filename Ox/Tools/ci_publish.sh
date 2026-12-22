@@ -168,8 +168,18 @@ Ox and OxLite were created by **Nir Yaniv**. They are built with **MakeASound**,
 ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own
 EffectsCore (every sound) and MeterViews (the live displays) libraries. Their licence texts are in each zip's
 Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
+
+## Licence and trademarks
+
+Ox and OxLite are free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
+licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
+
+All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.
 EOF
 put_file README.md "$README_FILE" "README: Ox $VERSION" >/dev/null
+put_file LICENSE "$ROOT/../LICENSE" "Licence" >/dev/null
+put_file THIRD-PARTY-LICENCES.txt "$ROOT/docs/licenses.txt" "The libraries' licences" >/dev/null
 rm -f "$README_FILE"
 
 BODY="![Ox and OxLite $VERSION](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)

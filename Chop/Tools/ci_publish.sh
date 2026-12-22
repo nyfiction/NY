@@ -87,6 +87,7 @@ json.dump(d, open(sys.argv[4], "w"))' "$file" "$message" "$remote" "$body" "$NAM
 
 SHOT_COMMIT="$(put_file screenshot.png "$SHOT" "Screenshot of $PRODUCT $VERSION")"
 put_file README.md "$ROOT/docs/releases/README.md" "README" >/dev/null
+put_file LICENSE "$ROOT/../LICENSE" "Licence" >/dev/null
 
 BODY="![$PRODUCT $VERSION](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)
 

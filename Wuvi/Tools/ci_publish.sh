@@ -124,8 +124,18 @@ so macOS stops it the first time:
 $PRODUCT is then in your Applications folder. The first time it records, macOS asks whether it may record the screen
 and the Mac's sound, use the camera and use the microphone: allow them (System Settings > Privacy & Security changes
 them later; after turning on Screen & System Audio Recording, quit and reopen $PRODUCT).
+
+## Licence and trademarks
+
+Wuvi is free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
+licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
+
+All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.
 EOF
 put_file README.md "$README_FILE" "README: $PRODUCT $VERSION" >/dev/null
+put_file LICENSE "$ROOT/../LICENSE" "Licence" >/dev/null
+put_file THIRD-PARTY-LICENCES.txt "$ROOT/Resources/Licences.txt" "The libraries' licences" >/dev/null
 rm -f "$README_FILE"
 
 BODY="![The $PRODUCT $VERSION window](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)

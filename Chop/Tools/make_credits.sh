@@ -23,6 +23,8 @@ ENTRIES=(
     "miniaudio (David Reid)|$(dir_of CPM_PACKAGE_miniaudio_SOURCE_DIR)|LICENSE"
     "Signalsmith Stretch (Signalsmith Audio)|$LIBS/signalsmith/stretch|LICENSE.txt"
     "Signalsmith Linear (Signalsmith Audio)|$LIBS/signalsmith/linear|LICENSE.txt"
+    "miniz (part of eacp)|$(dir_of eacp_SOURCE_DIR)/ThirdParty/miniz|LICENSE"
+    "fmt (part of eacp)|$(dir_of eacp_SOURCE_DIR)/ThirdParty/fmt|LICENSE"
 )
 if [[ "$FOR" == windows ]]; then
     ENTRIES+=("VST 3 SDK (Steinberg)|$(dir_of MakeASound_SOURCE_DIR)/ThirdParty/VST3_SDK|LICENSE.txt")

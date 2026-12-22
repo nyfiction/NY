@@ -55,3 +55,11 @@ Chop was created by **Nir Yaniv**. It is built with:
 - **miniaudio** by David Reid, **Signalsmith Stretch** by Signalsmith Audio, and Apple's **AudioUnitSDK**.
 
 Their licences are in "Credits and Licenses.txt" in the download; **Chop > About Chop** shows the credits too.
+
+## Licence and trademarks
+
+Chop is free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
+licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
+
+All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.

@@ -37,4 +37,10 @@ example `wuv-v1.0.27`) also publishes that app's installers on its downloads pag
 
 ## Licence
 
-MIT (see [LICENSE](LICENSE)); the third-party libraries keep their own licences.
+The NY code in this repository (the apps and the NY libraries in Libs/) is under the MIT licence: see
+[LICENSE](LICENSE). The third-party libraries in Libs/ keep their own licences: LAME (Libs/lame, LGPL), FLAC (Libs/flac,
+libFLAC under Xiph's BSD licence) and Signalsmith Stretch / Linear (Libs/signalsmith, MIT). makeasound (Eyal Amir, MIT)
+is fetched by the build from https://github.com/eyalamirmusic/makeasound.
+
+All product and company names are trademarks of their owners. They are named only to say what the apps work with; NY isn't
+affiliated with those companies or endorsed by them.

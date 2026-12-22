@@ -155,8 +155,18 @@ his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD 
 AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore (its sound),
 MeterViews (its meters) and PresetViews (its preset list) libraries. Their licence texts
 are in each zip's Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
+
+## Licence and trademarks
+
+DeepFuzz is free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
+licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
+
+All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.
 EOF
 put_file README.md "$README_FILE" "README: DeepFuzz $VERSION" >/dev/null
+put_file LICENSE "$ROOT/../LICENSE" "Licence" >/dev/null
+put_file THIRD-PARTY-LICENCES.txt "$ROOT/docs/licenses.txt" "The libraries' licences" >/dev/null
 rm -f "$README_FILE"
 
 BODY="![DeepFuzz $VERSION](https://raw.githubusercontent.com/$REPO/$SHOT_COMMIT/screenshot.png)

@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This licence covers the NY code in this repository (the apps and Libs/EffectsCore, Libs/AudioInputsMS). The
-third-party libraries in Libs/ keep their own licences: LAME (Libs/lame, LGPL), FLAC (Libs/flac, libFLAC under
-Xiph's BSD licence) and Signalsmith Stretch / Linear (Libs/signalsmith, MIT). makeasound (Eyal Amir, MIT) is
-fetched by the build from https://github.com/eyalamirmusic/makeasound.

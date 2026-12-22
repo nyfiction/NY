@@ -1,11 +1,16 @@
 cmake_minimum_required(VERSION 3.24)
+# Windows: Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll, which a PC
+# may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes the fetched
+# ones with an older CMake minimum follow it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Eeq (by NY): a resonance EQ plug-in - EQ sweeping done for you (2026-12-16). macOS: Apple Silicon only, as the other
 # NY plug-ins. Must be set before project().
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Eeq VERSION 0.9.3 LANGUAGES C CXX)
+project(Eeq VERSION 0.9.4 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -102,3 +107,6 @@ foreach(tool EeqTests EeqLab)
     target_link_libraries(${tool} PRIVATE EeqLearn MakeASoundPlugin MakeASoundPluginUI MeterViews HostKeys GuideButton EeqPanelPicture)
     target_compile_definitions(${tool} PRIVATE EEQ_VERSION_STRING="${PROJECT_VERSION}" EEQ_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 endforeach()
+if(WIN32)
+    add_executable(EeqLoadTest Tools/EeqLoadTest.cpp)   # (CI: the built VST3 loads as a music app loads it)
+endif()

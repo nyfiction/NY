@@ -127,10 +127,21 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build _out/eeq-build --target Eeq-VST3 EeqTests -- -k 0   # (every error at once)
+        run: cmake --build _out/eeq-build --target Eeq-VST3 EeqTests EeqLoadTest -- -k 0   # (every error at once)
 
       - name: Test
         run: _out/eeq-build/EeqTests.exe
+
+      # A PC without Microsoft's Visual C++ runtime must still load it: the runtime is built in (CMakeLists.txt)
+      - name: Needs no runtime files
+        run: python .github/check_windows_runtime.py _out/eeq-build/VST3
+
+      - name: Loads as a music app loads it
+        run: |
+          shopt -s nullglob
+          files=(_out/eeq-build/VST3/Eeq.vst3/Contents/*-win/Eeq.vst3)
+          [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built Eeq.vst3, found ${#files[@]}"; exit 1; }
+          _out/eeq-build/EeqLoadTest.exe "$(cygpath -w "${files[0]}")"
 
       - name: Keep the plug-ins
         uses: actions/upload-artifact@v4

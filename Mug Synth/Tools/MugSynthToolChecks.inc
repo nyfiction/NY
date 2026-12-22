@@ -1160,7 +1160,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= depthOk;
     }
 
-    // RIBBON (0.33.0): CC 9 (a PolyBrute's ribbon). At the centre (64) nothing changes, exactly; with a
+    // RIBBON (0.33.0): CC 9 (a touch strip). At the centre (64) nothing changes, exactly; with a
     // Ribbon > Pitch route of 100 % the right end bends up an octave and the left end down an octave;
     // without any ribbon route CC 9 changes nothing at all (other functionality untouched).
     {
@@ -1212,7 +1212,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
     }
 
     // RIBBON vibrato hold (0.33.2): with a Ribbon > Pitch route, the pitch vibrato pauses while the ribbon slides
-    // (a step every 30 ms, like the user's PolyBrute) and comes back once it rests. Measured against the same slide
+    // (a step every 30 ms, like a real touch strip) and comes back once it rests. Measured against the same slide
     // with no vibrato at all: nearly equal during the slide, clearly different again 0.5 s after it.
     {
         auto run = [] (float vib, float ribbonPitch)

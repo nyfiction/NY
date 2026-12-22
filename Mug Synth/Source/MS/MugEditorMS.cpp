@@ -1388,6 +1388,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
         Rect card() const { return centred (getLocalBounds().center(), 520, 290); }
         Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
+        Rect licenceLine() const { const auto c = card(); return rect (c.x + 36, c.y + 236, c.w - 72, 14); }
 
         void paint (ui::Graphics& g) override
         {
@@ -1436,6 +1437,8 @@ struct MugEditorMS::Page final : ui::ComponentHost
                             "EADataStructures, ESIMD and ResEmbed (MIT licence).\n"
 #if defined (_WIN32)
                             "Steinberg's VST 3 SDK (MIT licence).\n"   // the Windows VST3 (1.4.8)
+#elif defined (__EMSCRIPTEN__)
+                            "Emscripten and its C / C++ libraries (MIT and LLVM licences).\n"   // the browser version (1.6.6)
 #else
                             "Apple's AudioUnitSDK (Apache License 2.0).\n"
 #endif
@@ -1443,13 +1446,22 @@ struct MugEditorMS::Page final : ui::ComponentHost
                          rect (x, c.y + 158, w, 96), 15.0f);
             g.setColour (colour::dimCream);
             g.setFont (uiFont (9.5f));
-            g.drawText ("The licence texts are in Licenses.txt, in the installer's folder.", rect (x, c.y + 236, w, 14));
+#if defined (__EMSCRIPTEN__)
+            // The browser version (1.6.6, the Legal Dept.): its licence texts beside the page; a click on the line opens them.
+            g.setColour (colour::amber);
+            g.drawText ("The licence texts: nyfiction.com/mug/licenses.txt (click to open)", licenceLine());
+#else
+            g.drawText ("The licence texts are in Licenses.txt, in the installer's folder.", licenceLine());
+#endif
             g.setColour (Color::fromARGB (0xff6b665d));
             g.setFont (uiFont (8.5f));
             g.drawText ("click outside or press Esc to close", rect (c.x, c.bottom() - 22, c.w, 22), ui::Justification::Centred);
         }
         void mouseDown (const ui::MouseEvent& e) override
         {
+#if defined (__EMSCRIPTEN__)
+            if (licenceLine().contains (e.position)) { eacp::Apps::openExternalURL ("https://nyfiction.com/mug/licenses.txt"); return; }
+#endif
             if (! card().contains (e.position) || closeBox().contains (e.position))
                 setVisible (false);
         }

@@ -166,7 +166,7 @@ namespace id
 namespace mod
 {
     enum Src { lfo1, lfo2, wheel, press, vel, fenv, aenv, key,
-               ribbon,      // 0.33.0: a ribbon / touch strip on CC 9 (Arturia PolyBrute), -1..1, centre 0
+               ribbon,      // 0.33.0: a ribbon / touch strip on CC 9, -1..1, centre 0
                numSrc };
     enum Dst { pitch, vib1, vib2, cutoff, emph, envAmt, drive, loud, attack, pw, spread, lr,
                lfo1Rate, lfo2Rate, lfo1Amt,
@@ -333,14 +333,14 @@ struct Settings
 struct Globals
 {
     float modWheel = 0;        // 0..1, CC 1
-    // 0.33.0: a ribbon / touch strip, CC 9 (what the Arturia PolyBrute's ribbon sends), mapped -1..1 with the
+    // 0.33.0: a ribbon / touch strip, CC 9, mapped -1..1 with the
     // centre (64, where the strip rests) exactly 0, so ribbon routes change nothing until it is touched.
     float ribbon = 0;          // what the voices hear (after the touch glide, 0.33.1)
     // 0.33.1: a touch glide. A jump of more than 20 % of the strip in one message (a finger landing, or the
     // strip springing back to the centre) is not taken at once: `ribbon` slides to the target in 150 ms,
     // like portamento. Moves while the finger slides follow directly.
     float ribbonTarget = 0, ribbonLastRaw = 0, ribbonRate = 0;   // rate: strip units per second, 0 = following
-    // 0.33.2: the ribbon counts as moving while it glides or for 80 ms after any new value (the PolyBrute sends a
+    // 0.33.2: the ribbon counts as moving while it glides or for 80 ms after any new value (a keyboard's strip sends a
     // step every ~20-50 ms while the finger slides, nothing when it rests); voices hold their pitch vibrato then.
     bool ribbonMoving = false;
     double ribbonQuietSeconds = 1.0;

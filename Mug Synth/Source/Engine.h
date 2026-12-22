@@ -58,7 +58,7 @@ public:
                 continue;
             if (m.data[1] == 1)
                 globals.modWheel = (float) m.data[2] / 127.0f;
-            else if (m.data[1] == 9)   // 0.33.0: ribbon (PolyBrute); 64 = centre = 0
+            else if (m.data[1] == 9)   // 0.33.0: ribbon (touch strip); 64 = centre = 0
             {
                 const float t = std::clamp ((float) (m.data[2] - 64) / 63.0f, -1.0f, 1.0f);
                 if (std::abs (t - globals.ribbonLastRaw) > ribbonJump)   // 0.33.1: a touch (or a release): glide there

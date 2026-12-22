@@ -347,7 +347,7 @@ public:
         const float levelFall = std::exp (-1.0f / (0.08f * (float) sr));
 
         const float pressureCoeff = 1.0f - std::exp (-1.0f / (0.015f * (float) sr));
-        // 0.33.2: 30 ms (was 5): the PolyBrute sends a ribbon step every ~20-50 ms, 1/63 of the strip (0.19 st on a
+        // 0.33.2: 30 ms (was 5): a touch strip sends a step every ~20-50 ms, 1/63 of the strip (0.19 st on a
         // +-12 st preset); 5 ms left an audible staircase, 30 ms turns the steps into one ramp.
         const float ribbonCoeff = 1.0f - std::exp (-1.0f / (0.030f * (float) sr));
         // 0.33.2: vibrato hold. While the ribbon moves and it bends the pitch (a Ribbon > Pitch route), the pitch

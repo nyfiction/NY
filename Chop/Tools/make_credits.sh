@@ -52,12 +52,39 @@ if [[ "$FOR" == web ]]; then
         "libc++abi (LLVM, with Emscripten)|$EM/system/lib/libcxxabi|LICENSE.TXT"
         "compiler-rt (LLVM, with Emscripten)|$EM/system/lib/compiler-rt|LICENSE.TXT"
         "musl libc (with Emscripten)|$EM/system/lib/libc/musl|COPYRIGHT"
+        "coi-serviceworker (Guido Zuidhof): the page's coi.js is based on it|-|mit:Copyright (c) 2021 Guido Zuidhof"
     )
 elif [[ "$FOR" == windows ]]; then
     ENTRIES+=("VST 3 SDK (Steinberg)|$(dir_of MakeASound_SOURCE_DIR)/ThirdParty/VST3_SDK|LICENSE.txt")
 else
     ENTRIES+=("AudioUnitSDK (Apple)|$(dir_of CPM_PACKAGE_AudioUnitSDK_SOURCE_DIR)|LICENSE.txt")
 fi
+
+mit () {   # the MIT licence, after its copyright line
+    cat << EOF
+MIT License
+
+$1
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+EOF
+}
 
 {
     echo "Chop $(sed -n 's/^project(Chop VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
@@ -70,6 +97,7 @@ fi
             "$ROOT/docs/credits.txt"
         echo "- stb by Sean Barrett and the DejaVu fonts, inside eacp."
         echo "- Emscripten, which runs Chop in the browser, with LLVM's libc++ and compiler-rt and musl libc."
+        echo "- coi-serviceworker by Guido Zuidhof, which the page's coi.js is based on."
     elif [[ "$FOR" == windows ]]; then
         sed -e 's/the Audio Unit and the app, audio devices and MIDI/the VST3 plug-in, audio devices and MIDI/' \
             -e "s/^- Apple's AudioUnitSDK\./- Steinberg's VST 3 SDK. VST is a trademark of Steinberg Media Technologies GmbH./" \
@@ -81,11 +109,15 @@ fi
     echo "The licences of the libraries built into Chop follow."
     for e in "${ENTRIES[@]}"; do
         IFS='|' read -r name dir file <<< "$e"
-        [[ -n "$dir" && -f "$dir/$file" ]] || { echo "make_credits: no licence for $name ($dir/$file)" >&2; exit 1; }
         echo
         echo
         echo "--- $name ---"
         echo
+        if [[ "$file" == mit:* ]]; then   # (a licence not shipped as a file here: the MIT text with its copyright line)
+            mit "${file#mit:}"
+            continue
+        fi
+        [[ -n "$dir" && -f "$dir/$file" ]] || { echo "make_credits: no licence for $name ($dir/$file)" >&2; exit 1; }
         cat "$dir/$file"
     done
 } > "$OUT"

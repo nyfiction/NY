@@ -38,7 +38,9 @@ for a in x86_64-win arm64; do
 done
 
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDE" "$WORK/guide/Chop - Getting Started.pdf"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
     "/DPresetsDir=$(cygpath -w "$(cd "$PRESETS" && pwd)")" \
     "/DLicenceFile=$(cygpath -w "$(cd "$(dirname "$CREDITS")" && pwd)/$(basename "$CREDITS")")" \
     "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/chop.iss")"

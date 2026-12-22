@@ -17,6 +17,7 @@
 #include "Views.h"
 #include "WriteSheet.h"
 #include "About.h"
+#include <GuideButton/GuideButton.h>
 #include "Keymap.h"
 #include "RecordPanel.h"
 #include "../Review/Review.h"
@@ -134,6 +135,7 @@ private:
     std::shared_ptr<bool> alive = std::make_shared<bool> (true);
 
     // the top bar
+    ny::GuideButton guideButton { "Chop", "chop-releases" };   // 2.21.5: the "?" after the version
     Button recordButton { "     Record" }, openButton { "Open" }, clearButton { "Clear" }, writeButton { "Write" };
     ChoiceBox heldBox, presetBox;
     Caption fileLabel, statusLabel;

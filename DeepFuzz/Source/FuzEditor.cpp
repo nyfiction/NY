@@ -8,6 +8,7 @@
 #include <HostKeys/HostKeys.h>
 #include <MeterViews/Meters.h>
 #include <PresetViews/PresetViews.h>
+#include <GuideButton/GuideButton.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 
@@ -917,6 +918,7 @@ struct FuzEditor::Page final : ui::ComponentHost
     fx::PeakMeter inPeak, outPeak;
     float limiting = 0.0f;
     Button match, helpKey;
+    ny::GuideButton guideButton { "DeepFuzz", "deepfuzz-releases" };
     HoverArea meterArea;
     Balloon balloon;
     std::map<std::string, ui::Component*> helped;      // the controls that have a balloon
@@ -1134,10 +1136,13 @@ struct FuzEditor::Page final : ui::ComponentHost
         screen (match, { oc - 46, 570, 92, 22 });
         match.text = "MATCH";
         match.onClick = [this] { pressMatch(); };
-        screen (helpKey, { panelW - cheekW - margin - 132, 14, 52, 20 });
+        screen (helpKey, { panelW - cheekW - margin - 146, 14, 52, 20 });
         helpKey.text = "HELP";
         helpKey.size = 9.0f;
         helpKey.onClick = [this] { pressHelp(); };
+        root.addAndMakeVisible (guideButton);   // the "?" at the header's right end: opens the guide
+        guideButton.setBounds ({ panelW - cheekW - margin - 18, 15, 18, 18 });
+        guideButton.font = [] (float size) { return uiFont (size, true); };
 
         // the presets: the bar in the header, the browser under it, the two questions over everything
         root.addAndMakeVisible (presetBar);
@@ -1536,7 +1541,7 @@ struct FuzEditor::Page final : ui::ComponentHost
         g.drawText ("LIVE SYNTH FUZZ", { lockupSubX, 17 + lockupSubDy, 200, 14 }, ui::Justification::Left);
         g.setLetterSpacing (0.0f);
         g.setFont (uiFont (8.0f));
-        g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
+        g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 224, 16, 200, 14 }, ui::Justification::Right);
         for (const auto& m : modules)
         {
             const Rect strip { m.bounds.x + 3, m.bounds.y + 3, m.bounds.w - 6, titleH - 6 };

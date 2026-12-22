@@ -38,6 +38,9 @@ Name: "oxlite"; Description: "OxLite: Ox's sound behind three faders"; Types: bo
 [Files]
 Source: "{#OxDir}\*"; DestDir: "{app}\Ox.vst3"; Components: ox; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#OxLiteDir}\*"; DestDir: "{app}\OxLite.vst3"; Components: oxlite; Flags: ignoreversion recursesubdirs createallsubdirs
+; (the guide: the "?" in the window looks for it there, Libs/GuideButton)
+Source: "{#GuideDir}\Ox - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Components: ox; Flags: ignoreversion
+Source: "{#GuideDir}\OxLite - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Components: oxlite; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\Ox.vst3"

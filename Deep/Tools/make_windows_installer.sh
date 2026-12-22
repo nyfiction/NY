@@ -34,7 +34,9 @@ done
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DDeepDir=$(cygpath -w "$B")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDES/$GUIDE" "$WORK/guide/Deep - Getting Started.pdf"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DDeepDir=$(cygpath -w "$B")" \
     "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/deep.iss")"
 SETUP="Deep $VERSION Setup.exe"
 [[ -f "$FOLDER/$SETUP" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
@@ -59,7 +61,7 @@ INSTALL
 4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then insert Deep as an
    effect on the bass track: it is listed under NY. For bass guitar, choose a preset under GUITAR.
 
-Then open the guide (in this folder):
+Then open the guide (in this folder; the small "?" in the window opens it too):
     "$GUIDE"  - the controls, the presets, MATCH
 (The guide shows the Mac version; the Windows plug-in is the same.)
 

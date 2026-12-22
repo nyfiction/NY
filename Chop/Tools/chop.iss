@@ -35,6 +35,8 @@ Type: filesandordirs; Name: "{commonappdata}\NY\Chop\Factory Presets"
 [Files]
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PresetsDir}\*"; DestDir: "{commonappdata}\NY\Chop\Factory Presets"; Flags: ignoreversion recursesubdirs createallsubdirs
+; (the guide: the "?" in the window looks for it there, Libs/GuideButton)
+Source: "{#GuideDir}\Chop - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

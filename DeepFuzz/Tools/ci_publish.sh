@@ -9,8 +9,8 @@
 # nyfiction/deepfuzz-releases. DEEPFUZZ_PUBLISH_DRY_RUN=1 writes nothing to GitHub: README and notes go to ./publish-dry-run.
 #
 # What it does:
-#   - creates (or updates) release v<version> on deepfuzz-releases with DeepFuzz-<version>-macOS-AppleSilicon.zip and
-#     DeepFuzz-<version>-Windows.zip, as Latest (an existing release gets its zips and notes replaced, never a duplicate;
+#   - creates (or updates) release v<version> on deepfuzz-releases with DeepFuzz-<version>-macOS-AppleSilicon.pkg and
+#     DeepFuzz-<version>-Windows.zip, as Latest (an existing release gets its files and notes replaced, never a duplicate;
 #     older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
 #     refused if they contain a path, an e-mail address or a recording / project file name;
@@ -34,11 +34,11 @@ VERSION="$(sed -n 's/^project(DeepFuzz VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeL
 [[ "${TAG:-}" == "deepfuzz-v$VERSION" ]] || { say "error: tag '${TAG:-}' doesn't match CMakeLists.txt ($VERSION): tag deepfuzz-v$VERSION" >&2; exit 1; }
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no DEEPFUZZ_RELEASES_TOKEN secret (see .github/workflows/deepfuzz.yml)" >&2; exit 1; }
 
-ZIP="$(find "$ART" -name "DeepFuzz-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+MAC_PKG="$(find "$ART" -name "DeepFuzz-$VERSION-macOS-AppleSilicon.pkg" | head -1)"
 WIN_ZIP="$(find "$ART" -name "DeepFuzz-$VERSION-Windows.zip" | head -1)"
 ICON="$ROOT/docs/icon/deepfuzz-icon-128.png"
 SHOT="$(find "$ART" -name screenshot.png | head -1)"
-[[ -n "$ZIP" ]] || { say "error: no macOS installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$MAC_PKG" ]] || { say "error: no macOS installer (.pkg) for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$WIN_ZIP" ]] || { say "error: no Windows installer zip for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { say "error: no screenshot.png in $ART" >&2; exit 1; }
 [[ -f "$ICON" ]] || { say "error: no icon: DeepFuzz/docs/icon/deepfuzz-icon-128.png" >&2; exit 1; }
@@ -47,16 +47,16 @@ SHOT="$(find "$ART" -name screenshot.png | head -1)"
 NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { say "error: no release notes: DeepFuzz/docs/release-notes/$VERSION.md" >&2; exit 1; }
 NOTES="$(cat "$NOTES_FILE")"
-NOTES+=$'\n\n'"**Mac (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the macOS zip below, open it"
-NOTES+=" and double-click the installer; the first time, approve it in System Settings > Privacy & Security > Open Anyway"
-NOTES+=" (the zip's READ ME FIRST explains each step)."
+NOTES+=$'\n\n'"**Mac (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the .pkg file"
+NOTES+=" below and double-click it. It is signed with an Apple developer certificate and checked by Apple."
+NOTES+=" It also installs the Getting Started guide: the ? in DeepFuzz's window opens it."
 NOTES+=$'\n\n'"**Windows (VST3):** requires Windows 10 or 11 (64-bit, Intel / AMD or Arm) and a music app that loads VST3"
 NOTES+=" effects. Download the Windows zip below, open it and run the installer; if Windows SmartScreen stops it, click"
 NOTES+=" More info > Run anyway."
 NOTES+=$'\n\n'"DeepFuzz was created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir, and his"
 NOTES+=" libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License"
 NOTES+=" 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore, MeterViews and PresetViews."
-NOTES+=" Each zip's Licenses.txt holds their licences. VST is a trademark of Steinberg Media Technologies GmbH."
+NOTES+=" Each download includes their licences. VST is a trademark of Steinberg Media Technologies GmbH."
 NOTES+=$'\n\n'"Source code: https://github.com/$SOURCE_REPO (MIT licence)."
 if grep -Eqi '(/Users/|~/|My Drive|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|\.(wav|aif|aiff|mid|logicx)\b)' <<<"$NOTES"; then
     say "error: the release notes contain a path, an address or a file name; fix $NOTES_FILE" >&2
@@ -112,25 +112,21 @@ notes you play scroll by, bends and two-note chords included. It adds no delay.
 
 ## Download
 
-**[Download the latest version](https://github.com/$REPO/releases/latest)**: one zip for the Mac and one for Windows.
-Each holds the installer, a READ ME FIRST, the Getting Started guide and the licences of the libraries DeepFuzz uses.
+**[Download the latest version](https://github.com/$REPO/releases/latest)**: one file for the Mac (.pkg) and one for Windows (.zip).
+Each includes the Getting Started guide and the licences of the libraries DeepFuzz uses.
 
 ## Mac (Audio Unit)
 
 **Requirements**: macOS 12 or later, a Mac with Apple Silicon (M1 or later), and a music app that loads Audio Unit
-effect plug-ins. Download \`DeepFuzz-<version>-macOS-AppleSilicon.zip\`.
+effect plug-ins. Download \`DeepFuzz-<version>-macOS-AppleSilicon.pkg\`.
 
-### Installing the first time ("Open Anyway")
+### Installing
 
-The installer isn't signed with a paid Apple developer certificate, so macOS stops it the first time:
+1. Double-click the downloaded file and follow the installer. It is signed with an Apple developer certificate and checked by Apple.
+   It asks for your Mac's password because it installs for all users.
+2. If your music app was open, quit it completely (Cmd-Q) and open it again.
 
-1. Double-click the installer (.pkg). macOS says it "can't be opened" or that Apple "could not verify" it.
-   Click **Done** (not "Move to Trash").
-2. Open **System Settings > Privacy & Security** and scroll down to the **Security** section. Next to a
-   note about the installer, click **Open Anyway**.
-3. Confirm with your password or Touch ID, then click **Open Anyway** again.
-4. Follow the installer. It asks for your Mac's password because it installs for all users.
-5. If your music app was open, quit it completely (Cmd-Q) and open it again.
+The Getting Started guide is in **Applications > NY Plug-ins**; the small **?** in the plug-in's window opens it too.
 
 Then load **DeepFuzz** as an Audio Unit effect; it is listed under **NY**.
 
@@ -154,7 +150,8 @@ DeepFuzz was created by **Nir Yaniv**. It is built with **MakeASound**, the audi
 his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's
 AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore (its sound),
 MeterViews (its meters) and PresetViews (its preset list) libraries. Their licence texts
-are in each zip's Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
+come
+with each download. VST is a trademark of Steinberg Media Technologies GmbH.
 
 ## Licence and trademarks
 
@@ -175,14 +172,14 @@ $NOTES"
 REL="v$VERSION"
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    say "dry run: would publish $REL with ${ZIP##*/} and ${WIN_ZIP##*/}"; exit 0
+    say "dry run: would publish $REL with ${MAC_PKG##*/} and ${WIN_ZIP##*/}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "$ZIP" "$WIN_ZIP" -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "$MAC_PKG" "$WIN_ZIP" -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --notes "$BODY" --latest >/dev/null
     say "updated $REL"
 else
-    gh release create "$REL" "$ZIP" "$WIN_ZIP" -R "$REPO" --title "DeepFuzz $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "$MAC_PKG" "$WIN_ZIP" -R "$REPO" --title "DeepFuzz $VERSION" --notes "$BODY" --latest >/dev/null
     say "created $REL"
 fi
 say "https://github.com/$REPO/releases/tag/$REL"

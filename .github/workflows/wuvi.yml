@@ -13,9 +13,9 @@ on:
   push:
     branches: [main]
     tags: ["wuvi-v*"]
-    paths: ["Wuvi/**", "Libs/AudioInputsMS/**", ".github/workflows/wuvi.yml"]
+    paths: ["Wuvi/**", "Libs/AudioInputsMS/**", "Libs/GuideButton/**", ".github/workflows/wuvi.yml"]
   pull_request:
-    paths: ["Wuvi/**", "Libs/AudioInputsMS/**", ".github/workflows/wuvi.yml"]
+    paths: ["Wuvi/**", "Libs/AudioInputsMS/**", "Libs/GuideButton/**", ".github/workflows/wuvi.yml"]
   workflow_dispatch:
     inputs:
       tag:

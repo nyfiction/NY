@@ -38,7 +38,9 @@ done
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DOxDir=$(cygpath -w "$WORK/bundles/Ox.vst3")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDES/$GUIDE" "$GUIDES/$LITE_GUIDE" "$WORK/guide/"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DOxDir=$(cygpath -w "$WORK/bundles/Ox.vst3")" \
     "/DOxLiteDir=$(cygpath -w "$WORK/bundles/OxLite.vst3")" "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" \
     "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/ox.iss")"
 SETUP="Ox and OxLite $VERSION Setup.exe"

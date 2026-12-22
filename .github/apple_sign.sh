@@ -1,6 +1,9 @@
 # Apple signing for the macOS installers. Sourced by each app's Tools/make_installer.sh:
 #   . "$ROOT/../.github/apple_sign.sh"
-#   ny_sign_bundle <bundle>             signs a plug-in or app, then verifies it strictly
+#   ny_sign_bundle <bundle> [<entitlement>...]     signs a plug-in or app, then verifies it strictly. An app that records needs
+#                                       com.apple.security.device.audio-input (.camera), one that loads other makers'
+#                                       plug-ins com.apple.security.cs.disable-library-validation: without them a signed
+#                                       app gets silence, or refuses the plug-ins
 #   productbuild ... ${NY_PKG_SIGN[@]+"${NY_PKG_SIGN[@]}"} <pkg>        signs the package
 #   ny_notarize <pkg>                   Apple's check, its ticket stapled to the package, then macOS's own check
 #   NY_SIGNED                           1 when all of this is on, else empty (for the read-me's text)
@@ -17,16 +20,27 @@ if [[ -z "${NY_UNSIGNED:-}" ]]; then
     if [[ -n "$NY_APP_ID" && -n "$ny_pkg_id" ]]; then
         # (certificates but no working Apple login: stop, rather than quietly make an unsigned installer)
         xcrun notarytool history --keychain-profile "$NY_NOTARY_PROFILE" >/dev/null 2>&1 \
-            || { echo "error: the notarytool profile $NY_NOTARY_PROFILE doesn't work (or no network); NY_UNSIGNED=1 builds without signing" >&2; exit 1; }
+            || { echo "error: the notarytool profile $NY_NOTARY_PROFILE can't be read. Is this Mac's screen locked (macOS gives it out only" \
+                      "while unlocked), or is there no network? NY_UNSIGNED=1 builds without signing" >&2; exit 1; }
         NY_SIGNED=1; NY_PKG_SIGN=(--sign "$ny_pkg_id" --timestamp)
     fi
 fi
 
 ny_sign_bundle()
 {
-    if [[ -n "$NY_SIGNED" ]]; then codesign --force --options runtime --timestamp --sign "$NY_APP_ID" "$1"
-    else codesign --force --sign - --timestamp=none "$1"; fi
-    codesign --verify --deep --strict "$1"
+    local bundle="$1" plist="" key
+    shift
+    if [[ -n "$NY_SIGNED" && $# -gt 0 ]]; then
+        plist="$(mktemp)"
+        { echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'
+          for key in "$@"; do echo "<key>$key</key><true/>"; done
+          echo '</dict></plist>'; } > "$plist"
+    fi
+    if [[ -n "$NY_SIGNED" ]]; then
+        codesign --force --options runtime --timestamp ${plist:+--entitlements "$plist"} --sign "$NY_APP_ID" "$bundle"
+    else codesign --force --sign - --timestamp=none "$bundle"; fi
+    [[ -z "$plist" ]] || rm -f "$plist"
+    codesign --verify --deep --strict "$bundle"
 }
 
 ny_notarize()

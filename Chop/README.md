@@ -117,12 +117,11 @@ higher, Z / X the octave, C / V the velocity. The ? beside the small keyboard sh
 
 ## Installing
 
-Unzip **Chop-<version>-macOS-AppleSilicon.zip** and double-click **Chop <version>.pkg**. It installs,
-for all users, the Audio Unit into `/Library/Audio/Plug-Ins/Components` and the app into `/Applications` (it asks for
-the Mac's password). The installer isn't signed with an Apple Developer ID, so the first time macOS refuses it: click
-Done, then System Settings > Privacy & Security > "Open Anyway". Restart Logic: Chop is under
-AU Instruments > NY > Chop (on a Software Instrument track). Apple Silicon Macs, macOS 12 or later.
-The zip also holds **Chop - Getting Started.pdf**, a short illustrated guide to using Chop (made from
+Double-click **Chop-<version>-macOS-AppleSilicon.pkg**. It installs, for all users, the Audio Unit into
+`/Library/Audio/Plug-Ins/Components`, the app into `/Applications` and the guide into `/Applications/NY Plug-ins` (it
+asks for the Mac's password). Restart Logic: Chop is under AU Instruments > NY > Chop (on a Software Instrument track).
+Apple Silicon Macs, macOS 12 or later.
+It also holds **Chop - Getting Started.pdf**, a short illustrated guide to using Chop (made from
 `docs/guide/getting-started.html` with pictures of the current window by `Tools/make_guide.sh`).
 
 **In Logic** the plug-in plays from the track's MIDI; its window is the same as the app's (no MIDI-in menu: Logic

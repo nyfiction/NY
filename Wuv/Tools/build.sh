@@ -35,7 +35,7 @@ echo "== Unit tests =="
 "$BUILD/WuvTests_artefacts/Release/WuvTests" "$WUV_TEST_OUTPUT"
 rm -f "$WUV_TESTS_PASSED"   # set again below, only after a full build whose tests passed
 
-# A full build also makes the installer (.pkg in a zip) in DEV/INSTALLERS, as Chop's does.
+# A full build also makes the installer (.pkg) in DEV/INSTALLERS, as Chop's does.
 if [[ -z "$TARGET" ]]; then
     # the GitHub screenshot: the app's own snapshot of the tests' demo music (never the owner's files or devices)
     echo "== Release screenshot =="
@@ -61,6 +61,6 @@ if [[ -z "$TARGET" ]]; then
     echo "== Installer =="
     "$ROOT/Tools/make_installer.sh"
     VERSION="$(sed -n 's/^project(Wuv VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
-    ZIP="$WUV_INSTALLERS/Wuv-$VERSION-$WUV_PLATFORM.zip"
-    echo "$VERSION $(shasum -a 256 "$ZIP" | cut -d' ' -f1)" > "$WUV_TESTS_PASSED"   # tests passed for exactly this zip
+    PKG="$WUV_INSTALLERS/Wuv-$VERSION-$WUV_PLATFORM.pkg"
+    echo "$VERSION $(shasum -a 256 "$PKG" | cut -d' ' -f1)" > "$WUV_TESTS_PASSED"   # tests passed for exactly this installer
 fi

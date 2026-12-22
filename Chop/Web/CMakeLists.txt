@@ -34,6 +34,7 @@ include(Findeacp)
 add_subdirectory("${LIBS}/SampleCore" SampleCore EXCLUDE_FROM_ALL)
 add_subdirectory("${LIBS}/EffectsCore" EffectsCore EXCLUDE_FROM_ALL)
 add_subdirectory("${LIBS}/SamplePlay" SamplePlay EXCLUDE_FROM_ALL)
+add_subdirectory("${LIBS}/GuideButton" GuideButton)
 
 file(GLOB GUI "${CHOP}/Source/Gui/*.cpp")
 add_executable(ChopWeb
@@ -45,7 +46,7 @@ add_executable(ChopWeb
     ${LIBS}/AudioInputsMS/src/RecordSetup.cpp ${LIBS}/AudioInputsMS/src/InputDetect.cpp)
 target_compile_definitions(ChopWeb PRIVATE CHOP_VERSION="${CHOP_VERSION}")
 target_include_directories(ChopWeb PRIVATE "${CHOP}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/AudioInputsMS/include" "${LIBS}/HeardTime/include")
-target_link_libraries(ChopWeb PRIVATE eacp-ui SampleCore::Core SamplePlay::SamplePlay EffectsCore::EffectsCore signalsmith-stretch)
+target_link_libraries(ChopWeb PRIVATE eacp-ui SampleCore::Core SamplePlay::SamplePlay EffectsCore::EffectsCore GuideButton signalsmith-stretch)
 res_embed_add(ChopWeb FILES "${CHOP}/Resources/Metal/plate.jpg" "${CHOP}/Resources/Metal/frame.jpg"
     NAMESPACE ChopMetal CATEGORY Metal)   # (2.21.0: Source/Gui/Metal.cpp)
 eacp_web_executable(ChopWeb)

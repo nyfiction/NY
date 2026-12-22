@@ -15,9 +15,9 @@ on:
   push:
     branches: [main]
     tags: ["ox-v*"]
-    paths: ["Ox/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", ".github/workflows/ox.yml"]
+    paths: ["Ox/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/GuideButton/**", ".github/workflows/ox.yml"]
   pull_request:
-    paths: ["Ox/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", ".github/workflows/ox.yml"]
+    paths: ["Ox/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/GuideButton/**", ".github/workflows/ox.yml"]
   workflow_dispatch:
     inputs:
       tag:

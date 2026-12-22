@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.24)
 # only, as the other NY plug-ins.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(Deep VERSION 0.9.2 LANGUAGES C CXX)
+project(Deep VERSION 0.9.3 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -59,7 +59,7 @@ add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FR
 
 # MeterViews (the meters), PresetViews (the preset bar and browser), HostKeys (keys the panel does not use go to the host)
 # HeardTime (the live displays wait until their sound is heard)
-foreach(lib MeterViews HostKeys PresetViews HeardTime)
+foreach(lib MeterViews HostKeys PresetViews HeardTime GuideButton)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
 
@@ -89,10 +89,10 @@ makeasound_add_plugin(Deep
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/KnobEffect.cpp Source/UserPresets.cpp)
 target_link_libraries(Deep PUBLIC DeepSound DeepPictures MakeASoundPluginUI MeterViews PresetViews HeardTime)
-target_link_libraries(Deep PRIVATE HostKeys)   # (its sources compile here, once: never PUBLIC)
+target_link_libraries(Deep PRIVATE HostKeys GuideButton)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(Deep PUBLIC DEEP_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host). Not shipped.
 add_executable(DeepTests Tools/DeepTests.cpp Source/DeepPlugin.cpp Source/DeepEditor.cpp Source/Help.cpp Source/KnobEffect.cpp Source/UserPresets.cpp)
-target_link_libraries(DeepTests PRIVATE DeepSound DeepPictures MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime)
+target_link_libraries(DeepTests PRIVATE DeepSound DeepPictures MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime GuideButton)
 target_compile_definitions(DeepTests PRIVATE DEEP_VERSION_STRING="${PROJECT_VERSION}" DEEP_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")

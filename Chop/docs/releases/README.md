@@ -12,19 +12,14 @@ Chop is a sampler that makes its own samples, in minutes. Record (or drop in) on
 
 ## Download
 
-**[Download the latest version](https://github.com/nyfiction/chop-releases/releases/latest)**: under "Assets", get the `Chop-<version>-macOS-AppleSilicon.zip` file and unzip it.
+**[Download the latest version](https://github.com/nyfiction/chop-releases/releases/latest)**: under "Assets", get the `Chop-<version>-macOS-AppleSilicon.pkg` file.
 
-## Installing (first launch)
+## Installing
 
-1. Double-click the `Chop <version>.pkg` installer.
-2. macOS will probably say it "can't be opened" or that "Apple could not verify" it. That's because the installer isn't signed with a paid Apple developer certificate; it's expected. Click **Done** (not "Move to Trash"), then:
-   - Open **System Settings > Privacy & Security**.
-   - In the Security section, next to the Chop installer, click **Open Anyway**.
-   - Confirm with your password or Touch ID, then click **Open Anyway** again.
-3. Follow the installer. It asks for your Mac's password because it installs for all users: the Audio Unit and the app.
-4. If Logic was open, quit it completely (Cmd-Q) and reopen it: Chop is under **AU Instruments > NY > Chop** on a Software Instrument track.
+1. Double-click the downloaded file and follow the installer. It is signed with an Apple developer certificate and checked by Apple. It asks for your Mac's password because it installs for all users: the Audio Unit and the app.
+2. If Logic was open, quit it completely (Cmd-Q) and reopen it: Chop is under **AU Instruments > NY > Chop** on a Software Instrument track.
 
-The download includes **Chop - Getting Started.pdf**, a short illustrated guide.
+A short illustrated guide, **Chop - Getting Started.pdf**, is in **Applications > NY Plug-ins**; the small **?** at the top of Chop's window opens it too.
 
 ## Windows (VST3)
 
@@ -54,7 +49,7 @@ Chop was created by **Nir Yaniv**. It is built with:
 - Nir Yaniv's libraries **SampleCore** (finding and measuring the notes), **SamplePlay** (playing the samples), **EffectsCore** (the effects and limiters), **AudioInputsMS** (recording and Auto Detect) and **PerKeyPressure** (per-key aftertouch).
 - **miniaudio** by David Reid, **Signalsmith Stretch** by Signalsmith Audio, and Apple's **AudioUnitSDK**.
 
-Their licences are in "Credits and Licenses.txt" in the download; **Chop > About Chop** shows the credits too.
+Their licences come with each download; **Chop > About Chop** shows the credits too.
 
 ## Licence and trademarks
 

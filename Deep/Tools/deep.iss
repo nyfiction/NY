@@ -28,6 +28,8 @@ UninstallDisplayName=Deep (VST3 plug-in)
 
 [Files]
 Source: "{#DeepDir}\*"; DestDir: "{app}\Deep.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+; (the guide: the "?" in the window looks for it there, Libs/GuideButton)
+Source: "{#GuideDir}\Deep - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\Deep.vst3"

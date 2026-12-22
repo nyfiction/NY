@@ -20,6 +20,18 @@ private:
     bool over = false;
 };
 
+// The "?" that opens the Getting Started guide (the owner, 2026-12-22: tiny, out of the other controls' way)
+class GuideKey : public ui::Component
+{
+public:
+    void paint (ui::Painter&) override;
+    void mouseUp (const ui::Mouse&) override;
+    void mouseEnter (const ui::Mouse&) override { over = true; repaint(); }
+    void mouseExit (const ui::Mouse&) override { over = false; repaint(); }
+private:
+    bool over = false;
+};
+
 class TopBar : public ui::Component
 {
 public:
@@ -35,6 +47,7 @@ private:
     ui::Label formatLabel { "Format" }, rateLabel { "Frame rate" }, audioLabel { "Audio" }, tracksLabel { "Tracks" };
     ui::TextButton separate { "Separate" }, mix { "Mix" };   // the files' sound: a track per source, or the mix
     ui::TextButton folder, gear;
+    GuideKey guide;
     std::vector<int> offered;
     void chooseFolder();
     void showMore();

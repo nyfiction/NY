@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include <GuideButton/GuideButton.h>
 #include "Metal.h"
 #include "Core/Naming.h"
 #include "Kit/FileDialogs.h"
@@ -57,6 +58,17 @@ void RecordButton::paint (ui::Painter& g)
     g.setFont (font);
     g.drawText (label, { x + d + 10, 0, tw + 4, getHeight() });
 }
+
+void GuideKey::paint (ui::Painter& g)
+{
+    const auto r = getLocalBox().reduced (1.0f);
+    g.setColour (over ? colours::text : colours::muted);
+    g.drawRoundedRect (r, r.getHeight() / 2, 1.2f);
+    g.setColour (colours::text);
+    g.setFont (uiFont (11.0f, true));
+    g.drawText ("?", r, ui::Align::centred, false);
+}
+void GuideKey::mouseUp (const ui::Mouse& m) { if (getLocalBox().contains (m.position)) ny::openGuide ("Wuvi", "wuvi-releases"); }
 
 TopBar::TopBar (App& a) : app (a)
 {
@@ -126,6 +138,8 @@ TopBar::TopBar (App& a) : app (a)
     gear.setTooltip ("More settings: video bit rate, sample rate, lining up audio inputs, the monitor output, the recordings folder");
     gear.onClick = [this] { showMore(); };
     addAndMakeVisible (gear);
+    guide.setTooltip ("The Getting Started guide");
+    addAndMakeVisible (guide);
     refresh();
 }
 
@@ -246,6 +260,7 @@ void TopBar::resized()
         c.setBounds (right, std::round ((h - ch) / 2), w, ch);
         right -= 8;
     };
+    placeRight (guide, 18, 18);
     placeRight (gear, 36);
     placeRight (folder, std::min (150.f, ui::textWidth (folder.getButtonText(), uiFont (13)) + 26));
     placeRight (mix, 50);

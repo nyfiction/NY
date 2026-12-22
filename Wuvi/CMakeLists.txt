@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.6.3 LANGUAGES C CXX)
+project(Wuvi VERSION 0.6.4 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -66,6 +66,9 @@ if(NOT EXISTS "${EFFECTSCORE_DIR}/include/EffectsCore/EffectsCore.h")
     message(FATAL_ERROR "EffectsCore not found at ${EFFECTSCORE_DIR} (expected in DEV/Libs, next to this project)")
 endif()
 add_subdirectory("${EFFECTSCORE_DIR}" "${CMAKE_BINARY_DIR}/EffectsCore")
+
+# GuideButton (DEV/Libs/GuideButton; 0.6.4): opens the guide, for the "?" in the top bar
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/GuideButton" "${CMAKE_BINARY_DIR}/GuideButton")
 
 set(WUVI_DEFINITIONS WUVI_VERSION="${PROJECT_VERSION}")
 set(WUVI_OPTIMISE -O2)
@@ -168,7 +171,7 @@ set_target_properties(Wuvi PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Wuvi_artefacts/Release"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Wuvi_artefacts/Release")
 target_compile_options(Wuvi PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc> ${WUVI_OPTIMISE})
-target_link_libraries(Wuvi PRIVATE WuviKit WuviEngine WuviCore "-framework Carbon" "-framework WebKit")   # (Carbon: the input sources, for the font list)
+target_link_libraries(Wuvi PRIVATE GuideButton WuviKit WuviEngine WuviCore "-framework Carbon" "-framework WebKit")   # (Carbon: the input sources, for the font list)
 # the window's metal (Source/UI/Metal.h), built into the program
 res_embed_add(Wuvi NAMESPACE WuviMetal CATEGORY WuviMetal
     FILES Resources/metal/wuvi-metal-plate.jpg Resources/metal/wuvi-metal-frame.jpg)

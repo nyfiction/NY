@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.3.0 LANGUAGES C CXX)
+project(Wuv VERSION 1.3.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -104,6 +104,9 @@ if(NOT EXISTS "${EFFECTSCORE_DIR}/include/EffectsCore/EffectsCore.h")
     message(FATAL_ERROR "EffectsCore not found at ${EFFECTSCORE_DIR} (expected in DEV/Libs, next to this project)")
 endif()
 add_subdirectory("${EFFECTSCORE_DIR}" "${CMAKE_BINARY_DIR}/EffectsCore")
+
+# GuideButton (DEV/Libs/GuideButton; 1.3.1): opens the guide, for the "?" in the top bar
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/GuideButton" "${CMAKE_BINARY_DIR}/GuideButton")
 # Their headers count as system headers: Wuv's strict warnings apply to Wuv's own code only.
 set_target_properties(signalsmith-stretch signalsmith-linear PROPERTIES SYSTEM ON)
 
@@ -259,6 +262,7 @@ target_include_directories(Wuv PRIVATE Source)
 target_link_libraries(Wuv
     PRIVATE
         WuvKit
+        GuideButton
         lame::mp3lame
         FLAC::FLAC
         signalsmith-stretch

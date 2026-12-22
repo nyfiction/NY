@@ -6,6 +6,7 @@
 # The owner's rule (2026-11-29): run this after every change to the app. Quit a running copy first.
 set -euo pipefail
 source "$(dirname "$0")/paths.sh"   # ROOT, BUILD (outside Google Drive), DIST, refuse_drive
+. "$ROOT/../.github/ny_docs.sh"   # the guide, for the "?"
 # Signed with the "NY Local Signing" certificate in the login keychain when this Mac has it (self-made, this Mac only):
 # macOS then keeps the microphone permission across new builds. Without it: ad-hoc ("-"), asked again after each build.
 SIGN_ID="$(security find-identity -p codesigning 2>/dev/null | awk -F'"' '/"NY Local Signing"/ { split($0, a, " "); print a[2]; exit }')"
@@ -42,6 +43,7 @@ rm -rf "$FACTORY.new"
 "$TOOL" factory-presets "$ROOT/Content/Factory Presets" "$FACTORY.new" >/dev/null
 rm -rf "$FACTORY" && mv "$FACTORY.new" "$FACTORY"
 echo "Installed: the factory presets -> $FACTORY"
+ny_docs_local "Chop" "$ROOT/Tools/make_guide.sh"
 killall -9 AudioComponentRegistrar 2>/dev/null || true   # makes macOS re-scan Audio Units
 sleep 2
 auval -l | grep "Scut NYsy" || { echo "warning: macOS does not list the Chop AU yet" >&2; exit 1; }

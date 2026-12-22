@@ -9,7 +9,7 @@
 # nyfiction/mugsynth-releases. MUG_PUBLISH_DRY_RUN=1 writes nothing to GitHub: README and notes go to ./publish-dry-run.
 #
 # What it does:
-#   - creates (or updates) release v<version> on mugsynth-releases with MugSynth-<version>-macOS-AppleSilicon.zip and
+#   - creates (or updates) release v<version> on mugsynth-releases with MugSynth-<version>-macOS-AppleSilicon.pkg and
 #     (1.4.8) MugSynth-<version>-Windows.zip, as
 #     Latest (an existing release gets its zip and notes replaced, never a duplicate; older releases are never deleted);
 #   - the notes: the screenshot, docs/release-notes/<version>.md, the requirements, the credits and the source link;
@@ -33,20 +33,20 @@ VERSION="$(sed -n 's/^project(MugSynth VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeL
 [[ "${TAG:-}" == "mug-v$VERSION" ]] || { say "error: tag '${TAG:-}' doesn't match CMakeLists.txt ($VERSION): tag mug-v$VERSION" >&2; exit 1; }
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { say "error: no MUG_RELEASES_TOKEN secret (see .github/workflows/mug.yml)" >&2; exit 1; }
 
-MAC_ZIP="$(find "$ART" -name "MugSynth-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+MAC_PKG="$(find "$ART" -name "MugSynth-$VERSION-macOS-AppleSilicon.pkg" | head -1)"
 WIN_ZIP="$(find "$ART" -name "MugSynth-$VERSION-Windows.zip" | head -1)"   # (1.4.8: the VST3 for Windows)
 SHOT="$(find "$ART" -name screenshot.png | head -1)"
-[[ -n "$MAC_ZIP" || -n "$WIN_ZIP" ]] || { say "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$MAC_PKG" || -n "$WIN_ZIP" ]] || { say "error: no installer for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { say "error: no screenshot in $ART" >&2; exit 1; }
 
 # Release notes, for users. Refuse anything that looks like a path, an address or a recording.
 NOTES_FILE="$ROOT/docs/release-notes/$VERSION.md"
 [[ -f "$NOTES_FILE" ]] || { say "error: no release notes: Mug Synth/docs/release-notes/$VERSION.md" >&2; exit 1; }
 NOTES="$(cat "$NOTES_FILE")"
-if [[ -n "$MAC_ZIP" ]]; then
-    NOTES+=$'\n\n'"**macOS (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the macOS zip below,"
-    NOTES+=" open it and double-click the installer; the first time, approve it in System Settings > Privacy & Security >"
-    NOTES+=" Open Anyway (the zip's READ ME FIRST explains each step)."
+if [[ -n "$MAC_PKG" ]]; then
+    NOTES+=$'\n\n'"**macOS (Audio Unit):** requires macOS 12 or later on a Mac with Apple Silicon. Download the .pkg file"
+    NOTES+=" below and double-click it. It is signed with an Apple developer certificate and checked by Apple. It also"
+    NOTES+=" installs the Getting Started guide: the ? in Mug Synth's window opens it."
 fi
 if [[ -n "$WIN_ZIP" ]]; then
     NOTES+=$'\n\n'"**Windows (VST3):** requires Windows 10 or 11 (64-bit, Intel / AMD or Arm) and a music app that loads VST3"
@@ -56,7 +56,7 @@ fi
 NOTES+=$'\n\n'"Mug Synth was created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir,"
 NOTES+=" and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT licence); Apple's AudioUnitSDK"
 NOTES+=" (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's own EffectsCore and PerKeyPressure."
-NOTES+=" The zips' Licenses.txt holds their licences. VST is a trademark of Steinberg Media Technologies GmbH."
+NOTES+=" Each download includes their licences. VST is a trademark of Steinberg Media Technologies GmbH."
 NOTES+=$'\n\n'"Source code: https://github.com/$SOURCE_REPO (MIT licence)."
 if grep -Eqi '(/Users/|~/|My Drive|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}|\.(wav|aif|aiff|mid|logicx)\b)' <<<"$NOTES"; then
     say "error: the release notes contain a path, an address or a file name; fix $NOTES_FILE" >&2
@@ -111,26 +111,22 @@ a hall reverb, and dozens of ready-to-play presets.
 
 ## Download
 
-**[Download the latest version](https://github.com/$REPO/releases/latest)** and pick the zip for your system under
-"Assets". Each zip holds the installer, a READ ME FIRST, a Getting Started guide and the licences of the libraries
-it uses.
+**[Download the latest version](https://github.com/$REPO/releases/latest)** and pick the file for your system under
+"Assets": .pkg for the Mac, .zip for Windows. Each includes a Getting Started guide and the licences of the libraries it
+uses.
 
 ## macOS (Audio Unit)
 
 **Requirements**: macOS 12 or later, on a Mac with Apple Silicon (M1 or later), and a music app that loads Audio Unit
-instrument plug-ins. Download \`MugSynth-<version>-macOS-AppleSilicon.zip\`.
+instrument plug-ins. Download \`MugSynth-<version>-macOS-AppleSilicon.pkg\`.
 
-**Installing the first time ("Open Anyway")**:
+**Installing**:
 
-The installer isn't signed with a paid Apple developer certificate, so macOS stops it the first time:
+1. Double-click the downloaded file and follow the installer. It is signed with an Apple developer certificate and checked by Apple.
+   It asks for your Mac's password because it installs for all users.
+2. If your music app was open, quit it completely (Cmd-Q) and open it again.
 
-1. Double-click the installer (.pkg). macOS says it "can't be opened" or that Apple "could not verify" it.
-   Click **Done** (not "Move to Trash").
-2. Open **System Settings > Privacy & Security** and scroll down to the **Security** section. Next to a
-   note about the installer, click **Open Anyway**.
-3. Confirm with your password or Touch ID, then click **Open Anyway** again.
-4. Follow the installer. It asks for your Mac's password because it installs for all users.
-5. If your music app was open, quit it completely (Cmd-Q) and open it again.
+The Getting Started guide is in **Applications > NY Plug-ins**; the small **?** in the window opens it too.
 
 Then load **$PRODUCT** as an Audio Unit instrument; it is listed under **NY > $PRODUCT**.
 
@@ -155,7 +151,7 @@ $PRODUCT was created by **Nir Yaniv**. It is built with **MakeASound**, the audi
 **Eyal Amir**, and his libraries eacp (the window and its graphics), Miro, EADataStructures, ESIMD and
 ResEmbed (MIT licence); Apple's AudioUnitSDK (Apache License 2.0); Steinberg's VST 3 SDK (MIT licence); and NY's
 own EffectsCore (filters and stereo effects) and PerKeyPressure (per-key aftertouch) libraries. Their licence texts
-are in each zip's Licenses.txt. VST is a trademark of Steinberg Media Technologies GmbH.
+come with each download. VST is a trademark of Steinberg Media Technologies GmbH.
 
 ## Licence and trademarks
 
@@ -174,19 +170,19 @@ BODY="![The $PRODUCT $VERSION window](https://raw.githubusercontent.com/$REPO/$S
 
 $NOTES"
 REL="v$VERSION"
-ZIPS=()
-[[ -z "$MAC_ZIP" ]] || ZIPS+=("$MAC_ZIP")
-[[ -z "$WIN_ZIP" ]] || ZIPS+=("$WIN_ZIP")
+FILES=()
+[[ -z "$MAC_PKG" ]] || FILES+=("$MAC_PKG")
+[[ -z "$WIN_ZIP" ]] || FILES+=("$WIN_ZIP")
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    say "dry run: would publish $REL with ${ZIPS[*]##*/}"; exit 0
+    say "dry run: would publish $REL with ${FILES[*]##*/}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "${ZIPS[@]}" -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "${FILES[@]}" -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --notes "$BODY" --latest >/dev/null
     say "updated $REL"
 else
-    gh release create "$REL" "${ZIPS[@]}" -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "${FILES[@]}" -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
     say "created $REL"
 fi
 say "https://github.com/$REPO/releases/tag/$REL"

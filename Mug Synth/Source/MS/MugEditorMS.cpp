@@ -6,6 +6,7 @@
 #include "../Presets.h"
 
 #include <ResEmbed/ResEmbed.h>
+#include <GuideButton/GuideButton.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 
@@ -2023,6 +2024,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     StereoScope scope { *this };
     WaveDisplay waveDisplay { *this };
     HelpButton helpButton, aboutButton;
+    ny::GuideButton guideButton { "Mug Synth", "mugsynth-releases" };   // (1.6.5) the "?" beside the "i": opens the guide
     HelpOverlay helpOverlay;
     AboutOverlay aboutOverlay;
     std::unique_ptr<ModMatrix> modPanel;
@@ -2092,7 +2094,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         modPanel = std::make_unique<ModMatrix> (*this);
 
         for (auto* c : std::initializer_list<ui::Component*> { &scope, &waveDisplay, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
-                                                              &aboutButton, &presetBar, &saveButton, &modButton })
+                                                              &aboutButton, &guideButton, &presetBar, &saveButton, &modButton })
             root.addAndMakeVisible (*c);
         scope.setBounds (scopeArea);
         for (const auto& m : modules)   // the waveform display: above the OSCILLATOR BANK, as wide, inside the header
@@ -2110,12 +2112,15 @@ struct MugEditorMS::Page final : ui::ComponentHost
         aboutButton.fill = colour::ink;
         aboutButton.ring = colour::amber;
         aboutButton.setBounds (rect ((float) (width - cheekW - margin - 18), 17, 18, 18));
+        guideButton.setBounds (rect ((float) (width - cheekW - margin - 42), 17, 18, 18));
+        guideButton.ink = guideButton.ring = colour::amber;
+        guideButton.font = [] (float size) { return uiFont (size, true); };
         aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
 
         // 1.4.14: the preset bar (was the PRESET label and box) ends where the box did; MOD MATRIX moved left for it.
-        const float barRight = (float) (width - cheekW - margin - 24 - 70);
+        const float barRight = (float) (width - cheekW - margin - 48 - 70);
         presetBar.showSave = false;   // Mug keeps its own SAVE / SAVE AS
-        presetBar.setBounds (rect (barRight - 330, 13, 330, 26));
+        presetBar.setBounds (rect (barRight - 306, 13, 306, 26));   // (1.6.5: 24 narrower, for the "?")
         presetBar.onStep = [this] (int direction) { stepPreset (direction); };
         presetBar.onName = [this] { if (browser->isVisible()) closeBrowser(); else openBrowser(); };
         saveButton.setBounds (rect (barRight + 6, 13, 64, 26));

@@ -88,6 +88,8 @@ MainView::MainView (Player& p) : player (p), dimmer (std::make_unique<Dimmer>())
     writeButton.setActive (false);
     writeButton.fillOff = look::accent;
     writeButton.textOff = look::onAccent;
+    guideButton.font = [] (float size) { eacp::UI::Font f; f.family = eacp::UI::defaultUIFontFamily(); f.pointSize = size; f.style = eacp::UI::FontStyle::Bold; return f; };
+    addAndMakeVisible (guideButton);
     for (auto* b : { &recordButton, &openButton, &clearButton, &writeButton })
         add (*b);
 
@@ -1638,9 +1640,10 @@ void MainView::resized()
         t.cutRight (6);
         recordButton.place (t.cutRight (90));
         t.cutRight (12);
-        t.cutLeft (176);   // NY | CHOP v...
+        t.cutLeft (198);   // NY | CHOP v... and the "?"
+        guideButton.setBounds ({ topBar.x + 184, topBar.y + 17, 18, 18 });
         presetLabelBox = t.cutLeft (56).inset (0, 0).sized (48, t.h);
-        presetBox.place (t.cutLeft (176));
+        presetBox.place (t.cutLeft (154));
         t.cutLeft (10);
         statusLabel.place (t.cutRight (std::floor (std::min (230.0f, t.w * 2 / 5))));
         t.cutRight (10);

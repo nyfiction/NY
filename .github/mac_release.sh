@@ -14,8 +14,8 @@
 # 3. Packs those pieces as mac-pieces.tar.gz into a DRAFT release "<tag>-mac" on nyfiction/NY (drafts are not
 #    public), laid out as the old job's artifacts, replacing an older draft of the same app.
 # 4. Starts the app's workflow on the tag: its "macos" job now fetches these pieces, the Windows builds run on GitHub,
-#    and for a tag the Windows installer is made and ci_publish publishes both zips, as before.
-# 5. Copies the macOS zip into DEV/INSTALLERS (INSTALLERS/GitHub Installers for an app that also has a local installer).
+#    and for a tag the Windows installer is made and ci_publish publishes both (Mac .pkg, Windows .zip).
+# 5. Copies the macOS installer (.pkg) into DEV/INSTALLERS (INSTALLERS/GitHub Installers for an app that also has a local installer).
 #
 # Needs: gh signed in (with "repo" and "workflow" access), the app's usual build tools. Jung also needs its private
 # sample sources in Jung/Content/Imported of this checkout.
@@ -65,15 +65,15 @@ case "$APP" in
     wuvi)
         Wuvi/Tools/build.sh
         Wuvi/Tools/make_installer.sh "$I"
-        piece wuvi-macos "$I"/Wuvi-"$VERSION"-macOS-AppleSilicon.zip "$B/guide/screenshot.png" ;;
+        piece wuvi-macos "$I"/Wuvi-"$VERSION"-macOS-AppleSilicon.pkg "$B/guide/screenshot.png" ;;
     wuv)
         Wuv/Tools/build.sh
-        piece wuv-macos "$I"/Wuv-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/release/screenshot.png"
-        piece wuv-guide "$B"/installer/zip/*/"Wuv - Getting Started.pdf" ;;
+        piece wuv-macos "$I"/Wuv-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/release/screenshot.png"
+        piece wuv-guide "$B/installer/Wuv - Getting Started.pdf" ;;
     chop)
         Chop/Tools/build.sh
         Chop/Tools/make_screenshot.sh "$B/release-shot/screenshot.png"
-        piece chop-macos "$I"/Chop-"$VERSION"-macOS-AppleSilicon.zip "$B/release-shot/screenshot.png"
+        piece chop-macos "$I"/Chop-"$VERSION"-macOS-AppleSilicon.pkg "$B/release-shot/screenshot.png"
         mkdir -p "$PIECES/chop-shared"
         "$B/ChopTool" factory-presets "Chop/Content/Factory Presets" "$PIECES/chop-shared/Factory Presets" >/dev/null
         Chop/Tools/make_guide.sh "$PIECES/chop-shared/Chop - Getting Started.pdf"
@@ -81,14 +81,14 @@ case "$APP" in
     mug)
         "Mug Synth/Tools/build.sh" --test
         "Mug Synth/Tools/make_installer.sh" "$I"
-        piece mug-macos "$I"/MugSynth-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/release/screenshot.png"
+        piece mug-macos "$I"/MugSynth-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/release/screenshot.png"
         mkdir -p "$PIECES/mug-guide"
         "Mug Synth/Tools/make_guide.sh" "$PIECES/mug-guide/Mug Synth - Getting Started.pdf" ;;
     ox)
         Ox/Tools/build.sh
         swift Ox/Tools/side_by_side.swift "$B/test-output/panel.png" "$B/test-output/panel-lite.png" "$B/test-output/screenshot.png"
         Ox/Tools/make_installer.sh "$I"
-        piece ox-macos "$I"/Ox-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
+        piece ox-macos "$I"/Ox-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/ox-guides"
         Ox/Tools/make_guide.sh "$PIECES/ox-guides/Ox - Getting Started.pdf"
         Ox/Tools/make_guide.sh --lite "$PIECES/ox-guides/OxLite - Getting Started.pdf" ;;
@@ -96,21 +96,21 @@ case "$APP" in
         Eeq/Tools/build.sh
         cp "$B/test-output/panel.png" "$B/test-output/screenshot.png"
         Eeq/Tools/make_installer.sh "$I"
-        piece eeq-macos "$I"/Eeq-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
+        piece eeq-macos "$I"/Eeq-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/eeq-guide"
         Eeq/Tools/make_guide.sh "$PIECES/eeq-guide/Eeq - Getting Started.pdf" ;;
     deep)
         Deep/Tools/build.sh
         cp "$B/test-output/panel-guide.png" "$B/test-output/screenshot.png"
         Deep/Tools/make_installer.sh "$I"
-        piece deep-macos "$I"/Deep-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
+        piece deep-macos "$I"/Deep-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/deep-guide"
         Deep/Tools/make_guide.sh "$PIECES/deep-guide/Deep - Getting Started.pdf" ;;
     deepfuzz)
         DeepFuzz/Tools/build.sh
         cp "$B/test-output/panel-notes.png" "$B/test-output/screenshot.png"
         DeepFuzz/Tools/make_installer.sh "$I"
-        piece deepfuzz-macos "$I"/DeepFuzz-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/screenshot.png"
+        piece deepfuzz-macos "$I"/DeepFuzz-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/deepfuzz-guide"
         DeepFuzz/Tools/make_guide.sh "$PIECES/deepfuzz-guide/DeepFuzz - Getting Started.pdf" ;;
     jung)
@@ -124,8 +124,11 @@ case "$APP" in
         piece jung-guide "$B"/installer/zip/*/"Jung - Getting Started.pdf" ;;
 esac
 
-MAC_ZIP="$(find "$PIECES" -name "$PROJ-$VERSION-macOS-AppleSilicon.zip" | head -1)"
-[[ -s "$MAC_ZIP" ]] || { echo "error: no $PROJ-$VERSION-macOS-AppleSilicon.zip was made" >&2; exit 1; }
+MAC_PKG="$(find "$PIECES" -name "$PROJ-$VERSION-macOS-AppleSilicon.pkg" | head -1)"
+[[ -s "$MAC_PKG" ]] || { echo "error: no $PROJ-$VERSION-macOS-AppleSilicon.pkg was made" >&2; exit 1; }
+# The download pages say so: only a signed installer that Apple has checked is ever published (since 2026-12-22).
+xcrun stapler validate -q "$MAC_PKG" && spctl -a -t install "$MAC_PKG" \
+    || { echo "error: $(basename "$MAC_PKG") isn't signed and approved by Apple (.github/apple_sign.sh)" >&2; exit 1; }
 [[ -n "$(find "$PIECES" -name screenshot.png)" ]] || { echo "error: no screenshot was made" >&2; exit 1; }
 
 # The pieces, as a private draft release of nyfiction/NY (an older draft of this app is replaced).
@@ -138,13 +141,13 @@ gh release create "$TAG-mac" "$WORK/mac-pieces.tar.gz" -R "$REPO" --draft --targ
     --notes "Read by .github/workflows/$APP.yml. Made by .github/mac_release.sh." >/dev/null
 echo "== uploaded the macOS pieces (draft $TAG-mac)"
 
-# An app with its own local installer (<App>-LOCAL-<version>-...zip in INSTALLERS, today only Jung): the published one goes
+# An app with its own local installer (<App>-LOCAL-<version>-... in INSTALLERS, today only Jung): the published one goes
 # to INSTALLERS/GitHub Installers (the owner, 2026-12-21).
 DEST="INSTALLERS"
-if compgen -G "$DEV/INSTALLERS/$PROJ-LOCAL-*-macOS-AppleSilicon.zip" >/dev/null; then DEST="INSTALLERS/GitHub Installers"; fi
+if compgen -G "$DEV/INSTALLERS/$PROJ-LOCAL-*-macOS-AppleSilicon.*" >/dev/null; then DEST="INSTALLERS/GitHub Installers"; fi
 mkdir -p "$DEV/$DEST"
-cp "$MAC_ZIP" "$DEV/$DEST/"
-echo "== $(basename "$MAC_ZIP") is in DEV/$DEST"
+cp "$MAC_PKG" "$DEV/$DEST/"
+echo "== $(basename "$MAC_PKG") is in DEV/$DEST"
 "$DEV/.github/tidy_installers.sh"   # only the newest version of each installer stays there (the owner, 2026-12-20)
 
 if [[ -n "$DISPATCH" ]]; then

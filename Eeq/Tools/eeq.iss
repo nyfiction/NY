@@ -28,6 +28,8 @@ UninstallDisplayName=Eeq (VST3 plug-in)
 
 [Files]
 Source: "{#EeqDir}\*"; DestDir: "{app}\Eeq.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+; (the guide: the "?" in the window looks for it there, Libs/GuideButton)
+Source: "{#GuideDir}\Eeq - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\Eeq.vst3"

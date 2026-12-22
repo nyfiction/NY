@@ -69,7 +69,7 @@ macOS (Apple Silicon), CMake 3.22 or later, Xcode's command-line tools:
 
     Tools/build.sh                 # builds into ~/Library/Caches/NY Builds/Wuvi and runs the tests
     Tools/install_local.sh         # copies the built app into /Applications
-    Tools/make_installer.sh <dir>  # the installer zip (.pkg, READ ME FIRST, Getting Started guide)
+    Tools/make_installer.sh <dir>  # the installer (.pkg, with the Getting Started guide in the app)
 
 Wuvi uses [makeasound](https://github.com/eyalamirmusic/makeasound) (Eyal Amir; fetched by the build) for sound
 devices and its window, and `../Libs/AudioInputsMS` from this repository. The platform parts (capture, encoding,

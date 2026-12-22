@@ -9,6 +9,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/paths.sh"          # ROOT, BUILD_DIR, COMPONENT (build folder outside Google Drive)
+. "$ROOT/../.github/ny_docs.sh"   # the guide, for the "?"
 DEST="$HOME/Library/Audio/Plug-Ins/Components"
 
 if [[ ! -d "$COMPONENT" ]]; then
@@ -19,6 +20,7 @@ fi
 mkdir -p "$DEST"
 rm -rf "$DEST/Mug Synth.component"
 cp -R "$COMPONENT" "$DEST/"
+ny_docs_local "Mug Synth" "$ROOT/Tools/make_guide.sh"
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 sleep 2
 auval -l | grep "Mug1 NYsy" || { echo "warning: macOS does not list Mug Synth yet" >&2; exit 1; }

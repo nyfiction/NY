@@ -34,7 +34,9 @@ done
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DEeqDir=$(cygpath -w "$B")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDES/$GUIDE" "$WORK/guide/Eeq - Getting Started.pdf"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DEeqDir=$(cygpath -w "$B")" \
     "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/eeq.iss")"
 SETUP="Eeq $VERSION Setup.exe"
 [[ -f "$FOLDER/$SETUP" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
@@ -59,7 +61,7 @@ INSTALL
 4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then insert Eeq as an
    effect on a track or bus: it is listed under NY. Its window starts LEARN the first time it opens: play the part.
 
-Then open the guide (in this folder):
+Then open the guide (in this folder; the small "?" in the window opens it too):
     "$GUIDE"  - LEARN, LEARN ALL, the bands, the filters and MAIN
 (The guide shows the Mac version; the Windows plug-in is the same.)
 

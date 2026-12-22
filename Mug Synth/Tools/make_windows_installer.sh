@@ -32,7 +32,9 @@ done
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDE" "$WORK/guide/Mug Synth - Getting Started.pdf"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
     "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" "/DOutDir=$(cygpath -w "$FOLDER")" \
     "$(cygpath -w "$ROOT/Tools/mug.iss")"
 [[ -f "$FOLDER/Mug Synth $VERSION Setup.exe" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }

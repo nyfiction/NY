@@ -11,6 +11,18 @@
 
 namespace wuv
 {
+// The "?" that opens the Getting Started guide (the owner, 2026-12-22: tiny, out of the other controls' way)
+class GuideKey : public ui::Component
+{
+public:
+    void paint (ui::Painter&) override;
+    void mouseUp (const ui::Mouse&) override;
+    void mouseEnter (const ui::Mouse&) override { over = true; repaint(); }
+    void mouseExit (const ui::Mouse&) override { over = false; repaint(); }
+private:
+    bool over = false;
+};
+
 class TransportPanel : public ui::Component
 {
 public:
@@ -57,6 +69,7 @@ private:
     AppState& state;
     DocView* view = nullptr;
     ui::Box markBox() const { return { 8, 0, fileButtonsX - 16, (float) getHeight() }; }
+    GuideKey guide;
     Button record, play, toStart, stop, loop;
 };
 } // namespace wuv

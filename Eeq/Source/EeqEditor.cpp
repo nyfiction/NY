@@ -3,6 +3,7 @@
 #include "PanelPicture.h"   // Assets/panel-background.jpg, built in (CMake: eeq_embed_file)
 
 #include <EffectsCore/EffectsCore.h>
+#include <GuideButton/GuideButton.h>
 #include <HostKeys/HostKeys.h>
 #include <MeterViews/EqGraph.h>
 #include <eacp/Core/Core.h>
@@ -534,6 +535,7 @@ struct EeqEditor::Page final : ui::ComponentHost
         return addControl (std::make_unique<Toggle> (link (path), caption), path, r, parent);
     }
     // the BANDS row: every band's column in a strip that scrolls sideways (a trackpad swipe, shift + wheel, the bar)
+    ny::GuideButton guideButton { "Eeq", "eeq-releases" };
     ui::Viewport bandsView;
     ui::Component bandsStrip;
     void showBand (int k)   // scrolls the row so band k shows (a handle dragged in the graph)
@@ -648,6 +650,10 @@ struct EeqEditor::Page final : ui::ComponentHost
             clearButton.text = [] { return std::string ("CLEAR"); };
             clearButton.onClick = [this] { pressClear(); };
         }
+        // (0.9.3) the "?" at the header's right end: opens the guide
+        root.addAndMakeVisible (guideButton);
+        guideButton.setBounds ({ panelW - cheekW - margin - 18, 14, 18, 18 });
+        guideButton.font = [] (float size) { return uiFont (size, true); };
         setBounds ({ 0, 0, width, height });
         root.setBounds ({ 0, 0, width, height });
     }
@@ -1017,7 +1023,7 @@ struct EeqEditor::Page final : ui::ComponentHost
         const int latency = plugin.latencySamples();
         char buf[48];
         std::snprintf (buf, sizeof (buf), "LATENCY %.1f ms", 1000.0 * latency / rate());
-        g.drawText (buf, { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
+        g.drawText (buf, { b.w - cheekW - margin - 226, 16, 200, 14 }, ui::Justification::Right);
         // the modules' titles, on the picture's strips
         g.setColour (colour::stripInk);
         g.setFont (uiFont (9.5f, true));

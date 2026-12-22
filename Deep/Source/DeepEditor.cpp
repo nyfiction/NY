@@ -8,6 +8,7 @@
 #include <MeterViews/Meters.h>
 #include <MeterViews/Scale.h>
 #include <PresetViews/PresetViews.h>
+#include <GuideButton/GuideButton.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 
@@ -721,6 +722,7 @@ struct DeepEditor::Page final : ui::ComponentHost
     fx::PeakMeter inPeak, outPeak;
     float even = 0.0f, evenHeld = 0.0f, evenHoldLeft = 0.0f, limiting = 0.0f;
     Button match, helpKey;
+    ny::GuideButton guideButton { "Deep", "deep-releases" };
     HoverArea meterArea;
     Balloon balloon;
     std::map<std::string, ui::Component*> helped;      // the controls that have a balloon
@@ -844,10 +846,13 @@ struct DeepEditor::Page final : ui::ComponentHost
         root.addAndMakeVisible (meterArea);
         meterArea.setBounds ({ V + 104, my, 94, mh });
         root.addAndMakeVisible (helpKey);
-        helpKey.setBounds ({ panelW - cheekW - margin - 132, 14, 52, 20 });
+        helpKey.setBounds ({ panelW - cheekW - margin - 146, 14, 52, 20 });
         helpKey.text = "HELP";
         helpKey.size = 9.0f;
         helpKey.onClick = [this] { pressHelp(); };
+        root.addAndMakeVisible (guideButton);   // the "?" at the header's right end: opens the guide
+        guideButton.setBounds ({ panelW - cheekW - margin - 18, 15, 18, 18 });
+        guideButton.font = [] (float size) { return uiFont (size, true); };
 
         // the presets: the bar in the header, the browser under it, the two questions over everything
         root.addAndMakeVisible (presetBar);
@@ -1293,7 +1298,7 @@ struct DeepEditor::Page final : ui::ComponentHost
         g.drawText ("BASS SHAPER", { lockupSubX, 17 + lockupSubDy, 200, 14 }, ui::Justification::Left);
         g.setLetterSpacing (0.0f);
         g.setFont (uiFont (8.0f));
-        g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 200, 16, 200, 14 }, ui::Justification::Right);
+        g.drawText ("LATENCY 0.0 ms", { b.w - cheekW - margin - 224, 16, 200, 14 }, ui::Justification::Right);
         for (const auto& m : modules)
         {
             const auto& mb = m.bounds;

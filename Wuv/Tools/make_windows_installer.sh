@@ -19,7 +19,9 @@ FOLDER="$WORK/Wuv $VERSION"
 mkdir -p "$FOLDER" "$OUT"
 OUT="$(cd "$OUT" && pwd)"   # (absolute: the zip is made from inside the work folder)
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DX64Dir=$X64" "/DArm64Dir=$ARM" "/DOutDir=$(cygpath -w "$FOLDER")" \
+mkdir -p "$WORK/guide"
+cp "$GUIDE" "$WORK/guide/Wuv - Getting Started.pdf"
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DGuideDir=$(cygpath -w "$WORK/guide")" "/DX64Dir=$X64" "/DArm64Dir=$ARM" "/DOutDir=$(cygpath -w "$FOLDER")" \
     "$(cygpath -w "$ROOT/Tools/wuv.iss")"
 [[ -f "$FOLDER/Wuv $VERSION Setup.exe" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
 cp "$GUIDE" "$FOLDER/Wuv - Getting Started.pdf"

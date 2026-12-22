@@ -1,11 +1,23 @@
 #include "TransportPanel.h"
 #include "Kit/Widgets.h"
 #include "Theme.h"
+#include <GuideButton/GuideButton.h>
 #include <algorithm>
 #include <cmath>
 
 namespace wuv
 {
+void GuideKey::paint (ui::Painter& g)
+{
+    const auto r = getLocalBox().reduced (1.0f);
+    g.setColour (over ? colours::text : colours::muted);
+    g.drawRoundedRect (r, r.getHeight() / 2, 1.2f);
+    g.setColour (colours::text);
+    g.setFont (uiFont (11.0f, true));
+    g.drawText ("?", r, ui::Align::centred, false);
+}
+void GuideKey::mouseUp (const ui::Mouse& m) { if (getLocalBox().contains (m.position)) ny::openGuide ("Wuv", "wuv-releases"); }
+
 TransportPanel::Button::Button (const std::string& n, Icon i, ui::Color f, ui::Color g)
     : name (n), icon (i), fill (f), glyph (g) {}
 
@@ -55,6 +67,8 @@ TransportPanel::TransportPanel (ui::Commands& cm, AppState& s)
         const auto commandId = id;
         b->onClick = [this, commandId] { commands.invoke (commandId); };
     }
+    guide.setTooltip ("The Getting Started guide");
+    addAndMakeVisible (guide);
     refresh();
 }
 
@@ -103,6 +117,7 @@ void TransportPanel::mouseUp (const ui::Mouse& m)
 
 void TransportPanel::resized()
 {
+    guide.setBounds (fileButtonsX - 34, std::round ((getHeight() - 18) / 2.0f), 18, 18);   // after the version
     // one row on the right, all the same size, Go to start first (1.0.20, the owner)
     float x = std::round (getWidth() - layout::rightMargin - transportWidth());
     const float y = std::round ((getHeight() - buttonHeight) / 2);

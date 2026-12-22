@@ -8,6 +8,7 @@
 #include <MeterViews/EqGraph.h>
 #include <MeterViews/Meters.h>
 #include <MeterViews/SmallViews.h>
+#include <GuideButton/GuideButton.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 #include <ResEmbed/ResEmbed.h>
@@ -1577,6 +1578,7 @@ struct OxEditor::Page final : ui::ComponentHost
     };
 
     OxPlugin& plugin;
+    ny::GuideButton guideButton { plugin.isLite() ? "OxLite" : "Ox", "ox-releases" };   // (0.17.3) opens the guide
     const bool lite = plugin.isLite();   // OxLite's panel (layoutLite): Quick only, with live displays
     mv::Theme theme = lite ? liteTheme() : oxTheme();
     std::map<std::string, MakeASound::Parameter*> params;
@@ -1740,6 +1742,8 @@ struct OxEditor::Page final : ui::ComponentHost
         setRootComponent (root);
         root.addAndMakeVisible (lockLayer);
         root.addAndMakeVisible (presetBar);
+        root.addAndMakeVisible (guideButton);
+        guideButton.font = [] (float size) { return uiFont (size, true); };
         for (ui::Component* c : { (ui::Component*) &confirm, (ui::Component*) &tubeNotice, (ui::Component*) &browser, (ui::Component*) &savePrompt,
                                   (ui::Component*) &deletePrompt, (ui::Component*) &polarityDialog })
         {
@@ -2251,7 +2255,8 @@ struct OxEditor::Page final : ui::ComponentHost
         for (auto* c : quickColumn) c->setVisible (shown);
         if (lite)   // OxLite: the preset bar on a line of its own, the browser under it
         {
-            presetBar.setBounds ({ cheekW + margin, 48, width - 2 * (cheekW + margin), 22 });
+            presetBar.setBounds ({ cheekW + margin, 48, width - 2 * (cheekW + margin) - 25, 22 });
+            guideButton.setBounds ({ width - cheekW - margin - 18, 50, 18, 18 });   // (0.17.3)
             browser.maxHeight = height - 84;
             browser.setBounds ({ cheekW + margin, 74, width - 2 * (cheekW + margin) + 4, browser.maxHeight });
         }
@@ -2261,7 +2266,8 @@ struct OxEditor::Page final : ui::ComponentHost
         const float switchRight = narrowWidth - cheekW - margin;
         // (0.14.0, the owner: everything in the header centred on the title's height, headerMid; the latency moved
         // from under the preset bar into the row, between LEVEL and SHOW QUICK)
-        quickPanelSwitch->setBounds ({ switchRight - 88, headerMid - 10, 88, 20 });
+        guideButton.setBounds ({ switchRight - 18, headerMid - 9, 18, 18 });   // (0.17.3: the "?" at the right end)
+        quickPanelSwitch->setBounds ({ switchRight - 88 - 26, headerMid - 10, 88, 20 });
         presetBar.setBounds ({ presetBarX(), headerMid - 11, 380, 22 });
         levelSwitch->setBounds ({ presetBarX() + 380 + 18, headerMid - 11, 150, 22 });
         browser.maxHeight = std::min (560.0f, height - 46);
@@ -2307,7 +2313,7 @@ struct OxEditor::Page final : ui::ComponentHost
     // sits just right of LEVEL)
     Rect latencyBox() const
     {
-        const float from = presetBarX() + 380 + 18 + 150, to = narrowWidth - cheekW - margin - 88 - 12;
+        const float from = presetBarX() + 380 + 18 + 150, to = narrowWidth - cheekW - margin - 26 - 88 - 12;
         return { from, headerMid - 6, to - from, 12 };
     }
     bool browserOpen() const { return browser.isVisible(); }

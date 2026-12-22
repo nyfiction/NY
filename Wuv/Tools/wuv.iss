@@ -29,6 +29,8 @@ LicenseFile=..\Resources\Licences.txt
 [Files]
 Source: "{#Arm64Dir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: IsArm64
 Source: "{#X64Dir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Check: not IsArm64
+; (the guide: the "?" in the window looks for it there, Libs/GuideButton)
+Source: "{#GuideDir}\Wuv - Getting Started.pdf"; DestDir: "{commonpf64}\NY Plug-ins"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Wuv.exe"

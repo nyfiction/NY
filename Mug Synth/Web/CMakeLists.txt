@@ -36,13 +36,14 @@ endforeach()
 set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "Mug for the web: makeasound plug-in part only" FORCE)
 add_subdirectory("${LIBS}/makeasound" makeasound EXCLUDE_FROM_ALL)
 add_subdirectory("${LIBS}/PresetViews" PresetViews EXCLUDE_FROM_ALL)   # 1.4.14: the preset browser
+add_subdirectory("${LIBS}/GuideButton" GuideButton)
 add_subdirectory("${LIBS}/HeardTime" HeardTime EXCLUDE_FROM_ALL)       # 1.5.1 (the browser's small blocks: no wait)
 
 add_executable(MugWeb ${MUG}/Source/Web/WebMain.cpp ${MUG}/Source/MS/MugSynthMS.cpp ${MUG}/Source/MS/MugEditorMS.cpp
     ${MUG}/Source/MS/HostKeys-Other.cpp)
 target_compile_definitions(MugWeb PRIVATE MUG_VERSION_STRING="${MUG_VERSION}")
 target_include_directories(MugWeb PRIVATE "${MUG}/Source" "${LIBS}/PerKeyPressure/include" "${LIBS}/EffectsCore/include")
-target_link_libraries(MugWeb PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews HeardTime)
+target_link_libraries(MugWeb PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetViews HeardTime GuideButton)
 res_embed_add(MugWeb FILES "${MUG}/Resources/panel.jpg" NAMESPACE MugResources CATEGORY MugSynth)   # the panel's metal (1.5.0)
 eacp_web_executable(MugWeb)
 target_link_options(MugWeb PRIVATE

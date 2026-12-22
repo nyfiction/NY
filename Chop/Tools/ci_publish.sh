@@ -9,7 +9,7 @@
 # GitHub: the README and notes go to ./publish-dry-run.
 #
 # What it does (as the Mac publisher, Tools/publish_release.sh, did until 2026-12-12):
-#   - creates (or updates: the zip replaced) release v<version> on chop-releases with Chop-<version>-macOS-AppleSilicon.zip
+#   - creates (or updates: the files replaced) release v<version> on chop-releases with Chop-<version>-macOS-AppleSilicon.pkg
 #     (and, 2.20.0, Chop-<version>-Windows.zip when the Windows jobs made one), as Latest; older releases are never touched;
 #   - the notes: the screenshot (pinned to its commit), docs/releases/<version>.md and a source-code line; refused if
 #     they hold a path, an address, a recording name or an internal tool;
@@ -31,10 +31,10 @@ VERSION="$(sed -n 's/^project(Chop VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists
 [[ "${TAG:-}" == "chop-v$VERSION" ]] || { echo "error: tag '${TAG:-}' doesn't match Chop/CMakeLists.txt ($VERSION): tag chop-v$VERSION" >&2; exit 1; }
 [[ -n "$DRY" || -n "${GH_TOKEN:-}" ]] || { echo "error: no CHOP_RELEASES_TOKEN secret (see .github/workflows/chop.yml)" >&2; exit 1; }
 
-ZIP="$(find "$ART" -name "$PRODUCT-$VERSION-macOS-AppleSilicon.zip" | head -1)"
+MAC_PKG="$(find "$ART" -name "$PRODUCT-$VERSION-macOS-AppleSilicon.pkg" | head -1)"
 SHOT="$(find "$ART" -name screenshot.png | head -1)"
 WIN_ZIP="$(find "$ART" -name "$PRODUCT-$VERSION-Windows.zip" | head -1)"   # (2.20.0: the VST3 for Windows)
-[[ -n "$ZIP" ]] || { echo "error: no installer zip for $VERSION in $ART" >&2; exit 1; }
+[[ -n "$MAC_PKG" ]] || { echo "error: no macOS installer (.pkg) for $VERSION in $ART" >&2; exit 1; }
 [[ -n "$SHOT" ]] || { echo "error: no screenshot in $ART" >&2; exit 1; }
 
 # Release notes, for users: never paths, e-mail addresses, private recording names, internal tools or tests.
@@ -45,9 +45,9 @@ if grep -Eiq '(/Users|~/|[A-Za-z]:\\|DEV/|Builds/|Downloads|Library/|@|ChopTool|
     exit 1
 fi
 NOTES="$(cat "$NOTES_FILE")"
-NOTES+=$'\n\n'"**macOS:** requires macOS 12 or later on a Mac with Apple Silicon. Download the zip below, open it and"
-NOTES+=" double-click the installer; the first time, approve it in System Settings > Privacy & Security > Open Anyway"
-NOTES+=" (the zip's READ ME FIRST explains each step)."
+NOTES+=$'\n\n'"**macOS:** requires macOS 12 or later on a Mac with Apple Silicon. Download the .pkg file below"
+NOTES+=" and double-click it. It is signed with an Apple developer certificate and checked by Apple. It also installs the"
+NOTES+=" Getting Started guide: the ? in Chop's window opens it."
 if [[ -n "$WIN_ZIP" ]]; then
     NOTES+=$'\n\n'"**Windows (VST3):** requires Windows 10 or 11 (64-bit, Intel / AMD or Arm) and a music app that loads VST3"
     NOTES+=" instruments. Download the Windows zip below, open it and run the installer; if Windows SmartScreen stops it,"
@@ -95,14 +95,14 @@ $NOTES"
 REL="v$VERSION"
 if [[ -n "$DRY" ]]; then
     printf '%s\n' "$BODY" > "$DRY_DIR/release-notes.md"
-    echo "dry run: would publish $REL with ${ZIP##*/}${WIN_ZIP:+ and ${WIN_ZIP##*/}}"; exit 0
+    echo "dry run: would publish $REL with ${MAC_PKG##*/}${WIN_ZIP:+ and ${WIN_ZIP##*/}}"; exit 0
 fi
 if gh release view "$REL" -R "$REPO" >/dev/null 2>&1; then
-    gh release upload "$REL" "$ZIP" ${WIN_ZIP:+"$WIN_ZIP"} -R "$REPO" --clobber >/dev/null
+    gh release upload "$REL" "$MAC_PKG" ${WIN_ZIP:+"$WIN_ZIP"} -R "$REPO" --clobber >/dev/null
     gh release edit "$REL" -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
     echo "updated $REL"
 else
-    gh release create "$REL" "$ZIP" ${WIN_ZIP:+"$WIN_ZIP"} -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
+    gh release create "$REL" "$MAC_PKG" ${WIN_ZIP:+"$WIN_ZIP"} -R "$REPO" --title "$PRODUCT $VERSION" --notes "$BODY" --latest >/dev/null
     echo "created $REL"
 fi
 echo "https://github.com/$REPO/releases/tag/$REL"

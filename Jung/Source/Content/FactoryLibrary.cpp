@@ -8,6 +8,7 @@
 #include "../JungEngine.h"
 #include "OfflineDsp.h"
 #include "../Text.h"
+#include "../AddOns.h"
 #include "../BassKits.h"
 #include "../Kits.h"
 #include <set>

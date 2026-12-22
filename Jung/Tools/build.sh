@@ -33,6 +33,14 @@ echo "== Unit tests =="
 "$BUILD/JungTests_artefacts/Release/JungTests" "$BUILD/test-output"
 echo "== The downloads' catalog (1.7.0) =="
 JUNG_TEST_CATALOG=public JUNG_TEST_CATEGORY=Catalog "$BUILD/JungTests_artefacts/Release/JungTests" "$BUILD/test-output"
+# 1.7.1: the downloads' catalog with add-on packs installed (a test pack; the Jungle OG pack where it can be built), then
+# a Jung opened on the same folder after the packs were removed (the Catalog suite again: nothing of them left)
+PACKS="$BUILD/test-output/addon-packs"
+echo "== Add-on packs (1.7.1) =="
+JUNG_TEST_CATALOG=public JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOnsSetup "$BUILD/JungTests_artefacts/Release/JungTests" "$BUILD/test-output"
+JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOns "$BUILD/JungTests_artefacts/Release/JungTests" "$BUILD/test-output"
+echo "== After removing them =="
+JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=Catalog "$BUILD/JungTests_artefacts/Release/JungTests" "$BUILD/test-output"
 
 /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUILD/AU/Jung.component/Contents/Info.plist" > "$BUILD/.tests-passed"
 echo "Built: $BUILD/AU/Jung.component"

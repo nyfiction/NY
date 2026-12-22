@@ -167,9 +167,6 @@ struct Release109Suite final : Suite
             check (! p.engine.isKitEdited());
         }
 
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OG109Basses.inc"
-#endif
         section ("Specta: a cut of -5 dB at 200 Hz, +10 dB at 750 Hz (0.115.0: on LoMID and HiMID, LOW off)");
         {
             TestJung p;

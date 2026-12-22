@@ -289,7 +289,7 @@ struct KitSuite final : Suite
                 if (std::find (ids.begin(), ids.end(), k.id) == ids.end())
                     ids.push_back (k.id);
             same ((int) ids.size(), (int) jung::factoryKits().size());
-            same ((int) ids.size(), JUNG_LOCAL_PRESETS ? 27 : 22);   // 1.6.0: + tinapple; 0.108.0: og-funkymule removed; 0.107.0: + the six og-* kits; 0.105.0: + the Specta Funk kit; 0.100.0: + pushy2; 0.85.0: + coolcat; 0.81.0: + acoustic-jazzstep, jungle94-acoustic-shuffle; 0.66.0: + brandnewbag, metermaid; 0.33.0: + wobble, riddim; 0.53.0: + produce; 0.55.0: + bigapple, tower; 0.80.0: + classic-halftime
+            same ((int) ids.size(), 22);   // 1.7.1: the five Jungle OG kits come with their add-on pack   // 1.6.0: + tinapple; 0.108.0: og-funkymule removed; 0.107.0: + the six og-* kits; 0.105.0: + the Specta Funk kit; 0.100.0: + pushy2; 0.85.0: + coolcat; 0.81.0: + acoustic-jazzstep, jungle94-acoustic-shuffle; 0.66.0: + brandnewbag, metermaid; 0.33.0: + wobble, riddim; 0.53.0: + produce; 0.55.0: + bigapple, tower; 0.80.0: + classic-halftime
             for (const auto& pr : jung::factoryPresets())
                 check (jung::findFactoryKit (pr.kit) != nullptr, pr.name);
 

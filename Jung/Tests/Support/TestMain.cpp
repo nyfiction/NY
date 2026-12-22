@@ -5,6 +5,7 @@
 #include "TestKit.h"
 #include "Helpers.h"
 #include "../../Source/BuildPaths.h"
+#include "../../Source/AddOns.h"
 #include "../../Source/Catalog.h"
 #include "../../Source/Text.h"
 #include <cstdio>
@@ -15,6 +16,8 @@ int main (int argc, char** argv)
     namespace fs = std::filesystem;
     // 1.7.0: the suites test the whole catalog; JUNG_TEST_CATALOG=public tests the downloads' (the Catalog suite)
     jung::catalog::publicOnly() = jung::platform::env ("JUNG_TEST_CATALOG") == "public";
+    // 1.7.1: add-on packs are read only in the AddOns run (JUNG_TEST_ADDONS=1; its suite writes the packs first)
+    jung::addons::allowed() = jung::platform::env ("JUNG_TEST_ADDONS") == "1";
     fs::path out = argc > 1 ? fs::path (argv[1]) : jung::buildpaths::buildFolder() / "test-output";
     if (jung::buildpaths::inCloudDrive (out))
     {

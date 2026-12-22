@@ -1,4 +1,5 @@
 #include "JungPlugin.h"
+#include "../AddOns.h"
 #include "../StateXml.h"
 #include "../Window/JungWindow.h"
 #include "../Window/KeyRoute.h"
@@ -12,6 +13,9 @@
 
 namespace jung::ms
 {
+// 1.7.1: Jung itself reads the add-on packs installed beside its library (AddOns.h); set before any instance exists.
+[[maybe_unused]] static const bool addOnsAllowed = (addons::allowed() = true);
+
 //==============================================================================
 // TableParam
 

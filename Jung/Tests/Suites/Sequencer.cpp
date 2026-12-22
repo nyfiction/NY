@@ -381,7 +381,7 @@ struct GrooveSuite final : Suite
         section ("The 8 factory Grooves parse, with 12 non-empty patterns each");
         {
             const auto& factory = jung::factoryGrooves();
-            same ((int) factory.size(), JUNG_LOCAL_PRESETS ? 22 : 15, "factory Grooves");   // 1.7.0: the private pack's 5 only in the owner's builds   // 0.107.0 / 0.108.0: the Jungle OG Grooves; 0.105.0: Specta Funk; 0.100.0: Pushy II; 0.97.0: Produce II; 0.85.0: Cool Cat; 0.66.0: Brand New Bag, Meter Maid; 0.25.0 removed P34 and P54; 0.33.0 added the two dubstep Grooves; 0.53.0 Produce; 0.55.0 Big Apple, Tower of Shower
+            same ((int) factory.size(), JUNG_LOCAL_PRESETS ? 17 : 15, "factory Grooves");   // 1.7.1: the Jungle OG Grooves come with their add-on pack   // 0.107.0 / 0.108.0: the Jungle OG Grooves; 0.105.0: Specta Funk; 0.100.0: Pushy II; 0.97.0: Produce II; 0.85.0: Cool Cat; 0.66.0: Brand New Bag, Meter Maid; 0.25.0 removed P34 and P54; 0.33.0 added the two dubstep Grooves; 0.53.0 Produce; 0.55.0 Big Apple, Tower of Shower
             std::vector<std::string> ids;
             for (const auto& f : factory)
             {

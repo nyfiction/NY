@@ -14,6 +14,8 @@
 JUNG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JUNG_BUILD="${JUNG_BUILD_DIR:-$HOME/Library/Caches/NY Builds/Jung}"
 JUNG_DELIVERY="$(cd "$JUNG_ROOT/.." && pwd)/INSTALLERS"
+# 1.7.1 (the owner's rule, 2026-12-21): the downloads' Mac installer (Jung has a separate local one) goes to its own folder
+JUNG_DELIVERY_PUBLIC="$JUNG_DELIVERY/GitHub Installers"
 
 jung_guard_temp ()
 {

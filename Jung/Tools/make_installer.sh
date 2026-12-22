@@ -36,16 +36,19 @@ BUILD="$JUNG_BUILD"
 COMPONENT="$BUILD/AU/Jung.component"
 TOOL="$BUILD/JungTool_artefacts/Release/JungTool"
 WORK="$BUILD/installer"
+LOCAL="$(cat "$BUILD/local-presets.txt")"
 if [[ $# -ge 1 ]]; then
     [[ -d "$1" ]] || { echo "error: output folder '$1' does not exist" >&2; exit 1; }
     DIST="$(cd "$1" && pwd)"
 elif [[ -d "$JUNG_DELIVERY" ]]; then
-    DIST="$JUNG_DELIVERY"
+    # 1.7.1 (the owner's rule): the local installer in DEV/INSTALLERS, the downloads' one in DEV/INSTALLERS/GitHub Installers
+    if [[ "$LOCAL" == 1 ]]; then DIST="$JUNG_DELIVERY"; else mkdir -p "$JUNG_DELIVERY_PUBLIC"; DIST="$JUNG_DELIVERY_PUBLIC"; fi
 else
     DIST="$BUILD/dist"
 fi
-# The zip is a deliverable: DEV/INSTALLERS is the one place in Google Drive a build writes to; anywhere else in Drive is refused.
-[[ "$DIST" == "$JUNG_DELIVERY" ]] || jung_guard_temp "$DIST" "the installer output"
+# The zip is a deliverable: DEV/INSTALLERS (and its GitHub Installers folder) is the one place in Google Drive a build
+# writes to; anywhere else in Drive is refused.
+[[ "$DIST" == "$JUNG_DELIVERY" || "$DIST" == "$JUNG_DELIVERY_PUBLIC" ]] || jung_guard_temp "$DIST" "the installer output"
 jung_guard_temp "$WORK" "the installer staging"
 IDENTIFIER="com.ny.jung"
 
@@ -55,7 +58,6 @@ IDENTIFIER="com.ny.jung"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$COMPONENT/Contents/Info.plist")"
 PKG_NAME="Jung $VERSION.pkg"
 # 1.5.4: which Jung this is, by the build and by the plug-in itself (its Grooves are readable text inside it)
-LOCAL="$(cat "$BUILD/local-presets.txt")"
 HELD=0
 for id in produce2 pushy2; do
     if LC_ALL=C grep -aqE "\"id\": *\"$id\"" "$COMPONENT/Contents/MacOS/Jung"; then HELD=$((HELD + 1)); fi

@@ -44,7 +44,7 @@ GH=/opt/homebrew/bin/gh
 OWNER=nyfiction
 REPO="$OWNER/jung-releases"
 PRODUCT=Jung
-DIST="${JUNG_PUBLISH_DIST:-$ROOT/../INSTALLERS}"   # the pipeline passes its own output folder
+DIST="${JUNG_PUBLISH_DIST:-$ROOT/../INSTALLERS/GitHub Installers}"   # the pipeline passes its own output folder (1.7.1: the downloads' zip's own folder on this Mac)
 PACKS=()   # e.g. ("jung-presets|1.0|Jung-Presets-Pack-1.0-macOS.zip"). Never the Jungle OG pack.
 
 [[ -n "$GH" && -x "$GH" ]] || { echo "publish: gh not found" >&2; exit 1; }
@@ -61,11 +61,12 @@ ZIP="$DIST/Jung-$VERSION-macOS-AppleSilicon.zip"
 if [[ -n "${JUNG_TAG:-}" && "$JUNG_TAG" != "jung-v$VERSION" ]]; then
     echo "publish: the tag '$JUNG_TAG' doesn't match the built version ($VERSION): tag jung-v$VERSION" >&2; exit 1
 fi
-[[ -f "$ZIP" ]] || { echo "publish: $(basename "$ZIP") not found in INSTALLERS: run Tools/make_installer.sh" >&2; exit 1; }
+[[ -f "$ZIP" ]] || { echo "publish: $(basename "$ZIP") not found in $DIST: run Tools/make_installer.sh with JUNG_PUBLIC=1" >&2; exit 1; }
 ZIPS=("$ZIP")
 # (1.3.0) the Windows VST3, made by the pipeline: in DEV/INSTALLERS/Windows on this Mac (the owner's rule, 2026-12-13:
 # every non-macOS installer in INSTALLERS/<OS name>), beside the macOS zip in the pipeline's own folder
-WINZIP="$DIST/Windows/Jung-$VERSION-Windows.zip"
+WINZIP="$ROOT/../INSTALLERS/Windows/Jung-$VERSION-Windows.zip"   # (1.7.1: DIST is INSTALLERS/GitHub Installers here)
+[[ -f "$WINZIP" ]] || WINZIP="$DIST/Windows/Jung-$VERSION-Windows.zip"
 [[ -f "$WINZIP" ]] || WINZIP="$DIST/Jung-$VERSION-Windows.zip"
 if [[ -f "$WINZIP" ]]; then
     ZIPS+=("$WINZIP")

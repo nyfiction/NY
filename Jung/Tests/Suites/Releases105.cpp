@@ -146,7 +146,7 @@ struct Release105Suite final : Suite
         section ("Specta Funk: the Funk group, its kit (Tower's drums + a tambourine), the bass kit Specta, the Groove");
         {
             const int i = jung::presetIndex ("Specta Funk");
-            check (i == jung::presetIndex ("Tin Apple") - (JUNG_LOCAL_PRESETS ? 6 : 1), "appended (before the Jungle OG presets, 0.107.0, and Tin Apple, 1.6.0)");
+            check (i == jung::presetIndex ("Tin Apple") - 1, "appended (before the Jungle OG presets, 0.107.0, and Tin Apple, 1.6.0)");
             const auto& pr = jung::factoryPresets()[(size_t) i];
             same (std::string (pr.groove), std::string ("spector"));
             same (std::string (pr.kit), std::string ("spector"));
@@ -209,9 +209,6 @@ struct Release105Suite final : Suite
 };
 
 //==============================================================================
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OG107Suite.inc"
-#endif
 // 0.108.0: Multi-Output channels by role; the Jungle OG breaks as kick / snare / cymbal stems.
 struct Release108Suite final : Suite
 {
@@ -288,9 +285,6 @@ struct Release108Suite final : Suite
             }
         }
 
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OG108Sections.inc"
-#endif
         section ("The stems add up to their break (the Jungle 6 fallback; the pack's when installed)");
         {
             auto read = [] (const std::filesystem::path& f)
@@ -332,9 +326,6 @@ struct Release108Suite final : Suite
             }
         }
 
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OG108Stereo.inc"
-#endif
         setenv ("JUNG_SAMPLE_DIR", previous.c_str(), 1);
         std::error_code ec;
         std::filesystem::remove_all (lib, ec);

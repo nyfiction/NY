@@ -2,6 +2,7 @@
 #include "../Engine/ZoneKinds.h"
 #include "../Text.h"
 #include <SampleCore/Json.h>
+#include "../AddOns.h"
 #include "../Presets.h"
 #include <algorithm>
 #include "GrooveFiles.h"   // generated at build time from Grooves/*.json (CMake: jung_embed_files)
@@ -432,6 +433,9 @@ const std::vector<FactoryGroove>& factoryGrooves()
             if (! catalog::publicOnly() || std::any_of (factoryPresets().begin(), factoryPresets().end(),
                                                         [&f] (const Preset& p) { return f.second.id == p.groove; }))
                 out.push_back (f.second);   // 1.7.0: the downloads: only their presets' Grooves
+        for (const auto& pack : addons::installed())   // 1.7.1: the Grooves of the add-on packs installed
+            for (const auto& g : pack.grooves)
+                out.push_back ({ g.id, g.name, g.json });
         return out;
     }();
     return list;

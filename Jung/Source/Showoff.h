@@ -97,13 +97,12 @@ inline std::string presetLine (std::string_view preset)
         { "Pushy", "Push It Further!" },         // 0.100.0; 0.105.0: was "Pushy II"
 #endif
         { "Specta Funk", "Get Down With It!" },   // 0.105.0
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGShowoff.inc"
-#endif
     };
     for (const auto& [name, line] : lines)
         if (preset == name)
             return line;
+    if (auto line = addons::showoffOf (std::string (preset)); ! line.empty())   // 1.7.1: an add-on pack's own line
+        return line;
     return std::string (preset);
 }
 

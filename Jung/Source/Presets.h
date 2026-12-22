@@ -107,9 +107,6 @@ inline const std::vector<Preset>& factoryPresets()
         // 0.105.0: Specta Funk - the owner's Specta bass (bass kit "Specta") over Tower's tight acoustic drums and a tambourine,
         // an original modern-funk Groove (16th-note bass syncopation, ghost notes, octave pops, open hats closed by the pedal)
         { "Specta Funk",               "spector",        "spector", "bass-spector",     { { "swing", 0.54f }, { "varAmount", 0.3f }, { "masterVol", -1.5f } } },
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGPresets.inc"   // 1.7.0: presets of a private add-on pack (the owner's own builds)
-#endif
         // 1.6.0: Tin Apple - Big Apple with the Tin Apple drums (the owner's own recordings): the same Groove, bass and settings
         // MASTER +1.5 (Big Apple +2.5): each drum is within 0.2 dB of Big Apple's, but their attacks stack higher (whole-kit
         // peak 0.93 vs 0.78 with the same settings; up to 1.007 at full pressure with some variation seeds).
@@ -124,6 +121,17 @@ inline const std::vector<Preset>& factoryPresets()
                     shipped.push_back (p);
         list = shipped;
     }
+    // 1.7.1: the presets of the add-on packs installed (AddOns.h), after Jung's own, in every build
+    for (const auto& pack : addons::installed())
+        for (const auto& d : pack.presets)
+        {
+            Preset p { d.name.c_str(), d.groove.c_str(), d.kit.c_str(), d.bassKit.empty() ? nullptr : d.bassKit.c_str(), {}, {} };
+            for (const auto& [key, value] : d.globals)
+                p.globals.push_back ({ key.c_str(), value });
+            for (const auto& [key, value] : d.bassSettings)
+                p.bassSettings.push_back ({ key.c_str(), value });
+            list.push_back (p);
+        }
     return list;
     }();
     return list;
@@ -237,9 +245,6 @@ inline const std::vector<PresetGroup>& presetGroups()
                                  "Cool Cat" } },   // 0.85.0
         { "Electronic D&B",    { "Techstep (Synth)", "Neuro Rollers (Synth)", "Two-Step (Synth Kit)" } },
         { "Dubstep",           { "Wobble Dubstep (Synth)", "Riddim Dubstep (Synth)" } },
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGGroups.inc"
-#endif
     };
     if (catalog::publicOnly())   // 1.7.0: the downloads' presets only (Funk and Jungle have one each there); empty groups go
     {
@@ -247,6 +252,14 @@ inline const std::vector<PresetGroup>& presetGroups()
             g.presets.erase (std::remove_if (g.presets.begin(), g.presets.end(), [] (const char* n) { return presetIndex (n) < 0; }),
                              g.presets.end());
         list.erase (std::remove_if (list.begin(), list.end(), [] (const PresetGroup& g) { return g.presets.empty(); }), list.end());
+    }
+    for (const auto& pack : addons::installed())   // 1.7.1: one group per add-on pack, last
+    {
+        PresetGroup g { pack.group.c_str(), {} };
+        for (const auto& d : pack.presets)
+            g.presets.push_back (d.name.c_str());
+        if (! g.presets.empty())
+            list.push_back (g);
     }
     return list;
     }();

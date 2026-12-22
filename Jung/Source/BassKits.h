@@ -50,9 +50,6 @@ inline const std::vector<FactoryBassKit>& factoryBassKits()
         { "bass-og-reese", "Open Reese", "open-reese", {} },
         { "bass-og-dark-square", "Dark Square", "dark-square", {} },
     };
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGBassKitLists.inc"   // 1.7.0: the private add-on pack's kits in these lists
-#endif
     return list;
     }();
     return list;
@@ -83,6 +80,9 @@ inline const char* factoryBassKitForKit (std::string_view kitId)
         for (const char* k : b.kits)
             if (kitId == k)
                 return b.id;
+    if (const auto* addOn = addons::findKit (std::string (kitId)))   // 1.7.1: an add-on pack's kit
+        if (const auto* b = findFactoryBassKit (addOn->bassKit))
+            return b->id;
     return "";
 }
 

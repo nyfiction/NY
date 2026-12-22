@@ -94,8 +94,7 @@ struct Release080Suite final : Suite
             std::vector<std::string> names;
             for (const auto& g : jung::presetGroups())
                 names.push_back (g.name);
-            same (jung::text::join (names, ", "), std::string (JUNG_LOCAL_PRESETS ? "Funk, Fusion, Jungle, Drum & Bass, Electronic D&B, Dubstep, Jungle OG"
-                                                                                  : "Funk, Fusion, Jungle, Drum & Bass, Electronic D&B, Dubstep"));
+            same (jung::text::join (names, ", "), std::string ("Funk, Fusion, Jungle, Drum & Bass, Electronic D&B, Dubstep"));   // 1.7.1: Jungle OG with its pack
         }
     }
 };

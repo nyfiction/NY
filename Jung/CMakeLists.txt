@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.7.0 LANGUAGES C CXX)
+project(Jung VERSION 1.7.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
 endif()
@@ -182,6 +182,7 @@ jung_embed_files(JungSkin skinfiles SkinFiles.h "${CMAKE_CURRENT_SOURCE_DIR}/Ski
 # The engine and everything it reads and writes (plain C++).
 set(JUNG_CORE_SOURCES
     Source/JungEngine.cpp
+    Source/AddOns.cpp
     Source/Engine/ParamTable.cpp
     Source/StateXml.cpp
     Source/State.cpp
@@ -275,7 +276,7 @@ add_executable(JungTests Tests/Support/TestMain.cpp Tests/Support/TestKit.cpp Te
     ${JUNG_TEST_SUITES} Source/Content/FactoryLibrary.cpp Source/Content/OfflineDsp.cpp
     ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
 target_compile_definitions(JungTests PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JUNG_BUILD_FOLDER="${CMAKE_BINARY_DIR}"
-    JUNG_IMPORTED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Content/Imported")
+    JUNG_IMPORTED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Content/Imported" JUNG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(JungTests PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(JungTests PRIVATE JungGrooves ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
 set_target_properties(JungTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungTests_artefacts/Release")

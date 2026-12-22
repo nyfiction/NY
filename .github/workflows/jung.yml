@@ -158,6 +158,11 @@ jobs:
           _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
           # 1.7.0: the downloads' catalog (ten presets, their kits, Grooves and samples)
           JUNG_TEST_CATALOG=public JUNG_TEST_CATEGORY=Catalog _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
+          # 1.7.1: with an add-on pack installed, then after removing it
+          PACKS="$(cygpath -m "$RUNNER_TEMP")/jung-addon-packs"
+          JUNG_TEST_CATALOG=public JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOnsSetup _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
+          JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOns _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
+          JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=Catalog _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
 
       - name: Keep the plug-in
         uses: actions/upload-artifact@v4

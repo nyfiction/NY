@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "AddOns.h"
 #include "Catalog.h"
 #include "Engine/VoiceSettings.h"
 
@@ -310,9 +311,6 @@ inline const std::vector<Kit>& factoryKits()
     // 0.111.0: the hats 3 dB down (the user); 0.112.0: Tower's now the same (-15 / -16.5), copied
     spector.voices[7] = { "factory:BrandNewBag/Drum Tambourine Sixties", { { "level", -16.0f }, { "pan", 0.3f } }, "factory:Tower/Drum Hihat Closed Tight" };
     list.push_back (spector);
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGKits.inc"   // 1.7.0: kits of a private add-on pack (the owner's own builds)
-#endif
     // 1.6.0: Tin Apple - Big Apple's kit with drums made from the owner's own recordings (by the owner's DrumPicker app,
     // shaped to the Big Apple drums: Content/Imported/SOURCES.md). Big Apple's levels and pans (each drum measured within
     // 0.5 dB of Big Apple's); the Big Apple drums when not installed.
@@ -347,6 +345,21 @@ inline const std::vector<Kit>& factoryKits()
                                 { return std::find (shipped.begin(), shipped.end(), k.id) == shipped.end(); }),
                 list.end());
     }
+    // 1.7.1: the kits of the add-on packs installed (AddOns.h), in every build
+    for (const auto& pack : addons::installed())
+        for (const auto& def : pack.kits)
+        {
+            Kit k { def.id.c_str(), def.name.c_str(), {} };
+            for (size_t v = 0; v < 8; ++v)
+            {
+                const auto& d = def.voices[v];
+                k.voices[v].sample = d.sample.empty() ? nullptr : d.sample.c_str();
+                k.voices[v].fallback = d.fallback.empty() ? nullptr : d.fallback.c_str();
+                for (const auto& [key, value] : d.settings)
+                    k.voices[v].settings.push_back ({ key.c_str(), value });
+            }
+            list.push_back (k);
+        }
     return list;
     }();
     return list;
@@ -358,9 +371,8 @@ inline const std::vector<Kit>& factoryKits()
 // its synth settings instead (the kit lists them too).
 inline VoicePreset factoryKitBass (std::string_view kitId)
 {
-#if JUNG_LOCAL_PRESETS
-#include "../Content/Private/OGKitBass.inc"   // 1.7.0: the private add-on pack's kits -> their basses
-#endif
+    if (const auto* addOn = addons::findKit (std::string (kitId)))   // 1.7.1: an add-on pack's kit names its bass
+        return factoryKitBass (addOn->bassFrom);
     // 0.109.0: three brighter jungle basses: a filtered saw / square / Reese over a lighter sine sub, -4 dB below 70 Hz and a
     // bell around 200-250 Hz, so their 2nd-5th harmonics carry the notes. Levels: the bass 3 LU under the drums (K-weighted)
     // on chorus 1. (Bass-only ids since 1.7.0.)

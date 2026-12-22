@@ -351,7 +351,7 @@ struct PresetSuite final : Suite
             same (jung::presetIndex ("no such preset"), -1);
             // the order the user asked for (0.12.0); 1.6.0: Tin Apple appended. n = where Tin Apple would be with the five
             // presets of the private pack before it (1.7.0: only the owner's builds have them)
-            const int og = JUNG_LOCAL_PRESETS ? 0 : 5;
+            const int og = 5;   // 1.7.1: the five Jungle OG presets come with their add-on pack only
             const int n = (int) jung::factoryPresets().size() - 1 + og;
             same (jung::presetIndex ("Tin Apple"), n - og, "1.6.0: appended");
             const int localPresets = JUNG_LOCAL_PRESETS ? 2 : 0;       // 1.5.4: Produce and Pushy, only in the owner's builds
@@ -373,9 +373,6 @@ struct PresetSuite final : Suite
             check (jung::presetIndex ("Produce") < 0 && jung::presetIndex ("Pushy") < 0, "1.5.4: not in the downloads");
 #endif
             same (jung::presetIndex ("Specta Funk"), n - 6, "0.105.0: appended");
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OGPresetOrder.inc"
-#endif
             same (jung::presetIndex ("P34"), -1, "0.25.0: P34 and P54 are gone (every Groove has 3/4, 5/4, 7/4)");
             same (jung::presetIndex ("P54"), -1);
             for (const auto& pr : jung::factoryPresets())
@@ -824,9 +821,6 @@ struct PresetSuite final : Suite
                 { "produce2", { 1, 2, 3, 4, 5, 7, 8 } }, { "pushy2", { 3, 8 } },
 #endif
                 { "spector", { 1, 2, 5, 7, 9, 12 } },   // 0.97.0; 0.105.0: Specta Funk
-#if JUNG_LOCAL_PRESETS
-#include "../../Content/Private/Tests/inc/OGPedalMap.inc"
-#endif
             };
             for (const auto& [id, pats] : allowed)
             {

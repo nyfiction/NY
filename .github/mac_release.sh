@@ -15,7 +15,7 @@
 #    public), laid out as the old job's artifacts, replacing an older draft of the same app.
 # 4. Starts the app's workflow on the tag: its "macos" job now fetches these pieces, the Windows builds run on GitHub,
 #    and for a tag the Windows installer is made and ci_publish publishes both zips, as before.
-# 5. Copies the macOS zip into DEV/INSTALLERS.
+# 5. Copies the macOS zip into DEV/INSTALLERS (INSTALLERS/GitHub Installers for an app that also has a local installer).
 #
 # Needs: gh signed in (with "repo" and "workflow" access), the app's usual build tools. Jung also needs its private
 # sample sources in Jung/Content/Imported of this checkout.
@@ -138,9 +138,13 @@ gh release create "$TAG-mac" "$WORK/mac-pieces.tar.gz" -R "$REPO" --draft --targ
     --notes "Read by .github/workflows/$APP.yml. Made by .github/mac_release.sh." >/dev/null
 echo "== uploaded the macOS pieces (draft $TAG-mac)"
 
-mkdir -p "$DEV/INSTALLERS"
-cp "$MAC_ZIP" "$DEV/INSTALLERS/"
-echo "== $(basename "$MAC_ZIP") is in DEV/INSTALLERS"
+# An app with its own local installer (<App>-LOCAL-<version>-...zip in INSTALLERS, today only Jung): the published one goes
+# to INSTALLERS/GitHub Installers (the owner, 2026-12-21).
+DEST="INSTALLERS"
+if compgen -G "$DEV/INSTALLERS/$PROJ-LOCAL-*-macOS-AppleSilicon.zip" >/dev/null; then DEST="INSTALLERS/GitHub Installers"; fi
+mkdir -p "$DEV/$DEST"
+cp "$MAC_ZIP" "$DEV/$DEST/"
+echo "== $(basename "$MAC_ZIP") is in DEV/$DEST"
 "$DEV/.github/tidy_installers.sh"   # only the newest version of each installer stays there (the owner, 2026-12-20)
 
 if [[ -n "$DISPATCH" ]]; then

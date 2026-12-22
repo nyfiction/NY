@@ -1,6 +1,6 @@
 #!/bin/bash
-# Leaves only the newest version of every installer in DEV/INSTALLERS (macOS) and its Windows folder; older ones go to
-# the Trash. Run it after any new installer zip arrives there (mac_release.sh does).
+# Leaves only the newest version of every installer in DEV/INSTALLERS (macOS), its "GitHub Installers" folder (published
+# macOS versions that differ from the local ones) and its Windows folder; older ones go to the Trash. Run it after any new installer zip arrives there (mac_release.sh does).
 #   .github/tidy_installers.sh [--dry-run]
 # Only files named <App>-<version>-macOS-AppleSilicon.zip / <App>-<version>-Windows.zip are looked at
 # (a version is digits and dots: test builds such as 2026.12-test are left alone).
@@ -27,4 +27,5 @@ tidy()   # folder, the end of the file names
     done
 }
 tidy "$DIR" macOS-AppleSilicon
+tidy "$DIR/GitHub Installers" macOS-AppleSilicon
 tidy "$DIR/Windows" Windows

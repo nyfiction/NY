@@ -49,13 +49,25 @@ git -C "$DEV" fetch -q origin "refs/tags/$TAG:refs/tags/$TAG" 2>/dev/null \
 # no new text, sound, picture or library since its last approval passes by itself.
 "$DEV/.github/legal_check.py" check "$APP" "$TAG" || { echo "error: $TAG isn't cleared by the legal check" >&2; exit 1; }
 
+# One release at a time on this Mac (side by side, the speed tests fail): a second one waits here for its turn.
+LOCK="$HOME/Library/Caches/NY Builds/mac-release.lock"; mkdir -p "$(dirname "$LOCK")"
+SAID=
+until mkdir "$LOCK" 2>/dev/null; do
+    OTHER="$(cat "$LOCK/pid" 2>/dev/null || true)"
+    if [[ -n "$OTHER" ]] && ! kill -0 "$OTHER" 2>/dev/null; then rm -rf "$LOCK"; continue; fi   # (left by a stopped one)
+    [[ -n "$SAID" ]] || { echo "== $TAG waits: another release is running ($(cat "$LOCK/tag" 2>/dev/null || true))"; SAID=1; }
+    sleep 10
+done
+echo $$ > "$LOCK/pid"; echo "$TAG" > "$LOCK/tag"
+trap 'rm -rf "$LOCK"' EXIT
+
 # Everything outside Drive.
 WORK="$HOME/Library/Caches/NY Builds/mac-release/$TAG"
 SRC="$WORK/src"; OUT="$WORK/out"; PIECES="$WORK/pieces"
 rm -rf "$WORK"; mkdir -p "$OUT" "$PIECES"
 git -C "$DEV" worktree prune
 git -C "$DEV" worktree add -q --detach "$SRC" "$TAG"
-trap 'git -C "$DEV" worktree remove --force "$SRC" 2>/dev/null || true' EXIT
+trap 'git -C "$DEV" worktree remove --force "$SRC" 2>/dev/null || true; rm -rf "$LOCK"' EXIT
 cd "$SRC"
 export CPM_SOURCE_CACHE="$HOME/Library/Caches/NY Builds/cpm-release"
 export "${PREFIX}_BUILD_DIR=$OUT/build" "${PREFIX}_INSTALLERS=$OUT/installers" "${PREFIX}_TRASH_DIR=$OUT/trash"

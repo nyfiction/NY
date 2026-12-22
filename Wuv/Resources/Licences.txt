@@ -335,7 +335,10 @@ LAME 3.100 (MP3 export) - https://lame.sourceforge.io - GNU Lesser General Publi
 ==============================================================================
 
 Wuv uses the unchanged LAME library. Its source code is available from https://lame.sourceforge.io
-(lame-3.100.tar.gz). The licence follows.
+(lame-3.100.tar.gz). The exact LAME source built into this Wuv is in the folder Libs/lame of
+https://github.com/nyfiction/NY, at this version's tag (wuv-v<version>, e.g. wuv-v1.3.1), together
+with all of Wuv's own source code: you can change LAME, or put another version of it in its place,
+and rebuild Wuv from there. The licence follows.
 
 		  GNU LIBRARY GENERAL PUBLIC LICENSE
 		       Version 2, June 1991

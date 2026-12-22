@@ -32,7 +32,7 @@ void AboutCard::hide() { setVisible (false); }
 
 ui::Box AboutCard::card() const
 {
-    const float w = 480, h = 318;
+    const float w = 480, h = 334;
     return { std::round ((getWidth() - w) / 2), std::round ((getHeight() - h) / 2), w, h };
 }
 
@@ -88,9 +88,9 @@ void AboutCard::paint (ui::Painter& g)
     g.setFont (uiFont (12));
     g.drawWrapped ("makeasound, the audio library by Eyal Amir, and his libraries eacp, Miro, EADataStructures and ESIMD "
                    "(MIT licence): sound output and input, Audio Unit hosting and the window.\n"
-                   "libFLAC (BSD), LAME (MP3, LGPL) and Signalsmith Stretch (MIT).\n"
+                   "libFLAC (BSD), LAME (MP3, LGPL, https://lame.sourceforge.io) and Signalsmith Stretch (MIT).\n"
                    "EffectsCore and AudioInputsMS, NY's own libraries.",
-                   { x, y, w, 76 }, ui::Align::topLeft, 1.15f);
+                   { x, y, w, 92 }, ui::Align::topLeft, 1.15f);
 
     g.setColour (colours::muted);
     g.setFont (uiFont (10));

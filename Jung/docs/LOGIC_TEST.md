@@ -88,7 +88,7 @@ show. Go through it once per release (about 20 minutes). Note anything odd next 
    darker smoothly, with a resonant peak but no whistling or clicks. PITCH +12 = an octave up.
 5. (0.4.0) Pick **Pushy** at 180 bpm: keys C4..B4. Patterns 4, 7, 8, 11 roll and stutter
    with pressure; 9 and 12 go double-time. Check the 32nd snare bursts are tight, not flammy.
-6. (0.4.0) Classic Jungle and Amen Jungle (Acoustic Kit) now play real drums: compare with the
+6. (0.4.0) Classic Jungle and Amino Jungle (Acoustic Kit) now play real drums: compare with the
    0.3.0 sound and say which kit pieces don't fit.
 7. (0.5.0) The PLAY AT box shows each preset's tempo and meter. In Classic Jungle and Pushy, press
    harder: level + adds kicks and snares off the backbeat, level ++ adds drags and a closing roll.

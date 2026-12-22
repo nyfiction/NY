@@ -1658,8 +1658,6 @@
 1605	abB:+Z
 1606	Acoustic
 1607	Acoustic (Jazzstep)
-1608	Amen Jungle (Acoustic Kit)
-1609	Amen Jungle (Synth Kit)
 1610	 AZ
 1610	aZ
 1610	az
@@ -1997,7 +1995,6 @@
 1922	Jungle '94 (Acoustic)
 1923	Jungle '94 (Shuffle)
 1924	Jungle '94 (Synthesized)
-1925	Jungle (Amen-style)
 1926	Kit 02
 1927	Kit 2
 1928	kit 3

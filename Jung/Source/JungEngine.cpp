@@ -1837,8 +1837,11 @@ void JungEngine::loadState (const void* data, size_t size)
     std::string grooveError;
     const auto& savedGrooveId = content.grooveId;
     // 1.5.4: one factory Groove's pattern was renamed with its preset: a song's copy shows the new name too
+    // Renamed factory Grooves (1.5.4, 1.7.2): a song saved earlier holds the old names; this is the same Groove.
     const auto savedGroove = savedGrooveId == "spector"
                                  ? text::replaced (text::replaced (content.grooveJson, "Spector Funk", "Specta Funk"), "Spector Pocket", "Specta Pocket")
+                           : savedGrooveId == "jungle"
+                                 ? text::replaced (text::replaced (content.grooveJson, "\"Jungle (Amen-style)\"", "\"Amino Jungle\""), "Amen", "Amino")
                                  : content.grooveJson;
     if (! savedGroove.empty() && grooves.setFromJson (savedGroove, grooveError))
     {

@@ -39,7 +39,7 @@ struct Preset
 inline const std::vector<std::string_view>& publicPresetNames()
 {
     static const std::vector<std::string_view> names {
-        "Big Apple", "Two-Step (Classic Kit)", "Halftime (Classic Kit)", "Rollers (Classic Kit)", "Amen Jungle (Synth Kit)",
+        "Big Apple", "Two-Step (Classic Kit)", "Halftime (Classic Kit)", "Rollers (Classic Kit)", "Amino Jungle (Synth Kit)",
         "Techstep (Synth)", "Neuro Rollers (Synth)", "Two-Step (Synth Kit)", "Wobble Dubstep (Synth)", "Riddim Dubstep (Synth)" };
     return names;
 }
@@ -53,7 +53,7 @@ inline const std::vector<Preset>& factoryPresets()
         { "Flats Push",                 "pushy",          "pushy", "bass-fretless-flats-extra",   // 0.105.0: was "Pushy"; 0.109.0: was "Fretless Push"
              { { "varAmount", 0.45f }, { "masterVol", 4.0f } },   // 0.60.0: +4 dB (4 dB under the others, peak 0.53 -> 0.84)
           { { "bass_level", -15.8f } } },   // 0.103.0: -1 dB vs its kit (-14.8): bass +1.3 -> +0.3 LU over the drums (Fusion balance)
-        { "Amen Jungle (Acoustic Kit)", "jungle",         "acoustic", "bass-fretless-flats-steady", {} },
+        { "Amino Jungle (Acoustic Kit)", "jungle",         "acoustic", "bass-fretless-flats-steady", {} },
         { "Two-Step (Classic Kit)",     "twostep",        "classic", "bass-reese",  {} },
         // Early ragga-jungle style: original patterns, real drums with the '94 sampler sound.
         { "Classic Jungle",             "classic-jungle", "jungle94-acoustic", "bass-sine-sub", { { "varAmount", 0.35f } } },
@@ -63,9 +63,9 @@ inline const std::vector<Preset>& factoryPresets()
         { "Techstep (Synth)",           "twostep",        "techstep", "bass-techstep-reese", { { "varAmount", 0.25f } } },
         { "Neuro Rollers (Synth)",      "rollers",        "neuro", "bass-neuro-growl",    { { "varAmount", 0.2f } } },
         { "Two-Step (Synth Kit)",       "twostep",        "synth", "bass-acid-square",    {} },
-        { "Amen Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {} },
+        { "Amino Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {} },
         // Swung (0.15.0): the SWING knob shuffles the 16ths. Jazzstep: late-90s jazzy drum&bass,
-        // rolling acoustic kit; Shuffle Jungle: the '94 sampler kit over the amen-style Groove.
+        // rolling acoustic kit; Shuffle Jungle: the '94 sampler kit over the classic jungle-style Groove.
         { "Jazzstep (Acoustic Kit)",    "rollers",        "acoustic-jazzstep", "bass-fretless-flats-steady", { { "swing", 0.62f }, { "varAmount", 0.4f } } },
         { "Shuffle Jungle",             "jungle",         "jungle94-acoustic-shuffle", "bass-sine-sub", { { "swing", 0.57f }, { "varAmount", 0.35f } },
           { { "bass_level", -13.2f } } },   // 0.103.0: +2 dB vs its kit's sub (-15.2): -6.4 -> -4.4 LU under the drums (Jungle balance)
@@ -154,17 +154,17 @@ inline const std::array<int, 12>& defaultPresetKeyOrder()
     {
         constexpr std::string_view names[12] = {
 #if JUNG_LOCAL_PRESETS
-            "Big Apple", "Amen Jungle (Acoustic Kit)", "Shuffle Jungle", "Meter Maid", "Produce", "Flats Push",
-            "Cool Cat", "Neuro Rollers (Synth)", "Pushy", "Amen Jungle (Synth Kit)", "Wobble Dubstep (Synth)",
+            "Big Apple", "Amino Jungle (Acoustic Kit)", "Shuffle Jungle", "Meter Maid", "Produce", "Flats Push",
+            "Cool Cat", "Neuro Rollers (Synth)", "Pushy", "Amino Jungle (Synth Kit)", "Wobble Dubstep (Synth)",
             "Riddim Dubstep (Synth)" };
 #else   // 1.5.4: without those two
-            "Big Apple", "Amen Jungle (Acoustic Kit)", "Shuffle Jungle", "Meter Maid", "Fretless Fusion", "Flats Push",
-            "Cool Cat", "Neuro Rollers (Synth)", "Tower of Shower", "Amen Jungle (Synth Kit)", "Wobble Dubstep (Synth)",
+            "Big Apple", "Amino Jungle (Acoustic Kit)", "Shuffle Jungle", "Meter Maid", "Fretless Fusion", "Flats Push",
+            "Cool Cat", "Neuro Rollers (Synth)", "Tower of Shower", "Amino Jungle (Synth Kit)", "Wobble Dubstep (Synth)",
             "Riddim Dubstep (Synth)" };
 #endif
         // 1.7.0: the downloads' ten presets in menu order, A#3 and B3 empty
         constexpr std::string_view shippedNames[12] = {
-            "Big Apple", "Two-Step (Classic Kit)", "Halftime (Classic Kit)", "Rollers (Classic Kit)", "Amen Jungle (Synth Kit)",
+            "Big Apple", "Two-Step (Classic Kit)", "Halftime (Classic Kit)", "Rollers (Classic Kit)", "Amino Jungle (Synth Kit)",
             "Techstep (Synth)", "Neuro Rollers (Synth)", "Two-Step (Synth Kit)", "Wobble Dubstep (Synth)", "Riddim Dubstep (Synth)",
             "", "" };
         std::array<int, 12> o {};
@@ -217,6 +217,9 @@ inline int presetIndexSavedBy (std::string_view name, std::string_view savedBy)
         name = "Flats Push";
     if (name == "Spector Funk")   // 1.5.4: renamed
         name = "Specta Funk";
+    // 1.7.2: renamed (the owner's decision); a song saved earlier names the old preset.
+    if (name == "Amen Jungle (Acoustic Kit)") name = "Amino Jungle (Acoustic Kit)";
+    if (name == "Amen Jungle (Synth Kit)")    name = "Amino Jungle (Synth Kit)";
     return presetIndex (name);
 }
 
@@ -240,7 +243,7 @@ inline const std::vector<PresetGroup>& presetGroups()
 #else
         { "Fusion",            { "Flats Push", "Fretless Fusion" } },
 #endif
-        { "Jungle",            { "Amen Jungle (Acoustic Kit)", "Classic Jungle", "Shuffle Jungle", "Amen Jungle (Synth Kit)" } },
+        { "Jungle",            { "Amino Jungle (Acoustic Kit)", "Classic Jungle", "Shuffle Jungle", "Amino Jungle (Synth Kit)" } },
         { "Drum & Bass",       { "Two-Step (Classic Kit)", "Halftime (Classic Kit)", "Rollers (Classic Kit)", "Jazzstep (Acoustic Kit)",
                                  "Cool Cat" } },   // 0.85.0
         { "Electronic D&B",    { "Techstep (Synth)", "Neuro Rollers (Synth)", "Two-Step (Synth Kit)" } },

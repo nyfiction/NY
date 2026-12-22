@@ -123,14 +123,24 @@ struct AddOnsSuite final : Suite
             section ("The Jungle OG pack: five presets in their group, each on its own breaks, clean at full pressure");
         if (og)
         {
-            const char* names[] { "OG Amen", "OG Think", "OG Apache", "OG Hot Pants", "OG Sesame Street" };
+            // The pack's own preset and group names, read from the installed pack (they are private).
+            const jung::addons::Pack* pack = nullptr;
+            for (const auto& k : jung::addons::installed())
+                if (k.name != "Test Pack")   // the other pack: the one from addon-jungle-og.json
+                    pack = &k;
+            check (pack != nullptr && pack->presets.size() == 5, "the pack's five presets");
+            std::vector<std::string> nameList;
+            if (pack != nullptr)
+                for (const auto& d : pack->presets)
+                    nameList.push_back (d.name);
             const jung::PresetGroup* group = nullptr;
             for (const auto& g : jung::presetGroups())
-                if (std::string_view (g.name) == "Jungle OG")
+                if (pack != nullptr && std::string_view (g.name) == pack->group)
                     group = &g;
-            check (group != nullptr && group->presets.size() == 5, "the Jungle OG group");
-            for (const char* name : names)
+            check (group != nullptr && group->presets.size() == 5, "the pack's group");
+            for (const auto& nameText : nameList)
             {
+                const char* name = nameText.c_str();
                 const int i = jung::presetIndex (name);
                 check (i >= 0, name);
                 if (i < 0)

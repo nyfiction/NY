@@ -579,7 +579,7 @@ struct EngineSplitSuite final : Suite
                 auto a = *oldTree;
                 blank (a);
                 blank (*newTree);
-                const auto ta = jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), tb = jung::xml::write (*newTree);
+                const auto ta = jung::text::replaced (jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), "Amen Jungle (", "Amino Jungle ("), tb = jung::xml::write (*newTree);
                 if (sameMaths)
                     check (ta == tb, "the rest as 1.0.1 wrote it");
                 else if (ta != tb)
@@ -621,7 +621,11 @@ struct EngineSplitSuite final : Suite
                 same (line, (int) table.size(), "parameters in the fixture");
                 const auto oldTree = jung::xml::fromBinary (old.data(), old.size());
                 const auto groove = oldTree ? inflatedAttr (*oldTree, "GROOVE", "jsonGz") : std::nullopt;
-                check (groove && b.engine.getGrooves().getJson() == std::string (groove->begin(), groove->end()), "the Groove");
+                // 1.7.2: the jungle Groove's names were renamed (Amen -> Amino); its copy loads under the new names
+                auto frozenGroove = groove ? std::string (groove->begin(), groove->end()) : std::string();
+                if (oldTree && oldTree->child ("GROOVE") && oldTree->child ("GROOVE")->get ("id") == "jungle")
+                    frozenGroove = jung::text::replaced (jung::text::replaced (frozenGroove, "\"Jungle (Amen-style)\"", "\"Amino Jungle\""), "Amen", "Amino");
+                check (groove && b.engine.getGrooves().getJson() == frozenGroove, "the Groove");
                 for (int v = 0; v <= jung::numVoices; ++v)
                 {
                     const size_t at = table.size() + (size_t) v;

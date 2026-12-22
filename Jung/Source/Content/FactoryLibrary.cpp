@@ -323,7 +323,7 @@ const std::vector<BreakDef>& classicBreaks()
           ".......g.g....g....g...g.g......",
           "x.o.x.o.x.o.x.o.x.o.x.o.x.o.x.o.",
           "................................", 0.55f },
-        { "Drum Break Jungle 2", 165.0,   // the busy amen-style shape (original pattern)
+        { "Drum Break Jungle 2", 165.0,   // the busy classic jungle-style shape (original pattern)
           "X.X.......XX....X.X.......X.....",
           "....X.......X.......X.......X...",
           ".......g.g.....g.g.....g.g....g.",
@@ -531,7 +531,7 @@ offline::Sound era94 (const offline::Sound& b)
 const std::vector<BreakDef>& jungleBreaks()
 {
     static const std::vector<BreakDef> list {
-        { "Drum Break Jungle 5", jungleOriginalBpm,   // the busy amen-style shape (original pattern)
+        { "Drum Break Jungle 5", jungleOriginalBpm,   // the busy classic jungle-style shape (original pattern)
           "X.X.......XX....X.X.......X.....",
           "....X.......X.......X.........X.",
           ".......g.g.....g.g.....g.g......",
@@ -858,15 +858,15 @@ const std::vector<BreakDef>& acousticBreaks()
           "..g....g.g....g...g....g.g..g..g",
           "................................",
           "xoxoxoxoxoxoxoxoxoxoxoxoxoxoxoxo", 0.55f },
-        { "Drum Break Jungle 3", 165.0,     // the busy amen-style shape, unprocessed drums
+        { "Drum Break Jungle 3", 165.0,     // the busy classic jungle-style shape, unprocessed drums
           "X.X.......XX....X.X.......X.....",
           "....X.......X.......X.......X...",
           ".......g.g.....g.g.....g.g....g.",
           "................................",
           "x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.", 0.54f },
 
-        // 0.81.0: breaks that swing with their preset (see the classic breaks): Amen Jungle (Acoustic Kit) straight; Jazzstep
-        // a two-step shape (its Rollers Groove's backbone: Jungle 3's amen kicks ran against it) at 174 and the preset's 62 %;
+        // 0.81.0: breaks that swing with their preset (see the classic breaks): Amino Jungle (Acoustic Kit) straight; Jazzstep
+        // a two-step shape (its Rollers Groove's backbone: Jungle 3's kicks ran against it) at 174 and the preset's 62 %;
         // Shuffle Jungle as Jungle 4 at the preset's 57 %.
         { "Drum Break Jungle 6", 165.0,
           "X.X.......XX....X.X.......X.....",
@@ -1464,7 +1464,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
         };
         // 1.2.0: "Bass Fretless Flats Multi" (the vibrato-held version, fretlessZones (2)) is no longer built: no kit played it.
         const auto fretless = fretlessZones (1);
-        // 0.72.0: the Acoustic kit (Amen Jungle (Acoustic Kit), Jazzstep) holds with steady takes (the user: the Amen
+        // 0.72.0: the Acoustic kit (Amino Jungle (Acoustic Kit), Jazzstep) holds with steady takes (the user: the Amino
         // Groove's held subs with a wide vibrato sounded like two notes).
         if (! fretless.empty())
         {

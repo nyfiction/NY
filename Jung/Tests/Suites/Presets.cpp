@@ -355,7 +355,7 @@ struct PresetSuite final : Suite
             const int n = (int) jung::factoryPresets().size() - 1 + og;
             same (jung::presetIndex ("Tin Apple"), n - og, "1.6.0: appended");
             const int localPresets = JUNG_LOCAL_PRESETS ? 2 : 0;       // 1.5.4: Produce and Pushy, only in the owner's builds
-            same (jung::presetIndex ("Amen Jungle (Acoustic Kit)"), 1);
+            same (jung::presetIndex ("Amino Jungle (Acoustic Kit)"), 1);
             same (jung::presetIndex ("Two-Step (Classic Kit)"), 2);
             same (jung::presetIndex ("Shuffle Jungle"), n - 15 - localPresets);
             same (jung::presetIndex ("Wobble Dubstep (Synth)"), n - 14 - localPresets, "0.33.0: the dubstep presets are appended");

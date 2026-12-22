@@ -124,6 +124,41 @@ struct Release105Suite final : Suite
 #endif
         }
 
+        section ("1.7.2: Amen renamed Amino; a song saved with the old preset, key table and Groove names opens as before");
+        {
+            check (jung::presetIndex ("Amino Jungle (Synth Kit)") >= 0);
+            same (jung::presetIndex ("Amen Jungle (Synth Kit)"), -1);
+            same (jung::presetIndexSavedBy ("Amen Jungle (Synth Kit)", "1.7.1"), jung::presetIndex ("Amino Jungle (Synth Kit)"));
+            same (jung::presetIndexSavedBy ("Amen Jungle (Acoustic Kit)", "1.7.1"), jung::presetIndex ("Amino Jungle (Acoustic Kit)"));
+            same (jung::findFactoryGroove ("jungle")->name, std::string ("Amino Jungle"));
+            check (jung::findFactoryGroove ("jungle")->json.find ("Amen") == std::string::npos, "no old name left in the Groove");
+            TestJung a;
+            a.engine.applyPreset (jung::presetIndex ("Amino Jungle (Synth Kit)"));
+            const auto blob = a.saveState();
+            auto tree = *jung::xml::fromBinary (blob.data(), blob.size());
+            tree.set (jung::state::savedByAttr, "1.7.1");
+            tree.set (jung::state::presetNameAttr, "Amen Jungle (Synth Kit)");
+            if (auto* keys = tree.child (jung::state::presetKeysTag); keys != nullptr && ! keys->children.empty())
+                keys->children[0].set ("preset", "Amen Jungle (Synth Kit)");
+            auto* g = tree.child (jung::state::grooveTag);
+            check (g != nullptr, "the Groove copy");
+            if (g != nullptr)
+            {
+                // The copy as 1.7.1 saved it: the old Groove and pattern names.
+                auto copy = jung::state::unpackText (g->get (jung::state::jsonGzAttr));
+                copy = jung::text::replaced (copy, "\"Amino Jungle\"", "\"Jungle (Amen-style)\"");
+                copy = jung::text::replaced (copy, "Amino", "Amen");
+                check (copy.find ("Verse 1 - Amen") != std::string::npos);
+                g->set (jung::state::jsonGzAttr, jung::state::packText (copy));
+            }
+            TestJung b;
+            b.loadState (jung::xml::toBinary (tree));
+            same (b.engine.currentPreset.load(), jung::presetIndex ("Amino Jungle (Synth Kit)"), "the old preset name");
+            same (b.engine.getPresetForKey (0), jung::presetIndex ("Amino Jungle (Synth Kit)"), "the old name in the key table");
+            same (b.engine.getGrooves().getName(), std::string ("Amino Jungle"), "the new Groove name");
+            check (! b.engine.grooveEdited.load(), "not edited");
+        }
+
         section ("Flats Push: open hats closed by the pedal in verses 1, 3, 4 and choruses 6, 7, every meter");
         {
             std::string error;

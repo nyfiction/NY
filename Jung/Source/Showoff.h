@@ -73,10 +73,10 @@ inline std::string presetLine (std::string_view preset)
     static const std::pair<const char*, const char*> lines[] {
         { "Flats Push", "Drill 'n' Bass!" },   // 0.105.0: was "Pushy"; 0.109.0: was "Fretless Push"
         { "Fretless Fusion", "Fusion Time!" },   // 0.105.0: was "Produce"
-        { "Amen Jungle (Acoustic Kit)", "Amen Breaks!" },
+        { "Amino Jungle (Acoustic Kit)", "Amino Breaks!" },
         { "Classic Jungle", "Original Junglist!" },
         { "Shuffle Jungle", "Shuffle Up!" },
-        { "Amen Jungle (Synth Kit)", "Synthetic Amen!" },
+        { "Amino Jungle (Synth Kit)", "Synthetic Amino!" },
         { "Two-Step (Classic Kit)", "Two-Step!" },
         { "Halftime (Classic Kit)", "Heavy Halftime!" },
         { "Rollers (Classic Kit)", "Keep It Rolling!" },

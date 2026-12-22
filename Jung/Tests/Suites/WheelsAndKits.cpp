@@ -312,8 +312,8 @@ struct KitSuite final : Suite
                 for (size_t b = a + 1; b < kits.size(); ++b)
                     check (describe (kits[a]) != describe (kits[b]), std::string (kits[a].id) + " = " + kits[b].id);
 
-            // Amen Jungle (Acoustic Kit) plays the Acoustic kit; Jazzstep its copy with a break of its own (0.81.0).
-            same (std::string (jung::factoryPresets()[(size_t) jung::presetIndex ("Amen Jungle (Acoustic Kit)")].kit), std::string ("acoustic"));
+            // Amino Jungle (Acoustic Kit) plays the Acoustic kit; Jazzstep its copy with a break of its own (0.81.0).
+            same (std::string (jung::factoryPresets()[(size_t) jung::presetIndex ("Amino Jungle (Acoustic Kit)")].kit), std::string ("acoustic"));
 
             // Every setting of every factory kit names a real voice parameter (a typo would do nothing).
             for (const auto& k : kits)

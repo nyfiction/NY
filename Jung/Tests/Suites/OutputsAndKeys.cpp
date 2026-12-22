@@ -456,7 +456,7 @@ struct PresetKeySuite final : Suite
             same (w.getPresetBox().getText(), std::string ("Riddim Dubstep (Synth)"));
             auto& panel = w.getPresetKeysPanel();
             panel.open();
-            same (highlighted (panel.getKeyBox (1), 2), std::string ("Jungle"), "C#3 = Amen Jungle (Acoustic Kit)");
+            same (highlighted (panel.getKeyBox (1), 2), std::string ("Jungle"), "C#3 = Amino Jungle (Acoustic Kit)");
             panel.getKeyBox (1).setSelectedId (jung::presetIndex ("Big Apple") + 2, true);
             same (highlighted (panel.getKeyBox (1), 2), std::string ("Funk"), "follows the choice");
             panel.getKeyBox (3).setSelectedId (1, true);   // (none)

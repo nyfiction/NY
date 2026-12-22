@@ -119,7 +119,7 @@ case "$APP" in
         [[ ! -e Jung/Content/Private ]] || { echo "error: the tag holds Jung/Content/Private" >&2; exit 1; }
         JUNG_PUBLIC=1 Jung/Tools/build.sh   # (1.5.4: without the owner's local presets)
         Jung/Tools/make_installer.sh "$I"
-        piece jung-macos "$I"/Jung-"$VERSION"-macOS-AppleSilicon.zip "$B/test-output/release/screenshot.png"
+        piece jung-macos "$I"/Jung-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/release/screenshot.png"
         mkdir -p "$PIECES/jung-samples"; cp -R "$B/installer/samples-root/." "$PIECES/jung-samples/"
         piece jung-guide "$B"/installer/zip/*/"Jung - Getting Started.pdf" ;;
 esac

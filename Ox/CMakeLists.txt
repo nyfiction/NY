@@ -1,11 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Windows (0.17.4): Microsoft's C++ runtime built into the plug-ins (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll,
-# which a PC may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes
-# the fetched ones with an older CMake minimum follow it too.
-set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-
 # macOS: Apple Silicon only (as the other NY plug-ins). Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")

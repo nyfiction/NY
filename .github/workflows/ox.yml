@@ -132,10 +132,6 @@ jobs:
       - name: Test
         run: _out/ox-build/OxTests.exe
 
-      # A PC without Microsoft's Visual C++ runtime must still load them: the runtime is built in (CMakeLists.txt)
-      - name: Needs no runtime files
-        run: python .github/check_windows_runtime.py _out/ox-build/VST3
-
       - name: Loads as a music app loads it
         run: |
           shopt -s nullglob
@@ -152,10 +148,24 @@ jobs:
           path: ${{ github.workspace }}/_out/ox-build/VST3/
           if-no-files-found: error
 
+      # (not shipped: the load test and the compiler version, for the installer's checks and its install test)
+      - name: Keep the test tools
+        run: |
+          mkdir -p _out/tools
+          cp _out/ox-build/OxLoadTest.exe _out/tools/
+          echo "$VCToolsVersion" > _out/tools/toolset.txt
+          cat _out/tools/toolset.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ox-tools-${{ matrix.arch }}
+          path: ${{ github.workspace }}/_out/tools/
+          if-no-files-found: error
+
+  # Made on every push, to be tested; only a tag's (with the Mac pieces, so the real guides) is published. Without the Mac
+  # pieces it holds stand-in guide pages.
   windows-installer:
     name: Windows installer
     needs: [macos, windows-build]
-    if: needs.macos.outputs.ready == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -167,19 +177,92 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Set up the MSVC environment (for Microsoft's runtime installer)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Stand-in guides (no Mac pieces, so a test build, never published)
+        if: needs.macos.outputs.ready != 'true'
+        run: |
+          mkdir -p artifacts/ox-guides
+          for g in "Ox - Getting Started.pdf" "OxLite - Getting Started.pdf"; do
+            printf '%%PDF-1.1\n%% stand-in guide for a test build\n%%%%EOF\n' > "artifacts/ox-guides/$g"
+          done
       - name: Make the installer
         run: |
-          Ox/Tools/make_windows_installer.sh artifacts/ox-windows-x64 artifacts/ox-windows-arm64 artifacts/ox-guides out
+          Ox/Tools/make_windows_installer.sh artifacts/ox-windows-x64 artifacts/ox-windows-arm64 artifacts/ox-guides out \
+              "$(tr -d '\r' < artifacts/ox-tools-x64/toolset.txt)" "$(tr -d '\r' < artifacts/ox-tools-arm64/toolset.txt)"
       - uses: actions/upload-artifact@v4
         with:
           name: ox-windows
           path: out/Ox-*-Windows.zip
           if-no-files-found: error
+      # (for a virus scanner: the installer without the guides and Microsoft's installer; never published)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ox-windows-scan-copy
+          path: out/scan/
+          if-no-files-found: error
+
+  # Installs it silently on an x64 and an Arm64 machine, Microsoft's runtime installer forced to run, checks the files, loads
+  # both installed plug-ins (on Arm: both builds, the x64 ones as an x64 music app would), then uninstalls. These machines
+  # already have the runtime: it proves the installer runs Microsoft's installer and that the plug-ins load, not that a PC
+  # without the runtime gets it.
+  windows-install-test:
+    name: Windows install test (${{ matrix.arch }})
+    needs: [windows-installer]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Install, check, load, uninstall
+        run: |
+          set -euo pipefail
+          Z="$(ls artifacts/ox-windows/Ox-*-Windows.zip)"
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$Z")' -DestinationPath zip"
+          SETUP="$(ls zip/*/"Ox and OxLite "*" Setup.exe")"
+          echo "Installing: $SETUP"
+          LOG="$PWD/setup.log"
+          MSYS_NO_PATHCONV=1 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /FORCERUNTIME=1 "/LOG=$(cygpath -w "$LOG")"
+          grep -E "Visual C\+\+ runtime" "$LOG"
+          code="$(sed -n 's/.*runtime installer exit code: \(-\?[0-9]*\).*/\1/p' "$LOG" | tail -1)"
+          [[ "$code" == 0 || "$code" == 1638 || "$code" == 3010 ]] || { echo "error: Microsoft's runtime installer gave '$code'"; exit 1; }
+          VSTS="/c/Program Files/Common Files/VST3"
+          for n in Ox OxLite; do
+              VST="$VSTS/$n.vst3"
+              for f in "$VST/Contents/x86_64-win/$n.vst3" "$VST/Contents/arm64-win/$n.vst3" \
+                       "/c/Program Files/NY Plug-ins/$n - Getting Started.pdf"; do
+                  [[ -s "$f" ]] || { echo "error: not installed: $f"; exit 1; }; echo "installed: $f"
+              done
+              if [[ "${{ matrix.arch }}" == arm64 ]]; then
+                  artifacts/ox-tools-arm64/OxLoadTest.exe "$(cygpath -w "$VST/Contents/arm64-win/$n.vst3")"
+              fi
+              artifacts/ox-tools-x64/OxLoadTest.exe "$(cygpath -w "$VST/Contents/x86_64-win/$n.vst3")"
+          done
+          UNINSTALL="$(ls "$VSTS"/unins*.exe | head -1)"
+          MSYS_NO_PATHCONV=1 "$UNINSTALL" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          for n in Ox OxLite; do
+              for i in $(seq 30); do [[ -e "$VSTS/$n.vst3" ]] || break; sleep 1; done
+              [[ ! -e "$VSTS/$n.vst3" ]] || { echo "error: the uninstaller left $VSTS/$n.vst3"; exit 1; }
+          done
+          echo "OK: installed, loaded and uninstalled"
 
   release:
     name: Publish on ox-releases
     if: startsWith(inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref, 'refs/tags/ox-v') && needs.macos.outputs.ready == 'true'
-    needs: [macos, windows-installer]
+    needs: [macos, windows-installer, windows-install-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

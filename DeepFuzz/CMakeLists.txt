@@ -1,13 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
-# Windows: Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll, which a PC
-# may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes the fetched
-# ones with an older CMake minimum follow it too.
-set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # DeepFuzz (by NY; Fuz until 0.6.0): a bass guitar into a tight synth-like fuzz bass, played live (2026-12-19).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(DeepFuzz VERSION 0.10.2 LANGUAGES C CXX)
+project(DeepFuzz VERSION 0.10.3 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()

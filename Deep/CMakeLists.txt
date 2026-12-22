@@ -1,9 +1,4 @@
 cmake_minimum_required(VERSION 3.24)
-# Windows: Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll, which a PC
-# may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes the fetched
-# ones with an older CMake minimum follow it too.
-set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Deep (by NY): a bass shaper, note by note (2026-12-18). macOS: Apple Silicon
 # only, as the other NY plug-ins.

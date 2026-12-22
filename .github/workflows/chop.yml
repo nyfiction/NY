@@ -203,7 +203,15 @@ jobs:
         run: |
           mkdir -p "artifacts/chop-shared/Factory Presets/Stand-in"
           printf '%%PDF-1.1\n%% stand-in guide for a test build\n%%%%EOF\n' > "artifacts/chop-shared/Chop - Getting Started.pdf"
-          printf 'Stand-in credits for a test build (never published).\n' > "artifacts/chop-shared/Credits and Licenses.txt"
+          cat > "artifacts/chop-shared/Credits and Licenses.txt" <<'TXT'
+          Test build, not for distribution.
+
+          Chop's credits and the libraries' licences are in its source:
+          - Chop's credits: https://github.com/nyfiction/NY/blob/main/Chop/docs/credits.txt
+          - Chop and NY's own libraries (MIT licence): https://github.com/nyfiction/NY/blob/main/LICENSE
+          - Signalsmith Stretch and Linear: https://github.com/nyfiction/NY/tree/main/Libs/signalsmith
+          - MakeASound by Eyal Amir, and the libraries it builds on: https://github.com/eyalamirmusic/MakeASound
+          TXT
           printf '{"format": "chop-preset", "stand-in": true}\n' > "artifacts/chop-shared/Factory Presets/Stand-in/preset.json"
       - name: Make the installer
         run: |

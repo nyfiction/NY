@@ -31,6 +31,8 @@ cp -R "$ARM/Deep.vst3/Contents/." "$B/Contents/"
 for a in x86_64-win arm64; do
     compgen -G "$B/Contents/$a*/Deep.vst3" >/dev/null || { echo "error: the merged bundle lacks $a" >&2; exit 1; }
 done
+# (a PC without Microsoft's Visual C++ runtime must load it too: the runtime is built in)
+python "$ROOT/../.github/check_windows_runtime.py" "$B"
 
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
@@ -57,11 +59,24 @@ INSTALL
 1. Double-click "$SETUP".
 2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate.
    Click "More info", then "Run anyway".
-3. Follow the installer. It installs Deep into C:\\Program Files\\Common Files\\VST3, the folder every VST3 host scans.
-4. If your music app was open, close it and open it again (or let it rescan its plug-ins). Then insert Deep as an
-   effect on the bass track: it is listed under NY. For bass guitar, choose a preset under GUITAR.
+3. Follow the installer. It needs nothing else installed first.
 
-Then open the guide (in this folder; the small "?" in the window opens it too):
+WHERE IT GOES
+-------------
+The plug-in:  C:\\Program Files\\Common Files\\VST3\\Deep.vst3
+   That is the folder every VST3 music app looks in. Deep is listed there and in your music app under NY.
+The guide:    C:\\Program Files\\NY Plug-ins\\$GUIDE
+   That folder holds only the guide (the small "?" in the Deep window opens it). The plug-in is not in it.
+
+FINDING IT IN YOUR MUSIC APP
+----------------------------
+If your music app was open, close it and open it again, then insert Deep as an effect on the bass track.
+For bass guitar, choose a preset under GUITAR.
+If it isn't listed, have the app scan its plug-ins again:
+- Ableton Live: Preferences > Plug-ins: turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan".
+- Other apps: in their plug-in settings, make sure the folder above is scanned, then rescan.
+
+Then open the guide (in this folder too):
     "$GUIDE"  - the controls, the presets, MATCH
 (The guide shows the Mac version; the Windows plug-in is the same.)
 

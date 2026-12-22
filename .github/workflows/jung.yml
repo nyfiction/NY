@@ -149,7 +149,7 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build _out/jung-build --target Jung-VST3 JungTests -- -k 0   # (every error at once)
+        run: cmake --build _out/jung-build --target Jung-VST3 JungTests JungLoadTest -- -k 0   # (every error at once)
 
       - name: Test
         run: |
@@ -163,6 +163,17 @@ jobs:
           JUNG_TEST_CATALOG=public JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOnsSetup _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
           JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=AddOns _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
           JUNG_TEST_CATALOG=public JUNG_TEST_ADDONS=1 JUNG_ADDON_DIR="$PACKS" JUNG_TEST_CATEGORY=Catalog _out/jung-build/JungTests_artefacts/Release/JungTests.exe "$(cygpath -m "$RUNNER_TEMP")/jung-tests"
+
+      # 1.7.3: a PC without Microsoft's Visual C++ runtime must still load it: the runtime is built in (CMakeLists.txt)
+      - name: Needs no runtime files
+        run: python .github/check_windows_runtime.py _out/jung-build/VST3
+
+      - name: Loads as a music app loads it
+        run: |
+          shopt -s nullglob
+          files=(_out/jung-build/VST3/Jung.vst3/Contents/*-win/Jung.vst3)
+          [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built Jung.vst3, found ${#files[@]}"; exit 1; }
+          _out/jung-build/JungLoadTest.exe "$(cygpath -w "${files[0]}")"
 
       - name: Keep the plug-in
         uses: actions/upload-artifact@v4

@@ -1,10 +1,16 @@
 cmake_minimum_required(VERSION 3.22)
 
+# Windows (1.7.3): Microsoft's C++ runtime built into the plug-in (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll,
+# which a PC may lack (then the music app silently skips the plug-in). Every library must use the same one: CMP0091 makes
+# the fetched ones with an older CMake minimum follow it too.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # macOS: Apple Silicon only. Must be set before project() so CMake picks it up.
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.7.2 LANGUAGES C CXX)
+project(Jung VERSION 1.7.3 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
 endif()
@@ -309,6 +315,11 @@ target_compile_definitions(JungShot PRIVATE JUNG_VERSION="${PROJECT_VERSION}" JU
 target_include_directories(JungShot PRIVATE "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(JungShot PRIVATE ${JUNG_SHIPPED_GROOVES} ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
 set_target_properties(JungShot PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/JungShot_artefacts/Release")
+
+# JungLoadTest (1.7.3, Windows): loads the built VST3 as a music app does (the workflow runs it on each build).
+if(WIN32)
+    add_executable(JungLoadTest Tools/JungLoadTest.cpp)
+endif()
 
 # JungFormatCheck (1.3.0, macOS with JUNG_VST3=ON): plays the installed Audio Unit and the VST3 the same way and compares
 # every sample (Tools/JungFormatCheck.cpp).

@@ -20,10 +20,10 @@ on:
   push:
     branches: [main]
     tags: ["jung-v*"]
-    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**",
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**", "Libs/GuideButton/**",
             ".github/workflows/jung.yml"]
   pull_request:
-    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**",
+    paths: ["Jung/**", "Libs/SampleCore/**", "Libs/SamplePlay/**", "Libs/PerKeyPressure/**", "Libs/ToneCore/**", "Libs/HeardTime/**", "Libs/GuideButton/**",
             ".github/workflows/jung.yml"]
   workflow_dispatch:
     inputs:
@@ -216,7 +216,7 @@ jobs:
           JUNG_REQUIRE_WINDOWS: "1"
         run: |
           mkdir -p dist
-          cp $(find artifacts -name 'Jung-*-macOS-AppleSilicon.zip') $(find artifacts -name 'Jung-*-Windows.zip') dist/
+          cp $(find artifacts -name 'Jung-*-macOS-AppleSilicon.pkg') $(find artifacts -name 'Jung-*-Windows.zip') dist/   # (1.7.1: the Mac download is the signed .pkg)
           export JUNG_PUBLISH_DIST="$PWD/dist"
           export JUNG_SCREENSHOT="$(find artifacts -name screenshot.png | head -1)"
           export JUNG_VERSION="$(sed -n 's/^project(Jung VERSION \([0-9.]*\).*/\1/p' Jung/CMakeLists.txt)"

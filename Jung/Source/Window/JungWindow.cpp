@@ -254,6 +254,7 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     bassPanel->onSuggestEq = [this] { tonePanel->open(); };
     logoButton.onClick = [this] { about.show(); about.grabKeyboardFocus(); };
     addAndMakeVisible (logoButton);
+    addAndMakeVisible (guideButton);
     addHidden (about);
     addHidden (dialogs);   // over everything
     tips.background = colours::panel;
@@ -865,7 +866,7 @@ void JungWindow::paint (Painter& g)
     }
 
     const auto libraryText = "Samples: " + (shownLibraryPath.empty() ? jung::platform::utf8 (e.getLibrary().getRoot()) : shownLibraryPath);
-    const Box footer { margin, height - 26, pitchWheelBox.getX() - 100 - margin, 18 };
+    const Box footer { margin + 26, height - 26, pitchWheelBox.getX() - 126 - margin, 18 };   // 1.7.1: after the guide's "?"
     if (grooveEditor->isVisible())
     {
         g.setColour (colours::dimText);
@@ -921,6 +922,7 @@ void JungWindow::resized()
         showoffStage->setBounds (Box { 0, topH, width, height - topH });
     showoffButton.setBounds (showoffArea());
     place (logoButton, margin, 10, versionArea().x + 44 - margin, 38);   // NY | JUNG and the version
+    place (guideButton, margin, height - 28, 20, 20);   // 1.7.1: the guide's "?", bottom left (18 points on screen)
     endOnOne.setBounds (endOnOneArea());
     keyboardsButton.setBounds (keyboardsArea());
     place (modWheelButton, intensityMeter().x - 50, height - 30, 42, 22);

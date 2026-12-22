@@ -92,6 +92,7 @@ public:
     Dialogs& getDialogs() { return dialogs; }
     AboutCard& getAboutCard() { return about; }       // 1.1.1
     LogoButton& getLogoButton() { return logoButton; }
+    GuideHelpButton& getGuideButton() { return guideButton; }
     kit::TooltipLayer& getTooltips() { return tips; }
     ShowoffStage::Input showoffStageInput() const;
     showoff::Snapshot showoffSnapshot() const;
@@ -173,6 +174,7 @@ private:
     Dialogs dialogs;
     AboutCard about;          // 1.1.1: the JUNG name opens it
     LogoButton logoButton;
+    GuideHelpButton guideButton;   // 1.7.1: the Getting Started guide (footer, bottom left)
     kit::TooltipLayer tips;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool> (true);   // callbacks from the file panels check it
 

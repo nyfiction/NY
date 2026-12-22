@@ -30,4 +30,20 @@ public:
     std::function<void()> onClick;
     void mouseUp (const kit::Mouse& m) override { if (getLocalBox().contains (m.position) && onClick) onClick(); }
 };
+
+// 1.7.1 (the owner, 2026-12-22: in every NY app and plug-in): a tiny "?" in the footer's corner that opens the Getting
+// Started guide (Libs/GuideButton: the installed PDF, else the download page), drawn in Jung's own look.
+class GuideHelpButton final : public kit::Component
+{
+public:
+    GuideHelpButton() { setTooltip ("Getting Started guide"); }
+    std::function<void()> onClick;   // default: ny::openGuide ("Jung", "jung-releases"); tests replace it
+    void paint (Painter& g) override;
+    void mouseUp (const kit::Mouse& m) override;
+    void mouseEnter (const kit::Mouse&) override { over = true; repaint(); }
+    void mouseExit (const kit::Mouse&) override { over = false; repaint(); }
+
+private:
+    bool over = false;
+};
 } // namespace jung::window

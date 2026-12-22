@@ -56,12 +56,15 @@ else
     VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$COMPONENT/Contents/Info.plist")"
 fi
 [[ -n "$VERSION" ]] || { echo "publish: no version in the plug-in" >&2; exit 1; }
-ZIP="$DIST/Jung-$VERSION-macOS-AppleSilicon.zip"
+ZIP="$DIST/Jung-$VERSION-macOS-AppleSilicon.pkg"   # 1.7.1: the Mac download is the signed installer itself
 # from the pipeline (.github/workflows/jung.yml): the pushed tag must be jung-v<this version>
 if [[ -n "${JUNG_TAG:-}" && "$JUNG_TAG" != "jung-v$VERSION" ]]; then
     echo "publish: the tag '$JUNG_TAG' doesn't match the built version ($VERSION): tag jung-v$VERSION" >&2; exit 1
 fi
 [[ -f "$ZIP" ]] || { echo "publish: $(basename "$ZIP") not found in $DIST: run Tools/make_installer.sh with JUNG_PUBLIC=1" >&2; exit 1; }
+# (1.7.1) only an installer Apple approved goes out: signed, notarized, its ticket stapled
+spctl --assess --type install "$ZIP" 2>/dev/null || [[ -n "${JUNG_PUBLISH_DIST:-}" ]] \
+    || { echo "publish: $(basename "$ZIP") is not signed and approved by Apple: nothing published" >&2; exit 1; }
 ZIPS=("$ZIP")
 # (1.3.0) the Windows VST3, made by the pipeline: in DEV/INSTALLERS/Windows on this Mac (the owner's rule, 2026-12-13:
 # every non-macOS installer in INSTALLERS/<OS name>), beside the macOS zip in the pipeline's own folder
@@ -132,9 +135,9 @@ put_file THIRD-PARTY-LICENCES.txt "$ROOT/docs/licenses.txt" "The libraries' lice
 
 generic () {
     if [[ -f "$WINZIP" ]]; then
-        printf '%s %s for macOS (Apple Silicon, macOS 12 or later: the Audio Unit) and Windows 10 / 11 (64-bit, Intel / AMD or Arm: the VST3).\n\nSee the README for the first-launch steps (macOS: "Open Anyway"; Windows SmartScreen: "More info", then "Run anyway").\n' "$PRODUCT" "$1" > "$NOTES"
+        printf '%s %s for macOS (Apple Silicon, macOS 12 or later: the Audio Unit) and Windows 10 / 11 (64-bit, Intel / AMD or Arm: the VST3).\n\nOn the Mac, double-click the installer. On Windows, see the README for SmartScreen ("More info", then "Run anyway").\n' "$PRODUCT" "$1" > "$NOTES"
     else
-        printf '%s %s for macOS (Apple Silicon, macOS 12 or later).\n\nSee the README for the first-launch "Open Anyway" steps.\n' "$PRODUCT" "$1" > "$NOTES"
+        printf '%s %s for macOS (Apple Silicon, macOS 12 or later).\n\nDouble-click the installer.\n' "$PRODUCT" "$1" > "$NOTES"
     fi
 }
 notes_for () {   # $1 version, $2 notes file (may be missing)

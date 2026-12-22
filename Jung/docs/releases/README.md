@@ -13,19 +13,15 @@ Jung is open source (MIT licence): its code is in https://github.com/nyfiction/N
 
 ## Download
 
-**[Download the latest version](https://github.com/nyfiction/jung-releases/releases/latest)**: under "Assets", get `Jung-<version>-macOS-AppleSilicon.zip` (Mac) or `Jung-<version>-Windows.zip` (Windows) and unzip it.
+**[Download the latest version](https://github.com/nyfiction/jung-releases/releases/latest)**: under "Assets", get `Jung-<version>-macOS-AppleSilicon.pkg` (Mac) or `Jung-<version>-Windows.zip` (Windows; unzip it).
 
 ## Installing on the Mac (first launch)
 
-1. Double-click the `Jung <version>.pkg` installer.
-2. macOS will probably say it "can't be opened" or that "Apple could not verify" it. That's because the installer isn't signed with a paid Apple developer certificate; it's expected. Click **Done** (not "Move to Trash"), then:
-   - Open **System Settings > Privacy & Security**.
-   - Scroll down to the Security section. Next to the Jung installer, click **Open Anyway**.
-   - Confirm with your password or Touch ID, then click **Open Anyway** again.
-3. Follow the installer. It asks for your Mac's password because it installs for all users: the plug-in and its factory samples.
-4. If Logic or GarageBand was open, quit it completely (Cmd-Q) and reopen it. Jung is under **AU Instruments > NY > Jung** on a Software Instrument track.
+1. Double-click `Jung-<version>-macOS-AppleSilicon.pkg`. It is signed and checked by Apple, so it opens like any other installer.
+2. Follow the installer. It asks for your Mac's password because it installs for all users: the plug-in, its factory samples, and the Getting Started guide, a read-me and the licences into **Applications > NY Plug-ins**.
+3. If Logic or GarageBand was open, quit it completely (Cmd-Q) and reopen it. Jung is under **AU Instruments > NY > Jung** on a Software Instrument track.
 
-The download includes **Jung - Getting Started.pdf**, a short illustrated guide: how to play patterns from the keyboard, shape them with aftertouch and the wheels, and change kits and grooves.
+The guide, **Jung - Getting Started.pdf**, is a short illustrated guide: how to play patterns from the keyboard, shape them with aftertouch and the wheels, and change kits and grooves. The small **?** at the bottom left of Jung's window opens it.
 
 ## Installing on Windows
 

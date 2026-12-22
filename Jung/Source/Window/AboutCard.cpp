@@ -1,4 +1,5 @@
 #include "AboutCard.h"
+#include <GuideButton/GuideButton.h>
 #include <cmath>
 
 namespace jung::window
@@ -145,5 +146,28 @@ bool AboutCard::keyPressed (const kit::Key& k)
         return true;
     }
     return false;
+}
+} // namespace jung::window
+
+namespace jung::window
+{
+void GuideHelpButton::paint (Painter& g)
+{
+    const Box r = getLocalBox().reduced (1.0f);
+    g.setColour (over ? colours::text : colours::dimText);
+    g.drawEllipse (r, 1.2f);
+    g.setFont (font (12.5f, true));
+    g.setColour (colours::text);
+    g.drawText ("?", getLocalBox(), kit::Align::centred, false);
+}
+
+void GuideHelpButton::mouseUp (const kit::Mouse& m)
+{
+    if (! getLocalBox().contains (m.position))
+        return;
+    if (onClick)
+        onClick();
+    else
+        ny::openGuide ("Jung", "jung-releases");
 }
 } // namespace jung::window

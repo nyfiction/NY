@@ -35,6 +35,20 @@ struct AboutSuite final : Suite
         if (! outputFolder().empty())
             check (jung::kit::snapshot (w, outputFolder() / "about.png", 2.0f), "picture written");
 
+        section ("1.7.1: the guide's \"?\" at the bottom left, clear of the footer's text and controls");
+        {
+            auto& guide = w.getGuideButton();
+            const auto r = guide.getBox();
+            check (r.x >= 16 && r.getBottom() <= 728 - 4 && r.w >= 18 && r.w <= 24 && r.h >= 18 && r.h <= 24, "small, in the bottom-left corner");
+            same (guide.getTooltip(), std::string ("Getting Started guide"), "tooltip");
+            int opened = 0;
+            guide.onClick = [&opened] { ++opened; };
+            jung::kit::Mouse m;
+            m.position = { r.w / 2, r.h / 2 };
+            guide.mouseUp (m);
+            same (opened, 1, "a click opens the guide");
+        }
+
         section ("Esc closes it; a click inside the card doesn't, outside does");
         jung::kit::Key esc;
         esc.key = jung::kit::Key::escape;

@@ -1,38 +1,36 @@
 #!/bin/bash
-# Builds a macOS installer (.pkg) for Jung, with its factory sample library, zipped with a read-me.
-# Same approach as Mug Synth's installer.
+# Builds Jung's macOS installer: one .pkg (since 1.7.1 the download itself, no zip round it; the owner, 2026-12-22, for
+# every NY app) that installs the plug-in, its factory sample library and, into /Applications/NY Plug-ins, the Getting
+# Started guide (which the window's "?" opens), a read-me and the licences. Same approach as Mug Synth's installer.
 #
 #   Tools/make_installer.sh [output-folder]     (run after Tools/build.sh)
 #
-# Output: <output-folder>/Jung-<version>-macOS-AppleSilicon.zip        a public build (what a release publishes)
-#         <output-folder>/Jung-LOCAL-<version>-macOS-AppleSilicon.zip  the owner's own build, with the presets kept in
-#                                                                      Content/Private (1.5.4): never published
-#         The output folder defaults to DEV/INSTALLERS (next to the project) when it exists,
-#         otherwise to <build>/dist (~/Library/Caches/NY Builds/Jung/dist). A given folder must already exist and,
-#         unless it is DEV/INSTALLERS, must be outside Google Drive.
+# Output: Jung-<version>-macOS-AppleSilicon.pkg        a public build (what a release publishes), in
+#                                                      DEV/INSTALLERS/GitHub Installers (1.7.1)
+#         Jung-LOCAL-<version>-macOS-AppleSilicon.pkg  the owner's own build (every preset): DEV/INSTALLERS, never published
+#         Without DEV/INSTALLERS: <build>/dist. A given folder must already exist and be outside Google Drive.
+#         Older Jung installers of the same kind (.pkg and .zip) go to the Trash once the new one is checked.
 #
 # How it works:
 #   1. JungTool     generates the factory sample library (every sound made by Jung's engine).
-#   2. pkgbuild     makes two component packages:
-#                     - the plugin  -> /Library/Audio/Plug-Ins/Components (all users)
+#   2. pkgbuild     makes three component packages:
+#                     - the plugin  -> /Library/Audio/Plug-Ins/Components (all users), signed (.github/apple_sign.sh)
 #                     - the samples -> /Library/Application Support/NY/Jung/Samples
+#                     - the guide, read-me and licences -> /Applications/NY Plug-ins (.github/ny_docs.sh)
 #                   The plugin package's postinstall makes macOS re-scan Audio Units.
-#   3. productbuild wraps both in one installer (title, welcome, Apple-Silicon-only and
-#                   macOS 12+ checks).
-#   4. ditto        zips the .pkg + read-me + the Getting Started guide (PDF, made by
-#                   Tools/make_guide.sh from docs/guide and this build's screenshots) the way
-#                   Finder would.
-#   5. checks       expands the finished .pkg and verifies install locations, signatures,
-#                   and that every sample is inside (no installing needed).
-#
-# Not signed with a Developer ID or notarized (no certificate on this Mac): the recipient
-# approves the .pkg once in System Settings > Privacy & Security.
+#   3. productbuild wraps them in one installer (title, welcome, Apple-Silicon-only and macOS 12+ checks), signed, and
+#                   Apple checks it (notarized: needs this Mac unlocked and online). On a Mac without the certificates
+#                   (or NY_UNSIGNED=1) it is unsigned, as before.
+#   4. checks       expands the finished .pkg and verifies install locations, signatures, and that every sample and
+#                   document is inside (no installing needed).
 
 set -euo pipefail
 
 source "$(dirname "$0")/paths.sh"   # JUNG_ROOT, JUNG_BUILD (~/Library/Caches/NY Builds/Jung, never in Drive), jung_guard_temp
 ROOT="$JUNG_ROOT"
 BUILD="$JUNG_BUILD"
+. "$ROOT/../.github/apple_sign.sh"   # NY_SIGNED, ny_sign_bundle, NY_PKG_SIGN, ny_notarize
+. "$ROOT/../.github/ny_docs.sh"      # NY_DOCS_DIR, ny_docs_package
 COMPONENT="$BUILD/AU/Jung.component"
 TOOL="$BUILD/JungTool_artefacts/Release/JungTool"
 WORK="$BUILD/installer"
@@ -56,7 +54,6 @@ IDENTIFIER="com.ny.jung"
 [[ -x "$TOOL" ]] || { echo "error: $TOOL not found - run Tools/build.sh first" >&2; exit 1; }
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$COMPONENT/Contents/Info.plist")"
-PKG_NAME="Jung $VERSION.pkg"
 # 1.5.4: which Jung this is, by the build and by the plug-in itself (its Grooves are readable text inside it)
 HELD=0
 for id in produce2 pushy2; do
@@ -64,10 +61,10 @@ for id in produce2 pushy2; do
 done
 if [[ "$LOCAL" == 1 ]]; then
     [[ "$HELD" == 2 ]] || { echo "error: a local build without the local presets ($HELD of 2)" >&2; exit 1; }
-    ZIP_NAME="Jung-LOCAL-$VERSION-macOS-AppleSilicon.zip"
+    OUT_NAME="Jung-LOCAL-$VERSION-macOS-AppleSilicon.pkg"
 else
     [[ "$HELD" == 0 ]] || { echo "error: a public build holds $HELD of the local presets' Grooves" >&2; exit 1; }
-    ZIP_NAME="Jung-$VERSION-macOS-AppleSilicon.zip"
+    OUT_NAME="Jung-$VERSION-macOS-AppleSilicon.pkg"
 fi
 
 rm -rf "$WORK"
@@ -81,10 +78,9 @@ SAMPLE_COUNT="$(find "$WORK/samples-root" -name '*.wav' | wc -l | tr -d ' ')"
 # --- 2a. Plugin package -------------------------------------------------------------------
 ditto "$COMPONENT" "$WORK/plugin-root/Jung.component"
 xattr -cr "$WORK/plugin-root"          # drop Finder/quarantine metadata from the payload
-# Apple Silicon only loads signed code. Re-sign the whole bundle ad-hoc ("-" = no certificate)
-# so the bundle is sealed too, then verify strictly.
-codesign --force --sign - --timestamp=none "$WORK/plugin-root/Jung.component"
-codesign --verify --deep --strict "$WORK/plugin-root/Jung.component"
+# Apple Silicon only loads signed code: signed with the Developer ID (hardened runtime) where this Mac has it, else
+# ad hoc; then verified strictly (.github/apple_sign.sh).
+ny_sign_bundle "$WORK/plugin-root/Jung.component"
 
 {
     cat <<'EOF'
@@ -127,6 +123,55 @@ pkgbuild --root "$WORK/samples-root" \
          --install-location "/Library/Application Support/NY/Jung/Samples" \
          "$WORK/JungSamples.pkg"
 
+# --- 2c. The guide, read-me and licences -> /Applications/NY Plug-ins (where the window's "?" finds the guide) -----
+GUIDE="Jung - Getting Started.pdf"
+# (also kept at <build>/installer/zip/Jung <version>/: .github/mac_release.sh hands it to the Windows installer)
+"$ROOT/Tools/make_guide.sh" "$WORK/zip/Jung $VERSION/$GUIDE"
+if [[ -n "$NY_SIGNED" ]]; then
+    OPENING="Double-click \"$OUT_NAME\" and follow the installer."
+else
+    OPENING="Double-click \"$OUT_NAME\". macOS may say it can't verify it (this build isn't signed): click \"Done\",
+   then System Settings > Privacy & Security > \"Open Anyway\", and confirm."
+fi
+cat > "$WORK/readme.txt" <<EOF
+Jung $VERSION - drum machine for jungle & drum'n'bass (Audio Unit) by NY
+=========================================================================
+
+Requirements: a Mac with Apple Silicon (M1 or later), macOS 12 or later,
+and an Audio Unit host such as Logic Pro or GarageBand.
+
+
+INSTALL
+-------
+1. $OPENING
+
+2. It asks for your Mac's password because it installs for all users: the plugin into
+   /Library/Audio/Plug-Ins/Components, the factory samples into
+   /Library/Application Support/NY/Jung/Samples, and this read-me, the guide and the
+   licences into $NY_DOCS_DIR.
+
+3. Quit Logic / GarageBand completely (Cmd-Q) if it was open, and reopen it.
+
+
+USE
+---
+Create a Software Instrument track and choose:  AU Instruments > NY > Jung
+Then open "$GUIDE" (in this folder, or with the small "?" at the bottom left of
+Jung's window): how to play patterns from the keyboard, bend them with aftertouch and the
+wheels, change kits and edit Grooves.
+
+
+UNINSTALL
+---------
+In Finder choose Go > Go to Folder... and move these to the Trash (it asks for your password):
+    /Library/Audio/Plug-Ins/Components/Jung.component
+    /Library/Application Support/NY/Jung
+Then move Jung's files in this folder to the Trash.
+Your own Grooves are in ~/Library/Application Support/NY/Jung/User Grooves.
+EOF
+# (the libraries' licences ask that their notices travel with the plug-in)
+ny_docs_package "Jung" "$VERSION" "$IDENTIFIER.docs" "$WORK/JungDocs.pkg" "$WORK/readme.txt" "$ROOT/docs/licenses.txt" "$WORK/zip/Jung $VERSION/$GUIDE"
+
 # --- 3. Product archive (the installer the user double-clicks) ----------------------------
 cat > "$WORK/resources/welcome.html" <<EOF
 <html><body style="font-family: -apple-system, Helvetica; font-size: 13px;">
@@ -137,6 +182,7 @@ cat > "$WORK/resources/welcome.html" <<EOF
 <ul>
 <li><b>Jung.component</b> into <code>/Library/Audio/Plug-Ins/Components</code></li>
 <li>the factory samples ($SAMPLE_COUNT sounds) into <code>/Library/Application Support/NY/Jung/Samples</code></li>
+<li>its Getting Started guide, read-me and licences into <code>$NY_DOCS_DIR</code></li>
 </ul>
 <p>You will be asked for your Mac's password. Requires a Mac with Apple Silicon (M1 or later)
 and macOS 12 or later.</p>
@@ -148,7 +194,8 @@ cat > "$WORK/resources/conclusion.html" <<'EOF'
 <h2>Jung is installed</h2>
 <p>If Logic Pro or GarageBand is open, quit it completely (Cmd-Q) and open it again.</p>
 <p>Then create a Software Instrument track and choose <b>AU Instruments &rarr; NY &rarr; Jung</b>.</p>
-<p>Press Play and hold a key from C3 up to start a pattern; C1 to G1 play the 8 drums directly.</p>
+<p>The Getting Started guide is in <b>Applications &gt; NY Plug-ins</b>; the small <b>?</b> at the bottom left of
+Jung's window opens it too.</p>
 </body></html>
 EOF
 
@@ -167,75 +214,25 @@ cat > "$WORK/distribution.xml" <<EOF
     <choice id="default" title="Jung">
         <pkg-ref id="$IDENTIFIER.component"/>
         <pkg-ref id="$IDENTIFIER.samples"/>
+        <pkg-ref id="$IDENTIFIER.docs"/>
     </choice>
     <pkg-ref id="$IDENTIFIER.component" version="$VERSION">JungComponent.pkg</pkg-ref>
     <pkg-ref id="$IDENTIFIER.samples" version="$VERSION">JungSamples.pkg</pkg-ref>
+    <pkg-ref id="$IDENTIFIER.docs" version="$VERSION">JungDocs.pkg</pkg-ref>
 </installer-gui-script>
 EOF
 
 productbuild --distribution "$WORK/distribution.xml" \
              --resources "$WORK/resources" \
              --package-path "$WORK" \
-             "$WORK/zip/Jung $VERSION/$PKG_NAME"
-
-# --- 4. Read-me + zip ---------------------------------------------------------------------
-cat > "$WORK/zip/Jung $VERSION/READ ME FIRST.txt" <<EOF
-Jung $VERSION - drum machine for jungle & drum'n'bass (Audio Unit) by NY
-=========================================================================
-
-Requirements: a Mac with Apple Silicon (M1 or later), macOS 12 or later,
-and an Audio Unit host such as Logic Pro or GarageBand.
-
-
-INSTALL
--------
-1. Double-click "$PKG_NAME".
-
-2. macOS will probably say it "can't be opened" / "Apple could not verify" it.
-   That's because this installer comes from a friend, not the App Store, and isn't
-   signed with a paid Apple developer certificate. It's expected. Click "Done" (not
-   "Move to Trash"), then:
-
-     - Open System Settings > Privacy & Security
-     - Scroll down to the Security section. You'll see a note about
-       "$PKG_NAME" with an "Open Anyway" button. Click it.
-     - Confirm with your password or Touch ID, then click "Open Anyway" again.
-
-3. Follow the installer. It asks for your Mac's password because it installs for
-   all users: the plugin into /Library/Audio/Plug-Ins/Components and the factory
-   samples into /Library/Application Support/NY/Jung/Samples.
-
-4. Quit Logic / GarageBand completely (Cmd-Q) if it was open, and reopen it.
-
-
-USE
----
-Create a Software Instrument track and choose:  AU Instruments > NY > Jung
-Then open "Jung - Getting Started.pdf" (in this folder): how to play patterns from
-the keyboard, bend them with aftertouch and the wheels, change kits and edit Grooves.
-
-
-UNINSTALL
----------
-In Finder choose Go > Go to Folder... and move these to the Trash (it asks for your password):
-    /Library/Audio/Plug-Ins/Components/Jung.component
-    /Library/Application Support/NY/Jung
-Your own Grooves are in ~/Library/Application Support/NY/Jung/User Grooves.
-EOF
-
-# The Getting Started guide (usage only), printed from docs/guide with this build's screenshots.
-"$ROOT/Tools/make_guide.sh" "$WORK/zip/Jung $VERSION/Jung - Getting Started.pdf"
-# 1.1.0: the libraries' licence texts (makeasound and its parts, Apple's AudioUnitSDK, fmt, miniaudio ask that their
-# notices travel with the plug-in).
-cp "$ROOT/docs/licenses.txt" "$WORK/zip/Jung $VERSION/Licenses.txt"
-
-rm -f "$DIST/$ZIP_NAME"
-ditto -c -k --norsrc --noextattr --noacl --keepParent "$WORK/zip/Jung $VERSION" "$DIST/$ZIP_NAME"
+             ${NY_PKG_SIGN[@]+"${NY_PKG_SIGN[@]}"} \
+             "$WORK/$OUT_NAME"
+ny_notarize "$WORK/$OUT_NAME"
 
 # --- 5. Checks (without installing) -------------------------------------------------------
 CHECK="$WORK/check"
 rm -rf "$CHECK"
-pkgutil --expand-full "$WORK/zip/Jung $VERSION/$PKG_NAME" "$CHECK"
+pkgutil --expand-full "$WORK/$OUT_NAME" "$CHECK"
 grep -q 'install-location="/Library/Audio/Plug-Ins/Components"' "$CHECK/JungComponent.pkg/PackageInfo"
 grep -q 'relocatable="false"' "$CHECK/JungComponent.pkg/PackageInfo" || grep -q 'BundleIsRelocatable' "$WORK/component.plist"
 grep -q 'install-location="/Library/Application Support/NY/Jung/Samples"' "$CHECK/JungSamples.pkg/PackageInfo"
@@ -266,20 +263,25 @@ done <<< "$LEGACY"
 grep -q 'Pushy/Kick.wav' "$CHECK/JungComponent.pkg/Scripts/postinstall" || { echo "error: the postinstall does not list the old sample names" >&2; exit 1; }
 [[ -z "$MISSING" ]] || { echo "error: samples named by the plugin are not in the package:$MISSING" >&2; exit 1; }
 REF_COUNT="$(echo "$REFERENCED" | wc -l | tr -d ' ')"
-# (Listed first: with pipefail, "unzip | grep -q" fails at random when grep stops reading early.)
-ZIP_LIST="$(unzip -l "$DIST/$ZIP_NAME")"
-[[ "$ZIP_LIST" == *"Jung - Getting Started.pdf"* ]] || { echo "error: the guide is not in the zip" >&2; exit 1; }
-[[ "$ZIP_LIST" == *"Licenses.txt"* ]] || { echo "error: the licence notices are not in the zip" >&2; exit 1; }
+DOCS="$(find "$CHECK/JungDocs.pkg/Payload" -type f | sed "s#^$CHECK/JungDocs.pkg/Payload/##")"
+for f in "$GUIDE" "Jung - Read Me.txt" "Licences/Jung - Licences.txt"; do
+    [[ "$DOCS" == *"$f"* ]] || { echo "error: the installer lacks \"$f\"" >&2; exit 1; }
+done
+grep -q "install-location=\"$NY_DOCS_DIR\"" "$CHECK/JungDocs.pkg/PackageInfo"
+mv -f "$WORK/$OUT_NAME" "$DIST/$OUT_NAME"
 
-echo "Checked: install locations, bundle signature, postinstall, $PAYLOAD_COUNT samples + library.json ($REF_COUNT named by the plugin, all present), the guide"
-echo "Built $DIST/$ZIP_NAME ($(du -h "$DIST/$ZIP_NAME" | cut -f1))"
+echo "Checked: install locations, bundle signature, postinstall, $PAYLOAD_COUNT samples + library.json ($REF_COUNT named by the plugin, all present), the guide, read-me and licences${NY_SIGNED:+, signed and accepted by Apple}"
+echo "Built $DIST/$OUT_NAME ($(du -h "$DIST/$OUT_NAME" | cut -f1))"
 
 # The owner's rule (2026-12-10, replaces the 0.54.0 "move to Older Installers"): once a new installer is built and
 # checked, the previous Jung installers are deleted (to the Trash), here and in DEV/Misc/Older Installers. Other
 # products' zips (Mug Synth, Wuv ...) and the Jungle OG pack are not touched.
 # (1.5.4: the local and the public one stay side by side: each replaces only its own kind.)
-if [[ "$LOCAL" == 1 ]]; then OLD="Jung-LOCAL-[0-9]*-macOS-AppleSilicon.zip"; else OLD="Jung-[0-9]*-macOS-AppleSilicon.zip"; fi
-jung_trash_old_zips "$DIST" "$OLD" "$ZIP_NAME"
+# (1.7.1: the installer is a .pkg; earlier ones were zips: both kinds go)
+for ext in pkg zip; do
+    if [[ "$LOCAL" == 1 ]]; then OLD="Jung-LOCAL-[0-9]*-macOS-AppleSilicon.$ext"; else OLD="Jung-[0-9]*-macOS-AppleSilicon.$ext"; fi
+    jung_trash_old_zips "$DIST" "$OLD" "$OUT_NAME"
+done
 
 # Not published from here (the owner's rule, 2026-12-06, second version): after a passing build the owner is asked
 # whether to publish; only on "Publish" does Tools/publish_release.sh run.

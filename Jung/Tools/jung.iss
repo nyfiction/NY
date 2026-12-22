@@ -37,6 +37,8 @@ Type: filesandordirs; Name: "{commonappdata}\NY\Jung\Samples"
 [Files]
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SamplesDir}\*"; DestDir: "{commonappdata}\NY\Jung\Samples"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 1.7.1: the guide, where the window's "?" looks for it (Libs/GuideButton)
+Source: "{#GuideFile}"; DestDir: "{commonpf64}\NY Plug-ins"; DestName: "Jung - Getting Started.pdf"; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

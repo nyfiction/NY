@@ -40,7 +40,7 @@ SAMPLE_COUNT="$(find "$SAMPLES" -name '*.wav' | wc -l | tr -d ' ')"
 cp "$ROOT/docs/licenses.txt" "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
 MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
-    "/DSamplesDir=$(cygpath -w "$SAMPLES")" "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" \
+    "/DSamplesDir=$(cygpath -w "$SAMPLES")" "/DGuideFile=$(cygpath -w "$GUIDE")" "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" \
     "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/jung.iss")"
 [[ -f "$FOLDER/Jung $VERSION Setup.exe" ]] || { echo "error: Inno Setup made no installer" >&2; exit 1; }
 cp "$GUIDE" "$FOLDER/Jung - Getting Started.pdf"

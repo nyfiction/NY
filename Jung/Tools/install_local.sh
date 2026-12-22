@@ -49,6 +49,10 @@ else
     echo "warning: $OG_ORIGINALS not found - the Jungle OG presets will play their fallback breaks" >&2
 fi
 
+# 1.7.1: the guide where the window's "?" looks for it (/Applications/NY Plug-ins), as the installer puts it
+. "$ROOT/../.github/ny_docs.sh"
+ny_docs_local "Jung" "$ROOT/Tools/make_guide.sh"
+
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 sleep 2
 auval -l | grep "Jung NYsy" || { echo "warning: macOS does not list Jung yet" >&2; exit 1; }

@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
+# Windows (1.3.3): Microsoft's C++ runtime built into Wuv.exe (/MT), not taken from MSVCP140.dll / VCRUNTIME140.dll, which a
+# PC may lack (then Wuv wouldn't start). Every library must use the same one: CMP0091 makes the fetched ones with an older
+# CMake minimum follow it too. (eacp's hot reload wants the DLL runtime; Wuv doesn't use it.)
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # macOS: Apple Silicon only. Must be set before project() so CMake picks it up.
 # Windows (1.0.28): x64 or Arm64, whichever the compiler targets (clang-cl or MSVC; the GitHub build uses clang-cl).
@@ -6,7 +11,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuv VERSION 1.3.2 LANGUAGES C CXX)
+project(Wuv VERSION 1.3.3 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()

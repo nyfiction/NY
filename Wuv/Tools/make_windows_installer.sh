@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GUIDE="$3"; OUT="$4"
 for d in "$1" "$2"; do [[ -f "$d/Wuv.exe" ]] || { echo "error: no Wuv.exe in $d" >&2; exit 1; }; done
+# (a PC without Microsoft's Visual C++ runtime must start it too: the runtime is built in)
+python "$ROOT/../.github/check_windows_runtime.py" "$1" "$2"
 X64="$(cygpath -w "$(cd "$1" && pwd)")"; ARM="$(cygpath -w "$(cd "$2" && pwd)")"   # absolute: Inno Setup reads paths from the .iss's folder
 VERSION="$(sed -n 's/^project(Wuv VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 [[ -s "$GUIDE" ]] || { echo "error: no guide at $GUIDE" >&2; exit 1; }
@@ -37,7 +39,7 @@ INSTALL
 1. Double-click "Wuv $VERSION Setup.exe".
 2. Windows SmartScreen may say it "protected your PC", because the installer isn't signed with a paid certificate.
    Click "More info", then "Run anyway".
-3. Follow the installer. Wuv is then in the Start menu.
+3. Follow the installer. It needs nothing else installed first. Wuv is then in the Start menu.
 
 The first time you record, allow microphone access if Windows asks (Settings > Privacy & security > Microphone).
 

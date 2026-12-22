@@ -128,6 +128,23 @@ jobs:
       - name: Test
         run: _out/wuv-build/WuvTests_artefacts/Release/WuvTests.exe "$(cygpath -m "$RUNNER_TEMP")/wuv-tests"
 
+      # A PC without Microsoft's Visual C++ runtime must still start it: the runtime is built in (CMakeLists.txt)
+      - name: Needs no runtime files
+        run: python .github/check_windows_runtime.py _out/wuv-build/Wuv_artefacts/Release
+
+      - name: Starts
+        run: |
+          # (a missing runtime file stops a program at once; Wuv must still be running after 15 seconds)
+          exe="$(cygpath -w _out/wuv-build/Wuv_artefacts/Release/Wuv.exe)"
+          start_ok=0
+          _out/wuv-build/Wuv_artefacts/Release/Wuv.exe & pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then start_ok=1; fi
+          tasklist //FI "IMAGENAME eq Wuv.exe"
+          taskkill //F //IM Wuv.exe >/dev/null 2>&1 || true
+          if [[ $start_ok -ne 1 ]]; then code=0; wait "$pid" || code=$?; echo "error: $exe stopped by itself (exit code $code)"; exit 1; fi
+          echo "Wuv.exe started and was still running after 15 seconds"
+
       - name: Keep the app
         uses: actions/upload-artifact@v4
         with:

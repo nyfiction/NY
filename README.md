@@ -13,6 +13,7 @@ The NY audio apps and the libraries they share, in one place. Each app has its o
 | **Deep** ([Deep/](Deep)) | A bass shaper: follows every note of a bass line and gives it fuller lows, smoother mids and even loudness (Audio Unit for macOS, VST3 for Windows) | [nyfiction/deep-releases](https://github.com/nyfiction/deep-releases/releases) |
 | **DeepFuzz** ([DeepFuzz/](DeepFuzz)) | A live synth fuzz for bass guitar: your clean low end, a synth that follows your notes, and a fuzz, with no added delay (Audio Unit for macOS, VST3 for Windows) | [nyfiction/deepfuzz-releases](https://github.com/nyfiction/deepfuzz-releases/releases) |
 | **Wuvi** ([Wuvi/](Wuvi)) | A video and sound recorder made of shots: screens, windows, cameras and titles on each shot, every shot recorded to its own file at the same time (macOS) | [nyfiction/wuvi-releases](https://github.com/nyfiction/wuvi-releases/releases) |
+| **NirPic** ([NirPic/](NirPic)) | A small app for preparing pictures: resizes, rotates, crops, renames and numbers photos in batches, and turns Photoshop files into PNG, plus an Illustrator file when they hold vector layers (macOS) | [nyfiction/nirpic-releases](https://github.com/nyfiction/nirpic-releases/releases) |
 
 ## Libraries
 

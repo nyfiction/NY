@@ -5,7 +5,7 @@ instrument plug-in for Windows (x64 and Arm64). Every note
 plays through two complete sound chains, one for the left side and one for the right, which can stay identical or
 drift apart for wide, living sounds. Three stackable oscillators, a ladder filter (plain or "vintage",
 oversampled) and a brighter 2-pole filter, a modulation matrix, velocity, per-key aftertouch (poly and MPE), the
-sustain pedal, a ribbon controller, chorus, ping-pong delay and a hall reverb, 32 voices and 73 factory presets.
+sustain pedal, a ribbon controller, chorus, ping-pong delay and a hall reverb, 32 voices and 79 factory presets.
 
 **Downloads** (installer, Getting Started guide): https://github.com/nyfiction/mugsynth-releases/releases
 

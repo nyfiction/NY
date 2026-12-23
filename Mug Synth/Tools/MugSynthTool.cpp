@@ -114,7 +114,7 @@ void setParam (MugSynthMS& p, const char* pid, float value) { p.params.find (pid
 float value (MugSynthMS& p, const char* pid) { return p.params.find (pid)->getValue(); }
 
 // A timed MIDI event: note on/off, or (pressure >= 0) aftertouch - poly (per note) or channel.
-struct NoteEvent { double time; int note; bool on; int pressure = -1; bool poly = false; int velocity = 100; int cc = -1; };   // cc >= 0: controller cc, value = velocity
+struct NoteEvent { double time; int note; bool on; int pressure = -1; bool poly = false; int velocity = 100; int cc = -1; int bend = -1; };   // cc >= 0: controller cc, value = velocity; bend >= 0: pitch wheel 0..16383
 
 std::vector<NoteEvent> withVelocity (std::vector<NoteEvent> e, int velocity)
 {
@@ -195,7 +195,8 @@ struct Msg
 
 Msg toMsg (const NoteEvent& e)
 {
-    return e.cc >= 0 ? Msg::cc (1, e.cc, e.velocity)
+    return e.bend >= 0 ? Msg::bend (1, e.bend)
+         : e.cc >= 0 ? Msg::cc (1, e.cc, e.velocity)
          : e.pressure >= 0 ? (e.poly ? Msg::keyPressure (1, e.note, e.pressure) : Msg::pressure (1, e.pressure))
          : e.on ? Msg::on (1, e.note, e.velocity) : Msg::off (1, e.note);
 }
@@ -581,7 +582,7 @@ int main (int argc, char** argv)
     // Sound-design helper (0.17.0): play a phrase through a preset and write a WAV.
     //   MugSynthTool --phrase "<preset name>" <notes.txt> <out.wav> <seconds> [paramId=value ...]
     // notes.txt: "start end midiNote [velocity]" (seconds), "at time value" (channel aftertouch 0..127), or
-    // "cc time number value". The overrides are applied on top of the preset, in real units (cutoff=700 revMix=0.3).
+    // "cc time number value", or "pb time value" (1.6.8: the pitch wheel, -8192..8191). The overrides are applied on top of the preset, in real units (cutoff=700 revMix=0.3).
     if (argc >= 6 && std::string (argv[1]) == "--phrase")
     {
         MugSynthMS proc;
@@ -607,6 +608,13 @@ int main (int argc, char** argv)
             {
                 NoteEvent e { std::stod (t[1]), 0, false };
                 e.cc = std::stoi (t[2]); e.velocity = std::clamp (std::stoi (t[3]), 0, 127);
+                events.push_back (e);
+                continue;
+            }
+            if (t.size() == 3 && t[0] == "pb")
+            {
+                NoteEvent e { std::stod (t[1]), 0, false };
+                e.bend = std::clamp (8192 + std::stoi (t[2]), 0, 16383);
                 events.push_back (e);
                 continue;
             }

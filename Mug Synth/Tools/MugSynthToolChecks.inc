@@ -216,7 +216,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             std::sort (all.begin(), all.end());
             std::sort (seen.begin(), seen.end());
             const auto has = [&cats] (const char* c) { return std::find (cats.begin(), cats.end(), c) != cats.end(); };
-            good &= seen == all && ! has ("Init") && ! has ("Perc") && ! has ("Keys")
+            good &= seen == all && ! has ("Init") && ! has ("Perc")   // Keys: gone in 0.14.0, back in 1.6.8 with new presets
                  && ticked == std::vector<std::string> { wantCategory } && tickedPresets == std::vector<std::string> { wantPreset }
                  && editor.presetBoxText() == wantPreset;
             report += join (cats, " ") + " | " + join (ticked, ",") + " > " + join (tickedPresets, ",") + "; ";

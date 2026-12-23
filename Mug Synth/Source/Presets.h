@@ -1336,6 +1336,101 @@ inline const std::vector<Preset>& factoryPresets()
             { dlyFeedback, 0.4f }, { dlyMix, 0.12f }, { "mod_ribbon_morph", -0.5f }, { "mod_ribbon_lfo1rate", 0.5f },
             { volume, -9 }
         } },
+
+        // ================================================================ ADDED IN 1.6.8: the newer features' own presets
+        // keys that change shape with how hard you play: Velocity > Morph turns the 8' and 4' triangles towards saws
+        // (soft = round and mellow, hard = biting), so the tone changes, not only the level. Ribbon: shape and edge.
+        { "Keys", "Touch Keys", {
+            { velAmp, 0.5f }, { velFilterEnv, 0.4f }, { velAttack, 0 }, { atFilter, 0.4f }, { atVibrato, 0.2f },
+            { atAmp, 0.15f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 0 }, { osc1Stack, 1 }, { osc1Spread, 8 }, { osc1Phase, 0.25f }, { osc1Stereo, 0.5f },
+            { osc2Range, 3 }, { osc2Wave, 0 }, { osc2Detune, 0.03f }, { mixOsc1, 1 }, { mixOsc2, 0.35f }, { mixOsc3, 0 },
+            { drive, 0.15f }, { fSlope, 1 }, { cutoff, 2600 }, { emphasis, 0.15f }, { contour, 0.3f }, { keyTrack, 0.7f },
+            { fAttack, 0.001f }, { fDecay, 0.9f }, { fSustain, 0.3f }, { fRelease, 0.4f }, { aAttack, 0.003f },
+            { aDecay, 1.8f }, { aSustain, 0.35f }, { aRelease, 0.45f }, { "mod_vel_morph", 1 }, { "mod_fenv_morph", 0.15f },
+            { lfoShape, 1 }, { lfoRate, 5 }, { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0.05f },
+            { stFilter, 3 }, { stEnv, 0 }, { stWidth, 1 }, { chorus, 1 }, { revTime, 1.8f }, { revMix, 0.1f },
+            { "mod_ribbon_morph", 0.5f }, { "mod_ribbon_emph", 0.3f }, { volume, -6 }
+        } },
+
+        // a lead whose pitch wheel moves in half-steps (MODE Chromatic, RANGE 5): bends land on notes, like a finger
+        // sliding along frets. Driven saws through the ladder; the mod wheel adds vibrato.
+        { "Lead", "Fret Slide", {
+            { velAmp, 0.35f }, { velFilterEnv, 0.4f }, { velAttack, 0 }, { atFilter, 0.5f }, { atVibrato, 0.4f },
+            { atAmp, 0.1f }, { atDrive, 0.3f }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 1 }, { osc1Stack, 1 }, { osc1Spread, 10 }, { osc2Range, 2 }, { osc2Wave, 2 }, { osc2Detune, 0.06f },
+            { osc3Range, 1 }, { osc3Wave, 1 }, { mixOsc1, 1 }, { mixOsc2, 0.5f }, { mixOsc3, 0.3f }, { drive, 0.55f },
+            { cutoff, 1800 }, { emphasis, 0.35f }, { contour, 0.4f }, { keyTrack, 0.6f }, { fAttack, 0.005f },
+            { fDecay, 0.5f }, { fSustain, 0.55f }, { fRelease, 0.3f }, { aAttack, 0.004f }, { aDecay, 0.4f },
+            { aSustain, 0.9f }, { aRelease, 0.25f }, { bendRange, 5 }, { bendMode, 1 }, { lfoShape, 1 }, { lfoRate, 5.5f },
+            { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 6 }, { stDrift, 0.1f }, { stFilter, 3 }, { stEnv, 0 },
+            { stWidth, 0.8f }, { dlyTime, 360 }, { dlyFeedback, 0.3f }, { dlyMix, 0.15f }, { revTime, 2 }, { revMix, 0.1f },
+            { "mod_ribbon_vib2", 0.5f }, { volume, -6.5f }
+        } },
+
+        // a singing lead whose pitch wheel bends in key (MODE Scale, RANGE 12): wide bends land only on notes of the
+        // scale Mug hears in the last chord (hold one first; C major until then). Triangle-to-saw shape, breath, glide.
+        { "Lead", "Key Singer", {
+            { velAmp, 0.35f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 0.4f }, { atVibrato, 0.5f },
+            { atAmp, 0.2f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 0 }, { osc1Morph, 0.45f }, { osc2Range, 2 }, { osc2Wave, 0 }, { osc2Morph, 0.2f },
+            { osc2Detune, 0.05f }, { mixOsc1, 1 }, { mixOsc2, 0.6f }, { mixOsc3, 0 }, { mixNoise, 0.04f }, { drive, 0.15f },
+            { fSlope, 1 }, { cutoff, 2200 }, { emphasis, 0.3f }, { contour, 0.25f }, { keyTrack, 0.5f },
+            { fAttack, 0.06f }, { fDecay, 0.6f }, { fSustain, 0.6f }, { fRelease, 0.4f }, { aAttack, 0.04f },
+            { aDecay, 0.4f }, { aSustain, 0.9f }, { aRelease, 0.35f }, { glide, 0.03f }, { bendRange, 12 }, { bendMode, 2 },
+            { lfoShape, 1 }, { lfoRate, 5 }, { lfoPitch, 0.06f }, { lfoDelay, 0.7f }, { stLink, 0 }, { stFreePhase, 0 },
+            { stDetune, 6 }, { stDrift, 0.15f }, { stFilter, 4 }, { stEnv, 0 }, { stWidth, 0.8f }, { dlyTime, 420 },
+            { dlyFeedback, 0.35f }, { dlyMix, 0.15f }, { revTime, 2.5f }, { revMix, 0.15f }, { "mod_ribbon_vib2", 0.5f },
+            { volume, -5.5f }
+        } },
+
+        // hold a chord and move the pitch wheel: MODE Arp (RANGE 12) steps every note through the chord's notes, so
+        // the chord climbs and falls in inversions; ping-pong echoes turn each step into a cascade.
+        { "Pad", "Chord Cascade", {
+            { velAmp, 0.3f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 0.5f }, { atVibrato, 0 },
+            { atAmp, 0.25f }, { atDrive, 0 }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 1 }, { osc1Stack, 2 }, { osc1Spread, 16 }, { osc1Phase, 0.5f }, { osc1Stereo, 0.75f },
+            { osc1Morph, 0.25f }, { osc1Fan, 0.4f }, { osc2Range, 3 }, { osc2Wave, 0 }, { osc2Detune, 0 }, { mixOsc1, 1 },
+            { mixOsc2, 0.4f }, { mixOsc3, 0 }, { drive, 0.1f }, { fSlope, 1 }, { cutoff, 2400 }, { emphasis, 0.25f },
+            { contour, 0.15f }, { keyTrack, 0.6f }, { fAttack, 0.02f }, { fDecay, 1.5f }, { fSustain, 0.7f },
+            { fRelease, 1.2f }, { aAttack, 0.02f }, { aDecay, 1.5f }, { aSustain, 0.85f }, { aRelease, 1.4f },
+            { bendRange, 12 }, { bendMode, 3 }, { lfoShape, 0 }, { lfoRate, 0.2f }, { lfoFilter, 0.1f }, { stLink, 0 },
+            { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stLfoPhase, 90 }, { stFilter, 4 }, { stEnv, 0 },
+            { stWidth, 1 }, { dlyTime, 330 }, { dlyFeedback, 0.45f }, { dlyMix, 0.22f }, { revTime, 3.5f }, { revMix, 0.18f },
+            { wheelVib, 0 }, { "mod_wheel_vib2", 0.3f }, { "mod_ribbon_pitch", 1 }, { volume, -9 }
+        } },
+
+        // press to change the wave, not the filter: Pressure > Morph turns two soft 8' triangles into growling saws,
+        // with a touch more drive; played lightly it is a round, flute-like lead.
+        { "Lead", "Glass to Brass", {
+            { velAmp, 0.35f }, { velFilterEnv, 0.3f }, { velAttack, 0.3f }, { atFilter, 0.3f }, { atVibrato, 0.3f },
+            { atAmp, 0 }, { atDrive, 0.1f }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 2 },
+            { osc1Wave, 0 }, { osc2Range, 2 }, { osc2Wave, 0 }, { osc2Detune, 0.07f }, { osc3Range, 1 }, { osc3Wave, 0 },
+            { mixOsc1, 1 }, { mixOsc2, 0.8f }, { mixOsc3, 0.25f }, { drive, 0.2f }, { cutoff, 2800 }, { emphasis, 0.2f },
+            { contour, 0.2f }, { keyTrack, 0.6f }, { fAttack, 0.04f }, { fDecay, 0.5f }, { fSustain, 0.7f },
+            { fRelease, 0.3f }, { aAttack, 0.02f }, { aDecay, 0.3f }, { aSustain, 0.95f }, { aRelease, 0.3f },
+            { "mod_press_morph", 1 }, { glide, 0.02f }, { lfoShape, 1 }, { lfoRate, 5.2f }, { stLink, 0 },
+            { stFreePhase, 0 }, { stDetune, 5 }, { stDrift, 0.1f }, { stFilter, 3 }, { stEnv, 0 }, { stWidth, 0.8f },
+            { dlyTime, 400 }, { dlyFeedback, 0.3f }, { dlyMix, 0.12f }, { revTime, 2.2f }, { revMix, 0.12f },
+            { "mod_ribbon_vib2", 0.5f }, { volume, -4 }
+        } },
+
+        // bass and chords in one: Key position > Osc 1/2 tilts the blend across the keyboard (low keys: the 16' saw
+        // bass layer, high keys: the 4' pulse layer) and Low Mono keeps the bass to the lowest key held, so the left
+        // hand plays a clean bass line under the right hand's chords.
+        { "Keys", "Bass & Chords", {
+            { velAmp, 0.4f }, { velFilterEnv, 0.4f }, { velAttack, 0 }, { atFilter, 0.4f }, { atVibrato, 0 },
+            { atAmp, 0.15f }, { atDrive, 0.2f }, { atSpread, 0 }, { atPitch, 0 }, { atPw, 0 }, { osc1Range, 1 },
+            { osc1Wave, 1 }, { osc2Range, 3 }, { osc2Wave, 3 }, { osc2Pw, 25 }, { osc2Detune, 0.04f }, { osc3Range, 2 },
+            { osc3Wave, 2 }, { mixOsc1, 1 }, { mixOsc2, 0.8f }, { mixOsc3, 0.45f }, { drive, 0.2f }, { cutoff, 1500 },
+            { emphasis, 0.25f }, { contour, 0.35f }, { keyTrack, 0.6f }, { fAttack, 0.002f }, { fDecay, 0.5f },
+            { fSustain, 0.4f }, { fRelease, 0.3f }, { aAttack, 0.004f }, { aDecay, 0.8f }, { aSustain, 0.7f },
+            { aRelease, 0.3f }, { "mod_key_osc12", -1 }, { voiceMode, 3 }, { lfoShape, 1 }, { lfoRate, 0.4f },
+            { lfoPw, 0.2f }, { stLink, 0 }, { stFreePhase, 0 }, { stDetune, 0 }, { stDrift, 0 }, { stFilter, 4 },
+            { stPw, 12 }, { stEnv, 0 }, { stWidth, 1 }, { chorus, 1 }, { revTime, 1.5f }, { revMix, 0.08f },
+            { wheelVib, 0 }, { "mod_wheel_cutoff", 0.35f }, { "mod_ribbon_morph", 0.5f }, { "mod_ribbon_emph", 0.3f },
+            { volume, -8 }
+        } },
     };
     return presets;
 }
@@ -1381,7 +1476,8 @@ inline std::vector<std::string> presetCategories()
     // 0.10.0: Drum + Perc = Drums. 0.14.0: new Strings category, Keys removed, Pluck moved two places down.
     // 0.18.0: the user's order.
     // 0.21.0: new Cinema category, right above Drums (user's request).
-    std::vector<std::string> order { "Bass", "Lead", "Pad", "Strings", "Brass", "Pluck", "Cinema", "Drums", "SFX" };
+    // 1.6.8: Keys again, after Lead (Touch Keys, Bass & Chords).
+    std::vector<std::string> order { "Bass", "Lead", "Keys", "Pad", "Strings", "Brass", "Pluck", "Cinema", "Drums", "SFX" };
     for (const auto& p : factoryPresets())
         if (std::find (order.begin(), order.end(), std::string (p.category)) == order.end())
             order.push_back (p.category);
@@ -1423,6 +1519,9 @@ inline std::string presetCharacter (std::string_view name)
         // Motion
         { "Dark Orbit", "Motion" }, { "Wind Tunnel", "Motion" }, { "Overtone Chant", "Motion" }, { "Silver Tide", "Motion" },
         { "Breathing Engine", "Motion" },
+        // 1.6.8
+        { "Touch Keys", "Morph" }, { "Glass to Brass", "Morph" }, { "Fret Slide", "Classic" }, { "Key Singer", "Classic" },
+        { "Chord Cascade", "Stereo" }, { "Bass & Chords", "Classic" },
     };
     for (const auto& [n, c] : table)
         if (n == name) return std::string (c);

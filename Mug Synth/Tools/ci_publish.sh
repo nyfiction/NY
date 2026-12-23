@@ -136,9 +136,10 @@ Then load **$PRODUCT** as an Audio Unit instrument; it is listed under **NY > $P
 plug-ins. Download \`MugSynth-<version>-Windows.zip\`; one installer covers both kinds of PC.
 
 The installer isn't signed with a paid certificate, so Windows SmartScreen may stop it the first time: click
-**More info**, then **Run anyway**. It installs **Mug Synth.vst3** into C:\\Program Files\\Common Files\\VST3. If your
-music app was open, close it and open it again (or rescan its plug-ins), then load **$PRODUCT** as an instrument; it
-is listed under **NY**.
+**More info**, then **Run anyway**. It installs **Mug Synth.vst3** into C:\\Program Files\\Common Files\\VST3. If the
+PC doesn't have Microsoft's Visual C++ runtime (or has an older one), the installer also installs it, with Microsoft's
+own installer; Windows may then ask you to restart. If your music app was open, close it and open it again (or rescan
+its plug-ins), then load **$PRODUCT** as an instrument, on an instrument (MIDI) track; it is listed under **NY**.
 
 ## Source code
 

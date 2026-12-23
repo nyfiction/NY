@@ -6,7 +6,7 @@
   .github/legal_check.py approve <app> <ref> <note>   writes down the review of that commit (only the reviewer runs this)
   .github/legal_check.py status                   the last approved version of every app
 
-app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz | nirpic (or a new app's folder name). ref: default HEAD; committed files only.
+app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz | deepmorph | nirpic (or a new app's folder name). ref: default HEAD; committed files only.
 The lists are private (the folder Legal/ beside this repository's apps, never committed):
   names.txt          a name a line that must not be in public files; "c:Name" = only in exactly this spelling; # = comment
   names-allowed.tsv  path pattern <tab> name <tab> reason: where a name may stay (e.g. a licence text)
@@ -18,7 +18,7 @@ import datetime, fnmatch, os, re, subprocess, sys
 DEV = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEGAL = os.path.join(DEV, "Legal")
 FOLDERS = {"wuv": "Wuv", "wuvi": "Wuvi", "chop": "Chop", "mug": "Mug Synth", "ox": "Ox", "jung": "Jung", "eeq": "Eeq",
-           "deep": "Deep", "deepfuzz": "DeepFuzz", "nirpic": "NirPic"}
+           "deep": "Deep", "deepfuzz": "DeepFuzz", "deepmorph": "DeepMorph", "nirpic": "NirPic"}
 THIRD_PARTY = {"lame": "LAME", "flac": "FLAC", "signalsmith": "Signalsmith"}      # folders in Libs -> the word the licence file must hold
 FETCHED = {"makeasound": "MakeASound", "jungzlib": "zlib"}                        # fetched by the build -> the same
 LICENCE_FILES = ("docs/licenses.txt", "Resources/Licences.txt", "docs/credits.txt", "Tools/make_credits.sh")

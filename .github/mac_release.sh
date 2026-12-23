@@ -2,7 +2,7 @@
 # Makes an NY app's macOS release on THIS Mac and hands it to the GitHub pipeline (since 2026-12-15, the owner's
 # decision: GitHub's Apple Silicon Mac machines stopped starting for this account, so GitHub builds Windows only).
 #
-#   .github/mac_release.sh <app> [--no-dispatch]          app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz
+#   .github/mac_release.sh <app> [--no-dispatch]          app: wuv | wuvi | chop | mug | ox | jung | eeq | deep | deepfuzz | deepmorph
 #
 # 1. Checks out the app's release tag (<app>-v<version>, the version in <App>/CMakeLists.txt on main, unless
 #    NY_RELEASE_VERSION says otherwise) into a clean folder outside Drive: the build uses exactly the tagged code,
@@ -21,7 +21,7 @@
 # sample sources in Jung/Content/Imported of this checkout.
 set -euo pipefail
 
-APP="${1:?usage: .github/mac_release.sh <wuv|wuvi|chop|mug|ox|jung|eeq|deep|deepfuzz> [--no-dispatch]}"
+APP="${1:?usage: .github/mac_release.sh <wuv|wuvi|chop|mug|ox|jung|eeq|deep|deepfuzz|deepmorph> [--no-dispatch]}"
 DISPATCH=1; [[ "${2:-}" == "--no-dispatch" ]] && DISPATCH=
 DEV="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="nyfiction/NY"
@@ -36,6 +36,7 @@ case "$APP" in
     eeq)  DIR="Eeq";       PROJ="Eeq";       PREFIX="EEQ"  ;;
     deep) DIR="Deep";      PROJ="Deep";      PREFIX="DEEP" ;;
     deepfuzz) DIR="DeepFuzz"; PROJ="DeepFuzz"; PREFIX="DEEPFUZZ" ;;
+    deepmorph) DIR="DeepMorph"; PROJ="DeepMorph"; PREFIX="DEEPMORPH" ;;
     *) echo "error: unknown app '$APP'" >&2; exit 1 ;;
 esac
 
@@ -130,6 +131,12 @@ case "$APP" in
         piece deepfuzz-macos "$I"/DeepFuzz-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
         mkdir -p "$PIECES/deepfuzz-guide"
         DeepFuzz/Tools/make_guide.sh "$PIECES/deepfuzz-guide/DeepFuzz - Getting Started.pdf" ;;
+    deepmorph)
+        DeepMorph/Tools/build.sh   # (makes test-output/screenshot.png itself)
+        DeepMorph/Tools/make_installer.sh "$I"
+        piece deepmorph-macos "$I"/DeepMorph-"$VERSION"-macOS-AppleSilicon.pkg "$B/test-output/screenshot.png"
+        mkdir -p "$PIECES/deepmorph-guide"
+        DeepMorph/Tools/make_guide.sh "$PIECES/deepmorph-guide/DeepMorph - Getting Started.pdf" ;;
     jung)
         [[ -d "$DEV/Jung/Content/Imported" ]] || { echo "error: no Jung/Content/Imported (the private sample sources)" >&2; exit 1; }
         mkdir -p Jung/Content; rm -rf Jung/Content/Imported; cp -R "$DEV/Jung/Content/Imported" Jung/Content/Imported

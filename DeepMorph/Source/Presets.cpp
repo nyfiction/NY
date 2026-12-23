@@ -1,0 +1,47 @@
+#include "Presets.h"
+
+namespace deepmorph
+{
+const std::vector<std::string>& presetCategoryNames()
+{
+    static const std::vector<std::string> names { "BASS", "VOCAL BASS", "LEAD", "OCTAVE", "FILTER", "BLEND" };
+    return names;
+}
+
+const std::vector<Preset>& factoryPresets()
+{
+    using C = PresetCategory;
+    using namespace fx::cycleshaper;
+    static const std::vector<Preset> list {
+        { "Init", C::none, "every cycle a plain saw, as loud as it was", {} },
+        // a bass synth played by any instrument: LOW for a bass, MID for the ones that are brought down an octave
+        { "Bass - Round Saw", C::bass, "from a bass: a saw under a dark filter that opens a little", { .listen = low, .shape = saw, .dynamics = 75, .consonants = -12, .cutoff = 400, .emphasis = 20, .follow = 50, .open = 2, .output = 2.2f } },
+        { "Bass - Square Low", C::bass, "from a bass: hollow, with some octave below", { .listen = low, .shape = pulse, .dynamics = 80, .consonants = -12, .every = octaveDown, .howMuch = 40, .cutoff = 900, .output = 2.1f } },
+        { "Bass - Snapping Filter", C::bass, "from a bass: every attack opens the filter wide", { .listen = low, .shape = saw, .dynamics = 85, .consonants = -12, .cutoff = 220, .emphasis = 45, .follow = 30, .open = 3.5f, .output = 2.2f } },
+        { "Bass - Plain Sine", C::bass, "from a bass: only the lowest tone, round and even", { .listen = low, .shape = sine, .dynamics = 60, .consonants = -18, .output = -0.9f } },
+        { "Bass - Any Instrument Down", C::bass, "guitar, sax, keys: a dark synth bass an octave below", { .shape = saw, .dynamics = 80, .consonants = -12, .every = octaveDown, .cutoff = 700, .emphasis = 20, .follow = 40, .open = 1.5f, .output = 3.2f } },
+        // (the owner's own)
+        { "Vocal Bass - Vocal Deep", C::vocalBass, "sing a bass line: triangle, an octave down, full and low", { .shape = triangle, .width = 47.3f, .every = octaveDown, .stretch = 80, .cutoff = 7998.97f, .output = 0.7f } },
+        { "Vocal Bass - Vocal Sharp", C::vocalBass, "sing a bass line: pulse, an octave down, hollow and gritty", { .shape = pulse, .width = 47.3f, .every = octaveDown, .stretch = 30.377f, .cutoff = 4373.72f, .output = 0.7f } },
+        { "Vocal Bass - Vocal Sine", C::vocalBass, "sing a bass line: sine, an octave down, the roundest", { .shape = sine, .width = 47.3f, .every = octaveDown, .stretch = 47.9258f, .cutoff = 13189.2f, .output = 0.7f } },
+        // a melody: wind, strings, guitar, keys, a voice
+        { "Lead - Hollow Square", C::lead, "half up, half down: hollow, like a clarinet", { .shape = pulse, .cutoff = 6000, .output = 0.8f } },
+        { "Lead - Thin Pulse", C::lead, "a narrow pulse: nasal and sharp", { .shape = pulse, .width = 12 } },
+        { "Lead - Pure Tone", C::lead, "a sine: only the note is left, no colour of its own", { .shape = sine, .consonants = -12, .output = 1.8f } },
+        { "Lead - Reed", C::lead, "a bent triangle: soft with an edge", { .shape = triangle, .width = 12, .output = 0.6f } },
+        { "Lead - Bright Saw", C::lead, "a saw that opens as you play harder", { .shape = saw, .dynamics = 85, .consonants = -6, .cutoff = 2500, .emphasis = 15, .follow = 60, .open = 1.5f, .output = 1.5f } },
+        { "Lead - Talking Machine", C::lead, "for speech: all of it equally loud, the words clear", { .shape = pulse, .width = 30, .dynamics = 35, .consonants = 3, .cutoff = 5000, .output = -3 } },
+        { "Octave - Saw Down", C::octave, "every 2nd cycle removed: a buzzing octave down", { .shape = saw, .every = octaveDown, .stretch = 0, .cutoff = 5000, .output = 1.2f } },
+        { "Octave - Long Saw", C::octave, "each saw drawn over two cycles: a full octave down", { .shape = saw, .every = octaveDown, .cutoff = 7000, .output = 1.2f } },
+        { "Octave - Half Under", C::octave, "the note and its lower octave together", { .shape = saw, .every = octaveDown, .howMuch = 50, .cutoff = 7000, .output = -0.6f } },
+        { "Octave - Own Sound, Gaps", C::octave, "the instrument itself, every 2nd cycle taken out", { .shape = voice, .every = octaveDown, .stretch = 0 } },
+        { "Octave - Own Sound, Long", C::octave, "the instrument itself, each cycle twice as long", { .shape = voice, .every = octaveDown, .output = 0.7f } },
+        { "Filter - Follows the Note", C::filter, "the filter moves with the note: every note equally bright", { .shape = saw, .cutoff = 900, .emphasis = 30, .follow = 100, .output = 2.3f } },
+        { "Filter - Opens When Loud", C::filter, "louder is brighter", { .shape = saw, .cutoff = 350, .emphasis = 35, .follow = 50, .open = 3, .output = 2.3f } },
+        { "Filter - Whistling Edge", C::filter, "a strong peak that moves along with the note", { .shape = pulse, .width = 25, .cutoff = 1300, .emphasis = 70, .follow = 100, .open = 0.5f, .output = 2 } },
+        { "Blend - Saw Beside", C::blend, "your sound as it is, a saw mixed in", { .shape = saw, .consonants = -60, .cutoff = 5000, .mix = 40, .output = 3.5f } },
+        { "Blend - Sine Under", C::blend, "your sound with a soft octave below it", { .shape = sine, .consonants = -60, .every = octaveDown, .mix = 45, .output = 3.8f } },
+    };
+    return list;
+}
+} // namespace deepmorph

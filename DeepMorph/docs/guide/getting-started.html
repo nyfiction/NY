@@ -1,0 +1,132 @@
+<!doctype html>
+<!--
+  DeepMorph - Getting Started. Usage only. Tools/make_guide.sh prints it to PDF with the panel pictures the tests write
+  (images/main.png, presets.png) and the version from CMakeLists.txt. Crops: the window's 980 x 620 frame.
+  Rules (as the other NY guides): a Quick start first; no music-app names; nothing told apart by colour alone; at most 10 pages.
+  KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DeepMorph - Getting Started</title>
+<style>
+  @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 980; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
+         font-size: 10.5pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 1mm; letter-spacing: 0.5px; }
+  h1 .icon { width: 13mm; height: 13mm; vertical-align: -3mm; margin-right: 4mm; }
+  h1 .ny { font-family: Georgia, serif; font-weight: bold; margin-right: 6px; }
+  h1 .bar { color: #b9bdc6; font-weight: 300; margin-right: 6px; }
+  h1 .name { font-family: Georgia, serif; font-style: italic; color: var(--accent); }
+  h1 .sub { font-size: 13pt; letter-spacing: 4px; color: var(--accent); margin-left: 6px; }
+  .subtitle { color: var(--dim); font-size: 12pt; margin-bottom: 5mm; }
+  h2 { font-size: 15pt; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 2px solid var(--accent);
+       break-after: avoid; }
+  p { margin: 1.5mm 0; }
+  ul, ol { margin: 1mm 0 2mm; padding-left: 6mm; }
+  li { margin: 0.6mm 0; }
+  .ctl { font-weight: 600; letter-spacing: 0.2px; }
+  .tip { background: #fff7e0; border-left: 3px solid var(--accent); padding: 2mm 3mm; margin: 2.5mm 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.1mm 2mm; border-bottom: 1px solid var(--rule); }
+  th { background: #f4f5f7; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  figure { margin: 3mm 0 4mm; break-inside: avoid; }
+  figcaption { color: var(--dim); font-size: 9pt; margin-top: 1mm; }
+  .shot img { display: block; width: 100%; border-radius: 6px; }
+  .crop { position: relative; overflow: hidden; width: 100%; border-radius: 5px;
+          aspect-ratio: calc(var(--w)) / calc(var(--h)); }
+  .crop img { position: absolute; display: block;
+              width: calc(var(--frame-w) / var(--w) * 100%);
+              left: calc(-100% * var(--x) / var(--w));
+              top: calc(-100% * var(--y) / var(--h)); }
+  .side { display: flex; gap: 6mm; align-items: flex-start; break-inside: avoid; margin: 2mm 0; }
+  .side > .crop { flex: none; }
+  .side > div:last-child { flex: 1; }
+  .page { break-before: page; }
+</style>
+</head>
+<body>
+<h1><img class="icon" src="images/icon.png" alt=""><span class="ny">NY</span><span class="bar">|</span><span class="name">DeepMorph</span><span class="sub">CYCLE SHAPER</span></h1>
+<div class="subtitle">Getting Started &middot; version @VERSION@</div>
+
+<p>A single note, of any instrument or a voice, is one small wave, a <b>cycle</b>, repeated over and over. <b>DeepMorph</b> takes every cycle as it comes in and draws
+it again in another shape: a saw, a pulse, a sine. It doesn't look for the note and has no oscillators of its own, so it follows
+every slide, bend and wobble of the playing, live, without delaying the track.</p>
+<p>It is for <b>any instrument that plays one note at a time</b>: bass, guitar lines, sax, flute, violin, a synth, and the voice too.
+Play a bass, or anything else an octave down, and it serves as a <b>bass synth</b>.</p>
+
+<figure class="shot"><img src="images/main.png" alt="DeepMorph">
+<figcaption>Every cycle made a saw, every 2nd one removed.</figcaption></figure>
+
+<h2>Quick start</h2>
+<ol>
+  <li>Put DeepMorph on a track with <b>one instrument, or one voice, playing single notes</b>. Chords, choirs and full mixes have no
+      single cycle to find.</li>
+  <li>Play or sing. The screen shows the cycles coming in, and under them what they are turned into.</li>
+  <li>Choose a <span class="ctl">SHAPE</span>. For an octave down, choose <span class="ctl">OCTAVE DOWN</span>
+      and turn <span class="ctl">BLEND</span>. Too bright? Turn <span class="ctl">CUTOFF</span> down.</li>
+  <li>Click <span class="ctl">MATCH</span> and keep playing: after about three seconds DeepMorph is as loud as the track was without it.</li>
+</ol>
+<div class="tip">Rest the pointer on any control: the first time, a balloon says what it does. <span class="ctl">HELP</span> makes the
+balloons show every time.</div>
+
+<h2 class="page">THE CYCLES</h2>
+<div class="crop" style="--x:32;--y:56;--w:916;--h:258"><img src="images/main.png" alt=""></div>
+<p>The last eight cycles, held still: <b>IN</b> above, <b>OUT</b> below. A dashed line marks where each cycle begins; every 2nd
+cycle has a lighter background.</p>
+<table>
+<tr><th>Control</th><th>What it does</th></tr>
+<tr><td>LISTEN FOR</td><td>LOW for bass, MID for most instruments and voices, HIGH for flute, violin and high voices. If notes jump an octave now and then, try another one.</td></tr>
+<tr><td>GATE</td><td>Anything quieter than this is silenced. Turn it up if noise in the room gets in.</td></tr>
+<tr><td>CYCLE</td><td>How long one cycle is now. NONE NOW: an s, a breath or silence, which have no cycles.</td></tr>
+</table>
+
+<h2>SHAPE</h2>
+<table>
+<tr><td>VOICE</td><td>The sound's own shape, whatever the instrument: every cycle stays as it was. Useful with EVERY 2ND CYCLE and the filter.</td></tr>
+<tr><td>SINE, TRI, SAW, PULSE</td><td>From soft to bright; PULSE is hollow in the middle of WIDTH, nasal towards its ends.</td></tr>
+<tr><td>WIDTH</td><td>Where the middle of the cycle falls. It changes every shape but VOICE.</td></tr>
+<tr><td>DYNAMICS</td><td>100%: each cycle as loud as it was. 0%: all equally loud.</td></tr>
+<tr><td>CONSONANTS</td><td>The level of sounds without cycles: s, t and breath, bow and pick noise. They pass through as they are. All the way down: off.</td></tr>
+</table>
+
+<h2>EVERY 2ND CYCLE</h2>
+<table>
+<tr><td>KEEP</td><td>All cycles stay.</td></tr>
+<tr><td>OCTAVE DOWN</td><td>Two cycles become one. BLEND says how, and the line on the button shows the result of SHAPE and BLEND, whatever is playing (for VOICE, an example).</td></tr>
+<tr><td>BLEND</td><td>All the way left (remove): silence in place of every 2nd cycle, gritty. All the way right (stretch): one shape drawn over two cycles, full and low. In between, both sound together: near the right, the low sound with a little grit. Only with OCTAVE DOWN.</td></tr>
+<tr><td>HOW MUCH</td><td>All the way up: only the lower octave. Less: the note itself comes back too. Only with OCTAVE DOWN.</td></tr>
+</table>
+
+<h2>FILTER</h2>
+<table>
+<tr><td>CUTOFF</td><td>Takes away brightness above this frequency. All the way up: off.</td></tr>
+<tr><td>EMPHASIS</td><td>A peak at the cutoff.</td></tr>
+<tr><td>FOLLOW</td><td>The cutoff moves up and down with the note, so high and low notes are equally bright.</td></tr>
+<tr><td>OPEN</td><td>Louder sounds open the filter, by up to this many octaves.</td></tr>
+</table>
+
+<h2>OUTPUT</h2>
+<table>
+<tr><td>MIX</td><td>The original sound against the redrawn one.</td></tr>
+<tr><td>OUTPUT, MATCH</td><td>The level going out. MATCH sets it for you; the number beside it says how much louder DeepMorph is than the track.</td></tr>
+</table>
+<p>A stereo track: the cycles are found and drawn from both sides together, in the middle. What MIX keeps of the original stays stereo.</p>
+
+<h2>Presets</h2>
+<p>Click the preset's name for the list, <span class="ctl">&lt;</span> and <span class="ctl">&gt;</span> to step through it.
+<span class="ctl">SAVE</span> keeps your own.</p>
+<table>
+<tr><td>BASS</td><td>A bass synth. Most are for a bass guitar; <i>Any Instrument Down</i> makes a bass of whatever you play.</td></tr>
+<tr><td>VOCAL BASS</td><td>Sing the bass line.</td></tr>
+<tr><td>LEAD</td><td>Melodies, on any instrument; <i>Talking Machine</i> is for speech.</td></tr>
+<tr><td>OCTAVE</td><td>Ways of going an octave down.</td></tr>
+<tr><td>FILTER</td><td>The filter follows the note or your playing.</td></tr>
+<tr><td>BLEND</td><td>Your own sound, with a drawn one mixed in.</td></tr>
+</table>
+<p style="margin-top:8mm;color:var(--dim)">Created by Nir Yaniv. Built with MakeASound by Eyal Amir and his libraries.</p>
+</body>
+</html>

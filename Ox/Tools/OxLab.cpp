@@ -20,7 +20,13 @@
 //                     median dB (the gate / expander at work)
 //   bands             output minus input level per octave band (63 .. 16k Hz), dB: what the EQ (and the dynamics'
 //                     tone) did
-// Mono input is played on both channels. A WAV reader for float32 / PCM16 / PCM24 is enough for afconvert's and
+//   inMono, outMono   1 when that file is mono (2026-12-23)
+//   sideL, sideR      output minus input level of each side alone, dB (whole file): a change on one side shows here,
+//                     where the numbers above add both sides' power together (a 6 dB cut on the left alone reads ~2 dB)
+//   smIn, smOut       side over middle, dB: S = (L-R)/2 against M = (L+R)/2 (-99: no side at all, i.e. mono; 99: only side)
+//   corrIn, corrOut   correlation of the two sides: +1 the same, 0 unrelated, -1 opposite (cancels when folded to mono)
+// Mono input is played on both channels, as Ox plays it in a stereo track: so its lufsIn reads 3 dB above BS.1770's
+// figure for the mono file on its own (one channel), on purpose: in and out are then measured alike. A WAV reader for float32 / PCM16 / PCM24 is enough for afconvert's and
 // AVAudioFile's files.
 #include "OxPlugin.h"
 #include <algorithm>
@@ -270,8 +276,9 @@ int metrics (const std::string& inPath, const std::string& outPath)
 {
     Audio in, out;
     if (! readWav (inPath, in) || ! readWav (outPath, out)) { std::fprintf (stderr, "can't read the files\n"); return 1; }
-    if (in.ch.size() == 1) in.ch.push_back (in.ch[0]);
-    if (out.ch.size() == 1) out.ch.push_back (out.ch[0]);
+    const bool inMono = in.ch.size() == 1, outMono = out.ch.size() == 1;
+    if (inMono) in.ch.push_back (in.ch[0]);
+    if (outMono) out.ch.push_back (out.ch[0]);
     const int n = std::min (in.frames(), out.frames());
     for (auto* a : { &in, &out }) for (auto& c : a->ch) c.resize ((size_t) n);
 
@@ -324,12 +331,29 @@ int metrics (const std::string& inPath, const std::string& outPath)
         bands += buf;
     }
     const double gainAll = lIn - lOut;   // the overall level change (loudness)
+    // each side, and how the two sides relate (2026-12-23)
+    struct Sides { double l = 0, r = 0, lr = 0, mid = 0, side = 0; };
+    auto sidesOf = [n] (const Audio& a)
+    {
+        Sides s;
+        for (int i = 0; i < n; ++i)
+        {
+            const double l = a.ch[0][(size_t) i], r = a.ch[1][(size_t) i];
+            s.l += l * l; s.r += r * r; s.lr += l * r; s.mid += 0.25 * (l + r) * (l + r); s.side += 0.25 * (l - r) * (l - r);
+        }
+        return s;
+    };
+    const Sides si = sidesOf (in), so = sidesOf (out);
+    auto ratioDb = [] (double a, double b) { return a <= 1e-20 ? -99.0 : std::clamp (10 * std::log10 (a / std::max (b, 1e-20)), -99.0, 99.0); };
+    auto corrOf = [] (const Sides& s) { return s.lr / std::max (std::sqrt (s.l * s.r), 1e-20); };
     std::printf ("lufs=%.1f lufsIn=%.1f tp=%.1f tpIn=%.1f plr=%.1f plrIn=%.1f lra=%.1f lraIn=%.1f grMed=%.1f grP90=%.1f "
-                 "grSpread=%.1f gateDrop=%.1f bands=%s\n",
+                 "grSpread=%.1f gateDrop=%.1f bands=%s inMono=%d outMono=%d sideL=%.1f sideR=%.1f smIn=%.1f smOut=%.1f "
+                 "corrIn=%.2f corrOut=%.2f\n",
                  lOut, lIn, tpOut, tpIn, tpOut - lOut, tpIn - lIn, percentile (stOut, 0.95) - percentile (stOut, 0.10),
                  percentile (stIn, 0.95) - percentile (stIn, 0.10), percentile (loudGain, 0.5), percentile (loudGain, 0.9),
                  percentile (loudGain, 0.9) - percentile (loudGain, 0.1),
-                 quietGain.empty() ? 0.0 : percentile (quietGain, 0.5) - gainAll, bands.c_str());
+                 quietGain.empty() ? 0.0 : percentile (quietGain, 0.5) - gainAll, bands.c_str(), inMono ? 1 : 0, outMono ? 1 : 0,
+                 ratioDb (so.l, si.l), ratioDb (so.r, si.r), ratioDb (si.side, si.mid), ratioDb (so.side, so.mid), corrOf (si), corrOf (so));
     return 0;
 }
 } // namespace

@@ -1851,4 +1851,15 @@ int writeJungleOGPack (const std::filesystem::path&, const std::filesystem::path
     return -1;
 }
 #endif
+
+// The owner's private add-on packs: their builder, if this build has one (Content/Private, not in the repository).
+#if JUNG_LOCAL_PRESETS && __has_include("../../Content/Private/PrivatePacks.inc")
+#include "../../Content/Private/PrivatePacks.inc"
+#else
+int writePrivatePacks (const std::filesystem::path&, const std::filesystem::path&, Log& log)
+{
+    log << "(no private packs in this build) ";
+    return -1;
+}
+#endif
 } // namespace jung

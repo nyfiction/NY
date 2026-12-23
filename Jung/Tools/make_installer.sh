@@ -72,6 +72,12 @@ mkdir -p "$WORK/plugin-root" "$WORK/samples-root" "$WORK/scripts" "$WORK/resourc
 
 # --- 1. Factory samples -------------------------------------------------------------------
 "$TOOL" factory-library "$WORK/samples-root" "$ROOT/Content/Imported"
+# The owner's own build: the private add-on packs built in, so one installer has everything (never in the downloads')
+PRIVATE_PACKS=0
+if [[ "$LOCAL" == 1 && -f "$ROOT/Content/Private/PrivatePacks.inc" ]]; then
+    "$TOOL" private-packs "$ROOT/Content/Private" "$WORK/samples-root"
+    PRIVATE_PACKS=1
+fi
 chmod -R a+rX "$WORK/samples-root"
 SAMPLE_COUNT="$(find "$WORK/samples-root" -name '*.wav' | wc -l | tr -d ' ')"
 
@@ -251,6 +257,13 @@ REFERENCED="$("$TOOL" referenced-samples | grep -v '^Breaks/DevBreak_' | grep -v
 NOT_ALLOWED=""
 [[ "$LOCAL" == 1 ]] || NOT_ALLOWED="$("$TOOL" samples-not-allowed "$CHECK/JungSamples.pkg/Payload")"
 [[ -z "$NOT_ALLOWED" ]] || { echo "error: the package holds samples this build may not ship:" >&2; echo "$NOT_ALLOWED" >&2; exit 1; }
+# Add-on packs: built in only in the owner's own installer; the downloads' must have none
+PACK_FILES="$(find "$CHECK/JungSamples.pkg/Payload" -maxdepth 1 \( -name 'addon-*.json' -o -name 'library-*.json' \) | wc -l | tr -d ' ')"
+if [[ "$LOCAL" == 1 ]]; then
+    [[ "$PRIVATE_PACKS" == 0 || "$PACK_FILES" -ge 2 ]] || { echo "error: the private packs are not in the package" >&2; exit 1; }
+else
+    [[ "$PACK_FILES" == 0 ]] || { echo "error: the downloads' package holds an add-on pack" >&2; exit 1; }
+fi
 MISSING=""
 while IFS= read -r id; do
     [[ -f "$CHECK/JungSamples.pkg/Payload/$id.wav" ]] || MISSING="$MISSING [$id]"

@@ -71,6 +71,10 @@ std::array<offline::Sound, 3> splitBreakStems (const offline::Sound& loop, doubl
 const std::vector<JungleOGBreak>& jungleOGBreaks();
 int writeJungleOGPack (const std::filesystem::path& originals, const std::filesystem::path& outRoot, std::string& log);
 
+// The owner's private add-on packs (their builder lives in Content/Private, never in the repository): written into a
+// library folder from the sources in <privateDir>. Returns the files written, -1 on error (always, in other builds).
+int writePrivatePacks (const std::filesystem::path& privateDir, const std::filesystem::path& outRoot, std::string& log);
+
 // The default kit: the sample each voice plays in a new Jung (see JungEngine).
 inline const char* defaultKitSample (int voice)
 {

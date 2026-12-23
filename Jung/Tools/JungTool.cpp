@@ -146,6 +146,21 @@ int main (int argc, char* argv[])
         std::cout << "wrote " << n << " files into " << argv[3] << std::endl;
         return 0;
     }
+    if (argc == 4 && std::string (argv[1]) == "private-packs")
+    {
+        // the owner's private add-on packs: <Content/Private> -> <library root> (the owner's own builds only)
+        std::string log;
+        const int n = jung::writePrivatePacks (std::filesystem::absolute (argv[2]),
+                                               jung::buildpaths::outputPath (argv[3], "the private packs"), log);
+        std::cout << log << std::endl;
+        if (n < 0)
+        {
+            std::cerr << "private-packs failed" << std::endl;
+            return 1;
+        }
+        std::cout << "wrote " << n << " files into " << argv[3] << std::endl;
+        return 0;
+    }
     // 1.7.0: every factory sample this build's kits and bass kits name (sample and fallback; "factory:" left out), for the
     // installer's check that each is in the package (the source also names kits only the owner's builds have).
     if (argc == 2 && std::string (argv[1]) == "referenced-samples")
@@ -280,6 +295,6 @@ int main (int argc, char* argv[])
         }
         return 0;
     }
-    std::cerr << "usage: JungTool factory-library <folder> [<imports>] | legacy-sample-files | jungle-og-pack <originals> <folder> | analyze <folder> | pitch <folder>" << std::endl;
+    std::cerr << "usage: JungTool factory-library <folder> [<imports>] | legacy-sample-files | jungle-og-pack <originals> <folder> | private-packs <private folder> <folder> | analyze <folder> | pitch <folder>" << std::endl;
     return 2;
 }

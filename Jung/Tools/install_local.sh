@@ -49,6 +49,15 @@ else
     echo "warning: $OG_ORIGINALS not found - the Jungle OG presets will play their fallback breaks" >&2
 fi
 
+# The owner's private add-on packs (their builder and sources are in Content/Private), into the same library
+if [[ "$(cat "$BUILD/local-presets.txt" 2>/dev/null)" == 1 && -f "$ROOT/Content/Private/PrivatePacks.inc" ]]; then
+    if [[ -w "$OG_TARGET" ]]; then
+        "$BUILD/JungTool_artefacts/Release/JungTool" private-packs "$ROOT/Content/Private" "$OG_TARGET"
+    else
+        echo "warning: can't write the private packs into $OG_TARGET" >&2
+    fi
+fi
+
 # 1.7.1: the guide where the window's "?" looks for it (/Applications/NY Plug-ins), as the installer puts it
 . "$ROOT/../.github/ny_docs.sh"
 ny_docs_local "Jung" "$ROOT/Tools/make_guide.sh"

@@ -108,7 +108,8 @@ cat > "$README_FILE" <<EOF
 **DeepMorph** takes every cycle of a sound as it comes in and draws it again in another **shape**: a saw, a pulse, a triangle, a
 sine. For the Mac (Audio Unit) and Windows (VST3). It has no oscillators of its own, so it follows every slide, bend and wobble of
 the playing, live, and adds no delay. **OCTAVE DOWN** makes two cycles one: a bass guitar, a melody or a sung line becomes a
-**bass synth**. A filter that follows the note or the playing, and 25 presets, are inside.
+**bass synth**. Two shapes can sound together, one an octave below the other. A filter with its own envelope, which can also follow
+the note or the playing, and 34 presets, are inside.
 
 It is for any instrument that plays one note at a time (bass, guitar lines, wind, strings, a synth) and for the voice. Chords and
 full mixes have no single cycle to find.
@@ -160,7 +161,7 @@ come with each download. VST is a trademark of Steinberg Media Technologies GmbH
 DeepMorph is free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
 licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
 
-All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+All product and company names (macOS, Windows, VST and others) are trademarks of their owners. They are named
 only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.
 EOF
 put_file README.md "$README_FILE" "README: DeepMorph $VERSION" >/dev/null

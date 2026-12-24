@@ -29,7 +29,7 @@ class TextParam : public FloatParam
 {
 public:
     enum class Off { never, atBottom, atTop };
-    TextParam (std::string_view name, FloatRange range, float def, std::string unit, int decimals = 0, Off off = Off::never);
+    TextParam (std::string_view name, FloatRange range, float def, std::string unit, int decimals = 0, Off off = Off::never, ParameterOptions options = {});
     std::string valueToText (float plain) const override;
 private:
     std::string unit;
@@ -40,10 +40,21 @@ private:
 // From every 2nd cycle removed to one shape stretched over two: "remove", "85% stretch", "stretch"
 struct BlendParam : FloatParam
 {
-    BlendParam() : FloatParam ("Blend", { 0, 100 }, Settings {}.stretch) {}
+    explicit BlendParam (ParameterOptions options = {}) : FloatParam ("Blend", { 0, 100 }, Settings {}.stretch, options) {}
     std::string valueToText (float plain) const override
     {
         return plain < 0.5f ? "remove" : plain >= 99.5f ? "stretch" : std::to_string ((int) (plain + 0.5f)) + "% stretch";
+    }
+};
+
+// How much of each shape is heard: "only 1", "70 : 30", "only 2"
+struct BalanceParam : FloatParam
+{
+    explicit BalanceParam (ParameterOptions options) : FloatParam ("Balance", { 0, 100 }, Settings {}.balance, options) {}
+    std::string valueToText (float plain) const override
+    {
+        const int two = (int) (plain + 0.5f);
+        return two <= 0 ? "only 1" : two >= 100 ? "only 2" : std::to_string (100 - two) + " : " + std::to_string (two);
     }
 };
 
@@ -68,13 +79,41 @@ struct SecondGroup : ParameterGroup
     BlendParam blend;
     TextParam howMuch { "How much", { 0, 100 }, Settings {}.howMuch, "%" };
 };
+// 0.6.0: a second shape. (versionHint: as FilterGroup's; these come after the envelope's)
+constexpr ParameterOptions addedSecond { .versionHint = 2 };
+struct Shape2Group : ParameterGroup
+{
+    Shape2Group() : ParameterGroup ("Shape 2") { add (shape, width, phase); }
+    ChoiceParam shape { "Shape", { "Voice", "Sine", "Triangle", "Saw", "Pulse" }, Settings {}.shape2, addedSecond };
+    TextParam width { "Width", { 5, 95 }, Settings {}.width2, "%", 0, TextParam::Off::never, addedSecond };
+    TextParam phase { "Phase", { -90, 90 }, Settings {}.phase, "deg", 0, TextParam::Off::never, addedSecond };
+};
+struct Second2Group : ParameterGroup
+{
+    Second2Group() : ParameterGroup ("Every 2nd cycle, shape 2") { add (octave, blend, howMuch); }
+    ChoiceParam octave { "Octave", { "Keep", "Octave down" }, Settings {}.every2, addedSecond };
+    BlendParam blend { addedSecond };
+    TextParam howMuch { "How much", { 0, 100 }, Settings {}.howMuch2, "%", 0, TextParam::Off::never, addedSecond };
+};
+struct ShapesGroup : ParameterGroup
+{
+    ShapesGroup() : ParameterGroup ("Shapes") { add (balance); }
+    BalanceParam balance { addedSecond };
+};
 struct FilterGroup : ParameterGroup
 {
-    FilterGroup() : ParameterGroup ("Filter") { add (cutoff, emphasis, follow, open); }
+    FilterGroup() : ParameterGroup ("Filter") { add (cutoff, emphasis, follow, depth, attack, decay, sustain, release, touch); }
     TextParam cutoff { "Cutoff", FloatRange::withCentre (20, 20000, 1000), Settings {}.cutoff, "Hz", 0, TextParam::Off::atTop };
     TextParam emphasis { "Emphasis", { 0, 100 }, Settings {}.emphasis, "%" };
     TextParam follow { "Follow", { 0, 100 }, Settings {}.follow, "%" };
-    TextParam open { "Open", { 0, 4 }, Settings {}.open, "oct", 1 };
+    TextParam depth { "Depth", { 0, 4 }, Settings {}.open, "oct", 1, TextParam::Off::never, { .id = "Open" } };   // (OPEN until 0.5.0: songs keep that id)
+    // 0.5.0. (versionHint: Logic counts an Audio Unit's parameters by their place in its list; these come after all the older ones)
+    static constexpr ParameterOptions added { .versionHint = 1 };
+    TextParam attack { "Attack", FloatRange::withCentre (0.5f, 500, 20), Settings {}.attack, "ms", 1, TextParam::Off::never, added };
+    TextParam decay { "Decay", FloatRange::withCentre (5, 3000, 250), Settings {}.decay, "ms", 0, TextParam::Off::never, added };
+    TextParam sustain { "Sustain", { 0, 100 }, Settings {}.sustain, "%", 0, TextParam::Off::never, added };
+    TextParam release { "Release", FloatRange::withCentre (5, 3000, 250), Settings {}.release, "ms", 0, TextParam::Off::never, added };
+    TextParam touch { "Touch", { 0, 100 }, Settings {}.touch, "%", 0, TextParam::Off::never, added };
 };
 struct OutputGroup : ParameterGroup
 {
@@ -84,10 +123,13 @@ struct OutputGroup : ParameterGroup
 };
 struct DeepMorphParams : ParameterGroup
 {
-    DeepMorphParams() { add (cycles, shape, second, filter, output); }
+    DeepMorphParams() { add (cycles, shape, second, shape2, second2, shapes, filter, output); }
     CyclesGroup cycles;
     ShapeGroup shape;
     SecondGroup second;
+    Shape2Group shape2;
+    Second2Group second2;
+    ShapesGroup shapes;
     FilterGroup filter;
     OutputGroup output;
 };
@@ -169,12 +211,13 @@ public:
     Settings settings() const;
     float cycleSamples() const { return engine.shownCycle(); }   // 0: no cycles now
     double sampleRate() const { return rate; }
+    fx::cycleshaper::Engine& shaper() { return engine; }         // (for the panel: what it shows of the filter's envelope)
 
     // what the panel shows: the highest sample in and out since last asked (linear), how loud both are
     float takeInputPeak() noexcept { return inPeak.exchange (0.0f); }
     float takeOutputPeak() noexcept { return outPeak.exchange (0.0f); }
     // the sound before and after DeepMorph, for the panel's picture, and where its cycles start
-    fx::SampleTap before, after;
+    fx::SampleTap before, after, shape1, shape2;   // (the shapes by themselves: before BALANCE and the filter)
     CycleMarks marks;
     static constexpr int tapSize = 1 << 17;
     // how long after DeepMorph has a block it is heard: the panel's live displays wait as long. The host says how far it holds
@@ -189,6 +232,7 @@ public:
 
 private:
     fx::cycleshaper::Engine engine;
+    std::vector<float> alone1, alone2;   // a block of each shape, on its way to its tap
     double tapAhead = 0;   // the taps' clock, less the engine's
     int program = 0;
     int matchingProgram() const;   // the factory preset the settings equal now, else -1

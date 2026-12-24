@@ -20,6 +20,6 @@ if [[ "${1:-}" != "--no-test" ]]; then
     wait $sound || ok=1
     grep FAIL "$BUILD_DIR/sound-tests.txt" || true
     echo "The sound: $(tail -1 "$BUILD_DIR/sound-tests.txt")"
-    cp "$BUILD_DIR/test-output/panel-guide.png" "$BUILD_DIR/test-output/screenshot.png"   # (for the download page)
+    cp "$BUILD_DIR/test-output/panel-two.png" "$BUILD_DIR/test-output/screenshot.png"   # (for the download page)
     exit $ok
 fi

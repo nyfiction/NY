@@ -3,7 +3,7 @@
 #
 #   Tools/make_guide.sh [output.pdf]          (run after Tools/build.sh, which runs the tests)
 #
-# The guide's pictures are the panel pictures the tests write on every run (<build>/test-output/panel-guide.png,
+# The guide's pictures are the panel pictures the tests write on every run (<build>/test-output/panel-two.png,
 # panel-presets.png), so they always match the current panel. The page and its pictures are
 # copied to <build>/guide/page as images/main.png, presets.png, @VERSION@ is replaced with the version from
 # CMakeLists.txt, and the page is printed with headless Google Chrome.
@@ -16,7 +16,7 @@ check_build_dir
 SHOTS="$BUILD_DIR/test-output"
 WORK="$BUILD_DIR/guide"
 PAGE="$ROOT/docs/guide/getting-started.html"
-PICTURES=("panel-guide.png:main.png" "panel-presets.png:presets.png")
+PICTURES=("panel-two.png:main.png" "panel-presets.png:presets.png")
 OUT="${1:-$WORK/DeepMorph - Getting Started.pdf}"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 VERSION="$(sed -n 's/^project(DeepMorph VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"

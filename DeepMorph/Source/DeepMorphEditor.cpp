@@ -41,7 +41,7 @@ namespace
 constexpr float titleH = 24, cheekW = 22;
 constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
 constexpr float twoPi = 6.28318531f;
-constexpr float panelW = 980, panelH = 620;                       // (the approved mockup's places, point for point)
+constexpr float panelW = 1190, panelH = 726;                       // (the approved mockup's places, point for point)
 constexpr int shownCycles = 8;
 
 namespace colour
@@ -56,6 +56,7 @@ namespace colour
     const Color cream = Color::fromARGB (0xffe8e6dc);
     const Color dimCream = Color::fromARGB (0xff989a98);
     const Color amber = Color::fromARGB (0xfff2a33a);
+    const Color blue = Color::fromARGB (0xff3f93e0);       // the second shape (darker than the amber too: told apart without the hue)
 }
 
 mv::Theme meterTheme()
@@ -258,6 +259,208 @@ private:
     bool dragging = false, wasOn = true;
 };
 
+// BALANCE: an upright fader, shape 1 at the top, shape 2 at the bottom
+class Fader final : public Synced
+{
+public:
+    explicit Fader (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+    static constexpr float w = 112, h = 226, x = 50, top = 35, bottom = 195;    // (the handle's middle, from only 1 to only 2)
+    void sync() override { if (link.norm() != shown) { shown = link.norm(); repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = link.norm();
+        g.setFont (uiFont (15.0f, true));
+        g.setColour (colour::amber);
+        g.drawText ("1", { x - 20, 3, 40, 18 }, ui::Justification::Centred);
+        g.setColour (colour::blue);
+        g.drawText ("2", { x - 20, h - 18, 40, 18 }, ui::Justification::Centred);
+        const Rect slot { x - 3, top - 7, 6, bottom - top + 14 };
+        g.setColour (Color::fromARGB (0xff0c0d0f)); g.fillRoundedRect (slot, 3);
+        g.setColour (colour::moduleEdge); g.drawRoundedRect (slot, 3, 1);
+        g.setColour (colour::dimCream);
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float y = top + (bottom - top) * (float) i / 10, l = i % 5 == 0 ? 8.0f : 4.0f;
+            g.fillRect ({ x - 10 - l, y - 0.5f, l, 1 });
+            g.fillRect ({ x + 10, y - 0.5f, l, 1 });
+        }
+        const float y = top + shown * (bottom - top);
+        const Rect cap { x - 19, y - 8, 38, 16 };
+        g.setColour (Color::black (0.6f)); g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 4);
+        fillBeige (g, cap, 3);
+        g.setColour (colour::stripInk); g.fillRect ({ x - 15, y - 1, 30, 2 });
+        g.setColour (dragging ? colour::cream : colour::amber);
+        g.setFont (uiFont (10.5f));
+        g.drawText (link.text(), { x + 21, std::clamp (y - 7, 20.0f, h - 34.0f), w - x - 21, 14 }, ui::Justification::Left);
+    }
+    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downY = e.position.y; dragging = true; link.begin(); repaint(); }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        if (! dragging) return;
+        link.set (dragStart + (e.position.y - downY) / ((bottom - top) * (e.modifiers.shift ? 4.0f : 1.0f)));
+        sync();
+    }
+    void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+    bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? -0.01f : 0.01f)); sync(); return true; }
+private:
+    float shown = -1, dragStart = 0, downY = 0;
+    bool dragging = false;
+};
+
+// The filter's envelope (DeepFuzz's screen): A D S R as a shape from CUTOFF (its foot) up by DEPTH (its top), a dot where a note is on it;
+// with TOUCH up, a trace of how far the filter really opened in the last 3 s
+class EnvelopeView final : public Synced
+{
+public:
+    EnvelopeView (Link a, Link d, Link s, Link r, Link cut, Link dep, Link feel)
+        : attack (a), decay (d), sustain (s), release (r), cutoff (cut), depth (dep), touch (feel) { setInterceptsMouseClicks (true); }
+    Link attack, decay, sustain, release, cutoff, depth, touch;
+    static constexpr int traceLength = 90;              // ticks of 33 ms: 3 s
+    // a tick's reading for the trace: the highest the envelope reached in it (so a short opening still shows)
+    void push (float high)
+    {
+        trace[(size_t) traceAt] = std::clamp (high, 0.0f, 1.0f);
+        traceAt = (traceAt + 1) % traceLength;
+        if (tracing()) { buildTrace(); repaint(); }
+    }
+    float env = 0, shape = 0, stageTime = 0;        // the envelope (TOUCH in it); A D S R's alone
+    int stage = 0;
+    Point dot { 0, 0 }, shapeDot { 0, 0 };
+    void show (float e, int st, float t, float sh)
+    {
+        const std::array<float, 7> now { attack.plain(), decay.plain(), sustain.plain(), release.plain(), cutoff.plain(), depth.plain(), tracing() ? 1.0f : 0.0f };
+        const bool changed = now != drawnFor;
+        if (changed) { drawnFor = now; build(); if (tracing()) buildTrace(); }
+        env = e; stage = st; stageTime = t; shape = sh;
+        const Point d = dotAt(), sd = shapeDotAt();
+        auto moved = [] (Point a, Point b) { return std::abs (a.x - b.x) > 0.2f || std::abs (a.y - b.y) > 0.2f; };
+        if (changed || moved (d, dot) || moved (sd, shapeDot)) { dot = d; shapeDot = sd; repaint(); }
+    }
+    void sync() override { show (env, stage, stageTime, shape); }
+    void paint (ui::Graphics& g) override
+    {
+        if (drawnFor[0] < 0) show (env, stage, stageTime, shape);
+        const auto b = getLocalBounds(), r = plot();
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, 4, 1);
+        g.setColour (Color::fromARGB (0xff2a2f31));
+        for (int i = 1; i < 3; ++i) g.fillRect ({ r.x, r.y + r.h * (float) i / 3.0f, r.w, 1 });
+        g.setColour (colour::amber.withAlpha (0.18f));   // the A D S R shape, always (ATTACK and RELEASE shape it even at TOUCH 100 %)
+        g.fillPath (fill);
+        g.setColour (colour::amber);
+        g.fillPath (line);
+        if (tracing())   // TOUCH up: what the filter did, a thin white line over the shape
+        {
+            g.setColour (Color::white());
+            g.fillPath (traceLine);
+        }
+        if (tracing())   // (the trace runs under the labels: they keep a patch of the screen's own dark)
+        {
+            g.setColour (Color::fromARGB (0xff14181a).withAlpha (0.85f));
+            g.fillRoundedRect ({ r.x - 1, r.y - 1, 36, 10 }, 2);
+            g.fillRoundedRect ({ r.x - 1, r.bottom() - 11, 36, 10 }, 2);
+        }
+        g.setColour (colour::dimCream);
+        g.setFont (uiFont (7.0f, true));
+        g.drawText (hzText (cutoff.plain() * std::exp2 (depth.plain())), { r.x + 1, r.y - 1, 60, 10 }, ui::Justification::Left);
+        g.drawText (hzText (cutoff.plain()), { r.x + 1, r.bottom() - 11, 60, 10 }, ui::Justification::Left);
+        static const char* letters[4] { "A", "D", "S", "R" };
+        for (int i = 0; i < 4; ++i) g.drawText (letters[i], { (xs[(size_t) i] + xs[(size_t) i + 1]) * 0.5f - 6, r.bottom() - 9, 12, 9 }, ui::Justification::Centred);
+        g.setColour (Color::white());
+        fillCircle (g, centred (dot, 6, 6));
+        if (tracing()) fillCircle (g, centred (shapeDot, 6, 6));   // (a dot on the shape too, where A D S R alone have it)
+    }
+private:
+    using Path = eacp::GPUWidgets::Path;
+    ui::PathShape line { *this }, fill { *this }, traceLine { *this };
+    std::array<float, 7> drawnFor { -1, -1, -1, -1, -1, -1, -1 };
+    std::array<float, traceLength> trace {};
+    int traceAt = 0;                                // where the next reading goes (the oldest is there now)
+    bool tracing() const { return touch.plain() > 0.0f; }
+    void buildTrace()
+    {
+        const auto r = plot();
+        auto p = path();
+        for (int i = 0; i < traceLength; ++i)
+        {
+            const Point q { r.x + r.w * (float) i / (traceLength - 1), yOf (trace[(size_t) ((traceAt + i) % traceLength)]) };
+            if (i == 0) p.moveTo (q); else p.lineTo (q);
+        }
+        traceLine.setStroke (p, { .width = 1.3f, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+    }
+    std::array<float, 5> xs {};                     // where the rest ends, A, D, S and R end
+    Rect plot() const { const auto b = getLocalBounds(); return { 6, 7, b.w - 12, b.h - 14 }; }
+    float yOf (float e) const { const auto r = plot(); return r.bottom() - std::clamp (e, 0.0f, 1.0f) * r.h; }
+    static std::string hzText (float hz)
+    {
+        char buf[24];
+        if (hz >= 1000) std::snprintf (buf, sizeof (buf), "%.1f kHz", hz / 1000); else std::snprintf (buf, sizeof (buf), "%.0f Hz", hz);
+        return buf;
+    }
+    float held() const { return std::clamp (sustain.plain(), 0.0f, 100.0f) / 100; }
+    void build()
+    {
+        const auto r = plot();
+        const float lead = 32, hold = 30, room = r.w - lead - hold;
+        auto share = [] (float ms) { return 0.4f + std::log1p (std::max (0.0f, ms) / 5.0f); };   // (longer takes more room, but a 3 s release does not crowd the rest out)
+        const float a = share (attack.plain()), d = share (decay.plain()), rel = share (release.plain()), sum = a + d + rel;
+        xs = { r.x + lead, 0, 0, 0, r.right() };
+        xs[1] = xs[0] + room * a / sum;
+        xs[2] = xs[1] + room * d / sum;
+        xs[3] = xs[2] + hold;
+        const float s = held();
+        auto p = path();
+        auto f = path();
+        p.moveTo ({ r.x, yOf (0) });
+        p.lineTo ({ xs[0], yOf (0) });
+        p.lineTo ({ xs[1], yOf (1) });
+        f.moveTo ({ xs[0], yOf (0) });
+        f.lineTo ({ xs[1], yOf (1) });
+        constexpr int steps = 24;
+        for (int i = 1; i <= steps; ++i)     // decay: most of the way to S in the time set (as the engine: a third of it a step)
+        {
+            const float t = (float) i / steps, e = s + (1 - s) * std::exp (-3.0f * t);
+            const Point q { xs[1] + t * (xs[2] - xs[1]), yOf (e) };
+            p.lineTo (q); f.lineTo (q);
+        }
+        const float sEnd = s + (1 - s) * std::exp (-3.0f);
+        p.lineTo ({ xs[3], yOf (sEnd) }); f.lineTo ({ xs[3], yOf (sEnd) });
+        for (int i = 1; i <= steps; ++i)
+        {
+            const float t = (float) i / steps, e = sEnd * std::exp (-3.0f * t) * (1 - t * t * t);
+            const Point q { xs[3] + t * (xs[4] - xs[3]), yOf (e) };
+            p.lineTo (q); f.lineTo (q);
+        }
+        f.lineTo ({ xs[4], yOf (0) });
+        f.close();
+        line.setStroke (p, { .width = 1.8f, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+        fill.setPath (f);
+    }
+    Point dotAt() const
+    {
+        if (tracing()) return { plot().right(), yOf (trace[(size_t) ((traceAt + traceLength - 1) % traceLength)]) };
+        return along (env);
+    }
+    Point shapeDotAt() const { return along (shape); }
+    Point along (float e) const   // where an envelope at this height is on the A D S R shape, in the stage it is in
+    {
+        auto part = [] (float t, float ms) { return std::clamp (t * 1000.0f / std::max (0.5f, ms), 0.0f, 1.0f); };
+        switch (stage)
+        {
+            case 1: return { xs[0] + std::clamp (e, 0.0f, 1.0f) * (xs[1] - xs[0]), yOf (e) };
+            case 2: return { xs[1] + part (stageTime, decay.plain()) * (xs[2] - xs[1]), yOf (e) };
+            case 3: return { xs[2] + std::clamp (stageTime, 0.0f, 1.0f) * (xs[3] - xs[2]), yOf (e) };
+            case 4: return { xs[3] + part (stageTime, release.plain()) * (xs[4] - xs[3]), yOf (e) };
+            default: return { xs[0], yOf (e) };
+        }
+    }
+    static Path path() { Path p; p.setFlatness (0.05f); return p; }
+};
+
 class Button final : public Synced
 {
 public:
@@ -431,11 +634,12 @@ void resultIcon (ui::PathShape& shape, const ResultShape& result, const Rect& r,
 }
 
 // ------------------------------------------------------------------------------------------------ THE CYCLES
-// The last eight cycles, held still by starting every picture where a cycle starts: IN as it came, OUT as it goes out, on
+// The last eight cycles, held still by starting every picture where a cycle starts: IN as it came, the two shapes by themselves
+// (before BALANCE and the filter; one that isn't heard isn't drawn), OUT as it goes out, on
 // one time line (what little the shape is late shows as it is). No cycles (an s, a breath, silence): the sound as it runs.
 struct Picture
 {
-    std::vector<Point> in, out;        // x 0..1 across, y the sample's value; both have the same x's
+    std::vector<Point> in, out, one, two;     // x 0..1 across, y the sample's value; all have the same x's
     struct Line { float x; bool second; };
     std::vector<Line> lines;           // where cycles start
     bool steady = false;               // it starts at a cycle's start
@@ -445,7 +649,9 @@ class CyclesView final : public Synced
 {
 public:
     CyclesView() { setInterceptsMouseClicks (true); }
-    bool removed = false;              // EVERY 2ND CYCLE removes all of it
+    bool removed = false;              // EVERY 2ND CYCLE removes all of it (only one shape heard)
+    bool showOne = true, showTwo = false;
+    float shapesZoom = 1.0f;
     float zoom = 1.0f;                 // the picture's height: the louder of the two fills it
     void show (const Picture& p, float seconds)
     {
@@ -455,7 +661,18 @@ public:
         for (auto* v : { &p.in, &p.out }) for (const auto& q : *v) top = std::max (top, std::abs (q.y));
         const float wanted = 1.0f / std::max (top, 0.02f);
         zoom = wanted < zoom ? wanted : wanted + std::exp (-seconds / 0.25f) * (zoom - wanted);   // (shrinks at once: nothing runs out of the picture)
+        top = 0;
+        if (showOne) for (const auto& q : p.one) top = std::max (top, std::abs (q.y));
+        if (showTwo) for (const auto& q : p.two) top = std::max (top, std::abs (q.y));
+        const float high = 1.0f / std::max (top, 0.02f);
+        shapesZoom = high < shapesZoom ? high : high + std::exp (-seconds / 0.25f) * (shapesZoom - high);
         const auto b = getLocalBounds();
+        for (auto [w, from] : { std::pair { &first, &p.one }, { &second, &p.two } })
+        {
+            std::vector<Point> curve;
+            for (const auto& q : *from) curve.push_back ({ 8 + (b.w - 16) * q.x, shapesMid - q.y * shapesZoom * shapesH });
+            w->setStroke (line (curve), stroke (2.0f));
+        }
         for (auto* w : { &input, &output })
         {
             const bool isIn = w == &input;
@@ -468,7 +685,7 @@ public:
                 curve.push_back ({ x, mid - q.y * zoom * h });
                 zero.push_back ({ x, mid });
             }
-            w->line.setStroke (line (curve), stroke (isIn ? 1.8f : 2.4f));
+            w->line.setStroke (line (curve), stroke (isIn ? 1.6f : 2.4f));
             w->up.setPath (between (curve, zero));
             w->down.setPath (between (zero, curve));
         }
@@ -492,7 +709,7 @@ public:
                 if (removed && next - x > 44)
                 {
                     g.setColour (colour::dimCream);
-                    g.drawText ("removed", { x, outMid - 20, next - x, 12 }, ui::Justification::Centred);
+                    g.drawText ("removed", { x, shapesMid - 14, next - x, 12 }, ui::Justification::Centred);
                 }
             }
             g.setColour (Color::fromARGB (0xff5a6164));
@@ -500,24 +717,35 @@ public:
         }
         g.setColour (Color::fromARGB (0xff3a4043));
         g.fillRect ({ 8, inMid - 0.5f, w, 1 });
+        g.fillRect ({ 8, shapesMid - 0.5f, w, 1 });
         g.fillRect ({ 8, outMid - 0.5f, w, 1 });
+        g.setColour (Color::fromARGB (0xff23292b));
+        g.fillRect ({ 1, 63, b.w - 2, 1 });
+        g.fillRect ({ 1, 123, b.w - 2, 1 });
         g.saveState();
         g.reduceClipRegion ({ 1, 1, b.w - 2, b.h - 2 });
         for (auto* s : { &input, &output })
         {
-            const Color c = s == &input ? colour::cream : colour::amber;
-            g.setColour (c.withAlpha (s == &input ? 0.1f : 0.2f));
+            const Color c = s == &input ? colour::cream : Color::white();
+            g.setColour (c.withAlpha (s == &input ? 0.08f : 0.16f));
             g.fillPath (s->up);
             g.fillPath (s->down);
             g.setColour (c);
             g.fillPath (s->line);
         }
+        if (showOne) { g.setColour (colour::amber); g.fillPath (first); }
+        if (showTwo) { g.setColour (colour::blue); g.fillPath (second); }
         g.restoreState();
-        g.setFont (uiFont (9.0f, true));
-        g.setColour (colour::cream);
-        g.drawText ("IN", { 14, 5, 30, 12 }, ui::Justification::Left);
-        g.setColour (colour::amber);
-        g.drawText ("OUT", { 14, b.h - 18, 30, 12 }, ui::Justification::Left);
+        g.setFont (uiFont (9.5f, true));
+        auto tag = [&g] (const char* text, float y, float wide, Color c)      // (on a patch of the screen's own dark: the lines run under it)
+        {
+            g.setColour (Color::fromARGB (0xff14181a).withAlpha (0.85f)); g.fillRoundedRect ({ 5, y, wide, 13 }, 2);
+            g.setColour (c); g.drawText (text, { 9, y, wide, 13 }, ui::Justification::Left);
+        };
+        tag ("IN", 5, 18, colour::cream);
+        if (showOne) tag ("1", 66, 12, colour::amber);
+        if (showTwo) tag ("2", 108, 12, colour::blue);
+        if (showOne && showTwo) tag ("OUT: 1 + 2", b.h - 17, 60, Color::white()); else tag ("OUT", b.h - 17, 28, Color::white());
         g.setColour (colour::moduleEdge);
         g.drawRoundedRect (b, 4, 1);
     }
@@ -525,7 +753,7 @@ public:
     bool steady = false;
 private:
     using Path = eacp::GPUWidgets::Path;
-    static constexpr float inMid = 58, inH = 40, outMid = 160, outH = 47;
+    static constexpr float inMid = 33, inH = 26, shapesMid = 93, shapesH = 25, outMid = 152, outH = 26;
     static Path path() { Path p; p.setFlatness (0.02f); return p; }
     static eacp::GPUWidgets::StrokeStyle stroke (float w) { return { .width = w, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round }; }
     static Path line (const std::vector<Point>& at)
@@ -558,6 +786,7 @@ private:
         ui::PathShape up, down, line;
     };
     Wave input { *this }, output { *this };
+    ui::PathShape first { *this }, second { *this };
 };
 } // namespace
 
@@ -576,11 +805,14 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     Root root { *this };
     std::map<std::string, MakeASound::Parameter*> params;
     std::vector<std::unique_ptr<Knob>> knobs;
-    std::unique_ptr<Choice> listenFor, shapes, everySecond;
-    std::vector<float> keyShown;                                // OCTAVE DOWN's picture: its heights (tests)
+    std::unique_ptr<Choice> listenFor;
+    std::array<std::unique_ptr<Choice>, 2> shapes, everySecond;   // for shape 1 and shape 2
+    std::unique_ptr<Fader> balance;
+    std::array<std::vector<float>, 2> keyShown;                 // OCTAVE DOWN's pictures: their heights (tests)
     std::map<std::string, Synced*> controlFor;
     std::vector<Module> modules;
     CyclesView cycles;
+    std::unique_ptr<EnvelopeView> envelope;
     // everything live, read once a tick; the panel draws the reading whose sound is being heard now (HeardTime). MATCH's own
     // measuring doesn't wait: it is no display.
     struct Live
@@ -589,10 +821,13 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         Picture picture;
         float cycleMs = 0.0f;                // 0: no cycles now
         float inPeak = 0.0f, outPeak = 0.0f; // the highest since the last tick
+        float opened = 0, filterShape = 0, filterStageTime = 0;   // the filter: how far it opened (the highest too); A D S R alone
+        int filterStage = 0;
         void absorb (const Live& before)     // (the one before this was passed over: its extremes still count)
         {
             inPeak = std::max (inPeak, before.inPeak);
             outPeak = std::max (outPeak, before.outPeak);
+            opened = std::max (opened, before.opened);
         }
     };
     ny::HeardDelay<Live> heardDelay;
@@ -624,7 +859,6 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     std::string loudness;
     std::optional<eacp::Threads::Timer> timer;
     float width = panelW, height = panelH;
-    int captionsFor = -1;
     // every key the panel doesn't type is the music app's (the owner's rule for every NY plug-in)
     MakeASound::Editor* editor = nullptr;
     ny::HostKeys hostKeys { *this };
@@ -670,10 +904,9 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         auto it = params.find (path);
         return { &plugin, it == params.end() ? nullptr : it->second };
     }
-    Knob& knob (const std::string& path, const std::string& label, float cx, float cy, float r)
+    Knob& knob (const std::string& path, const std::string& label, float cx, float cy, float r, float w = 92.0f)
     {
         auto k = std::make_unique<Knob> (link (path), label, r);
-        const float w = 92.0f;
         root.addAndMakeVisible (*k);
         k->setBounds ({ cx - w * 0.5f, cy - r - Knob::top, w, Knob::heightFor (r) });
         controlFor[path] = k.get();
@@ -697,8 +930,8 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     void layout()
     {
         // THE CYCLES: how to listen on the left, the picture on the right
-        modules.push_back ({ "THE CYCLES", { 32, 56, 916, 258 } });
-        listenFor = choice ("Cycles/Listen for", { { 44, 102, 31, 20 }, { 78, 102, 31, 20 }, { 112, 102, 31, 20 } }, 0);
+        modules.push_back ({ "THE CYCLES", { 32, 56, 1126, 218 } });
+        listenFor = choice ("Cycles/Listen for", { { 44, 100, 31, 20 }, { 78, 100, 31, 20 }, { 112, 100, 31, 20 } }, 0);
         listenFor->face = [] (ui::Graphics& g, int i, const Rect& r, bool on)
         {
             static const char* names[] = { "LOW", "MID", "HIGH" };
@@ -706,91 +939,58 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             g.setFont (uiFont (10.0f, true));
             g.drawText (names[i], { r.x - 4, r.y, r.w + 8, r.h }, ui::Justification::Centred);
         };
-        knob ("Cycles/Gate", "GATE", 94, 164, 20);
+        knob ("Cycles/Gate", "GATE", 94, 154, 17);
         root.addAndMakeVisible (cycles);
-        cycles.setBounds ({ 160, 84, 776, 220 });
+        cycles.setBounds ({ 160, 84, 986, 182 });
 
-        modules.push_back ({ "SHAPE", { 32, 322, 322, 278 } });
-        std::vector<Rect> at;
-        for (int i = 0; i < 5; ++i) at.push_back ({ 44.0f + 61.0f * (float) i, 354, 54, 44 });
-        shapes = choice ("Shape/Shape", at, 18);
-        for (int i = 0; i < 2; ++i) { const auto& k = shapes->keys[(size_t) i]; roundIcon (i == 0 ? shapes->curve0 : shapes->curve1, i == 1, { k.x + k.w * 0.2f, k.y + k.h * 0.26f, k.w * 0.6f, k.h * 0.48f }); }
-        shapes->face = [s = shapes.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
-        {
-            static const char* names[] = { "VOICE", "SINE", "TRI", "SAW", "PULSE" };
-            g.setColour (on ? Color::black() : colour::cream);
-            if (i < 2) g.fillPath (i == 0 ? s->curve0 : s->curve1);
-            else shapeIcon (g, i, { r.x + r.w * 0.2f, r.y + r.h * 0.26f, r.w * 0.6f, r.h * 0.48f }, on ? Color::black() : colour::cream);
-            g.setColour (on ? colour::amber : colour::dimCream);
-            g.setFont (uiFont (9.0f, true));
-            g.drawText (names[i], { r.x - 3, r.bottom() + 4, r.w + 6, 12 }, ui::Justification::Centred);
-        };
-        knob ("Shape/Width", "WIDTH", 84, 472, 24).usable = [s = shapes.get()] { return s->chosen() != fx::cycleshaper::voice; };   // (as BLEND with KEEP)
-        knob ("Shape/Dynamics", "DYNAMICS", 193, 472, 24);
-        knob ("Shape/Consonants", "CONSONANTS", 302, 472, 24);
+        layoutShape (0, 282, "Shape/", "Every 2nd cycle/");
+        layoutShape (1, 426, "Shape 2/", "Every 2nd cycle, shape 2/");
+        knob ("Shape 2/Phase", "PHASE", 464, 486, 20, 76);
 
-        modules.push_back ({ "EVERY 2ND CYCLE", { 362, 322, 180, 278 } });
-        everySecond = choice ("Every 2nd cycle/Octave", { { 374, 354, 156, 32 }, { 374, 392, 156, 32 } }, 0);
-        // on the keys, what SHAPE and BLEND make: no matter what is played
-        everySecond->renew = [this, k = everySecond.get(), shape = link ("Shape/Shape"), blend = link ("Every 2nd cycle/Blend"), drawnShape = -1, drawnBlend = -1.0f]() mutable
-        {
-            const int s = (int) std::lround (shape.plain());
-            const float b = blend.plain();
-            if (s == drawnShape && b == drawnBlend) return false;
-            drawnShape = s; drawnBlend = b;
-            auto place = [k] (int i) { const auto& r = k->keys[(size_t) i]; return Rect { r.x + 10, r.y + 7, 46, 18 }; };
-            ResultShape kept (s, 0);
-            kept.keep = true;
-            resultIcon (k->curve0, kept, place (0), keyShown);
-            resultIcon (k->curve1, ResultShape (s, b), place (1), keyShown);
-            return true;
-        };
-        everySecond->renew();
-        everySecond->face = [k = everySecond.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
-        {
-            static const char* names[][2] = { { "KEEP", "as it is" }, { "OCTAVE DOWN", "two cycles as one" } };
-            g.setColour (on ? Color::black() : colour::cream);
-            g.fillPath (i == 0 ? k->curve0 : k->curve1);
-            g.setFont (uiFont (10.5f, true));
-            g.drawText (names[i][0], { r.x + 64, r.y + 3, 88, 14 }, ui::Justification::Left);
-            g.setColour (on ? Color::black() : colour::dimCream);
-            g.setFont (uiFont (9.0f));
-            g.drawText (names[i][1], { r.x + 64, r.y + 16, 88, 12 }, ui::Justification::Left);
-        };
-        // (the owner, 2026-12-23: these two do nothing with KEEP, so there they are disabled)
-        auto octaveIsDown = [k = everySecond.get()] { return k->chosen() == fx::cycleshaper::octaveDown; };
-        knob ("Every 2nd cycle/Blend", "BLEND", 408, 472, 24).usable = octaveIsDown;
-        knob ("Every 2nd cycle/How much", "HOW MUCH", 496, 472, 24).usable = octaveIsDown;
+        modules.push_back ({ "BALANCE", { 940, 282, 218, 280 } });
+        balance = std::make_unique<Fader> (link ("Shapes/Balance"));
+        root.addAndMakeVisible (*balance);
+        balance->setBounds ({ 942, 312, Fader::w, Fader::h });
+        controlFor["Shapes/Balance"] = balance.get();
+        knob ("Shape/Dynamics", "DYNAMICS", 1110, 370, 20);
+        knob ("Shape/Consonants", "CONSONANTS", 1110, 470, 20);
 
-        modules.push_back ({ "FILTER", { 550, 322, 200, 278 } });
-        knob ("Filter/Cutoff", "CUTOFF", 602, 394, 27);
-        knob ("Filter/Emphasis", "EMPHASIS", 698, 394, 27);
-        knob ("Filter/Follow", "FOLLOW", 602, 508, 22);
-        knob ("Filter/Open", "OPEN", 698, 508, 22);
+        modules.push_back ({ "FILTER", { 32, 570, 900, 136 } });
+        const std::pair<const char*, const char*> filterKnobs[] { { "Filter/Cutoff", "CUTOFF" }, { "Filter/Emphasis", "EMPHASIS" }, { "Filter/Follow", "FOLLOW" },
+                                                                  { "Filter/Open", "DEPTH" } /* (the id songs keep: OPEN until 0.5.0) */, { "Filter/Touch", "TOUCH" } };
+        for (int i = 0; i < 5; ++i) knob (filterKnobs[i].first, filterKnobs[i].second, 82.0f + 84.0f * (float) i, 630, 20, 76);
+        envelope = std::make_unique<EnvelopeView> (link ("Filter/Attack"), link ("Filter/Decay"), link ("Filter/Sustain"), link ("Filter/Release"),
+                                                   link ("Filter/Cutoff"), link ("Filter/Open"), link ("Filter/Touch"));
+        root.addAndMakeVisible (*envelope);
+        envelope->setBounds ({ 480, 602, 214, 94 });
+        knob ("Filter/Attack", "A", 730, 630, 16, 50);
+        knob ("Filter/Decay", "D", 784, 630, 16, 50);
+        knob ("Filter/Sustain", "S", 838, 630, 16, 50);
+        knob ("Filter/Release", "R", 892, 630, 16, 50);
 
-        modules.push_back ({ "OUTPUT", { 758, 322, 190, 278 } });
-        knob ("Output/Mix", "MIX", 890, 378, 22);
-        knob ("Output/Output", "OUTPUT", 890, 490, 22);
+        modules.push_back ({ "OUTPUT", { 940, 570, 218, 136 } });
+        knob ("Output/Mix", "MIX", 1045, 621, 14, 58);
+        knob ("Output/Output", "OUTPUT", 1116, 621, 14, 58);
         inMeter.showScale = outMeter.showScale = false;
         inMeter.caption = "IN"; outMeter.caption = "OUT";
         root.addAndMakeVisible (inMeter);
         root.addAndMakeVisible (outMeter);
-        inMeter.setBounds ({ 772, 354, 22, 200 });
-        outMeter.setBounds ({ 802, 354, 22, 200 });
+        inMeter.setBounds ({ 950, 602, 20, 94 });
+        outMeter.setBounds ({ 974, 602, 20, 94 });
         root.addAndMakeVisible (meterArea);
-        meterArea.setBounds ({ 768, 354, 60, 200 });
+        meterArea.setBounds ({ 947, 602, 50, 94 });
         root.addAndMakeVisible (match);
-        match.setBounds ({ 841, 569, 98, 22 });
+        match.setBounds ({ 1066, 681, 84, 19 });
         match.text = "MATCH";
         match.onClick = [this] { pressMatch(); };
 
         root.addAndMakeVisible (helpKey);
-        helpKey.setBounds ({ 772, 14, 48, 20 });
+        helpKey.setBounds ({ 982, 14, 48, 20 });
         helpKey.text = "HELP";
         helpKey.size = 9.0f;
         helpKey.onClick = [this] { pressHelp(); };
         root.addAndMakeVisible (guideButton);   // the "?" at the header's right end: opens the guide
-        guideButton.setBounds ({ 928, 14, 18, 18 });
+        guideButton.setBounds ({ 1138, 14, 18, 18 });
         guideButton.font = [] (float size) { return uiFont (size, true); };
 
         // the presets: the bar in the header, the browser under it, the two questions over everything
@@ -841,6 +1041,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         addHelp ("Presets", presetBar);
         for (auto& [path, c] : controlFor) addHelp (path, *c);
         addHelp ("The cycles", cycles);
+        addHelp ("Filter envelope", *envelope);
         addHelp ("Meters", meterArea);
         addHelp ("Match", match);
         addHelp ("Help", helpKey);
@@ -848,6 +1049,61 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
 
         setBounds ({ 0, 0, width, height });
         root.setBounds ({ 0, 0, width, height });
+    }
+
+    // a shape's row: its keys and WIDTH, and its own EVERY 2ND CYCLE. y: the plates' top
+    void layoutShape (int which, float y, const std::string& shapeGroup, const std::string& secondGroup)
+    {
+        modules.push_back ({ which == 0 ? "SHAPE 1" : "SHAPE 2", { 32, y, 480, 136 } });
+        std::vector<Rect> at;
+        for (int i = 0; i < 5; ++i) at.push_back ({ 44.0f + 58.0f * (float) i, y + 38, 52, 44 });
+        auto& keys = shapes[(size_t) which] = choice (shapeGroup + "Shape", at, 18);
+        for (int i = 0; i < 2; ++i) { const auto& k = keys->keys[(size_t) i]; roundIcon (i == 0 ? keys->curve0 : keys->curve1, i == 1, { k.x + k.w * 0.2f, k.y + k.h * 0.26f, k.w * 0.6f, k.h * 0.48f }); }
+        keys->face = [s = keys.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
+        {
+            static const char* names[] = { "VOICE", "SINE", "TRI", "SAW", "PULSE" };
+            g.setColour (on ? Color::black() : colour::cream);
+            if (i < 2) g.fillPath (i == 0 ? s->curve0 : s->curve1);
+            else shapeIcon (g, i, { r.x + r.w * 0.2f, r.y + r.h * 0.26f, r.w * 0.6f, r.h * 0.48f }, on ? Color::black() : colour::cream);
+            g.setColour (on ? colour::amber : colour::dimCream);
+            g.setFont (uiFont (9.0f, true));
+            g.drawText (names[i], { r.x - 3, r.bottom() + 4, r.w + 6, 12 }, ui::Justification::Centred);
+        };
+        knob (shapeGroup + "Width", "WIDTH", 384, y + 60, 20, 76).usable = [s = keys.get()] { return s->chosen() != fx::cycleshaper::voice; };   // (as BLEND with KEEP)
+
+        modules.push_back ({ "EVERY 2ND CYCLE", { 520, y, 412, 136 } });
+        auto& every = everySecond[(size_t) which] = choice (secondGroup + "Octave", { { 532, y + 36, 170, 36 }, { 532, y + 78, 170, 36 } }, 0);
+        // on the keys, what SHAPE and BLEND make: no matter what is played
+        every->renew = [this, which, k = every.get(), shape = link (shapeGroup + "Shape"), blend = link (secondGroup + "Blend"), drawnShape = -1, drawnBlend = -1.0f]() mutable
+        {
+            const int s = (int) std::lround (shape.plain());
+            const float b = blend.plain();
+            if (s == drawnShape && b == drawnBlend) return false;
+            drawnShape = s; drawnBlend = b;
+            auto place = [k] (int i) { const auto& r = k->keys[(size_t) i]; return Rect { r.x + 10, r.y + 9, 46, 18 }; };
+            ResultShape kept (s, 0);
+            kept.keep = true;
+            auto& shown = keyShown[(size_t) which];
+            resultIcon (k->curve0, kept, place (0), shown);
+            resultIcon (k->curve1, ResultShape (s, b), place (1), shown);
+            return true;
+        };
+        every->renew();
+        every->face = [k = every.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
+        {
+            static const char* names[][2] = { { "KEEP", "as it is" }, { "OCTAVE DOWN", "two cycles as one" } };
+            g.setColour (on ? Color::black() : colour::cream);
+            g.fillPath (i == 0 ? k->curve0 : k->curve1);
+            g.setFont (uiFont (10.5f, true));
+            g.drawText (names[i][0], { r.x + 70, r.y + 5, 98, 14 }, ui::Justification::Left);
+            g.setColour (on ? Color::black() : colour::dimCream);
+            g.setFont (uiFont (9.0f));
+            g.drawText (names[i][1], { r.x + 70, r.y + 18, 98, 12 }, ui::Justification::Left);
+        };
+        // (the owner, 2026-12-23: these two do nothing with KEEP, so there they are disabled)
+        auto octaveIsDown = [k = every.get()] { return k->chosen() == fx::cycleshaper::octaveDown; };
+        knob (secondGroup + "Blend", "BLEND", 770, y + 60, 20, 84).usable = octaveIsDown;
+        knob (secondGroup + "How much", "HOW MUCH", 866, y + 60, 20, 84).usable = octaveIsDown;
     }
 
     // ---------------------------------------------------------------- the presets
@@ -1052,6 +1308,8 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             if (m.found && m.at >= from - 0.5 && m.at <= to + 0.5) p.lines.push_back ({ (float) ((m.at - from) / span), m.second });
         trace (plugin.before, from, p.in);
         trace (plugin.after, from, p.out);
+        trace (plugin.shape1, from, p.one);
+        trace (plugin.shape2, from, p.two);
     }
     // a tap's samples from `from` on, `span` long: every sample while there is room, else each column's lowest and highest
     void trace (const fx::SampleTap& tap, double from, std::vector<Point>& to)
@@ -1085,10 +1343,14 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         now.played = plugin.secondsPlayed();
         takePicture (now.picture);
         now.cycleMs = (float) (1000.0 * plugin.cycleSamples() / plugin.sampleRate());
+        now.filterShape = plugin.shaper().shownEnvelope();
+        now.filterStage = plugin.shaper().shownStage();
+        now.filterStageTime = plugin.shaper().shownStageTime();
         if (seconds > 0)   // (reading these clears them)
         {
             now.inPeak = plugin.takeInputPeak();
             now.outPeak = plugin.takeOutputPeak();
+            now.opened = plugin.shaper().takeOpened();
         }
         return now;
     }
@@ -1097,7 +1359,6 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     void refresh (float seconds)
     {
         for (auto& [path, c] : controlFor) c->sync();
-        if (const int now = everySecond->chosen() * 10 + shapes->chosen(); now != captionsFor) { captionsFor = now; root.repaint(); }   // (the lines under the knobs)
         updatePresetBar();
         if (! over.empty() && ! balloon.isVisible() && seconds > 0 && overFor < restSeconds
             && (overFor += seconds) >= restSeconds && Help::shared().wants (over)) showBalloon (over);
@@ -1121,8 +1382,9 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
 
         // THE CYCLES: stopped, the last picture stays to be looked at
         const auto s = plugin.settings();
-        const bool removed = s.every == fx::cycleshaper::octaveDown && s.stretch < 0.5f && s.howMuch > 99.5f;
-        if (removed != cycles.removed) { cycles.removed = removed; cycles.repaint(); }
+        const bool one = s.balance < 99.5f, two = s.balance >= 0.5f;
+        const bool removed = ! two && s.every == fx::cycleshaper::octaveDown && s.stretch < 0.5f && s.howMuch > 99.5f;
+        if (removed != cycles.removed || one != cycles.showOne || two != cycles.showTwo) { cycles.removed = removed; cycles.showOne = one; cycles.showTwo = two; cycles.repaint(); }
         if (moved || cycles.lines.empty()) cycles.show (live.picture, seconds);
         if (moved)
         {
@@ -1140,6 +1402,10 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             else note = cycleNote;
             if (text != cycleText || note != cycleNote) { cycleText = text; cycleNote = note; root.repaint(); }
         }
+
+        // the filter's envelope: like THE CYCLES it stands still while nothing plays
+        if (moved && seconds > 0) envelope->push (live.opened);
+        envelope->show (live.opened, live.filterStage, live.filterStageTime, live.filterShape);
 
         // the meters
         if (seconds > 0)
@@ -1204,7 +1470,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         g.drawText ("CYCLE SHAPER", { lockupSubX, 17 + lockupSubDy, 130, 14 }, ui::Justification::Left);
         g.setLetterSpacing (0.0f);
         g.setFont (uiFont (9.0f));
-        g.drawText ("LATENCY 0.0 ms", { 818, 16, 100, 14 }, ui::Justification::Right);
+        g.drawText ("LATENCY 0.0 ms", { 1028, 16, 100, 14 }, ui::Justification::Right);
         for (const auto& m : modules)
         {
             const auto& mb = m.bounds;
@@ -1215,17 +1481,15 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             g.drawText (m.title, strip, ui::Justification::Centred);
             g.setLetterSpacing (0.0f);
         }
-        caption (g, "LISTEN FOR", 94, 86, 9, colour::dimCream);
-        caption (g, "CYCLE", 94, 238, 9, colour::dimCream);
-        caption (g, cycleText, 94, 251, 17, colour::amber);
-        caption (g, cycleNote, 94, 274, 9, colour::cream);
-        const bool own = shapes->chosen() == fx::cycleshaper::voice;
-        caption (g, own ? "every cycle keeps its own shape," : "every cycle is redrawn in this shape,", 193, 552, 10, colour::dimCream, false);
-        caption (g, "as long and as loud as it was", 193, 566, 10, colour::dimCream, false);
-        const bool down = everySecond->chosen() == fx::cycleshaper::octaveDown;
-        caption (g, down ? "BLEND left: removed, gritty" : "BLEND and HOW MUCH", 452, 552, 10, colour::dimCream, false);
-        caption (g, down ? "right: stretched, full and low" : "work with OCTAVE DOWN", 452, 566, 10, colour::dimCream, false);
-        caption (g, loudness, 798, 573, 10, colour::cream);
+        g.setColour (colour::moduleEdge);
+        g.fillRect ({ 466, 602, 1, 96 });
+        g.fillRect ({ 1062, 316, 1, 232 });
+        caption (g, "LISTEN FOR", 94, 85, 9, colour::dimCream);
+        caption (g, "CYCLE", 94, 217, 9, colour::dimCream);
+        caption (g, cycleText, 94, 229, 16, colour::amber);
+        caption (g, cycleNote, 94, 250, 9, colour::cream);
+        caption (g, "FOR BOTH", 1110, 317, 9, colour::dimCream);
+        caption (g, loudness, 1032, 685, 10, colour::cream);
     }
     // the lockup (NY's rule), measured on the drawn letters (the panel picture at 2x): the D 13.5 .. 34.5, NY 16.5 .. 32; the line
     // midway between NY's last ink (71.5) and the D's first (85); the name ends at 270
@@ -1267,7 +1531,7 @@ std::vector<float> DeepMorphEditor::liveReadings() const
     for (auto* v : { &p.live.picture.in, &p.live.picture.out }) for (const auto& q : *v) r.push_back (q.y);
     return r;
 }
-std::vector<float> DeepMorphEditor::keyPicture() const { return ensurePage().keyShown; }
+std::vector<float> DeepMorphEditor::keyPicture() const { auto keys = ensurePage().keyShown[0]; for (float v : ensurePage().keyShown[1]) keys.push_back (v); return keys; }
 std::string DeepMorphEditor::cycleText() const { return ensurePage().cycleText + " " + ensurePage().cycleNote; }
 int DeepMorphEditor::cyclesShown() const { auto& c = ensurePage().cycles; return c.steady ? (int) c.lines.size() - 1 : 0; }
 int DeepMorphEditor::secondsMarked() const { int n = 0; for (const auto& l : ensurePage().cycles.lines) n += l.second ? 1 : 0; return n; }
@@ -1297,7 +1561,7 @@ bool DeepMorphEditor::showsParameter (const std::string& path) const { return en
 void DeepMorphEditor::clickAt (float x, float y)   // (a control's own mouseDown, where it lies on the panel)
 {
     auto& p = ensurePage();
-    for (auto* c : { p.listenFor.get(), p.shapes.get(), p.everySecond.get() })
+    for (auto* c : { p.listenFor.get(), p.shapes[0].get(), p.shapes[1].get(), p.everySecond[0].get(), p.everySecond[1].get() })
         if (const auto b = c->getBounds(); b.contains (Point { x, y }))
         {
             ui::MouseEvent e;

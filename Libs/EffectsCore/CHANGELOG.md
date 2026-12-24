@@ -1,5 +1,19 @@
 # EffectsCore changelog
 
+## 1.20.0 (2026-12-23)
+Cycle Shaper: the filter opens by an envelope (attack, decay, sustain, release; started by the gate and by every new attack while the sound
+goes on) times how loud the playing is (touch: 0 not at all, 50 as before, 100 a follower: 14 dB under the loudest of late opens nothing).
+`open` is its depth. With the new settings as they stand, the sound is 1.19.1's, bit for bit. shownEnvelope / shownStage / shownStageTime /
+takeOpened for a display.
+A second shape (shape2, width2, phase, every2, stretch2, howMuch2, balance), drawn from the same cycles, up to a quarter of one earlier or later;
+at balance 0, the default, it isn't drawn and the sound is as before, bit for bit. showShapes: each shape by itself, for a display.
+
+## 1.19.1 (2026-12-23)
+Cycle Shaper, `listen` = low only (made for DeepMorph): a low note takes its new shape after about one cycle and a quarter instead of more
+than three (a bass's low E: 27 ms after the pluck, was about 80), and nothing drops out before that. A new attack, or a sound that no
+longer repeats at the drawn length, ends the old note at once; the new one is judged by its own sound only, starts inside the running
+cycle, and is glided into. With mid and high the sound is the same, bit for bit.
+
 ## 1.19.0 (2026-12-23)
 Bass Fuzz, additive (made for DeepFuzz): an envelope filter. `Filter` (off / on), `Filter on all` (the fuzz layer only / the whole sound,
 before Glue), `Filter cutoff` (Hz, where it rests), `Filter depth` (octaves each note opens it), `Filter emphasis` (%, the ladder's

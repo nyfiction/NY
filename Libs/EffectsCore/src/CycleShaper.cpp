@@ -122,8 +122,8 @@ void Engine::reset()
     locked = ready = false;
     candidate = readyAt = period = gap = 0;
     seen = age = 0;
+    heard = sinceAttack = sinceLost = 0;
     crossing = -1e9;
-    steps.reset();
     ladder.reset();
     now = 0;
     lowCut = s1 = s2 = before = wave = dip = topLevel = lowLevel = loud = 0;
@@ -132,25 +132,35 @@ void Engine::reset()
     lastStart = openedAt = -1e9;
     length = energy = counted = 0;
     turn = 0;
-    blendGain = blendSide = 1;
-    seam = soft1[0] = soft1[1] = soft2[0] = soft2[1] = soft3[0] = soft3[1] = 0;
-    seamLeft = 0;
+    one = two = Layer();
+    twoLives = waiting = false;
+    lead = 0;
+    phaseNow = std::clamp (wanted.phase, -90.0f, 90.0f) / 360;
+    balanceNow = std::clamp (wanted.balance, 0.0f, 100.0f) / 100;
+    setBalance();
+    soft1[0] = soft1[1] = soft2[0] = soft2[1] = soft3[0] = soft3[1] = 0;
     dull = 1;
     hiss = false;
     brightMean = brightPeak = 0;
-    rise = {};
-    loudDrawn = shapedSoft = passedSoft = 0;
+    shapedSoft = passedSoft = 0;
     filterHz = 20000;
     lastPeriod = 0;
     lostAt = -1e9;
     body1 = body2 = body3 = bodyLevel = 0;
     trust = level = shaped = passed = gateGain = loudness = pitchOct = dcIn = dcOut = 0;
-    plain = wide = Drawn();
     cut = std::log2 (std::clamp (wanted.cutoff, 20.0f, 20000.0f));
     k = 0.038f * wanted.emphasis;
     wet = wanted.mix / 100;
     out = db (wanted.output);
     cycleNow = 0;
+    stage = resting;
+    sinceNote = 0;
+    envelope = stageTime = 0;
+    byLoudness = loudnessAlone() ? 1.0f : 0.0f;
+    touchNow = wanted.touch / 100;
+    playedDb = loudestDb = -100;
+    envNow = stageTimeNow = openedNow = 0;
+    stageNow = resting;
 }
 
 float Engine::inputAt (double t) const
@@ -169,14 +179,14 @@ float Engine::valueAt (const Drawn& d, double t, bool half) const
     const double at = (t - d.start) / d.length;
     // a cycle that never came to its end: held a little, then let go
     const float fade = at > 1.25 ? (float) std::exp (-(at - 1.25) * 8) : 1.0f;
-    if (d.shape == voice) return fade * d.gain / d.rms * inputAt (half ? d.start + (t - d.start) * 0.5 : t);
+    if (d.shape == voice) return fade * d.gain / d.rms * inputAt ((half ? d.start + (t - d.start) * 0.5 : t) - d.late);
     const float a = (float) std::clamp (at, 0.0, 1.0);
     const float p = a < d.w ? 0.5f * a / d.w : 0.5f + 0.5f * (a - d.w) / (1 - d.w);
     const float mean = halfMean (d.shape) * (2 * d.w - 1);
     return fade * d.gain * (drawn (d.shape, p) - mean) / std::sqrt (power (d.shape) - mean * mean);
 }
 
-float Engine::riseAt (double t) const
+float Engine::riseAt (const Rise& rise, double t)
 {
     if (rise.from == 1) return 1;
     return rise.from + (1 - rise.from) * seamShape ((float) std::clamp ((t - rise.start) / rise.length, 0.0, 1.0));
@@ -184,10 +194,10 @@ float Engine::riseAt (double t) const
 
 // What the two together have to be turned by, to be as loud as the one and the other alone: their sum over two cycles of this
 // shape (the voice's own: of the cycle just heard)
-void Engine::evenBlend (const Drawn& d, double t, float removed, float stretched)
+void Engine::evenBlend (Layer& a, const Look& look, const Drawn& d, double t, float removed, float stretched)
 {
     constexpr int points = 32;
-    const float h = wanted.howMuch / 100, both = 1 / std::sqrt ((1 - h) * (1 - h) + h * h), kept = std::sqrt (2 / (1 + (1 - h) * (1 - h)));
+    const float h = look.howMuch / 100, both = 1 / std::sqrt ((1 - h) * (1 - h) + h * h), kept = std::sqrt (2 / (1 + (1 - h) * (1 - h)));
     Drawn one = d;
     one.gain = 1;
     if (d.shape == voice) one.start = t - d.length;
@@ -209,12 +219,12 @@ void Engine::evenBlend (const Drawn& d, double t, float removed, float stretched
             low1 += (double) s * turned;
         }
     }
-    const double part = std::clamp (wanted.stretch / 100, 0.0f, 1.0f);
+    const double part = std::clamp (look.stretch / 100, 0.0f, 1.0f);
     // (turned over only when it clearly helps: a voice changes all the time)
     const double agree = (low0 * std::conj (low1)).real() / std::max (std::abs (low0) * std::abs (low1), 1e-9);
-    if (blendSide * agree < -0.25) blendSide = -blendSide;
-    const double sum = removed * removed * alone0 + stretched * stretched * alone1 + 2 * blendSide * removed * stretched * together;
-    blendGain = (float) std::clamp (std::sqrt (((1 - part) * alone0 + part * alone1) / std::max (sum, 1e-9)), 0.5, 2.0);
+    if (a.blendSide * agree < -0.25) a.blendSide = -a.blendSide;
+    const double sum = removed * removed * alone0 + stretched * stretched * alone1 + 2 * a.blendSide * removed * stretched * together;
+    a.blendGain = (float) std::clamp (std::sqrt (((1 - part) * alone0 + part * alone1) / std::max (sum, 1e-9)), 0.5, 2.0);
 }
 
 // The shift at which the newest stretch of the sound is most like what came before it
@@ -225,6 +235,7 @@ Engine::Repeat Engine::findRepeat (double close)
     const int hi = (int) (r / (wanted.listen == low ? 28 : wanted.listen == mid ? 55 : 90));
     const int shortest = (int) (0.006 * r);
     auto window = [shortest] (int lag) { return std::max (shortest, lag + lag / 4); };
+    const bool deep = wanted.listen == low;
     const int all = hi + 2 + window (hi + 1);
     const int size = (int) soft.size();
     for (int i = 0; i < all; ++i) line[(size_t) i] = soft[(size_t) ((softAt - 1 - i + 2 * size) % size)];   // newest first
@@ -232,7 +243,15 @@ Engine::Repeat Engine::findRepeat (double close)
     for (int i = 0; i < all; ++i) sums[(size_t) i + 1] = sums[(size_t) i] + (double) line[(size_t) i] * line[(size_t) i];
     auto same = [&] (int lag)
     {
-        const int n = window (lag);
+        int n = window (lag);
+        if (deep && heard < lag + n)
+        {
+            // a note that has just begun: judged by what there is of it, if that holds enough of its strength
+            n = heard - lag;
+            if (n < std::max (40, (int) (0.3f * (float) lag))) return 0.0f;
+            const double fair = 0.5f * sums[(size_t) heard] * n / heard;
+            if (sums[(size_t) n] < fair || sums[(size_t) (n + lag)] - sums[(size_t) lag] < 0.5 * fair) return 0.0f;
+        }
         const float* p = line.data();
         const float* q = p + lag;
         float a = 0, b = 0, c = 0, d = 0;      // (four at a time: the compiler's vectors)
@@ -288,13 +307,57 @@ Engine::Repeat Engine::findRepeat (double close)
 void Engine::lose (double t)
 {
     if (locked && onCycle) onCycle (onCycleData, t, false, false);
+    if (locked) sinceLost = 0;
     if (locked && age > 3) { lastPeriod = period; lostAt = t; }
-    locked = ready = false;
+    locked = ready = twoLives = waiting = false;
     trust = 0;
     candidate = 0;
     seen = 0;
     listenHz = wanted.listen == low ? 90.0f : wanted.listen == mid ? 150.0f : 420.0f;
     cycleNow.store (0.0f, std::memory_order_relaxed);
+}
+
+// A new attack while the sound goes on: its newest 3 ms far louder than anything in the cycle before them
+bool Engine::noteStarts() const
+{
+    const int size = (int) soft.size(), fresh = 24;
+    const int back = locked ? std::clamp ((int) (1.2 * period / every8), 100, size - fresh - 1) : 240;
+    float newest = 0, before3 = 0;
+    for (int i = 0; i < fresh + back; ++i)
+    {
+        const float v = std::abs (soft[(size_t) ((softAt - 1 - i + 2 * size) % size)]);
+        if (i < fresh) newest = std::max (newest, v); else before3 = std::max (before3, v);
+    }
+    return newest > 1.6f * before3;
+}
+
+// LOW, at 8 kHz. A new attack: what was drawn belongs to the note before, and what came before says nothing about this one. The same when
+// the sound no longer repeats at the drawn length (a new note without an attack). The sound itself is heard until its cycles are known.
+void Engine::listenLow()
+{
+    for (int* n : { &heard, &sinceAttack, &sinceLost }) *n = std::min (*n + 1, forever);
+    if (softAt % 8 != 0 || ! gateOpen) return;
+    const int size = (int) soft.size(), fresh = 24;
+    auto ago = [&] (int i) { return soft[(size_t) ((softAt - 1 - i + 2 * size) % size)]; };
+    const int back = locked ? std::clamp ((int) (1.2 * period / every8), 100, size - fresh - 1) : 240;
+    float now3 = 0, before3 = 0;
+    for (int i = 0; i < fresh; ++i) now3 = std::max (now3, std::abs (ago (i)));
+    for (int i = fresh; i < fresh + back; ++i) before3 = std::max (before3, std::abs (ago (i)));
+    if (now3 > 1.6f * before3 && sinceAttack > 320)
+    {
+        sinceAttack = sinceLost = 0;
+        heard = fresh;
+        if (locked || ready) lose ((double) now);
+        candidate = 0;
+        seen = 0;
+        return;
+    }
+    if (! locked) return;
+    const int lag = (int) std::lround (period / every8), n = std::max (48, lag * 3 / 4);
+    if (heard < lag + n || lag + n >= size) return;
+    double ab = 0, aa = 0, bb = 0;
+    for (int i = 0; i < n; ++i) { const double a = ago (i), b = ago (i + lag); ab += a * b; aa += a * a; bb += b * b; }
+    if (ab < 0.2f * std::sqrt (aa * bb)) { heard = std::min (heard, n); lose ((double) now); }
 }
 
 void Engine::cycleStarts (double t, float ago)
@@ -369,55 +432,148 @@ void Engine::cycleStarts (double t, float ago)
     if (onCycle) onCycle (onCycleData, t, true, turn == 1);
     cycleNow.store ((float) period, std::memory_order_relaxed);
 
+    draw (one, look1(), t, ago, length, turn, first, 0);
+    if (wanted.balance > 0 || balanceNow > 0) secondStarts (t, ago, first || ! twoLives);
+    else twoLives = waiting = false;
+}
+
+// A shape's next cycle, `cycle` samples long from t on (`ago` samples before now); second: the 2nd of two
+void Engine::draw (Layer& a, const Look& look, double t, float ago, double cycle, int second, bool first, double late)
+{
     // the new cycle, in place of the old one: one step from the one's value to the other's
-    const float loudWas = loudDrawn * riseAt (t);
-    const float was = (valueAt (plain, t, false) + valueAt (wide, t, true)) * riseAt (t);
+    const float loudWas = a.loudDrawn * riseAt (a.rise, t);
+    const bool within = first && wanted.listen == low;      // begun inside a cycle, perhaps while the note before still fades: no step, a glide
+    const double joint = within ? (double) now : t;
+    const float was = (valueAt (a.plain, joint, false) + valueAt (a.wide, joint, true)) * riseAt (a.rise, joint);
     const float steady = db (-18.0f), loudOne = std::max (level, 1e-5f);
     const float g = steady * std::pow (loudOne / steady, wanted.dynamics / 100);
-    const bool soft = wanted.shape == sine || wanted.shape == triangle;
-    rise = { t, std::min (length, 0.003 * rate), soft && ! first && loudWas > 0 ? loudWas / g : 1.0f };
-    loudDrawn = g;
-    const float h = wanted.howMuch / 100;
+    const bool soft = look.shape == sine || look.shape == triangle;
+    a.rise = Rise { t, std::min (cycle, 0.003 * rate), soft && ! first && loudWas > 0 ? loudWas / g : 1.0f };
+    a.loudDrawn = g;
+    const float h = look.howMuch / 100;
     Drawn d;
     d.start = t;
-    d.length = length;
-    d.w = std::clamp (wanted.width / 100, 0.05f, 0.95f);
-    d.shape = wanted.shape;
+    d.length = cycle;
+    d.w = std::clamp (look.width / 100, 0.05f, 0.95f);
+    d.shape = look.shape;
     d.rms = loudOne;
     d.gain = g;
-    if (wanted.every == octaveDown)
+    d.late = late;
+    d.edged = d.start + d.length * d.w <= joint && within;
+    if (look.every == octaveDown)
     {
         // removed and stretched cycles, mixed (each alone at the ends)
-        const float blend = std::clamp (wanted.stretch / 100, 0.0f, 1.0f);
+        const float blend = std::clamp (look.stretch / 100, 0.0f, 1.0f);
         const float removed = blend <= 0 ? 1.0f : blend >= 1 ? 0.0f : std::cos (0.5f * (float) pi * blend);
         const float stretched = blend <= 0 ? 0.0f : blend >= 1 ? 1.0f : std::sin (0.5f * (float) pi * blend);
         const float even = 1 / std::sqrt ((1 - h) * (1 - h) + h * h);
-        if (removed == 0 || stretched == 0) blendGain = blendSide = 1;
-        else if (turn == 0) evenBlend (d, t, removed, stretched);
-        d.gain *= blendGain * (blendSide * removed * ((turn ? 1 - h : 1.0f) * std::sqrt (2 / (1 + (1 - h) * (1 - h)))) + stretched * ((1 - h) * even));
-        if (turn == 0) { wide = d; wide.length = 2 * length; }
-        else if (wide.shape != voice && wide.gain != 0)
+        if (removed == 0 || stretched == 0) a.blendGain = a.blendSide = 1;
+        else if (second == 0) evenBlend (a, look, d, t, removed, stretched);
+        d.gain *= a.blendGain * (a.blendSide * removed * ((second ? 1 - h : 1.0f) * std::sqrt (2 / (1 + (1 - h) * (1 - h)))) + stretched * ((1 - h) * even));
+        if (second == 0) { a.wide = d; a.wide.length = 2 * cycle; a.wide.edged = edge (a.wide) <= joint && within; }
+        else if (a.wide.shape != voice && a.wide.gain != 0)
         {
             // its second cycle may be of another length: from where it is now, on to its end
-            const double at = std::clamp ((t - wide.start) / wide.length, 0.0, 0.9);
-            wide.length = length / (1 - at);
-            wide.start = t - at * wide.length;
+            const double at = std::clamp ((t - a.wide.start) / a.wide.length, 0.0, 0.9);
+            a.wide.length = cycle / (1 - at);
+            a.wide.start = t - at * a.wide.length;
         }
         // (just turned up, in a 2nd cycle: from the next first one)
-        wide.gain = turn == 1 && wide.gain == 0 ? 0.0f : g * h * even * stretched * blendGain;
-        wide.rms = loudOne;
+        a.wide.gain = second == 1 && a.wide.gain == 0 ? 0.0f : g * h * even * stretched * a.blendGain;
+        a.wide.rms = loudOne;
     }
-    else wide.gain = 0;
-    plain = d;
-    const float jump = (valueAt (plain, t, false) + valueAt (wide, t, true)) * rise.from - was;
-    if (wanted.shape == voice)
+    else a.wide.gain = 0;
+    a.plain = d;
+    const float jump = (valueAt (a.plain, joint, false) + valueAt (a.wide, joint, true)) * a.rise.from - was;
+    if (look.shape == voice || within)
     {
         // a voice has no corners of its own here: from piece to piece it glides
-        const float left = seamLeft > 0 ? seam * seamShape ((float) seamLeft / (float) seamLength) : 0.0f;
-        seam = left - jump;
-        seamLength = seamLeft = std::max (1, (int) std::min (0.002 * rate, 0.3 * length));
+        const float left = a.seamLeft > 0 ? a.seam * seamShape ((float) a.seamLeft / (float) a.seamLength) : 0.0f;
+        a.seam = left - jump;
+        a.seamLength = a.seamLeft = std::max (1, (int) std::min ((within ? 0.003 : 0.002) * rate, 0.3 * cycle));
     }
-    else steps.add (ago, jump);
+    else a.steps.add (ago, jump);
+}
+
+// The second shape, at the start of one of the sound's cycles (t, `length` from here on): its own cycle begins now, or later in this one.
+// What it is drawing is timed anew, to end just where its next one begins: it never breaks off and never waits, however the note moves.
+void Engine::secondStarts (double t, float ago, bool first)
+{
+    const auto look = look2();
+    const double wish = std::clamp (wanted.phase, -90.0f, 90.0f) / 360;
+    if (first)
+    {
+        if (balanceNow <= 0) two = Layer();      // (nothing left of when it was last heard)
+        phaseNow = wish;
+        lead = -1;
+        twoLives = true;
+    }
+    else
+    {
+        // PHASE turned: a little each cycle, and by way of 0
+        const double to = phaseNow + std::clamp (wish - phaseNow, -0.03, 0.03);
+        phaseNow = to * phaseNow < 0 ? 0 : to;
+        --lead;
+    }
+    waiting = false;
+    if (lead < 0 && (first || phaseNow <= 0))
+    {
+        // (a note's first one begins with the note, and is as much longer or shorter)
+        draw (two, look, t, ago, (1 + phaseNow) * length, turn, first, look.shape == voice && phaseNow < 0 ? (1 + phaseNow) * length : std::max (0.0, phaseNow) * length);
+        if (two.wide.shape != voice && turn == 0) two.wide.length = (2 + phaseNow) * length;
+        lead = 0;
+        if (phaseNow < 0) { waiting = true; nextAt = t + (1 + phaseNow) * length; nextSecond = turn ^ 1; }
+        return;
+    }
+    const int running = lead < 0 ? turn ^ 1 : turn;            // (which of two it is in)
+    waiting = lead < 0 || phaseNow < 0;
+    nextAt = t + (lead < 0 ? phaseNow : 1 + phaseNow) * length;
+    nextSecond = lead < 0 ? turn : turn ^ 1;
+    auto endAt = [t] (Drawn& d, double end)
+    {
+        const double at = (t - d.start) / d.length;
+        if (d.shape == voice || d.gain == 0 || at < 0 || at > 0.9999 || end <= t) return;
+        d.length = (end - t) / (1 - at);
+        d.start = t - at * d.length;
+    };
+    endAt (two.plain, nextAt);
+    endAt (two.wide, running == 0 ? nextAt + length : nextAt);
+}
+
+// Its next cycle, begun while one of the sound's runs
+void Engine::secondGoesOn()
+{
+    waiting = false;
+    ++lead;
+    const double late = phaseNow < 0 ? (1 + phaseNow) * length : phaseNow * length;
+    draw (two, look2(), nextAt, (float) std::clamp ((double) now - nextAt, 0.0, 1.0), length, nextSecond, false, late);
+}
+
+// A shape's value now. A pulse's second edge falls between the samples too (retimed: it may have moved, so it is ticked off)
+float Engine::next (Layer& a, double t, bool retimed)
+{
+    for (auto* d : { &a.plain, &a.wide })
+        if (d->shape == pulse && d->gain != 0)
+        {
+            const double e = edge (*d), ago = t - e;
+            if (ago >= 0 && (retimed ? ! d->edged : ago < 1) && e > d->start)
+            {
+                const float s = 2 / std::sqrt (1 - (2 * d->w - 1) * (2 * d->w - 1));
+                a.steps.add ((float) ago, -d->gain * s);
+                d->edged = true;
+            }
+        }
+    float y = (valueAt (a.plain, t, false) + valueAt (a.wide, t, true)) * riseAt (a.rise, t) + a.steps.next();
+    if (a.seamLeft > 0) y += a.seam * seamShape ((float) a.seamLeft-- / (float) a.seamLength);
+    return y;
+}
+
+// Two shapes that differ add up in power: as loud all the way from the one to the other
+void Engine::setBalance()
+{
+    const float b = balanceNow, all = std::sqrt ((1 - b) * (1 - b) + b * b);
+    gain1 = b <= 0 ? 1.0f : (1 - b) / all;
+    gain2 = b <= 0 ? 0.0f : b / all;
 }
 
 void Engine::process (float* const* channels, int numChannels, int count)
@@ -426,11 +582,24 @@ void Engine::process (float* const* channels, int numChannels, int count)
     auto glide = [r] (float seconds) { return 1 - std::exp (-1 / (seconds * r)); };
     const float opens = glide (0.008f), closes = glide (0.001f);
     const float lowCutG = 1 - std::exp (-2 * (float) pi * 45 / r), fall = std::exp (-1 / (0.012f * r)), dipFall = std::exp (-1 / (0.012f * r));
-    const float quick = glide (0.0015f), slow = glide (0.02f), closing = glide (0.03f), opening = glide (0.0005f), env = glide (0.004f), envDown = glide (0.12f), lasting = glide (0.006f);
+    const float quick = glide (0.0015f), slow = glide (0.02f), closing = glide (0.03f), opening = glide (0.0005f), env = glide (0.004f), envDown = glide (0.12f), sinks = glide (0.08f), lasting = glide (0.006f);
     const float bodyG = 1 - std::exp (-2 * (float) pi * 2900 / r);   // (three in a row: -3 dB at 1.5 kHz)
     const float dcG = 1 - std::exp (-2 * (float) pi * 8 / r);
     const float gateLevel = db (wanted.gate), depth = 0.55f;
     const float consonantGain = wanted.consonants <= -60 ? 0 : db (wanted.consonants);
+
+    const bool deep = wanted.listen == low;
+
+    // the filter's envelope
+    const bool alone = loudnessAlone();
+    const float dt = 1 / r, slide = dt / 0.04f, rises = dt / (std::max (0.5f, wanted.attack) * 0.001f), knob = dt / 0.015f;
+    const float falls = std::exp (-3000 * dt / std::max (1.0f, wanted.decay)), lets = std::exp (-3000 * dt / std::max (1.0f, wanted.release));   // (most of the way in the time set)
+    const float held = std::clamp (wanted.sustain, 0.0f, 100.0f) / 100, touching = std::clamp (wanted.touch, 0.0f, 100.0f) / 100;
+    auto towards = [knob] (float from, float to) { return from + std::clamp (to - from, -knob, knob); };
+    float highest = 0;
+    const float balanced = std::clamp (wanted.balance, 0.0f, 100.0f) / 100;
+    auto isRound = [] (int shape) { return shape == sine || shape == triangle; };
+    auto softFor = [] (int shape, int every) { return shape == sine ? 350.0f : shape == triangle ? 600.0f : shape == voice && every == keep ? 20000.0f : 3000.0f; };
 
     for (int i = 0; i < count; ++i)
     {
@@ -459,7 +628,7 @@ void Engine::process (float* const* channels, int numChannels, int count)
         const float bright = std::abs (in - body3);
         brightPeak = std::max (bright, brightPeak * fall);
         brightMean += lasting * (bright - brightMean);
-        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; }
+        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; heard = sinceAttack = sinceLost = 0; stage = attacking; stageTime = 0; }
         else if (gateOpen && topLevel < gateLevel * 0.5f) { gateOpen = false; armed = false; }
 
         if (++softCount >= every8)
@@ -467,16 +636,20 @@ void Engine::process (float* const* channels, int numChannels, int count)
             softCount = 0;
             soft[(size_t) softAt] = body3;
             softAt = (softAt + 1) % (int) soft.size();
+            if (deep) listenLow();
+            else heard = sinceAttack = sinceLost = forever;      // (all of the sound counts)
+            if (sinceNote < 320) ++sinceNote;      // (40 ms: one attack is one note)
+            else if (! alone && gateOpen && softAt % 8 == 0 && noteStarts()) { sinceNote = 0; stage = attacking; stageTime = 0; }   // (from where the envelope is: no jump)
             if (! gateOpen) sinceLook = 0;
-            else if (! locked && ++sinceLook >= (wanted.listen == low ? 40 : 20))
+            else if (! locked && ++sinceLook >= 20)
             {
                 // no cycles yet: every few ms, does it repeat? The same length twice running, and the next one may begin
                 sinceLook = 0;
                 const auto found = findRepeat (0);
-                const bool good = found.same > 0.85f && bodyLevel > 0.3f * topLevel;
+                const bool good = found.same > (! deep ? 0.85f : heard < 2.25 * found.lag / every8 ? 0.75f : 0.9f) && bodyLevel > 0.3f * topLevel;
                 seen = good && candidate > 0 && std::abs (found.lag / candidate - 1) < 0.04 ? seen + 1 : 0;
                 const bool known = good && (double) now - lostAt < 0.4 * rate && std::abs (found.lag / lastPeriod - 1) < 0.12;
-                const bool again = seen >= (known ? 0 : found.lag < rate / 450 ? 4 : 2);      // (a pop rings high, but not for long)
+                const bool again = seen >= (known ? 0 : found.lag < rate / 450 ? 4 : deep ? 1 : 2);      // (a pop rings high, but not for long)
                 candidate = good ? found.lag : 0;
                 if (again && ! ready) { readyAt = (double) now; listenHz = (float) std::clamp (1.3 * rate / candidate, 50.0, 1300.0); }
                 ready = again;
@@ -496,38 +669,43 @@ void Engine::process (float* const* channels, int numChannels, int count)
             begins = ready && ! locked;
         }
         if (ready && ! locked && ! begins && (double) now - readyAt > 1.1 * candidate) { begins = true; ago = 0; }
+        if (deep && ready && ! locked && ! begins && candidate > 0)
+        {
+            // at once, in the middle of the cycle the sound is in
+            begins = true;
+            const double in = ((double) now - crossing) / candidate;
+            ago = in < 2 ? (float) ((in - std::floor (in)) * candidate) : 0.0f;
+        }
+        if (waiting && (double) now >= nextAt) secondGoesOn();
         if (locked && (double) now >= lastStart + length) { begins = true; ago = std::min (1.0f, (float) ((double) now - lastStart - length)); }
         if (begins)
         {
-            energy -= ago * strength; counted -= ago;     // the sample it falls in belongs to both cycles, each its share
+            const float share = std::min (ago, 1.0f);
+            energy -= share * strength; counted -= share;     // the sample it falls in belongs to both cycles, each its share
             cycleStarts ((double) now - ago, ago);
-            energy = ago * strength; counted = ago;
+            energy = share * strength; counted = share;
+            if (waiting && (double) now >= nextAt) secondGoesOn();
         }
         before = wave;
 
-        // drawing; a pulse's second edge falls between the samples too
+        // drawing
         const auto t = (double) now;
-        for (auto* d : { &plain, &wide })
-            if (d->shape == pulse && d->gain != 0)
-            {
-                const double e = edge (*d), ago = t - e;
-                if (ago >= 0 && ago < 1 && e > d->start)
-                {
-                    const float s = 2 / std::sqrt (1 - (2 * d->w - 1) * (2 * d->w - 1));
-                    steps.add ((float) ago, -d->gain * s);
-                }
-            }
-        float y = (valueAt (plain, t, false) + valueAt (wide, t, true)) * riseAt (t) + steps.next();
-        if (seamLeft > 0) y += seam * seamShape ((float) seamLeft-- / (float) seamLength);
+        const float first = next (one, t, false);
+        float y = first, second = 0;
+        // (BALANCE waits until the second shape is there, if it is turned up in the middle of a note)
+        const float wish = locked && ! twoLives ? 0.0f : balanced;
+        if (balanceNow != wish) { balanceNow += std::clamp (wish - balanceNow, -slide, slide); setBalance(); }
+        if (twoLives || balanceNow > 0) second = next (two, t, true);     // (a note that has ended fades out in both)
+        if (balanceNow > 0) y = gain1 * first + gain2 * second;
         dcOut += dcG * (y - dcOut);
         y -= dcOut;
 
         // the shape where there are cycles, the sound itself where there are none
         const bool cycles = gateOpen && locked;
         shaped += quick * ((cycles ? 1.0f : 0.0f) - shaped);
-        const bool noteStart = t - openedAt < 0.045 * rate && bodyLevel > 0.3f * topLevel;
+        const bool noteStart = (deep ? sinceLost < 1200 /* 0.15 s */ : t - openedAt < 0.045 * rate) && bodyLevel > 0.3f * topLevel;
         passed += quick * ((cycles ? 0.0f : noteStart ? 1.0f : consonantGain) - passed);
-        const bool rounded = wanted.shape == sine || wanted.shape == triangle;
+        const bool rounded = isRound (wanted.shape);
         shapedSoft += quick * (shaped - shapedSoft);
         passedSoft += quick * (passed - passedSoft);
         gateGain += (gateOpen ? opening : closing) * ((gateOpen ? 1.0f : 0.0f) - gateGain);
@@ -539,7 +717,30 @@ void Engine::process (float* const* channels, int numChannels, int count)
         const float base = std::log2 (std::clamp (wanted.cutoff, 20.0f, 20000.0f));
         cut += slow * (base - cut);
         k += slow * (0.038f * wanted.emphasis - k);
-        const float octaves = cut + wanted.follow / 100 * pitchOct + wanted.open * loudness;
+        stageTime += dt;
+        switch (stage)
+        {
+            case attacking: envelope += rises; if (envelope >= 1) { envelope = 1; stage = decaying; stageTime = 0; } break;
+            case decaying: envelope = held + falls * (envelope - held); if (std::abs (envelope - held) < 0.002f) { stage = sustaining; stageTime = 0; } break;
+            case sustaining: envelope = held + falls * (envelope - held); break;   // (SUSTAIN turned while a note is held glides there)
+            case releasing: envelope *= lets; if (envelope < 1e-4f) { envelope = 0; stage = resting; stageTime = 0; } break;
+            default: break;
+        }
+        if (! gateOpen && stage != resting && stage != releasing) { stage = releasing; stageTime = 0; }
+        byLoudness = towards (byLoudness, alone ? 1.0f : 0.0f);
+        touchNow = towards (touchNow, touching);
+        float opened = loudness;                   // (loudness alone: exactly that)
+        const float levelDb = 20 * std::log10 (std::max (topLevel, 1e-5f));     // (not shared with loudNow: its last bits are what older songs sound like)
+        playedDb += (levelDb > playedDb ? quick : sinks) * (levelDb - playedDb);
+        loudestDb = std::max ({ playedDb, loudestDb - 1.5f * dt, wanted.gate });    // (sinks slowly: the scale finds the player's own)
+        if (byLoudness < 1 || touchNow != 0.5f)
+        {
+            const float counts = std::min (1.0f, 2 * touchNow), steep = std::max (0.0f, 2 * touchNow - 1);
+            const float strong = std::clamp (1 + (playedDb - loudestDb) / 14, 0.0f, 1.0f), felt = loudness + steep * (strong - loudness);
+            opened = (envelope + byLoudness * (1 - envelope)) * (1 - counts + counts * felt);
+        }
+        highest = std::max (highest, opened);
+        const float octaves = cut + wanted.follow / 100 * pitchOct + wanted.open * opened;
         const float hz = std::clamp (std::exp2 (octaves), 20.0f, 20000.0f);
         filterHz = hz;
         const float off = std::clamp ((hz - 16000) / 3000, 0.0f, 1.0f);
@@ -550,7 +751,18 @@ void Engine::process (float* const* channels, int numChannels, int count)
         // stands alone before a soft shape); everything else that is heard without cycles is softened
         hiss = bodyLevel < 0.3f * topLevel && brightMean > (hiss ? 0.1f : 0.2f) * brightPeak;
         dull += (hiss ? opens : closes) * ((hiss ? 0.0f : 1.0f) - dull);
-        const float own = wanted.shape == sine ? 350.0f : wanted.shape == triangle ? 600.0f : wanted.shape == voice && wanted.every == keep ? 20000.0f : 3000.0f;
+        float own = softFor (wanted.shape, wanted.every);
+        float shapedNow = rounded ? shapedSoft : shaped, passedNow = rounded ? passedSoft : passed, thrice = wanted.shape == sine ? 1.0f : 0.0f;
+        if (balanceNow > 0)
+        {
+            // two shapes: between what suits the one and the other
+            const float own2 = softFor (wanted.shape2, wanted.every2), b = balanceNow, soft = b * (isRound (wanted.shape2) ? 1.0f : 0.0f) + (1 - b) * (rounded ? 1.0f : 0.0f);
+            if (own2 != own) own *= std::pow (own2 / own, b);
+            shapedNow = shaped + soft * (shapedSoft - shaped);
+            passedNow = passed + soft * (passedSoft - passed);
+            thrice = b * (wanted.shape2 == sine ? 1.0f : 0.0f) + (1 - b) * thrice;
+        }
+        if (shown1 != nullptr) { shown1[i] = first * shaped * gateGain; shown2[i] = second * shaped * gateGain; }
         const float softHz = std::min (wanted.listen == high ? 2 * own : own, filterHz);
         const float softG = softHz > 16000 ? 1.0f : 1 - std::exp (-2 * (float) pi * softHz * 1.55f / r);    // (two in a row)
 
@@ -562,11 +774,16 @@ void Engine::process (float* const* channels, int numChannels, int count)
             soft1[c] += softG * (dry - soft1[c]);
             soft2[c] += softG * (soft1[c] - soft2[c]);
             soft3[c] += softG * (soft2[c] - soft3[c]);
-            const float softened = wanted.shape == sine ? soft3[c] : soft2[c];     // (a sine: once more, it has no highs at all)
-            const float effect = (y * (rounded ? shapedSoft : shaped) + (dry + dull * (softened - dry)) * (rounded ? passedSoft : passed)) * gateGain;
+            const float softened = thrice >= 1 ? soft3[c] : thrice <= 0 ? soft2[c] : soft2[c] + thrice * (soft3[c] - soft2[c]);     // (a sine: once more, it has no highs at all)
+            const float effect = (y * shapedNow + (dry + dull * (softened - dry)) * passedNow) * gateGain;
             channels[c][i] = (dry + wet * (effect - dry)) * out;
         }
         ++now;
     }
+    shown1 = shown2 = nullptr;
+    envNow.store (envelope, std::memory_order_relaxed);
+    stageNow.store (stage, std::memory_order_relaxed);
+    stageTimeNow.store (stageTime, std::memory_order_relaxed);
+    openedNow.store (std::max (gateOpen ? highest : 0.0f, openedNow.load (std::memory_order_relaxed)), std::memory_order_relaxed);   // (a reading taken in between shows again: harmless)
 }
 } // namespace fx::cycleshaper

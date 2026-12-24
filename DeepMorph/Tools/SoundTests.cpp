@@ -216,6 +216,66 @@ int main()
         check (worst > 0.97, std::string (names[s]) + ": the key's picture against the sound made, likeness", worst, "> 0.97");
     }
 
+    std::puts ("-- the filter's envelope");
+    {
+        // notes with a dip between them, never silent: loud, soft, loud, soft
+        Sound x (4800, 0.0f);
+        const auto v = vowel ([] (double) { return 140.0; }, 2.4);
+        const float loud[] { 1, 0.15f, 1, 0.15f };
+        for (size_t i = 0; i < v.size(); ++i)
+        {
+            const size_t note = std::min<size_t> (3, i / 28800), in = i % 28800;
+            const double t = (double) in / 48000;
+            x.push_back ((float) (v[i] * loud[note] * (0.02 + 0.98 * std::min (1.0, t / 0.003) * std::min (1.0, std::max (0.0, (0.55 - t) / 0.03)))));
+        }
+        auto q = plain; q.cutoff = 200; q.open = 4;
+        auto same = q; same.decay = 20; same.release = 10;
+        const auto a = run (x, q), b = run (x, same);
+        double d = 0; for (size_t i = 0; i < a.size(); ++i) d = std::max (d, (double) std::abs (a[i] - b[i]));
+        check (d == 0, "S 100, TOUCH 50, A at its least: loudness alone, D and R change nothing", d, "0");
+        struct Seen { int starts = 0; std::vector<float> most, late; };
+        auto look = [&] (Settings s)
+        {
+            Seen seen; Engine e; e.set (s); e.prepare (48000); auto y = x; float since = 1e9f; seen.most.assign (4, 0.0f); seen.late.assign (4, 0.0f);
+            for (size_t i = 0; i + 48 <= y.size(); i += 48)
+            {
+                e.process (y.data() + i, 48);
+                const float t = e.shownStageTime(), high = e.takeOpened();
+                const int stage = e.shownStage();
+                if (stage == Engine::attacking && t < since && t < 0.0011f) ++seen.starts;
+                since = stage == Engine::attacking ? t : 1e9f;
+                if (i < 4800) continue;
+                const size_t note = std::min<size_t> (3, (i - 4800) / 28800), in = (i - 4800) % 28800;
+                seen.most[note] = std::max (seen.most[note], high);
+                if (in > 21000 && in < 24000) seen.late[note] = std::max (seen.late[note], high);
+            }
+            return seen;
+        };
+        auto pluck = q; pluck.attack = 5; pluck.decay = 150; pluck.sustain = 20; pluck.touch = 0;
+        const auto even = look (pluck);
+        check (even.starts >= 4 && even.starts <= 5, "four notes, never silent between them: the envelope starts", even.starts, "4 .. 5");
+        check (*std::min_element (even.most.begin(), even.most.end()) > 0.99f, "   TOUCH 0: the least opened note, loud and soft alike", *std::min_element (even.most.begin(), even.most.end()), "> 0.99");
+        check (*std::max_element (even.late.begin(), even.late.end()) < 0.23f, "   later in the note: down to SUSTAIN (0.2)", *std::max_element (even.late.begin(), even.late.end()), "< 0.23");
+        pluck.touch = 100;
+        const auto felt = look (pluck);
+        check (felt.most[0] > 0.8f && felt.most[1] < 0.3f && felt.most[2] > 0.8f && felt.most[3] < 0.3f, "   TOUCH 100: loud notes open it all the way, a soft one (-16 dB)", felt.most[1], "< 0.3");
+        // it is heard: the highs just after a note begins, against later
+        pluck.touch = 0; pluck.sustain = 0;
+        const auto y = run (x, pluck);
+        Sound h = y; for (int n = 0; n < 2; ++n) { float l = 0; const float g = 1 - (float) std::exp (-tau * 1200 / 48000); for (auto& s : h) { l += g * (s - l); s -= l; } }
+        const double falls = dB (rms (h, 4800 + 1500, 4800 + 4000) / rms (h, 4800 + 20000, 4800 + 25000));
+        check (falls > 12, "   heard: highs at the start against later, dB", falls, "> 12");
+        // a sine has no highs: a filter thrown open under it must not make any
+        for (float attack : { 0.5f, 5.0f })
+        {
+            auto s = pluck; s.shape = sine; s.attack = attack;
+            auto open = s; open.sustain = 100; open.attack = 0.5f; open.touch = 50;
+            auto corners = [] (const Sound& z) { double most = 0, a1 = 0, a2 = 0, a3 = 0; for (size_t i = 0; i < z.size(); ++i) { most = std::max (most, std::abs (z[i] - 3 * a1 + 3 * a2 - a3)); a3 = a2; a2 = a1; a1 = z[i]; } return most; };
+            const double c = dB (corners (run (x, s))), before = dB (corners (run (x, open)));
+            check (c < std::max (before + 6, -50.0), "   under a sine, A " + std::to_string (attack).substr (0, 3) + " ms: sharpest corner, dB", c, "< -50, or loudness alone's + 6");
+        }
+    }
+
     std::puts ("-- how late");
     for (double hz : { 82.0, 110.0, 220.0, 440.0 })
     {
@@ -234,6 +294,41 @@ int main()
         size_t a = 9600, b = 9600; while (std::abs (x[a]) < level) ++a; while (std::abs (y[b]) < level) ++b;
         const double ms = ((double) b - (double) a) / 48;
         check (ms < 1.5, "a note begins at " + std::to_string ((int) hz) + " Hz: ms until it is heard", ms, "< 1.5");
+    }
+
+    {   // LISTEN FOR LOW: plucked low notes, one after the other. How soon each has its shape, and is anything missing before that
+        const double notes[] { 41.2, 55.0, 41.2, 41.2, 73.4, 48.99 };
+        const size_t each = 28800;
+        Sound x (4800, 0.0f);
+        for (double hz : notes)
+            for (size_t i = 0; i < each; ++i)
+            {
+                const double t = (double) i / 48000; double v = 0;
+                for (int h = 1; h <= 24; ++h) v += std::sin (3.0 * h / 7) / h * std::exp (-t * (1.5 + 0.7 * h)) * std::sin (tau * hz * h * t);
+                x.push_back ((float) (0.5 * v * std::min (1.0, t / 0.001)));
+            }
+        struct Got { Engine* e; std::vector<std::pair<double, double>> t; } got;   // when a cycle was begun, and where
+        Engine e; auto q = plain; q.listen = low; q.consonants = -12; got.e = &e; e.set (q); e.prepare (48000);
+        e.onCycleData = &got; e.onCycle = [] (void* p, double t, bool ok, bool) { auto& g = *(Got*) p; if (ok) g.t.push_back ({ (double) g.e->time(), t }); };
+        auto y = x; e.process (y.data(), (int) y.size());
+        double slowest = 0, hole = 0;
+        for (int n = 0; n < (int) std::size (notes); ++n)
+        {
+            const double from = 4800 + (double) each * n, cycle = 48000 / notes[n];
+            double at = 1e9;
+            for (size_t i = 0; i + 1 < got.t.size(); ++i)
+                if (got.t[i].first >= from && got.t[i].first < from + each - 2 * cycle)
+                {
+                    const bool right = std::abs ((got.t[i + 1].second - got.t[i].second) / cycle - 1) < 0.08;
+                    if (! right) at = 1e9; else if (at > 1e8) at = got.t[i].first;
+                }
+            slowest = std::max (slowest, (at - from) / cycle);
+            const auto a = (size_t) from, w = (size_t) cycle;
+            const double usual = dB (rms (y, a + 14400, a + 14400 + 4 * w) / rms (x, a + 14400, a + 14400 + 4 * w));
+            for (size_t i = a; i < a + 7200; i += 240) hole = std::min (hole, dB (rms (y, i, i + w) / rms (x, i, i + w)) - usual);
+        }
+        check (slowest < 1.7, "LOW, plucked: the slowest note has its shape after, cycles", slowest, "< 1.7");
+        check (hole > -4, "   the quietest moment of a note's start, against later on, dB", hole, "> -4");
     }
 
     std::puts ("-- when cycles change");
@@ -329,6 +424,78 @@ int main()
         check (100 * got.drawn / 480000 < 10, "a breath: % of it taken for cycles", 100 * got.drawn / 480000, "< 10");
     }
 
+    std::puts ("-- the second shape");
+    {
+        // both shapes by themselves, as the panel shows them
+        auto both = [] (Sound x, const Settings& s, Sound& a, Sound& b, double rate = 48000)
+        {
+            Engine e; e.set (s); e.prepare (rate); a.assign (x.size(), 0.0f); b = a;
+            for (size_t i = 0; i < x.size(); i += 128) { e.showShapes (a.data() + i, b.data() + i); e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i)); }
+            return x;
+        };
+        auto highs = [] (Sound y)      // over 3 kHz: the loudest 4 ms against the whole sound, dB
+        {
+            const double all = rms (y, 0, y.size());
+            for (int n = 0; n < 4; ++n) { float l = 0; const float g = 1 - (float) std::exp (-tau * 1300 / 48000); for (auto& v : y) { l += g * (v - l); v -= l; } }
+            double top = 0; for (size_t i = 0; i + 192 < y.size(); i += 192) top = std::max (top, rms (y, i, i + 192));
+            return dB (top / all);
+        };
+        const auto steady = vowel ([] (double) { return 150.0; }, 1.5), sung = vowel ([] (double t) { return 170 + 25 * std::sin (tau * 5 * t) + 40 * t; }, 2.5);
+        Sound a, b;
+        for (int s = voice; s < shapeCount; ++s)
+        {
+            // the same as the first: the same sound, wherever BALANCE is (both alike in the middle: 3 dB louder)
+            auto q = plain; q.shape = q.shape2 = s; q.width = q.width2 = 35; q.every = q.every2 = octaveDown; q.stretch = q.stretch2 = 70; q.howMuch = q.howMuch2 = 60;
+            const auto x = run (sung, q); q.balance = 100; const auto y = run (sung, q);
+            double d = 0; for (size_t i = 0; i < x.size(); ++i) d = std::max (d, (double) std::abs (x[i] - y[i]));
+            check (d < 1e-5, std::string (names[s]) + ": only 2, set as 1 is: the same sound, highest difference", d, "< 0.00001");
+        }
+        for (float phase : { -90.0f, -45.0f, 45.0f, 90.0f })
+            for (int down : { (int) keep, (int) octaveDown })
+            {
+                // where its lowest note lies against the first's: a sine's
+                auto q = plain; q.shape = q.shape2 = sine; q.every = q.every2 = down; q.phase = phase; q.balance = 50;
+                both (steady, q, a, b);
+                const double hz = down ? 75 : 150; std::complex<double> pa = 0, pb = 0;
+                for (size_t i = 24000; i < 24000 + 32000; ++i) { const auto w = std::polar (1.0, -tau * hz * (double) i / 48000); pa += (double) a[i] * w; pb += (double) b[i] * w; }
+                const double later = -std::arg (pb / pa) * 360 / tau * (down ? 2 : 1);
+                check (std::abs (later - phase) < 3 && std::abs (dB (std::abs (pb / pa))) < 0.2, "PHASE " + std::to_string ((int) phase) + (down ? ", an octave down" : "") + ": later by, degrees", later, "as set, +-3");
+            }
+        for (int s : { (int) sine, (int) triangle, (int) voice })
+            for (int down : { (int) keep, (int) octaveDown })
+            {
+                // no clicks of its own: on a note that slides and wavers, at any phase, as smooth as the first
+                double worst = -200;
+                auto q = plain; q.shape = q.shape2 = s; q.every = q.every2 = down;
+                both (sung, q, a, b); const double one = highs (a);
+                q.balance = 50;
+                for (float phase : { -90.0f, -50.0f, -5.0f, 5.0f, 50.0f, 90.0f }) { q.phase = phase; both (sung, q, a, b); worst = std::max (worst, highs (b)); }
+                check (worst < std::max (one + 3, -45.0), std::string (names[s]) + (down ? " stretched" : "") + ", a sliding note, any PHASE: highs, dB (the first's " + std::to_string ((int) std::lround (one)) + ")", worst, "+3 at most, or < -45");
+            }
+        {
+            // BALANCE and PHASE turned under a held note
+            auto q = plain; q.shape = q.shape2 = sine; q.every2 = octaveDown; auto x = steady; x.insert (x.end(), steady.begin(), steady.end());
+            Engine e; e.set (q); e.prepare (48000);
+            for (size_t i = 0; i < x.size(); i += 64) { q.balance = i < 30000 ? 0.0f : (i / 9600) % 3 * 50.0f; q.phase = (i / 14400) % 2 ? 90.0f : -90.0f; e.set (q); e.process (x.data() + i, 64 < x.size() - i ? 64 : (int) (x.size() - i)); }
+            const double h = highs ([&x] { Sound y (x.begin() + 20000, x.begin() + 120000); for (int i = 0; i < 2000; ++i) y[(size_t) i] *= 0.5f - 0.5f * (float) std::cos (tau * i / 4000); return y; }());
+            check (h < -45, "BALANCE and PHASE turned under a sine: highs, dB", h, "< -45");
+        }
+        {
+            auto q = plain; q.listen = low; q.shape = saw; q.shape2 = pulse; q.width2 = 30; q.every2 = octaveDown; q.phase = -60;
+            double off = 0; const auto x = vowel ([] (double) { return 90.0; }, 2); q.balance = 0; const double was = dB (rms (run (x, q), 48000, 90000));
+            for (float m : { 25.0f, 50.0f, 75.0f, 100.0f }) { q.balance = m; off = std::max (off, std::abs (dB (rms (run (x, q), 48000, 90000)) - was)); }
+            check (off < 1.5, "saw to a pulse an octave down: as loud all the way, dB off", off, "< 1.5");
+            q.balance = 50; const auto u = run (sung, q, 48000, 64), v = run (sung, q, 48000, 1), w = run (sung, q, 48000, 977);
+            double d = 0; for (size_t i = 0; i < u.size(); ++i) d = std::max ({ d, (double) std::abs (u[i] - v[i]), (double) std::abs (u[i] - w[i]) });
+            check (d == 0, "two shapes: the same whatever the host's buffer size", d, "0");
+        }
+        {
+            // a pulse's false tones, moved in time
+            auto q = plain; q.shape2 = pulse; q.width2 = 30; q.phase = 70; q.balance = 100;
+            for (double hz : { 110.0, 441.0, 997.0 }) { const double f = between (run (tone (hz, 2), q), hz, 48000); check (f < -58, "pulse 2 at " + std::to_string ((int) hz) + " Hz, 70 degrees later: false tones, dB", f, "< -58"); }
+        }
+    }
+
     std::puts ("-- live use");
     {
         const auto x = vowel ([] (double t) { return 160 + 20 * std::sin (tau * 5 * t); }, 2);
@@ -346,7 +513,8 @@ int main()
         for (size_t i = 0; i + 256 <= x.size(); i += 256)
         {
             Settings s; s.listen = (int) (u() * 2.99f); s.shape = (int) (u() * 4.99f); s.every = (int) (u() * 1.99f); s.stretch = 100 * u(); s.width = u() * 100; s.dynamics = u() * 100; s.consonants = -60 + 60 * u(); s.howMuch = 100 * u();
-            s.cutoff = 20 * std::pow (1000.0f, u()); s.emphasis = 100 * u(); s.follow = 100 * u(); s.open = 4 * u(); s.mix = 100 * u();
+            s.shape2 = (int) (u() * 4.99f); s.every2 = (int) (u() * 1.99f); s.stretch2 = 100 * u(); s.howMuch2 = 100 * u(); s.width2 = 100 * u(); s.phase = -90 + 180 * u(); s.balance = 100 * u();
+            s.cutoff = 20 * std::pow (1000.0f, u()); s.emphasis = 100 * u(); s.follow = 100 * u(); s.open = 4 * u(); s.attack = 0.5f + 100 * u(); s.decay = 5 + 500 * u(); s.sustain = 100 * std::round (u()); s.release = 5 + 500 * u(); s.touch = 100 * std::round (u()); s.mix = 100 * u();
             e.set (s); e.process (x.data() + i, 256);
         }
         const long made = allocations - before;
@@ -362,7 +530,7 @@ int main()
         check (dB (h) < -50, "knobs turned under a sine: sharpest corner, dB", dB (h), "< -50");
     }
     {
-        auto x = vowel ([] (double) { return 180.0; }, 20); auto s = plain; s.cutoff = 3000; s.every = octaveDown; s.stretch = 60; s.howMuch = 50; Engine e; e.set (s); e.prepare (48000);
+        auto x = vowel ([] (double) { return 180.0; }, 20); auto s = plain; s.cutoff = 3000; s.every = octaveDown; s.stretch = 60; s.howMuch = 50; s.every2 = octaveDown; s.stretch2 = 40; s.balance = 50; Engine e; e.set (s); e.prepare (48000);
         const auto t = std::chrono::steady_clock::now(); for (size_t i = 0; i + 128 <= x.size(); i += 128) e.process (x.data() + i, 128);
         const double pc = 100 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t).count() / 20;
         check (pc < 2, "processor, % of one core", pc, "< 2");

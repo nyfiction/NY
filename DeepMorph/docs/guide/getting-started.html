@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   DeepMorph - Getting Started. Usage only. Tools/make_guide.sh prints it to PDF with the panel pictures the tests write
-  (images/main.png, presets.png) and the version from CMakeLists.txt. Crops: the window's 980 x 620 frame.
+  (images/main.png, presets.png) and the version from CMakeLists.txt. Crops: the window's 1190 x 726 frame.
   Rules (as the other NY guides): a Quick start first; no music-app names; nothing told apart by colour alone; at most 10 pages.
   KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
 -->
@@ -11,7 +11,7 @@
 <title>DeepMorph - Getting Started</title>
 <style>
   @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
-  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 980; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 1190; }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
          font-size: 10.5pt; line-height: 1.45; margin: 0; }
@@ -59,7 +59,7 @@ every slide, bend and wobble of the playing, live, without delaying the track.</
 Play a bass, or anything else an octave down, and it serves as a <b>bass synth</b>.</p>
 
 <figure class="shot"><img src="images/main.png" alt="DeepMorph">
-<figcaption>Every cycle made a saw, every 2nd one removed.</figcaption></figure>
+<figcaption>Every cycle drawn twice: as a saw, and as a pulse an octave below it.</figcaption></figure>
 
 <h2>Quick start</h2>
 <ol>
@@ -74,8 +74,8 @@ Play a bass, or anything else an octave down, and it serves as a <b>bass synth</
 balloons show every time.</div>
 
 <h2 class="page">THE CYCLES</h2>
-<div class="crop" style="--x:32;--y:56;--w:916;--h:258"><img src="images/main.png" alt=""></div>
-<p>The last eight cycles, held still: <b>IN</b> above, <b>OUT</b> below. A dashed line marks where each cycle begins; every 2nd
+<div class="crop" style="--x:32;--y:56;--w:1126;--h:218"><img src="images/main.png" alt=""></div>
+<p>The last eight cycles, held still: <b>IN</b> at the top, the shapes in the middle (<b>1</b>, and <b>2</b> if it is heard), <b>OUT</b> at the bottom. A dashed line marks where each cycle begins; every 2nd
 cycle has a lighter background.</p>
 <table>
 <tr><th>Control</th><th>What it does</th></tr>
@@ -93,7 +93,16 @@ cycle has a lighter background.</p>
 <tr><td>CONSONANTS</td><td>The level of sounds without cycles: s, t and breath, bow and pick noise. They pass through as they are. All the way down: off.</td></tr>
 </table>
 
+<h2>SHAPE 2 and BALANCE</h2>
+<p>A second shape, drawn from the same cycles, with its own shape, WIDTH and EVERY 2ND CYCLE. DYNAMICS and CONSONANTS serve both.</p>
+<table>
+<tr><td>BALANCE</td><td>How much of each shape is heard. At the top only shape 1, in the middle both alike, at the bottom only shape 2. Double-click it to go back to only 1.</td></tr>
+<tr><td>PHASE</td><td>How much later (+) or earlier (&minus;) the cycles of shape 2 begin. 90&deg; is a quarter of the sound's own cycle, an octave down too. Two shapes that are much alike can thin each other out; two that differ add up to a new colour.</td></tr>
+</table>
+<p>In THE CYCLES each shape is drawn by itself, before the filter, with its number beside it. The line under them is what goes out.</p>
+
 <h2>EVERY 2ND CYCLE</h2>
+<p>One for each shape, so that shape 2 can lie an octave below shape 1.</p>
 <table>
 <tr><td>KEEP</td><td>All cycles stay.</td></tr>
 <tr><td>OCTAVE DOWN</td><td>Two cycles become one. BLEND says how, and the line on the button shows the result of SHAPE and BLEND, whatever is playing (for VOICE, an example).</td></tr>
@@ -106,7 +115,10 @@ cycle has a lighter background.</p>
 <tr><td>CUTOFF</td><td>Takes away brightness above this frequency. All the way up: off.</td></tr>
 <tr><td>EMPHASIS</td><td>A peak at the cutoff.</td></tr>
 <tr><td>FOLLOW</td><td>The cutoff moves up and down with the note, so high and low notes are equally bright.</td></tr>
-<tr><td>OPEN</td><td>Louder sounds open the filter, by up to this many octaves.</td></tr>
+<tr><td>DEPTH</td><td>How far each note opens the filter, in octaves above CUTOFF. (Called OPEN before version 0.6.) At 0 the filter stays at CUTOFF, and the knobs below do nothing.</td></tr>
+<tr><td>TOUCH</td><td>How much your playing counts. At 0 every note opens the filter the same. At 50 %, louder notes open it further. At 100 % it follows every move of your playing; with S all the way up too, that is an envelope follower, like an auto-wah.</td></tr>
+<tr><td>A, D, S, R</td><td>The filter's envelope. A (attack): how fast a note opens it. D (decay): how fast it then falls to S (sustain), the part of DEPTH it keeps while the note sounds. R (release): how slowly it closes once the note has ended; a new note starts from wherever it is.</td></tr>
+<tr><td>The screen</td><td>In amber, the envelope you set, from CUTOFF at its foot to CUTOFF plus DEPTH at its top. The thin white line: how far the filter really opened over the last three seconds.</td></tr>
 </table>
 
 <h2>OUTPUT</h2>
@@ -123,8 +135,8 @@ cycle has a lighter background.</p>
 <tr><td>BASS</td><td>A bass synth. Most are for a bass guitar; <i>Any Instrument Down</i> makes a bass of whatever you play.</td></tr>
 <tr><td>VOCAL BASS</td><td>Sing the bass line.</td></tr>
 <tr><td>LEAD</td><td>Melodies, on any instrument; <i>Talking Machine</i> is for speech.</td></tr>
-<tr><td>OCTAVE</td><td>Ways of going an octave down.</td></tr>
-<tr><td>FILTER</td><td>The filter follows the note or your playing.</td></tr>
+<tr><td>OCTAVE</td><td>Ways of going an octave down, or of adding one below.</td></tr>
+<tr><td>FILTER</td><td>The filter follows the note or your playing: wahs, plucks and sweeps.</td></tr>
 <tr><td>BLEND</td><td>Your own sound, with a drawn one mixed in.</td></tr>
 </table>
 <p style="margin-top:8mm;color:var(--dim)">Created by Nir Yaniv. Built with MakeASound by Eyal Amir and his libraries.</p>

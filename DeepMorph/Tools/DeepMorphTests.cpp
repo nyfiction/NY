@@ -130,7 +130,7 @@ int main (int argc, char** argv)
 
     {   // the parameters: every one reaches the sound's settings, and reads well
         Host h;
-        CHECK (h.byPath.size() == 15 && h.plugin.equals (Settings {}));
+        CHECK (h.byPath.size() == 27 && h.plugin.equals (Settings {}));
         for (auto& [path, p] : h.byPath)
         {
             const float was = p->getValue(), to = p->isDiscrete() ? (was > 0 ? 0.0f : 1.0f) : 0.3f * p->minValue() + 0.7f * p->maxValue();
@@ -145,7 +145,9 @@ int main (int argc, char** argv)
         auto text = [&] (const char* path, float v) { return h.byPath[path]->valueToText (v); };
         CHECK (text ("Filter/Cutoff", 2400) == "2.4 kHz" && text ("Filter/Cutoff", 350) == "350 Hz" && text ("Filter/Cutoff", 20000) == "off");
         CHECK (text ("Shape/Consonants", -60) == "off" && text ("Shape/Consonants", -6) == "-6.0 dB" && text ("Shape/Consonants", 0) == "0.0 dB" && text ("Shape/Consonants", 3) == "+3.0 dB");
-        CHECK (text ("Shape/Shape", 3) == "Saw" && text ("Cycles/Gate", -52) == "-52 dB" && text ("Filter/Open", 0.9f) == "+0.9 oct");
+        CHECK (text ("Shape/Shape", 3) == "Saw" && text ("Cycles/Gate", -52) == "-52 dB" && text ("Filter/Open", 0.9f) == "+0.9 oct" && h.byPath["Filter/Open"]->name() == "Depth" && text ("Filter/Attack", 0.5f) == "0.5 ms" && text ("Filter/Decay", 250) == "250 ms" && text ("Filter/Touch", 50) == "50%");
+        CHECK (text ("Shape 2/Phase", 45) == "+45\xc2\xb0" && text ("Shape 2/Phase", -90) == "-90\xc2\xb0" && text ("Shape 2/Phase", 0) == "0\xc2\xb0");
+        CHECK (text ("Shapes/Balance", 0) == "only 1" && text ("Shapes/Balance", 50) == "50 : 50" && text ("Shapes/Balance", 30) == "70 : 30" && text ("Shapes/Balance", 100) == "only 2");
         CHECK (text ("Every 2nd cycle/Blend", 0) == "remove" && text ("Every 2nd cycle/Blend", 85) == "85% stretch" && text ("Every 2nd cycle/Blend", 100) == "stretch");
         // (nothing a host does to a value, there and back as 0..1, makes a preset look changed)
         for (const auto& preset : deepmorph::factoryPresets())
@@ -188,7 +190,7 @@ int main (int argc, char** argv)
     {   // the presets: apart, in range, sane; the host's list; a song keeps them
         const auto& list = deepmorph::factoryPresets();
         Host h;
-        CHECK (list.size() == 25 && list[0].name == "Init" && h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
+        CHECK (list.size() == 34 && list[0].name == "Init" && h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
         const auto x = vowel (130, 1.0);
         for (size_t i = 0; i < list.size(); ++i)
         {
@@ -215,6 +217,20 @@ int main (int argc, char** argv)
         Host other;
         other.plugin.loadState (song, {});
         CHECK (other.plugin.currentProgram() == 12 && other.plugin.presetSource().name == list[12].name && other.plugin.equals (list[12].settings));
+        {   // a song from before the second shape and the envelope: what it doesn't name is as in Init, even in a plug-in that was set otherwise
+            auto old = song;
+            for (const char* name : { "\"Shape 2\"", "\"Every 2nd cycle, shape 2\"", "\"Shapes\"", "\"Attack\"", "\"Decay\"", "\"Sustain\"", "\"Release\"", "\"Touch\"" })
+            {
+                const auto at = old.find (name);
+                CHECK (at != std::string::npos);
+                if (at != std::string::npos) old.replace (at + 1, 1, "?");
+            }
+            Host was;
+            was.set ("Shapes/Balance", 60); was.set ("Shape 2/Phase", 30); was.set ("Filter/Sustain", 20);
+            was.plugin.loadState (old, {});
+            if (! was.plugin.equals (list[12].settings)) std::printf ("an older song:\n%s\n", old.substr (0, 1600).c_str());
+            CHECK (was.plugin.equals (list[12].settings));
+        }
         other.plugin.loadState ("not a song", {});                    // (a broken one does no harm)
         other.run ({ x });
     }
@@ -259,13 +275,15 @@ int main (int argc, char** argv)
     {   // clicks on the keys
         Host h;
         deepmorph::DeepMorphEditor e (h.plugin);
-        for (int i = 0; i < 5; ++i) { e.clickAt (71 + 61.0f * (float) i, 376); CHECK (h.plugin.settings().shape == i); }
-        for (int i = 0; i < 2; ++i) { e.clickAt (450, 370 + 38.0f * (float) i); CHECK (h.plugin.settings().every == i); }
+        for (int i = 0; i < 5; ++i) { e.clickAt (70 + 58.0f * (float) i, 340); CHECK (h.plugin.settings().shape == i); }
+        for (int i = 0; i < 5; ++i) { e.clickAt (70 + 58.0f * (float) i, 484); CHECK (h.plugin.settings().shape2 == i && h.plugin.settings().shape == 4); }
+        for (int i = 0; i < 2; ++i) { e.clickAt (600, 480 + 42.0f * (float) i); CHECK (h.plugin.settings().every2 == i && h.plugin.settings().every == keep); }
+        for (int i = 0; i < 2; ++i) { e.clickAt (600, 336 + 42.0f * (float) i); CHECK (h.plugin.settings().every == i); }
         for (int i = 0; i < 3; ++i) { e.clickAt (60 + 34.0f * (float) i, 112); CHECK (h.plugin.settings().listen == i); }
-        e.clickAt (450, 388);                                          // (between two keys: nothing)
+        e.clickAt (600, 357);                                          // (between two keys: nothing)
         CHECK (h.plugin.settings().every == octaveDown);
         for (const auto& [name, file] : { std::pair { "Octave - Saw Down", "panel-guide.png" }, { "Lead - Thin Pulse", "panel-pulse.png" }, { "Octave - Own Sound, Long", "panel-voice-long.png" },
-                                          { "Octave - Long Saw", "panel-stretch.png" }, { "Lead - Reed", "panel-reed.png" } })
+                                          { "Octave - Long Saw", "panel-stretch.png" }, { "Bass - Saw over Square", "panel-two.png" }, { "Octave - Own Sound and Saw", "panel-two-voice.png" }, { "Lead - Reed", "panel-reed.png" } })
         {
             e.chooseFactory (presetCalled (name));
             play (h, e, { vowel (124, 1.5) });
@@ -395,7 +413,7 @@ int main (int argc, char** argv)
         e.stepPreset (1);
         CHECK (e.presetTitle() == "Init");
         e.stepPreset (-1);
-        CHECK (e.presetTitle() == "BLEND: Sine Under");
+        CHECK (e.presetTitle() == "OCTAVE: Own Sound and Saw");
         e.chooseUser ("My Shape-Test");
         CHECK (e.presetTitle() == "USER: My Shape-Test" && h.plugin.settings().width == 33.0f && h.plugin.settings().shape == triangle);
         e.openPresets (true);

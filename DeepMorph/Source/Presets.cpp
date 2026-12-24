@@ -41,6 +41,17 @@ const std::vector<Preset>& factoryPresets()
         { "Filter - Whistling Edge", C::filter, "a strong peak that moves along with the note", { .shape = pulse, .width = 25, .cutoff = 1300, .emphasis = 70, .follow = 100, .open = 0.5f, .output = 2 } },
         { "Blend - Saw Beside", C::blend, "your sound as it is, a saw mixed in", { .shape = saw, .consonants = -60, .cutoff = 5000, .mix = 40, .output = 3.5f } },
         { "Blend - Sine Under", C::blend, "your sound with a soft octave below it", { .shape = sine, .consonants = -60, .every = octaveDown, .mix = 45, .output = 3.8f } },
+        // 0.5.0: the filter's envelope and TOUCH (after the older ones, which keep their numbers in the host's list)
+        { "Filter - Synth Pluck", C::filter, "every note opens the filter, which falls shut at once", { .shape = saw, .cutoff = 200, .emphasis = 35, .follow = 50, .open = 4, .attack = 1, .decay = 220, .sustain = 20, .release = 200, .touch = 0, .output = 1.6f } },
+        { "Filter - Touch Pluck", C::filter, "the same, but the harder you play the further it opens", { .shape = pulse, .width = 35, .cutoff = 250, .emphasis = 30, .follow = 50, .open = 4, .attack = 1, .decay = 350, .sustain = 25, .release = 250, .touch = 75, .output = 1.7f } },
+        { "Filter - Auto Wah", C::filter, "a wah that opens and closes with your playing", { .shape = saw, .dynamics = 85, .cutoff = 280, .emphasis = 65, .follow = 20, .open = 3.5f, .attack = 15, .touch = 100, .output = 1.3f } },
+        { "Filter - Slow Sweep", C::filter, "for long notes: the filter opens slowly and falls back", { .shape = saw, .cutoff = 250, .emphasis = 45, .follow = 40, .open = 4, .attack = 350, .decay = 1200, .sustain = 35, .release = 400, .touch = 0, .output = 1.7f } },
+        { "Bass - Plucked Synth", C::bass, "from a bass: a short, round synth pluck on every note", { .listen = low, .shape = saw, .dynamics = 80, .consonants = -12, .cutoff = 140, .emphasis = 25, .follow = 40, .open = 3.5f, .attack = 1, .decay = 260, .sustain = 15, .release = 200, .touch = 25, .output = 2.4f } },
+        // 0.6.0: two shapes
+        { "Bass - Saw over Square", C::bass, "from a bass: a saw, with a square an octave below it", { .listen = low, .shape = saw, .dynamics = 80, .consonants = -12, .cutoff = 600, .emphasis = 20, .follow = 40, .open = 2, .shape2 = pulse, .width2 = 35, .phase = 45, .every2 = octaveDown, .balance = 50, .output = 2.7f } },
+        { "Lead - Square and Saw", C::lead, "two shapes a quarter cycle apart: broad and bright", { .shape = saw, .dynamics = 85, .consonants = -6, .cutoff = 5000, .emphasis = 10, .follow = 40, .shape2 = pulse, .width2 = 40, .phase = 90, .balance = 50, .output = 2.0f } },
+        { "Octave - Sine Below", C::octave, "a reedy pulse, with a round sine an octave below it", { .shape = pulse, .width = 20, .cutoff = 4500, .shape2 = sine, .every2 = octaveDown, .balance = 55, .output = 1.2f } },
+        { "Octave - Own Sound and Saw", C::octave, "the instrument itself, with a saw an octave below it", { .shape = voice, .cutoff = 6000, .shape2 = saw, .every2 = octaveDown, .balance = 45, .output = 0.2f } },
     };
     return list;
 }

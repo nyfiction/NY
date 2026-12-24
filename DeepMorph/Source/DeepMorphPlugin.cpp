@@ -6,8 +6,8 @@
 
 namespace deepmorph
 {
-TextParam::TextParam (std::string_view n, FloatRange range, float def, std::string u, int d, Off o)
-    : FloatParam (n, range, def), unit (std::move (u)), decimals (d), off (o) {}
+TextParam::TextParam (std::string_view n, FloatRange range, float def, std::string u, int d, Off o, ParameterOptions options)
+    : FloatParam (n, range, def, options), unit (std::move (u)), decimals (d), off (o) {}
 
 std::string TextParam::valueToText (float plain) const
 {
@@ -15,6 +15,8 @@ std::string TextParam::valueToText (float plain) const
     if (off == Off::atTop && plain > 0.95f * maxValue()) return "off";
     char buf[32];
     if (unit == "Hz" && plain >= 999.5f) { std::snprintf (buf, sizeof (buf), "%.1f kHz", plain / 1000); return buf; }
+    if (unit == "ms") { std::snprintf (buf, sizeof (buf), plain < 9.95f ? "%.1f ms" : "%.0f ms", plain); return buf; }
+    if (unit == "deg") { std::snprintf (buf, sizeof (buf), "%s%.0f\xc2\xb0", plain >= 0.5f ? "+" : "", std::abs (plain) < 0.5f ? 0.0f : plain); return buf; }
     std::snprintf (buf, sizeof (buf), "%s%.*f", (unit == "dB" || unit == "oct") && plain > 0.05f ? "+" : "", decimals, std::abs (plain) < 0.05f ? 0.0f : plain);
     return std::string (buf) + (unit == "%" ? "" : " ") + unit;
 }
@@ -23,6 +25,8 @@ DeepMorphPlugin::DeepMorphPlugin()
 {
     before.prepare (tapSize);
     after.prepare (tapSize);
+    shape1.prepare (tapSize);
+    shape2.prepare (tapSize);
     engine.onCycleData = this;
     engine.onCycle = [] (void* p, double t, bool found, bool second)
     {
@@ -60,8 +64,13 @@ constexpr Field fields[] {
     { "Shape/Dynamics", &Settings::dynamics, nullptr }, { "Shape/Consonants", &Settings::consonants, nullptr },
     { "Every 2nd cycle/Octave", nullptr, &Settings::every }, { "Every 2nd cycle/Blend", &Settings::stretch, nullptr },
     { "Every 2nd cycle/How much", &Settings::howMuch, nullptr },
+    { "Shape 2/Shape", nullptr, &Settings::shape2 }, { "Shape 2/Width", &Settings::width2, nullptr }, { "Shape 2/Phase", &Settings::phase, nullptr },
+    { "Every 2nd cycle, shape 2/Octave", nullptr, &Settings::every2 }, { "Every 2nd cycle, shape 2/Blend", &Settings::stretch2, nullptr },
+    { "Every 2nd cycle, shape 2/How much", &Settings::howMuch2, nullptr }, { "Shapes/Balance", &Settings::balance, nullptr },
     { "Filter/Cutoff", &Settings::cutoff, nullptr }, { "Filter/Emphasis", &Settings::emphasis, nullptr },
-    { "Filter/Follow", &Settings::follow, nullptr }, { "Filter/Open", &Settings::open, nullptr },
+    { "Filter/Follow", &Settings::follow, nullptr }, { "Filter/Open", &Settings::open, nullptr },   // (Open: DEPTH on the panel)
+    { "Filter/Attack", &Settings::attack, nullptr }, { "Filter/Decay", &Settings::decay, nullptr }, { "Filter/Sustain", &Settings::sustain, nullptr },
+    { "Filter/Release", &Settings::release, nullptr }, { "Filter/Touch", &Settings::touch, nullptr },
     { "Output/Mix", &Settings::mix, nullptr }, { "Output/Output", &Settings::output, nullptr } };
 float get (const Settings& s, const Field& f) { return f.value != nullptr ? s.*f.value : (float) (s.*f.choice); }
 void put (Settings& s, const Field& f, float v) { if (f.value != nullptr) s.*f.value = v; else s.*f.choice = std::clamp ((int) std::lround (v), 0, 4); }
@@ -80,10 +89,22 @@ Settings DeepMorphPlugin::settings() const
     s.every = p.second.octave.getIndex();
     s.stretch = p.second.blend.get();
     s.howMuch = p.second.howMuch.get();
+    s.shape2 = p.shape2.shape.getIndex();
+    s.width2 = p.shape2.width.get();
+    s.phase = p.shape2.phase.get();
+    s.every2 = p.second2.octave.getIndex();
+    s.stretch2 = p.second2.blend.get();
+    s.howMuch2 = p.second2.howMuch.get();
+    s.balance = p.shapes.balance.get();
     s.cutoff = p.filter.cutoff.get();
     s.emphasis = p.filter.emphasis.get();
     s.follow = p.filter.follow.get();
-    s.open = p.filter.open.get();
+    s.open = p.filter.depth.get();
+    s.attack = p.filter.attack.get();
+    s.decay = p.filter.decay.get();
+    s.sustain = p.filter.sustain.get();
+    s.release = p.filter.release.get();
+    s.touch = p.filter.touch.get();
     s.mix = p.output.mix.get();
     s.output = p.output.output.get();
     return s;
@@ -174,6 +195,8 @@ void DeepMorphPlugin::prepare (const ProcessSpec& spec)
     const int channels = std::max (1, spec.layout.getMainOutputChannels());
     engine.set (settings());
     engine.prepare (rate);
+    alone1.assign ((size_t) std::max (64, spec.maxBlockSize), 0.0f);
+    alone2 = alone1;
     inLoudness.prepare (rate, channels);
     outLoudness.prepare (rate, channels);
 }
@@ -211,7 +234,16 @@ void DeepMorphPlugin::process (ProcessContext& context) noexcept
     before.push (io[0], ch > 1 ? io[1] : nullptr, n);
     notePeak (inPeak, audio);
     inLoudness.process (audio);
-    engine.process (io, ch, n);
+    for (int from = 0; from < n;)
+    {
+        const int part = std::min (n - from, (int) alone1.size());
+        float* here[2] { io[0] + from, io[ch - 1] + from };
+        engine.showShapes (alone1.data(), alone2.data());
+        engine.process (here, ch, part);
+        shape1.push (alone1.data(), nullptr, part);
+        shape2.push (alone2.data(), nullptr, part);
+        from += part;
+    }
     outLoudness.process (audio);
     notePeak (outPeak, audio);
     after.push (io[0], ch > 1 ? io[1] : nullptr, n);

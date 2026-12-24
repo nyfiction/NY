@@ -47,10 +47,10 @@ target_link_libraries(MugWeb PRIVATE MakeASoundPlugin MakeASoundPluginUI PresetV
 res_embed_add(MugWeb FILES "${MUG}/Resources/panel.jpg" NAMESPACE MugResources CATEGORY MugSynth)   # the panel's metal (1.5.0)
 eacp_web_executable(MugWeb)
 target_link_options(MugWeb PRIVATE
-    # shared memory reserved up to 512 MB, not the default 2 GB: real iPads refused the 2 GB reservation (the engine never
-    # started there; it uses 16 MB)
-    -sMAXIMUM_MEMORY=512MB
+    # shared memory reserved up to 256 MB, not the default 2 GB: real iPads refused the 2 GB reservation (the engine never
+    # started there; it uses 16 MB). 512 until 1.8.0; less for the phones
+    -sMAXIMUM_MEMORY=256MB
     -pthread -sPTHREAD_POOL_SIZE=2 -sAUDIO_WORKLET=1 -sWASM_WORKERS=1
     -fwasm-exceptions -sSUPPORT_LONGJMP=wasm -lidbfs.js
-    "-sEXPORTED_FUNCTIONS=_main,_mugMidi,_mugAllNotesOff,_mugPresetName,_mugStepPreset,_mugShowPanel,_mugChoosePreset"
-    "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,ccall,stringToNewUTF8,UTF8ToString,addRunDependency,removeRunDependency")
+    "-sEXPORTED_FUNCTIONS=_main,_mugMidi,_mugAllNotesOff,_mugPresetName,_mugStepPreset,_mugShowPanel,_mugChoosePreset,_mugTouchInfo,_mugTouchValues,_mugTouchLive,_mugParamText,_mugSetParam,_mugWheelNotes,_mugChooseProgram,_mugUserPresets,_mugLoadUser,_mugSaveUser,_mugDeleteUser"
+    "-sEXPORTED_RUNTIME_METHODS=wasmMemory,FS,IDBFS,ccall,stringToNewUTF8,UTF8ToString,addRunDependency,removeRunDependency")

@@ -1,0 +1,154 @@
+/* Mug Synth's phone and iPad page (1.8.0): the look of touch.js. html.pad = room for everything (an iPad), otherwise a phone;
+   html.op = a section's panel is open. Upright and sideways are the orientation queries. */
+#touch { --ink: #ece5d3; --dim: #b3ab9b; --amber: #f2a33a; --teal: #4cc9d8; --hot: #ff5a2a; --wheel: #ffe9a0; --well: #0b0d0f;
+  position: fixed; inset: 0; color: var(--ink); font: 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+  Arial, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.touching, html.touching body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #15181a;
+  -webkit-tap-highlight-color: transparent; }
+#touch *, #touch *::before, #touch *::after { box-sizing: border-box; min-width: 0; }
+#touch button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; touch-action: manipulation; cursor: pointer; }
+#touch button:active { filter: brightness(1.35); }
+#touch canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+#app { position: absolute; inset: 0; display: grid; gap: 6px; background: #1b1f22 url(steel.jpg) center / 1024px;
+  padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+#touch .plate { background: rgba(48, 54, 58, .72); border: 1px solid #0c0e0f; border-radius: 7px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.well { background: var(--well); border: 1px solid #000; border-radius: 6px; box-shadow: 0 1px 0 rgba(255, 255, 255, .08); position: relative; overflow: hidden; }
+.well > b { position: absolute; left: 7px; top: 5px; font-size: 10px; font-weight: 600; color: var(--dim); z-index: 1; }
+
+/* title and preset */
+#top { grid-area: top; display: flex; align-items: center; gap: 6px; height: 40px; }
+#top .mark { font-size: 25px; } #top .ttl, #top .ttl .nm { color: var(--ink); }
+.pre { flex: 1; display: flex; height: 38px; overflow: hidden; }
+#touch .pre button { flex: none; width: 32px; color: var(--amber); font-size: 13px; }
+#touch .pre .n { flex: 1 1 0; border: solid #4a4c4d; border-width: 0 1px; text-align: left; padding: 0 7px; white-space: nowrap; overflow: hidden; color: var(--ink); }
+.pre .n i { display: block; font-style: normal; font-size: 10px; color: var(--amber); font-weight: 700; }
+.pre .n b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+#touch .save { height: 38px; padding: 0 10px; color: var(--amber); font-weight: 700; font-size: 12px; white-space: nowrap; }
+#full { display: none; }
+
+/* the moving pictures */
+#vis { grid-area: vis; display: grid; grid-template: 1fr 1fr / 118px 1fr 40px; gap: 6px; }
+#vis .sc { grid-row: 1 / 3; } #vis .mt { grid-row: 1 / 3; grid-column: 3; }
+
+/* the section buttons: a dot when the mod wheel (pale) or key pressure (orange-red) moves something inside */
+#tiles { grid-area: tiles; display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.tile { display: flex; flex-direction: column; position: relative; }
+#touch .tile { padding: 4px 4px 5px; }
+.tile .p { flex: 1; min-height: 0; position: relative; } .tile b { font-size: 10.5px; text-align: center; font-weight: 700; }
+#touch .tile.on { border-color: var(--amber); background: var(--well); }
+.tile::before, .tile::after { content: ''; position: absolute; top: 4px; width: 7px; height: 7px; border-radius: 4px; opacity: 0; z-index: 1; }
+.tile::before { right: 4px; background: var(--hot); } .tile::after { right: 13px; background: var(--wheel); }
+.tile.pressed::before, .tile.wheeled::after { opacity: 1; }
+
+/* a section's panel: over the pictures and buttons on a phone, below the buttons on an iPad */
+#sheet { grid-column: 1; grid-row: 2 / 4; z-index: 4; display: none; flex-direction: column; background: #2a3034 url(steel.jpg) 300px 200px / 1024px;
+  border: 1px solid #8b7440; border-radius: 9px; box-shadow: 0 8px 30px rgba(0, 0, 0, .8); overflow: hidden; }
+html.op #sheet { display: flex; }
+html:not(.pad).op #tiles, html:not(.pad).op #vis { visibility: hidden; }
+.sh { display: flex; align-items: center; height: 42px; flex: none; border-bottom: 1px solid #0c0e0f; background: rgba(0, 0, 0, .28); }
+#touch .sh button { width: 46px; height: 42px; color: var(--amber); font-size: 16px; }
+.sh h2 { flex: 1; margin: 0; font-size: 14px; text-align: center; } #touch .sh .x { font-size: 24px; color: var(--ink); }
+#body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.pic { height: 84px; flex: none; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; } .wide { grid-column: 1 / 3; }
+
+/* a slider: drag anywhere on it, sideways; a double tap = its default. .m = where the wheel / pressure has moved it */
+.c { position: relative; height: 38px; background: var(--well); border: 1px solid #000; border-radius: 5px; overflow: hidden; touch-action: pan-y; box-shadow: 0 1px 0 rgba(255, 255, 255, .08); }
+.c .f, .c .m, .c .cap { position: absolute; bottom: 0; height: 9px; }
+.c .f { background: rgba(242, 163, 58, .5); } .c.t .f { background: rgba(76, 201, 216, .5); }
+.c .cap { width: 5px; background: var(--ink); }
+.c .m.w { background: var(--wheel); } .c .m.a { background: var(--hot); height: 5px; }
+.c::after { content: ''; position: absolute; left: 0; right: 0; bottom: 9px; height: 1px; background: #30353a; }
+.c span, .c em { position: absolute; top: 0; line-height: 28px; font-style: normal; font-size: 12px; white-space: nowrap; }
+.c span { left: 9px; font-weight: 600; } .c em { right: 9px; color: #ffd28f; } .c.t em { color: #9be8f1; }
+#body > * { flex: none; } #body > .f4 { flex: 1; }
+.c.route { height: 42px; margin-right: 46px; overflow: visible; } #touch .c.route button { position: absolute; right: -46px; top: 0; width: 42px; height: 40px; font-size: 20px; color: var(--dim); }
+/* a switch */
+.sw { display: flex; height: 36px; background: var(--well); border: 1px solid #000; border-radius: 5px; overflow: hidden; flex: none; }
+#touch .sw button { flex: 1; font-size: 12px; font-weight: 600; color: var(--dim); }
+#touch .sw button.on { background: var(--amber); color: #16120a; } #touch .sw.t button.on { background: var(--teal); }
+.sw > i { align-self: center; padding: 0 9px; font-style: normal; font-weight: 600; font-size: 12px; white-space: nowrap; }
+/* the mixer's faders */
+.f4 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex: 1; min-height: 150px; }
+.v { position: relative; background: var(--well); border: 1px solid #000; border-radius: 5px; overflow: hidden; touch-action: none; }
+.v .f { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(242, 163, 58, .24); } .v .cap { position: absolute; left: 0; right: 0; height: 5px; background: var(--ink); }
+.v .m { position: absolute; left: 0; width: 6px; } .v .m.w { background: var(--wheel); } .v .m.a { background: var(--hot); width: 4px; }
+.v .l { position: absolute; right: 3px; bottom: 0; width: 4px; height: 100%; background: linear-gradient(0deg, #4cc9d8, #ffe9a0 80%, #ff5a2a); transform-origin: bottom; transform: scaleY(0); }
+.v .l + .l { right: 9px; }
+.v span, .v em { position: absolute; left: 0; right: 0; text-align: center; font-style: normal; font-size: 11px; font-weight: 600; pointer-events: none; }
+.v span { bottom: 7px; } .v em { top: 7px; color: #ffd28f; }
+/* lists: presets, routes, saving */
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; flex: none; }
+#touch .chips button, #touch .item, #touch .act { min-height: 38px; background: var(--well); border: 1px solid #000; border-radius: 5px; font-size: 12.5px; font-weight: 600; }
+#touch .chips button.on { background: var(--amber); color: #16120a; }
+.items { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+#touch .item { text-align: left; padding: 0 10px; } #touch .item.on { border-color: var(--amber); color: var(--amber); }
+.mine { display: flex; gap: 4px; } #touch .mine .item { flex: 1; } #touch .mine .x { width: 38px; font-size: 20px; color: var(--dim); }
+#touch .act { color: var(--amber); padding: 0 14px; flex: none; }
+.note:empty { display: none; }
+.note { margin: 0; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+#name { height: 42px; border: 1px solid #8b7440; border-radius: 5px; background: var(--well); color: var(--ink); font: 16px -apple-system, Roboto, sans-serif; padding: 0 10px; flex: none; -webkit-user-select: text; user-select: text; }
+
+/* playing */
+#play { grid-area: play; display: grid; grid-template: 34px minmax(0, 1fr) / auto 1fr; gap: 5px 6px; }
+#octs { grid-column: 1 / 3; display: flex; gap: 6px; align-items: center; }
+#touch #octs button { height: 34px; padding: 0 12px; font-weight: 600; font-size: 12px; color: var(--amber); }
+#octName { flex: 1; text-align: center; color: var(--dim); font-size: 12px; }
+#wh { display: flex; gap: 4px; width: 74px; } #wh div { flex: 1; touch-action: none; }
+#wh u { position: absolute; left: 3px; right: 3px; height: 14px; border-radius: 3px; background: var(--wheel); transform: translateY(-50%); }
+#wh s { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 9.5px; text-decoration: none; color: var(--dim); font-weight: 600; }
+#keys { position: relative; background: #05070d; border-radius: 6px; touch-action: none; overflow: hidden; }
+.wk, .bk { position: absolute; border: 1px solid #05070d; border-radius: 0 0 7px 7px; }
+.wk { top: 0; bottom: 0; background: linear-gradient(#e9dec2, #f2e8d0 82%, #d6c69f 82%); }
+.bk { top: 0; height: 60%; z-index: 2; background: linear-gradient(#111418, #23282d 88%, #3a4147 88%); }
+.wk.on { background: linear-gradient(#f5d98a, #e8bf5a 82%, #c99c3a 82%); } .bk.on { background: linear-gradient(#4a3a14, #e8bf5a 88%); }
+.press { position: absolute; left: 12%; right: 12%; bottom: 5%; height: 0; background: var(--hot); border-radius: 4px; }
+.wk span { position: absolute; bottom: 5px; left: 0; right: 0; text-align: center; font: 600 10px Helvetica, Arial, sans-serif; color: #7a6a45; z-index: 1; }
+
+/* a phone upright */
+#app { grid-template: "top" 40px "vis" minmax(100px, 1.1fr) "tiles" minmax(100px, 1.05fr) "play" minmax(160px, 1.75fr) / 1fr; }
+/* a phone sideways */
+@media (orientation: landscape) {
+  html:not(.pad) #app { grid-template: "top tiles" 40px "vis tiles" minmax(56px, 1fr) "play play" minmax(146px, 1.6fr) / 1.2fr 1fr; }
+  html:not(.pad) #sheet { grid-column: 1 / 3; grid-row: 1 / 3; margin-bottom: -40px; }
+  html:not(.pad) #vis { grid-template: 1fr / 74px 1fr 1fr 36px; } #vis .sc, #vis .mt { grid-row: 1; } #vis .mt { grid-column: 4; }
+  html:not(.pad) .sh, html:not(.pad) #touch .sh button { height: 32px; }
+  html:not(.pad) #body { padding: 6px; gap: 6px; } html:not(.pad) .f4 { min-height: 90px; }
+  html:not(.pad) .c:not(.route), html:not(.pad) .sw { height: 34px; } html:not(.pad) .c:not(.route) span, html:not(.pad) .c:not(.route) em { line-height: 25px; }
+  html:not(.pad) .tile b { font-size: 9.5px; } html:not(.pad) .c span, html:not(.pad) .c em { font-size: 11px; }
+}
+/* more columns, and the picture or the tabs beside the controls, wherever the panel is wide and low */
+@media (orientation: landscape) {
+  .grid { grid-template-columns: repeat(4, 1fr); } .wide { grid-column: span 2; } .items { grid-template-columns: repeat(4, 1fr); } .chips { grid-template-columns: repeat(6, 1fr); }
+  #body.side { display: grid; grid-template: auto 1fr / 27% 1fr; align-content: start; }
+  #body.side > .grid { grid-column: 2; grid-row: 1 / 3; align-content: start; }
+  #body.side > .pic { grid-column: 1; height: auto; min-height: 60px; } #body.side > .pic:first-child { grid-row: 1 / 3; }
+}
+/* an iPad: the same screen with room for everything */
+.pad #app { gap: 9px; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  grid-template: "top" 50px "vis" minmax(90px, 1fr) "tiles" 88px "play" minmax(220px, 1.5fr) / 1fr; }
+.pad.op #app { grid-template: "top" 50px "vis" minmax(64px, .6fr) "tiles" 74px "sheet" 216px "play" minmax(170px, 1.6fr) / 1fr; }
+.pad #sheet { grid-area: sheet; box-shadow: none; }
+.pad #top { height: 50px; gap: 10px; } .pad #top .mark { font-size: 36px; }
+.pad .pre, .pad #touch .save { height: 48px; } .pad #touch .save { padding: 0 18px; font-size: 15px; } .pad #full.can { display: block; }
+.pad #touch .pre button { width: 58px; font-size: 18px; } .pad #touch .pre .n { padding: 0 16px; } .pad .pre .n i { font-size: 12px; } .pad .pre .n b { font-size: 18px; }
+.pad .well > b { font-size: 12px; left: 11px; top: 8px; }
+.pad #vis { grid-template: 1fr / 200px 1fr 1fr 60px; gap: 10px; } .pad #vis > * { grid-row: 1 !important; } .pad #vis .mt { grid-column: 4; }
+.pad #tiles { grid-template-columns: repeat(10, 1fr); gap: 8px; } .pad #touch .tile { padding: 7px 6px; } .pad .tile b { font-size: 12px; }
+.pad .sh, .pad #touch .sh button { height: 40px; } .pad #touch .sh button { width: 70px; font-size: 22px; } .pad .sh h2 { font-size: 17px; }
+.pad #body { padding: 10px 12px; gap: 10px; } .pad .grid { grid-template-columns: repeat(4, 1fr); gap: 9px; } .pad .wide { grid-column: span 2; } .pad .items { grid-template-columns: repeat(4, 1fr); }
+.pad .c, .pad .sw { height: 45px; } .pad .c span, .pad .c em { line-height: 35px; font-size: 13px; } .pad #touch .sw button, .pad .sw > i { font-size: 14px; }
+.pad .f4 { gap: 10px; min-height: 130px; } .pad .v span, .pad .v em { font-size: 13px; } .pad .chips { grid-template-columns: repeat(11, 1fr); }
+.pad #play { grid-template: 42px minmax(0, 1fr) / auto 1fr; gap: 8px; } .pad #touch #octs button { height: 42px; padding: 0 24px; font-size: 15px; } .pad #octName { font-size: 15px; }
+.pad #wh { width: 112px; gap: 8px; } .pad #wh s { font-size: 12px; top: 6px; } .pad #wh u { height: 22px; } .pad .wk span { font-size: 13px; bottom: 9px; }
+@media (orientation: portrait) {
+  .pad #app { grid-template-rows: 50px minmax(120px, 1fr) 84px minmax(240px, 1.5fr); }
+  .pad.op #app { grid-template-rows: 50px minmax(110px, .7fr) 80px 330px minmax(220px, 1.3fr); }
+  .pad .tile b { font-size: 10.5px; } .pad .pic { height: 96px; } .pad .chips { grid-template-columns: repeat(6, 1fr); } .pad .items { grid-template-columns: repeat(3, 1fr); }
+}
+html.fullpanel #touch { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) { html:not(.pad).op #sheet { animation: rise .14s ease-out; } @keyframes rise { from { transform: translateY(14px); opacity: .4; } } }
+/* the narrowest phones */
+@media (orientation: portrait) and (max-width: 380px) { .tile b { font-size: 9px; } #touch .tile { padding: 4px 1px 5px; } .c span, .c em { font-size: 11px; } .c span { left: 7px; } .c em { right: 7px; } .sw > i { padding: 0 7px; } }
+@media (orientation: landscape) and (max-width: 720px) { html:not(.pad) .tile b { font-size: 7.5px; } html:not(.pad) #touch .tile { padding: 4px 1px 5px; }
+  html:not(.pad) .c span, html:not(.pad) .c em { font-size: 9.5px; } html:not(.pad) .c span { left: 6px; } html:not(.pad) .c em { right: 6px; } }

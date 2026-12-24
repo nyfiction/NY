@@ -7,9 +7,9 @@
 //     (every input, like the standalone's "all inputs"; the page decides which tab plays);
 //   - the computer keyboard: A W S E D F T G Y H U J K O L P ; ' play C3 .. F4, Z / X octave, C / V velocity
 //     (the scheme Chop's window uses), only while no dialog is typing;
-//   - for the tablet page (index.html's tablet mode; the desktop page doesn't use them): the sound's output node handed
-//     to the page (its level and stereo meters), the preset's name, the next / previous preset in menu order, and the
-//     panel's window hidden while the keyboard shows (mugShowPanel);
+//   - for the phone and iPad page (touch.js; the desktop page doesn't use them): the sound's output node handed to the page
+//     (its stereo picture), the preset's name, the next / previous preset in menu order, the panel's window hidden while
+//     that page shows (mugShowPanel), and in WebTouch.h the parameters, presets and live readings its controls need;
 //   - the sound kept between visits: the plug-in's session state in the browser's storage (IndexedDB, synced by the
 //     page), like a song; User presets live there too (their usual folder under the page's home folder).
 // Everything compiled with -pthread (the worklet's shared memory); eacp runs on the page's thread.
@@ -254,6 +254,8 @@ struct MugApp
 };
 } // namespace
 
+#include "WebTouch.h"
+
 // --- called by the page ---
 extern "C"
 {
@@ -269,7 +271,7 @@ extern "C"
             pushMidi (0xB0 | ch, 123, 0, 3);
     }
 
-    // the tablet page: Mug's panel shown (Settings open) or hidden (the keyboard showing). A hidden eacp window draws
+    // the phone / iPad page: Mug's panel shown (an iPad's FULL PANEL) or hidden (all the rest of the time). A hidden eacp window draws
     // nothing, so the page's thread stays free for the touches. The desktop page never calls it.
     // 1 when done, 0 while the panel doesn't exist yet (the page tries again)
     EMSCRIPTEN_KEEPALIVE int mugShowPanel (int shown)

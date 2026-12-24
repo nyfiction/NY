@@ -1,3 +1,4 @@
+#include "../MovedControls.h"
 #include "MugEditorMS.h"
 #include "HostKeys.h"
 #include "MugSynthMS.h"
@@ -2767,47 +2768,10 @@ struct MugEditorMS::Page final : ui::ComponentHost
     // the control's value and source x route -> the value it has now). Used for the mod wheel (1.6.2) and key pressure
     // (0.16.0; since 1.7.0 its matrix routes too, not only the TOUCH ones). Destinations with no control of their own
     // (Pitch, Vib 2, Attack) show only in the matrix.
-    using Moved = std::function<double (double, float)>;
+    using Moved = mug::Moved;
     void eachMovedControl (int source, const std::function<void (const char*, float, const Moved&)>& visit)
     {
-        using namespace mug;
-        auto value = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
-        const float depth = value (mod::depthId (source));
-        auto move = [&] (const char* pid, int destination, const Moved& moved)
-        {
-            const char* cell = mod::cellId (source, destination);
-            const float route = cell != nullptr ? value (cell) * depth : 0.0f;
-            if (std::abs (route) >= 0.001f) visit (pid, route, moved);
-        };
-        const Moved scaled = [] (double b, float g) { return b * std::max (0.0, 1.0 + g); }, added = [] (double b, float g) { return b + g; };
-        const Moved faster = [] (double b, float g) { return b * std::exp2 (2.0 * g); };
-        move (id::lfoPitch, mod::vib1, added);                       // LFO 1 > PITCH: +1 st
-        move (id::cutoff,   mod::cutoff, [] (double b, float g) { return b * std::exp2 (3.0 * g); });
-        move (id::emphasis, mod::emph,   [] (double b, float g) { return b + 0.5 * g; });
-        move (id::contour,  mod::envAmt, scaled);
-        move (id::drive,    mod::drive,  added);
-        move (id::volume,   mod::loud,   [] (double b, float g) { return 1.0 + g > 1.0e-4 ? b + 20.0 * std::log10 (1.0 + g) : -1.0e9; });
-        move (id::lfoRate,  mod::lfo1Rate, faster);
-        move (id::lfo2Rate, mod::lfo2Rate, faster);
-        for (const char* pid : { id::lfoPitch, id::lfoFilter, id::lfoAmp })
-            if (value (pid) > 0.0f) move (pid, mod::lfo1Amt, scaled);
-        if (value (id::stLink) <= 0.5f)
-        {
-            move (id::stDetune, mod::lr, [] (double b, float g) { return b + 30.0 * g; });
-            move (id::stFilter, mod::lr, [] (double b, float g) { return b + 12.0 * g; });
-        }
-        move (id::mixOsc1, mod::oscMix, [] (double b, float g) { return b * std::clamp (1.0 + g, 0.0, 2.0); });
-        move (id::mixOsc2, mod::oscMix, [] (double b, float g) { return b * std::clamp (1.0 - g, 0.0, 2.0); });
-        const char* waveIds[]   { id::osc1Wave, id::osc2Wave, id::osc3Wave };
-        const char* pwIds[]     { id::osc1Pw, id::osc2Pw, id::osc3Pw };
-        const char* morphIds[]  { id::osc1Morph, id::osc2Morph, id::osc3Morph };
-        const char* spreadIds[] { id::osc1Spread, id::osc2Spread, id::osc3Spread };
-        for (int i = 0; i < 3; ++i)
-        {
-            if (std::lround (value (waveIds[i])) == (int) Wave::pulse) move (pwIds[i], mod::pw, [] (double b, float g) { return b + 40.0 * g; });
-            else move (morphIds[i], mod::morph, added);
-            if (value (spreadIds[i]) > 0.0f) move (spreadIds[i], mod::spread, scaled);
-        }
+        mug::eachMovedControl (source, [this] (const char* pid) { return plugin.params.find (pid)->getValue(); }, visit);
     }
     Movable* movable (const char* pid) const { return dynamic_cast<Movable*> (findControl (pid)); }
     static float movedTo (Movable& c, const Moved& moved, float amount)   // 0..1

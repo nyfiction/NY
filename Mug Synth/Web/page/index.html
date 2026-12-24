@@ -6,9 +6,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script>
-// Which page (2026-12-11): a computer gets the desktop page as before; a touch device with a large screen (iPad, Android
-// tablet) the tablet page (a big keyboard, meters, Mug's panel as Settings); a phone a "needs a computer or an iPad" card.
-// ?mode=desktop|tablet|phone forces one (for testing).
+// Which page: a computer gets Mug's own panel; a touch screen the phone / iPad page (touch.js, 1.8.0), which fits itself to the
+// screen: "phone" and "tablet" differ only in what the loading screen and ?debug say. ?mode=desktop|tablet|phone forces one.
 const MUG_MODE = (() => {
   const forced = new URLSearchParams(location.search).get('mode');
   if (['desktop', 'tablet', 'phone'].includes(forced)) return forced;
@@ -17,10 +16,16 @@ const MUG_MODE = (() => {
   return Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone';
 })();
 document.documentElement.classList.add('mode-' + MUG_MODE);
-// the tablet page is laid out 1460 points wide and the browser fits it to the screen: Mug's panel (1096 wide) then fits
-// too, and its taps still land right (its pointer maths read page points, so it can't be shrunk with CSS instead)
-if (MUG_MODE === 'tablet')
-  document.querySelector('meta[name=viewport]').content = 'width=1460, user-scalable=no';
+const MUG_TOUCH = MUG_MODE !== 'desktop';
+// where MugWeb.js / .wasm and the touch page's files are ('' here; Tools/deploy_web.sh puts its version folder, "v<hash>/", in)
+const MUG_FILES = '';
+if (MUG_TOUCH) {
+  document.documentElement.classList.add('touching');
+  document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no';
+  const css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = MUG_FILES + 'touch.css';
+  document.head.appendChild(css);
+}
 </script>
 <title>Mug Synth</title>
 <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
@@ -28,11 +33,11 @@ if (MUG_MODE === 'tablet')
 <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
 <!-- what social media show with a link to this page: share.png is made by Tools/make_share_image.sh; deploy_web.sh puts it in
      the version folder and rewrites its address below to that folder (a new picture = a new address, so sites fetch it) -->
-<meta name="description" content="Mug Synth, a stereo analog-style synthesizer by NY: play it in your browser with a MIDI keyboard or your computer keys.">
+<meta name="description" content="Mug Synth, a stereo analog-style synthesizer by NY: play it in your browser, on a computer, a phone or an iPad.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="NY">
 <meta property="og:title" content="NY | Mug Synth">
-<meta property="og:description" content="A stereo analog-style synthesizer: play it in your browser with a MIDI keyboard or your computer keys.">
+<meta property="og:description" content="A stereo analog-style synthesizer: play it in your browser, on a computer, a phone or an iPad.">
 <meta property="og:url" content="https://nyfiction.com/mug/">
 <meta property="og:image" content="https://nyfiction.com/mug/share.png">
 <meta property="og:image:width" content="1200">
@@ -78,82 +83,29 @@ if (MUG_MODE === 'tablet')
   #bar div { height: 100%; width: 0; background: #e8bf5a; transition: width .2s; }
   #status { color: #7d86a3; font-size: 13px; min-height: 18px; text-align: center; max-width: 520px; }
 
-  /* ---- phone: a card instead of Mug ---- */
-  #phone, #tablet, #settingsBar { display: none; }
-  /* tablet: the loading screen stays up until Mug can play, with a bigger bar (the page is 1460 wide, fitted to the screen) */
-  html.mode-tablet #cover { z-index: 5; transition: opacity .35s; }
-  html.mode-tablet #cover img { width: 180px; height: 180px; }
-  html.mode-tablet #cover h1 { font-size: 56px; }
-  html.mode-tablet #bar { width: 640px; height: 14px; border-radius: 7px; margin-top: 18px; }
-  html.mode-tablet #bar div { transition: width .25s; }
-  html.mode-tablet #status { font-size: 24px; max-width: 900px; }
-  #playBtn { display: none; }
-  html.mode-tablet #cover.ready #bar { display: none; }
-  html.mode-tablet #cover.ready #playBtn { display: block; margin-top: 18px; font: 600 34px -apple-system, Helvetica, Arial,
-    sans-serif; color: #0e1220; background: #e8bf5a; border: 0; border-radius: 22px; padding: 30px 80px;
-    box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
-  html.mode-phone #frame, html.mode-phone #help, html.mode-phone #links, html.mode-phone #cover { display: none; }
-  html.mode-phone #phone { display: flex; position: fixed; inset: 0; flex-direction: column; align-items: center;
-    justify-content: center; gap: 18px; padding: 24px; text-align: center;
-    background: radial-gradient(circle at 50% 35%, #1b2445, #0e1220 70%); }
-  #phone img { width: 132px; height: 132px; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .5)); }
-  #phone h1 { margin: 0; font-size: 38px; font-weight: normal; }
-  #phone p { margin: 0; max-width: 320px; font-size: 17px; line-height: 1.5; color: #9aa3c0; }
-  #phone small { color: #5d6684; font-size: 13px; }
-
-  /* ---- tablet: keyboard and meters; Mug's panel as Settings ---- */
-  html.mode-tablet, html.mode-tablet body { height: 100%; overflow: hidden; overscroll-behavior: none;
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  html.mode-tablet #help, html.mode-tablet #links { display: none; }
-  html.mode-tablet #frame { position: fixed; left: 0; top: 0; margin: 0; visibility: hidden; z-index: 0; }
-  html.mode-tablet.settings #frame { visibility: visible; z-index: 5; left: calc(50vw - 548px); top: calc(50% - 284px); }
-  html.mode-tablet.settings #settingsBar { display: flex; }
-  html.mode-tablet.settings #tablet { visibility: hidden; }
-  #settingsBar { position: fixed; left: 0; right: 0; top: 0; height: 96px; z-index: 5; align-items: center;
-    justify-content: space-between; padding: 0 24px; box-sizing: border-box; }
-  html.mode-tablet.settings body { background: #0a0d18; }
-  #settingsBar span { font: 600 26px Georgia, serif; color: #c9cede; }
-  html.mode-tablet #tablet { display: flex; position: fixed; inset: 0; flex-direction: column; gap: 18px;
-    padding: 20px 24px 24px; box-sizing: border-box; background: linear-gradient(#141a2e, #0e1220 40%); }
-  .tbtn { font: 600 22px -apple-system, Helvetica, Arial, sans-serif; color: #e8bf5a; background: #161b2c;
-    border: 2px solid #5a4a22; border-radius: 14px; padding: 0 26px; height: 72px; min-width: 72px; touch-action: manipulation; }
-  .tbtn:active { background: #2a2414; }
-  #thead { display: flex; align-items: center; gap: 18px; height: 80px; flex: none; }
-  #thead img { width: 72px; height: 72px; }
-  #thead .logo { font-size: 40px; margin-right: 8px; }
-  #preset { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
-  #presetName { flex: 1; min-width: 0; height: 72px; padding: 0 22px; border-radius: 14px; overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; font: 500 26px/68px -apple-system, Helvetica, Arial, sans-serif; color: #f2e6c4;
-    background: #0a0d18; border: 2px solid #2f3c63; }
-  #meters { display: flex; gap: 18px; height: 26%; min-height: 150px; flex: none; }
-  .meter { position: relative; background: #0b0f1c; border: 2px solid #2f3c63; border-radius: 16px; overflow: hidden; }
-  .meter canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .meter label { position: absolute; left: 16px; top: 10px; font: 600 15px Helvetica, Arial, sans-serif; letter-spacing: 2px;
-    color: #74ddff; z-index: 1; }
-  #levelBox { flex: 3; } #scopeBox { flex: 2; }
-  @media (orientation: portrait) { #meters { height: 40%; } }
-  #keysArea { flex: 1; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-  #octave { display: flex; align-items: center; gap: 14px; flex: none; }
-  #octave span { font: 600 22px Helvetica, Arial, sans-serif; color: #9aa3c0; min-width: 140px; text-align: center; }
-  #octave .hint { flex: 1; text-align: right; font-size: 17px; font-weight: 400; color: #5d6684; }
-  #keys { position: relative; flex: 1; touch-action: none; background: #05070d; border-radius: 10px; padding: 0;
-    border-top: 6px solid #6b4226; }
-  .wk, .bk { position: absolute; box-sizing: border-box; border-radius: 0 0 12px 12px; }
-  .wk { top: 0; bottom: 0; background: linear-gradient(#efe4c8 0, #f2e8d0 82%, #d6c69f 82%); border: 2px solid #05070d; }
-  .bk { top: 0; height: 60%; background: linear-gradient(#0b1022, #1b2238 88%, #2f3c63 88%); border: 2px solid #05070d;
-    z-index: 2; border-radius: 0 0 9px 9px; }
-  .wk.on { background: linear-gradient(#f5d98a 0, #e8bf5a 82%, #c99c3a 82%); }
-  .bk.on { background: linear-gradient(#4a3a14, #e8bf5a 88%, #c99c3a 88%); }
-  .press { position: absolute; left: 10%; right: 10%; bottom: 6%; border-radius: 6px; background: #ff5a2a; opacity: .85;
-    height: 0; pointer-events: none; }
-  .wk span { position: absolute; bottom: 22%; left: 0; right: 0; text-align: center; font: 600 15px Helvetica, Arial;
-    color: #8a7a55; pointer-events: none; }
+  /* ---- a phone or an iPad (html.touching; the page itself is touch.js / touch.css) ---- */
+  #settingsBar, #playBtn { display: none; }
+  html.touching #help, html.touching #links { display: none; }
+  /* the loading screen stays up until Mug can play; its bar then becomes the play button */
+  html.touching #cover { z-index: 6; transition: opacity .35s; padding: 20px; }
+  html.touching #bar { max-width: 80vw; height: 10px; border-radius: 5px; }
+  html.touching #cover.ready #bar { display: none; }
+  html.touching #cover.ready #playBtn { display: block; font: 600 24px -apple-system, Helvetica, Arial, sans-serif; color: #0e1220;
+    background: #e8bf5a; border: 0; border-radius: 16px; padding: 20px 54px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+  @media (max-height: 420px) { html.touching #cover img { width: 64px; height: 64px; } html.touching #cover { gap: 9px; } }
+  /* FULL PANEL on an iPad: Mug's own panel over the page */
+  html.touching #frame { position: fixed; left: 0; top: 0; margin: 0; visibility: hidden; z-index: 0; }
+  html.touching.fullpanel #frame { visibility: visible; z-index: 5; left: calc(50% - 548px); top: calc(50% - 284px); }
+  html.touching.fullpanel #settingsBar { display: flex; }
+  #settingsBar { position: fixed; left: 0; right: 0; top: 0; height: 60px; z-index: 5; align-items: center;
+    justify-content: space-between; padding: 0 20px; box-sizing: border-box; font: 600 22px Georgia, serif; }
+  #settingsBar button { font: 600 18px -apple-system, Helvetica, Arial, sans-serif; color: #f2a33a; background: #24272a;
+    border: 1px solid #8b7440; border-radius: 8px; padding: 0 26px; height: 46px; }
 
   /* ---- the credits on a tablet and a phone (the computer has them on Mug's own panel): the title opens them ---- */
   .mark { cursor: pointer; touch-action: manipulation; }
   #credits { display: none; position: fixed; inset: 0; z-index: 8; align-items: center; justify-content: center;
     padding: 16px; box-sizing: border-box; background: rgba(0, 0, 0, .6); font-size: 15px; }
-  html.mode-tablet #credits { font-size: 24px; }
   #credits.open { display: flex; }
   #credits .card { position: relative; box-sizing: border-box; width: 36em; max-width: 100%; max-height: 100%; overflow: auto;
     padding: 1.4em 1.6em; background: linear-gradient(#24272a, #1b1d1f); border: 1px solid #5a554b; border-radius: .6em;
@@ -188,32 +140,7 @@ if (MUG_MODE === 'tablet')
       <span>&middot; the Audio Unit plug-in, free download on GitHub</span></a>
   </p>
 </div>
-<div id="phone">
-  <img src="icon-512.png" alt="">
-  <h1 class="mark" role="button" tabindex="0" title="About Mug Synth"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1>
-  <p>This app requires a computer or an iPad.</p>
-  <small>Open nyfiction.com/mug on a Mac, a PC or a tablet.</small>
-</div>
-<div id="settingsBar"><span>Settings</span><button class="tbtn" id="settingsDone">Done</button></div>
-<div id="tablet">
-  <div id="thead">
-    <img src="icon-180.png" alt="">
-    <div class="logo mark" role="button" tabindex="0" title="About Mug Synth"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></div>
-    <div id="preset"><button class="tbtn" id="presetPrev">&#9664;</button><div id="presetName">&nbsp;</div>
-      <button class="tbtn" id="presetNext">&#9654;</button></div>
-    <button class="tbtn" id="openSettings">SETTINGS</button>
-  </div>
-  <div id="meters">
-    <div class="meter" id="levelBox"><label>VOLUME</label><canvas id="level"></canvas></div>
-    <div class="meter" id="scopeBox"><label>STEREO IMAGE</label><canvas id="scope"></canvas></div>
-  </div>
-  <div id="keysArea">
-    <div id="octave"><button class="tbtn" id="octDown">&#9664; OCTAVE</button><span id="octName">C3 &ndash; C5</span>
-      <button class="tbtn" id="octUp">OCTAVE &#9654;</button>
-      <span class="hint">Tap nearer the front to play louder &middot; slide up on a held key to press harder</span></div>
-    <div id="keys"></div>
-  </div>
-</div>
+<div id="settingsBar"><span>Mug's full panel</span><button id="settingsDone">Done</button></div>
 <div id="credits" role="dialog" aria-modal="true" aria-label="About Mug Synth"><div class="card">
   <button id="creditsClose" aria-label="Close">&times;</button>
   <span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span>
@@ -240,7 +167,7 @@ const show = text => { statusLine.textContent = text; };
 
 if (!self.crossOriginIsolated)
   show('This page needs to be reloaded once to start (the browser has to isolate it for Mug\'s sound thread).');
-if (!navigator.gpu)
+if (!navigator.gpu && !MUG_TOUCH)   // the phone / iPad page is HTML: it needs no WebGPU
   show('Mug needs a browser with WebGPU: a recent Chrome, Edge or Safari.');
 
 // --- the page's help for Mug (Source/Web/WebMain.cpp calls these) ---
@@ -298,15 +225,13 @@ const hookInput = input => {
       Module._mugMidi(d[0], d[1] || 0, d[2] || 0, d.length);
   };
 };
-if (navigator.requestMIDIAccess && MUG_MODE !== 'phone')
+if (navigator.requestMIDIAccess)
   navigator.requestMIDIAccess().then(m => {
     m.inputs.forEach(hookInput);
     m.onstatechange = e => { if (e.port.type === 'input' && e.port.state === 'connected') hookInput(e.port); };
   }, e => console.log('Mug: MIDI not allowed: ' + e));
 
 // --- the runtime ---
-// where MugWeb.js / .wasm are ('' here; Tools/deploy_web.sh puts its version folder, "v<hash>/", in)
-const MUG_FILES = '';
 const MUG_WASM_BYTES = 0;   // MugWeb.wasm's size (Tools/build_web.sh writes it in): the server sends it compressed, without a length
 var Module = {
   locateFile: path => MUG_FILES + path,
@@ -329,7 +254,7 @@ var Module = {
     });
   }],
   onRuntimeInitialized: () => {
-    if (MUG_MODE === 'tablet') { bar.style.width = '92%'; show('Starting Mug...'); }   // the tablet page lifts it when Mug can play
+    if (MUG_TOUCH) { bar.style.width = '92%'; show('Starting Mug...'); }   // touch.js lifts it when Mug can play
     else {
       bar.style.width = '100%';
       setTimeout(() => { cover.style.display = 'none'; document.getElementById('canvas').focus(); }, 300);
@@ -338,8 +263,8 @@ var Module = {
   },
   onAbort: what => show('Mug stopped: ' + what),
 };
-// tablets: fetch the engine (5 MB) ourselves to show how far the download is (0..85 % of the bar)
-if (MUG_MODE === 'tablet')
+// phones and tablets: fetch the engine (5 MB) ourselves to show how far the download is (0..85 % of the bar)
+if (MUG_TOUCH)
   Module.instantiateWasm = (imports, receive) => {
     show('Loading Mug...');
     (async () => {
@@ -369,227 +294,8 @@ addEventListener('pagehide', () => {
 </script>
 <script>
 'use strict';
-// ---- the tablet page: a big two-octave keyboard, the volume and stereo meters, Mug's panel as Settings ----
-if (MUG_MODE === 'tablet') {
-  if (navigator.audioSession) navigator.audioSession.type = 'playback';   // iPad: play even with the silent switch on
-  const root = document.documentElement;
-  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const noteName = n => names[n % 12] + (Math.floor(n / 12) - 2);   // Mug's names: middle C (60) = C3
-  let base = 60;
-
-  // Settings: Mug's own panel over the page
-  document.getElementById('openSettings').onclick = () => {
-    if (!navigator.gpu) {   // the panel is drawn with WebGPU: iPadOS 26 / a recent Chrome have it
-      alert('Mug\'s settings panel needs a newer browser with WebGPU (iPadOS 26 or later, or a recent Chrome).'
-            + ' The keyboard plays without it.');
-      return;
-    }
-    allOff();
-    if (Module._mugShowPanel) Module._mugShowPanel(1);
-    root.classList.add('settings');
-  };
-  // Safari on iPad starts sound only at the end of a touch (a touch's start doesn't count as permission)
-  const note = t => { if (window.__mugLog) window.__mugLog.push(t); };
-  const wake = () => {
-    const c = mugWeb.context;
-    if (c && c.state !== 'running') c.resume().then(() => note('resumed:' + c.state), e => note('resume failed: ' + e));
-  };
-  for (const t of ['touchend', 'pointerup', 'click']) addEventListener(t, wake, true);
-  // no start button: the first touch (on a key too) wakes the sound; a key played before it runs keeps its note until
-  // the sound is on (see lift), so that first touch is heard
-  const running = () => mugWeb.context && mugWeb.context.state === 'running';
-  // the loading screen: lifted once the sound runs; back with its play button whenever the iPad stops the sound
-  // (a key touched while the sound is off would only queue its note and sound late: the owner heard that as a huge delay)
-  let watching = false;
-  const liftCover = () => {   // once the sound really runs (resuming takes a moment); if it never does, the button stays
-    const t0 = performance.now();
-    const wait = setInterval(() => {
-      if (running()) {
-        clearInterval(wait); note('lift'); cover.style.opacity = '0';
-        setTimeout(() => { cover.style.display = 'none'; cover.classList.remove('ready'); }, 400);
-      } else if (performance.now() - t0 > 3000) clearInterval(wait);
-    }, 20);
-  };
-  document.getElementById('playBtn').onclick = () => { note('play'); wake(); liftCover(); };
-  setInterval(() => {
-    if (!watching || running() || root.classList.contains('settings') || cover.style.display !== 'none') return;
-    allOff(); show('Sound paused'); cover.classList.add('ready'); cover.style.display = ''; cover.style.opacity = '1';
-  }, 250);
-  document.getElementById('settingsDone').onclick = () => {
-    root.classList.remove('settings');
-    if (Module._mugShowPanel) Module._mugShowPanel(0);   // hidden, it draws nothing: the page stays quick for the keys
-  };
-  // once Mug's panel exists: hide it behind the keyboard, and on a first visit (no sound kept yet) start on a preset that
-  // speaks quickly under a finger (the owner: Twin Horizons' 1 s swell felt like a delay on the touch keys)
-  const atStart = setInterval(() => {
-    if (!Module._mugShowPanel || !Module._mugShowPanel(0)) return;
-    clearInterval(atStart);
-    if (!mugWeb.hadSession) Module.ccall('mugChoosePreset', 'number', ['string'], ['Super Android']);
-    refreshPreset();
-    // Mug is ready: the bar becomes the play button (one tap: what the iPad needs before it lets the page make sound)
-    bar.style.width = '100%';
-    setTimeout(() => { if (running()) liftCover(); else { show('Ready'); cover.classList.add('ready'); } }, 250);
-    watching = true;
-  }, 50);
-
-  // presets
-  const presetName = document.getElementById('presetName');
-  const step = d => { if (Module._mugStepPreset) Module._mugStepPreset(d); refreshPreset(); };
-  document.getElementById('presetPrev').onclick = () => step(-1);
-  document.getElementById('presetNext').onclick = () => step(1);
-  presetName.onclick = () => document.getElementById('openSettings').onclick();
-  const refreshPreset = () => {
-    if (!Module._mugPresetName) return;
-    const t = Module.UTF8ToString(Module._mugPresetName());
-    if (presetName.textContent !== t) presetName.textContent = t;
-  };
-  setInterval(refreshPreset, 400);
-
-  // the keyboard: 15 white keys (two octaves and the top C), every finger its own note
-  const keysEl = document.getElementById('keys');
-  const blackAfter = new Set([0, 1, 3, 4, 5]);   // C# D# - F# G# A# within each 7 white keys
-  const keyEls = [];   // { el, offset (semitones from base), press }
-  const whiteSemis = [0, 2, 4, 5, 7, 9, 11];
-  for (let i = 0; i < 15; ++i) {
-    const el = document.createElement('div');
-    el.className = 'wk';
-    el.style.left = (i * 100 / 15) + '%'; el.style.width = (100 / 15) + '%';
-    const semi = 12 * Math.floor(i / 7) + whiteSemis[i % 7];
-    const label = document.createElement('span'); el.appendChild(label);
-    keysEl.appendChild(el); keyEls.push({ el, semi, label });
-    if (i < 14 && blackAfter.has(i % 7)) {
-      const b = document.createElement('div');
-      b.className = 'bk';
-      b.style.left = ((i + 1) * 100 / 15 - 100 / 15 * 0.3) + '%'; b.style.width = (100 / 15 * 0.6) + '%';
-      keysEl.appendChild(b); keyEls.push({ el: b, semi: semi + 1 });
-    }
-  }
-  for (const k of keyEls) { k.press = document.createElement('div'); k.press.className = 'press'; k.el.appendChild(k.press); }
-  const label = () => {
-    document.getElementById('octName').textContent = noteName(base) + ' \u2013 ' + noteName(base + 24);
-    for (const k of keyEls) if (k.label) k.label.textContent = (k.semi % 12 === 0) ? noteName(base + k.semi) : '';
-  };
-  label();
-  const send = (a, b, c) => { if (Module._mugMidi) { Module._mugMidi(a, b, c, 3); mugWeb.sent = (mugWeb.sent || 0) + 1; } };
-  const touches = new Map();   // pointerId -> { note, key, y0, h, pressure }
-  const keyAt = (x, y) => {
-    // black keys lie over the white ones: test them first
-    const hit = document.elementsFromPoint(x, y);
-    for (const k of keyEls) if (k.el.classList.contains('bk') && hit.includes(k.el)) return k;
-    for (const k of keyEls) if (hit.includes(k.el)) return k;
-    return null;
-  };
-  keysEl.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    const k = keyAt(e.clientX, e.clientY);
-    if (!k || !running()) return;   // no sound yet: the play button is (or will be) shown
-    try { keysEl.setPointerCapture(e.pointerId); } catch (err) {}
-    const r = k.el.getBoundingClientRect();
-    // nearer the front (the bottom) = louder: 30 at the back .. 127 at the front
-    const v = Math.max(1, Math.min(127, Math.round(30 + 97 * (e.clientY - r.top) / r.height)));
-    const note = Math.min(127, base + k.semi);
-    for (const t of touches.values()) if (t.note === note) return;   // that key is already down
-    touches.set(e.pointerId, { note, key: k, y0: e.clientY, h: r.height, pressure: 0 });
-    k.el.classList.add('on');
-    send(0x90, note, v);
-  });
-  keysEl.addEventListener('pointermove', e => {
-    const t = touches.get(e.pointerId);
-    if (!t) return;
-    // sliding up on a held key presses it harder (poly aftertouch): half the key's height = full pressure
-    const p = Math.max(0, Math.min(127, Math.round(127 * (t.y0 - e.clientY) / (t.h * 0.5))));
-    if (p !== t.pressure) { t.pressure = p; send(0xA0, t.note, p); t.key.press.style.height = (p / 127 * 60) + '%'; }
-  });
-  const lift = e => {
-    const t = touches.get(e.pointerId);
-    if (!t) return;
-    touches.delete(e.pointerId);
-    t.key.el.classList.remove('on'); t.key.press.style.height = '0';
-    if (t.pressure) send(0xA0, t.note, 0);
-    send(0x80, t.note, 0);
-  };
-  keysEl.addEventListener('pointerup', lift);
-  keysEl.addEventListener('pointercancel', lift);
-  function allOff() { for (const id of [...touches.keys()]) lift({ pointerId: id }); }
-  addEventListener('blur', allOff);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) allOff(); });
-  const shift = d => { allOff(); base = Math.max(24, Math.min(96, base + 12 * d)); label(); };
-  document.getElementById('octDown').onclick = () => shift(-1);
-  document.getElementById('octUp').onclick = () => shift(1);
-
-  // the meters: Mug's output, tapped beside the speakers (WebMain hands the page its output node)
-  mugWeb.outputReady = node => {
-    mugWeb.outputNodeSeen = true;
-    const ctx = node.context, split = ctx.createChannelSplitter(2);
-    const aL = ctx.createAnalyser(), aR = ctx.createAnalyser();
-    aL.fftSize = aR.fftSize = 2048;
-    node.connect(split); split.connect(aL, 0); split.connect(aR, 1);
-    const L = new Float32Array(2048), R = new Float32Array(2048);
-    const level = document.getElementById('level'), scope = document.getElementById('scope');
-    const fit = c => { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
-      if (c.width !== Math.round(r.width * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); } };
-    const hold = [-60, -60], shown = [-60, -60];
-    let corr = 1;
-    const db = x => x > 1e-6 ? 20 * Math.log10(x) : -120;
-    const draw = () => {
-      requestAnimationFrame(draw);
-      if (root.classList.contains('settings')) return;
-      aL.getFloatTimeDomainData(L); aR.getFloatTimeDomainData(R);
-      let pl = 0, pr = 0, ll = 0, rr = 0, lr = 0;
-      for (let i = 0; i < 2048; ++i) { const l = L[i], r = R[i];
-        pl = Math.max(pl, Math.abs(l)); pr = Math.max(pr, Math.abs(r)); ll += l * l; rr += r * r; lr += l * r; }
-      const peaks = [db(pl), db(pr)];
-      // VOLUME: L and R peak bars (-60..0 dB, falling gently) with a peak hold
-      fit(level);
-      const g = level.getContext('2d'), W = level.width, H = level.height, d = devicePixelRatio || 1;
-      g.clearRect(0, 0, W, H);
-      const x0 = 70 * d, x1 = W - 30 * d, bh = (H - 90 * d) / 2;
-      g.font = (14 * d) + 'px Helvetica, Arial'; g.textBaseline = 'middle';
-      for (let c = 0; c < 2; ++c) {
-        shown[c] = Math.max(peaks[c], shown[c] - 1.2);
-        hold[c] = Math.max(peaks[c], hold[c] - 0.25);
-        const y = 46 * d + c * (bh + 14 * d);
-        g.fillStyle = '#9aa3c0'; g.fillText(c ? 'R' : 'L', 30 * d, y + bh / 2);
-        g.fillStyle = '#141a2e'; g.fillRect(x0, y, x1 - x0, bh);
-        const f = v => Math.max(0, Math.min(1, (v + 60) / 60));
-        const grad = g.createLinearGradient(x0, 0, x1, 0);
-        grad.addColorStop(0, '#2f7f8f'); grad.addColorStop(0.7, '#74ddff'); grad.addColorStop(0.88, '#e8bf5a'); grad.addColorStop(1, '#ff5a2a');
-        g.fillStyle = grad; g.fillRect(x0, y, (x1 - x0) * f(shown[c]), bh);
-        g.fillStyle = '#f2e6c4'; g.fillRect(x0 + (x1 - x0) * f(hold[c]) - 2 * d, y, 3 * d, bh);
-      }
-      g.fillStyle = '#5d6684';
-      for (const t of [-48, -36, -24, -12, -6, 0]) { const x = x0 + (x1 - x0) * (t + 60) / 60;
-        g.fillRect(x, H - 34 * d, 1 * d, 8 * d); g.fillText(String(t), x - 8 * d, H - 16 * d); }
-      // STEREO IMAGE: the goniometer (mono = a vertical line, wide = a broad cloud) and the correlation below it
-      fit(scope);
-      const s = scope.getContext('2d'), SW = scope.width, SH = scope.height;
-      s.fillStyle = 'rgba(11, 15, 28, 0.35)'; s.fillRect(0, 0, SW, SH);
-      const cx = SW / 2, cy = (SH - 40 * d) / 2 + 18 * d, rad = Math.min(SW / 2, (SH - 60 * d) / 2) - 6 * d;
-      s.strokeStyle = '#26304f'; s.lineWidth = d;
-      s.beginPath(); s.moveTo(cx - rad, cy - rad); s.lineTo(cx + rad, cy + rad); s.moveTo(cx + rad, cy - rad); s.lineTo(cx - rad, cy + rad);
-      s.moveTo(cx, cy - rad); s.lineTo(cx, cy + rad); s.stroke();
-      const peak = Math.max(pl, pr, 0.02), k = rad / (peak * 1.2);
-      s.fillStyle = 'rgba(116, 221, 255, 0.55)';
-      for (let i = 0; i < 2048; i += 2) {
-        const x = (R[i] - L[i]) * 0.7071 * k, y = (L[i] + R[i]) * 0.7071 * k;
-        s.fillRect(cx + x, cy - y, 1.6 * d, 1.6 * d);
-      }
-      if (ll + rr > 1e-9) corr = 0.85 * corr + 0.15 * (lr / Math.sqrt(ll * rr + 1e-20));
-      const by = SH - 22 * d, bx0 = 40 * d, bx1 = SW - 40 * d;
-      s.fillStyle = '#0b0f1c'; s.fillRect(0, by - 14 * d, SW, 30 * d);
-      s.fillStyle = '#141a2e'; s.fillRect(bx0, by - 4 * d, bx1 - bx0, 8 * d);
-      const mid = (bx0 + bx1) / 2, cxv = mid + (bx1 - bx0) / 2 * Math.max(-1, Math.min(1, corr));
-      s.fillStyle = corr < 0 ? '#ff5a2a' : '#74ddff';
-      s.fillRect(Math.min(mid, cxv), by - 4 * d, Math.abs(cxv - mid), 8 * d);
-      s.fillStyle = '#5d6684'; s.font = (13 * d) + 'px Helvetica, Arial'; s.textBaseline = 'middle';
-      s.fillText('\u22121', bx0 - 26 * d, by); s.fillText('+1', bx1 + 8 * d, by);
-    };
-    draw();
-  };
-}
-
 // ---- the credits on a tablet and a phone: the title opens them; the x, a tap outside or Esc closes ----
-if (MUG_MODE !== 'desktop') {
+function creditsOnTouch() {   // called when touch.js has made the title
   const credits = document.getElementById('credits'), closeBtn = document.getElementById('creditsClose');
   let from = null;
   const open = e => { from = e.currentTarget; credits.classList.add('open'); closeBtn.focus(); };
@@ -637,11 +343,13 @@ if (new URLSearchParams(location.search).has('debug')) {
   }, 300);
 }
 
-// ---- the runtime (not on a phone: nothing to download there) ----
-if (MUG_MODE !== 'phone') {
+// ---- the touch page, then the runtime (in this order) ----
+for (const file of MUG_TOUCH ? ['touch.js', 'MugWeb.js'] : ['MugWeb.js']) {
   const s = document.createElement('script');
-  s.src = MUG_FILES + 'MugWeb.js';
-  if (new URLSearchParams(location.search).has('debug')) s.crossOrigin = 'anonymous';   // full error messages, not "Script error.
+  s.src = MUG_FILES + file;
+  s.async = false;
+  if (file === 'touch.js') s.onload = creditsOnTouch;
+  if (new URLSearchParams(location.search).has('debug')) s.crossOrigin = 'anonymous';   // full error messages, not "Script error."
   document.body.appendChild(s);
 }
 </script>

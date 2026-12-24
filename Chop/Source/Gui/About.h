@@ -28,10 +28,25 @@ public:
     bool key (const KeyEvent&);   // Return / Escape close
     void mouseUp (const MouseEvent&) override;   // the web: the licences line opens their file
 
-    static constexpr int width = 600, height = 570;
+    static constexpr int width = 600;
+    static int height();   // the web's is one line taller
 
 private:
+    // the web only (platform().openLink; the owner, for every web app's credits): the maker's name opens niryaniv.com,
+    // and a last line leads to the other apps
+    struct NameLink final : Widget
+    {
+        NameLink();
+        void draw (Canvas&) override;
+        void mouseDown (const MouseEvent&) override {}
+        void mouseUp (const MouseEvent&) override;
+        void mouseEnter (const MouseEvent&) override { repaint(); }
+        void mouseExit (const MouseEvent&) override { repaint(); }
+    };
     Button closeButton { "Close" };
+    NameLink nameLink;
+    Button moreButton { "here" };
+    Box moreBox;   // the words before the button
     Box licencesBox() const;
 };
 } // namespace sc::gui

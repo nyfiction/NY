@@ -45,6 +45,11 @@ void drawIcon (Canvas& g, Box at)
 namespace
 {
 constexpr float margin = 36, inner = 22;
+constexpr int baseHeight = 570, moreHeight = 44;   // moreHeight: the web's last line
+const char* const moreText = "For more of Nir's apps and plugins, click";
+Type byType() { return Type::plain (14.0f); }
+Type nameType() { return Type::strong (14.0f); }
+Type moreType() { return Type::plain (13.0f); }
 
 struct Credit
 {
@@ -106,6 +111,43 @@ AboutPanel::AboutPanel()
     closeButton.textOff = look::onAccent;
     closeButton.onClick = [this] { if (onClose) onClose(); };
     add (closeButton);
+    const bool links = platform().openLink != nullptr;
+    moreButton.textSize = 12.5f;
+    moreButton.setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
+    moreButton.setTip ("https://niryaniv.com/apps/");
+    moreButton.onClick = [] { if (platform().openLink) platform().openLink ("https://niryaniv.com/apps/"); };
+    for (Widget* w : { (Widget*) &nameLink, (Widget*) &moreButton })
+    {
+        w->show (links);
+        add (*w);
+    }
+}
+
+int AboutPanel::height()
+{
+    return baseHeight + (platform().openLink ? moreHeight : 0);
+}
+
+AboutPanel::NameLink::NameLink()
+{
+    setHandlesMouseEvents (true);
+    setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
+    setTip ("https://niryaniv.com/");
+}
+
+void AboutPanel::NameLink::draw (Canvas& g)
+{
+    const auto r = area();
+    g.colour (look::accent);
+    g.text ("Nir Yaniv", { 0, 0, r.w + 1, r.h }, nameType());
+    if (isHovering())
+        g.fill ({ 0, r.h - 2, r.w, 1 });
+}
+
+void AboutPanel::NameLink::mouseUp (const MouseEvent& e)
+{
+    if (area().contains (e.position.x, e.position.y) && platform().openLink)
+        platform().openLink ("https://niryaniv.com/");
 }
 
 bool AboutPanel::key (const KeyEvent& k)
@@ -122,7 +164,16 @@ bool AboutPanel::key (const KeyEvent& k)
 
 void AboutPanel::resized()
 {
-    closeButton.place ({ (float) width - margin - 104, (float) height - margin - 30, 104, 30 });
+    closeButton.place ({ (float) width - margin - 104, (float) baseHeight - margin - 30, 104, 30 });
+    if (! platform().openLink)
+        return;
+    // over "Nir Yaniv" in "Created by Nir Yaniv" (draw's places)
+    nameLink.place ({ margin + 92 + 23 + Canvas::width ("Created by ", byType()), margin + 66, Canvas::width ("Nir Yaniv", nameType()), 20 });
+    // the last line, centred: the words and the button after them
+    const float wText = Canvas::width (moreText, moreType()), wButton = 52, gap = 9;
+    const float x = std::floor (((float) width - wText - gap - wButton) * 0.5f), y = (float) baseHeight - margin + 18;
+    moreBox = { x, y, wText + 1, 26 };
+    moreButton.place ({ x + wText + gap, y, wButton, 26 });
 }
 
 void AboutPanel::draw (Canvas& g)
@@ -142,8 +193,11 @@ void AboutPanel::draw (Canvas& g)
     g.text ("CHOP", { x + 59, y, 120, 36 }, Type::strong (31.0f));
     g.colour (look::dimText);
     g.text ("Version " CHOP_VERSION, { x + 1, y + 40, 200, 18 }, Type::plain (12.5f));
-    pieces (g, { x + 1, y + 62, r.w - x - margin, 20 },
-            { { "Created by ", look::softText, Type::plain (14.0f) }, { "Nir Yaniv", look::text, Type::strong (14.0f) } });
+    const Box by { x + 1, y + 62, r.w - x - margin, 20 };
+    if (platform().openLink)   // (nameLink draws the name)
+        pieces (g, by, { { "Created by ", look::softText, byType() } });
+    else
+        pieces (g, by, { { "Created by ", look::softText, byType() }, { "Nir Yaniv", look::text, nameType() } });
 
     // the credits, in a well like the window's read-outs
     const Box well { margin, iconBox.bottom() + 28, r.w - 2 * margin, 322 };
@@ -172,11 +226,16 @@ void AboutPanel::draw (Canvas& g)
     const bool link = platform().openLink && ! platform().licencesUrl.empty();
     g.colour (link ? look::accent : look::dimText);
     g.text (platform().licencesNote, licencesBox(), Type::plain (11.5f));
+    if (platform().openLink)
+    {
+        g.colour (look::softText);
+        g.text (moreText, moreBox, moreType());
+    }
 }
 
 Box AboutPanel::licencesBox() const
 {
-    return { margin, (float) height - margin - 30, (float) width - 2 * margin - 120, 30 };
+    return { margin, (float) baseHeight - margin - 30, (float) width - 2 * margin - 120, 30 };
 }
 
 void AboutPanel::mouseUp (const MouseEvent& e)

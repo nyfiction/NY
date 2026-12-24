@@ -48,7 +48,10 @@ class MainView::Dimmer final : public Widget
 {
 public:
     Dimmer() { setHandlesMouseEvents (true); }
+    std::function<void()> onClick;   // a click beside the panel
     void draw (Canvas& g) override { g.fillAll (Rgb { 0, 0, 0, 0.55f }, area()); }
+    void mouseDown (const MouseEvent&) override {}
+    void mouseUp (const MouseEvent&) override { if (onClick) onClick(); }
 };
 
 // 2.1.0: eacp's alerts, shown as this window's card (Apps::setAlertPresenter: the newest Chop window showing takes them)
@@ -235,6 +238,14 @@ MainView::MainView (Player& p) : player (p), dimmer (std::make_unique<Dimmer>())
     add (emptyState);
     progressOverlay.show (false);
     add (progressOverlay);
+    if (platform().openLink)   // the web page
+    {
+        markLink.setHandlesMouseEvents (true);
+        markLink.setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
+        markLink.onClick = [this] { focus(); showAbout(); };
+        add (markLink);
+        dimmer->onClick = [this] { if (about != nullptr) closeModal(); };   // beside About (the other panels hold work)
+    }
     dimmer->show (false);
     add (*dimmer);
 
@@ -1141,7 +1152,7 @@ void MainView::showAbout()
         return;
     about = std::make_unique<AboutPanel>();
     about->onClose = [this] { closeModal(); };
-    showModal (*about, AboutPanel::width, AboutPanel::height);
+    showModal (*about, AboutPanel::width, AboutPanel::height());
 }
 
 bool MainView::writeDefaults()
@@ -1506,8 +1517,7 @@ void MainView::filesDropped (const eacp::Vector<std::string>& files, eacp::UI::P
 void MainView::mouseDown (const MouseEvent& e)
 {
     focus();
-    const Box mark { topBar.x + 8, topBar.y, 170, topBar.h };   // NY | CHOP v...: the About box (in the app and in a host)
-    if (mark.contains (e.position.x, e.position.y))
+    if (markBox().contains (e.position.x, e.position.y))   // the About box (in the app and in a host)
         showAbout();
 }
 
@@ -1618,6 +1628,7 @@ void MainView::resized()
     emptyState.place (r);
     progressOverlay.place (area());
     dimmer->place (area());
+    markLink.place (markBox());
     overviewArea = r.cutTop (198);   // 2.4.0: the samples (as the overview was) + the recording strip
     r.cutTop (10);
     rackArea = r.cutLeft (272);
@@ -1728,7 +1739,7 @@ void MainView::resized()
     if (sheet != nullptr)
         sheet->place (area().centred (WriteSheet::width, WriteSheet::height));
     if (about != nullptr)
-        about->place (area().centred (AboutPanel::width, AboutPanel::height));
+        about->place (area().centred (AboutPanel::width, AboutPanel::height()));
     if (card != nullptr)
         card->place (area().centred (AskCard::width, card->height()));
     if (keymap != nullptr)

@@ -128,6 +128,7 @@ private:
     void setStatus (const std::string& t) { statusLabel.set (t); repaint(); }
     void showModal (Widget&, float w, float h);
     void closeModal();
+    Box markBox() const { return { topBar.x + 8, topBar.y, 170, topBar.h }; }   // NY | CHOP v...: a click opens About
     void ask (const std::string& title, const std::string& message, const std::vector<std::string>& buttons,
               std::function<void (int)> done);
 
@@ -167,6 +168,14 @@ private:
     // modal: the dimmed layer and what it shows
     class Dimmer;
     std::unique_ptr<Dimmer> dimmer;
+    // the web page: over NY | CHOP, a hand cursor and a click or tap that opens About (elsewhere: mouseDown, no hand)
+    struct MarkLink final : Widget
+    {
+        std::function<void()> onClick;
+        void mouseDown (const MouseEvent&) override {}
+        void mouseUp (const MouseEvent& e) override { if (area().contains (e.position.x, e.position.y) && onClick) onClick(); }
+    };
+    MarkLink markLink;
     std::unique_ptr<RecordPanel> recorder;
     std::unique_ptr<WriteSheet> sheet;
     std::unique_ptr<AboutPanel> about;

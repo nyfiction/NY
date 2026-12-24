@@ -306,6 +306,28 @@ int main()
         CHECK (burst < -50.0);
         if (burst >= -50.0) std::printf ("  tube switch: %.1f dBFS over 6 kHz\n", burst);
     }
+    // (2026-12-24) the credits window, a click on NY | OX: opened, closed and its links tried with clicks (the browser
+    // isn't opened); closed, the panel is as before. Ox at both its sizes and OxLite (the narrowest), each one's picture
+    // open (test-output/credits-*.png)
+    for (int which = 0; which < 3; ++which)
+    {
+        Host h (2, 48000.0, which == 2);
+        if (which < 2) h.set ("Panel/Quick panel", (float) which);
+        OxEditor editor (h.plugin);
+        editor.tick();
+        const auto [w, hgt] = editor.size();
+        const auto before = editor.snapshotPNG (2.0f);
+        const auto wrong = editor.creditsProblems();
+        for (const auto& problem : wrong) std::printf ("  credits window (%d x %d): %s\n", w, hgt, problem.c_str());
+        CHECK (wrong.empty());
+        CHECK (editor.snapshotPNG (2.0f) == before);
+        editor.showCredits (true);
+        const auto png = editor.snapshotPNG (2.0f);
+        const char* name[] = { "credits-ox-a.png", "credits-ox-b.png", "credits-oxlite.png" };
+        std::ofstream (std::filesystem::path (OX_TEST_OUTPUT) / name[which], std::ios::binary).write ((const char*) png.data(), (std::streamsize) png.size());
+        editor.showCredits (false);
+        std::printf ("  credits window: %s at %d x %d\n", which == 2 ? "OxLite" : "Ox", w, hgt);
+    }
     // (0.17.0) TUBE's notice: when the user picks it, once per user (a mark beside the user presets), never when a song
     // or preset opens with it
     {

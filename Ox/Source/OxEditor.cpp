@@ -9,6 +9,8 @@
 #include <MeterViews/Meters.h>
 #include <MeterViews/SmallViews.h>
 #include <GuideButton/GuideButton.h>
+#include <CreditsCard/CreditsCard.h>
+#include <CreditsCard/Testing.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 #include <ResEmbed/ResEmbed.h>
@@ -1579,6 +1581,30 @@ struct OxEditor::Page final : ui::ComponentHost
 
     OxPlugin& plugin;
     ny::GuideButton guideButton { plugin.isLite() ? "OxLite" : "Ox", "ox-releases" };   // (0.17.3) opens the guide
+    // the credits window (2026-12-24, the owner: in every app and plug-in): a click on NY | Ox opens it
+    ny::CreditsMark creditsMark;
+    ny::CreditsCard credits { creditsText (plugin.isLite()), creditsLook() };
+    static ny::CreditsText creditsText (bool liteOne)   // (as docs/licenses.txt, which it shows too)
+    {
+        return { liteOne ? "OxLite" : "Ox", OX_VERSION_STRING,
+                 { { "MakeASound", "by Eyal Amir: the plug-in" },
+                   { "eacp", "by Eyal Amir: the window and its graphics (with miniz and {fmt} inside)" },
+                   { "Miro, EADataStructures, ESIMD, ResEmbed", "by Eyal Amir: what MakeASound and eacp build on" },
+#if defined (_WIN32)
+                   { "VST 3 SDK", "by Steinberg Media Technologies GmbH: the VST3 format" },
+#else
+                   { "AudioUnitSDK", "by Apple: the Audio Unit format" },
+#endif
+                   { "Signalsmith Stretch, Signalsmith Linear", "by Geraint Luff / Signalsmith Audio: part of EffectsCore" },
+                   { "EffectsCore, MeterViews", "NY's own: the sound and the displays" } },
+#if defined (_WIN32)
+                 "VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries."
+#else
+                 {}
+#endif
+               };
+    }
+    static ny::CreditsLook creditsLook() { ny::CreditsLook l; l.font = [] (float size, bool bold) { return uiFont (size, bold); }; return l; }
     const bool lite = plugin.isLite();   // OxLite's panel (layoutLite): Quick only, with live displays
     mv::Theme theme = lite ? liteTheme() : oxTheme();
     std::map<std::string, MakeASound::Parameter*> params;
@@ -1720,6 +1746,7 @@ struct OxEditor::Page final : ui::ComponentHost
     void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
     void handKey (const eacp::Graphics::KeyEvent& key, bool down)
     {
+        if (down ? credits.keyDown (key) : credits.keyUp (key)) return;   // (Esc while the credits window is open)
         if (savePrompt.isVisible())
         {
             if (down) ui::ComponentHost::keyDown (key); else ui::ComponentHost::keyUp (key);
@@ -1750,6 +1777,10 @@ struct OxEditor::Page final : ui::ComponentHost
             root.addChildComponent (*c);
             c->setVisible (false);
         }
+        root.addAndMakeVisible (creditsMark);
+        creditsMark.setBounds ({ cheekW + margin, 4, 112, 40 });   // over NY | OX
+        creditsMark.onClick = [this] { credits.open(); };
+        root.addChildComponent (credits);   // last: in front of everything
         userList = userPresets.list();
         quickShown = ! on ("Panel/Quick panel");
         if (lite) { quickShown = false; showQuickColumn (true); }   // (OxLite: its one size; places the overlays)
@@ -2955,6 +2986,12 @@ bool OxEditor::saveUserPreset (const std::string& name, const std::string& folde
 }
 bool OxEditor::tubeNoticeShown() const { return ensurePage().tubeNotice.isVisible(); }
 void OxEditor::closeTubeNotice() { ensurePage().tubeNotice.setVisible (false); }
+std::vector<std::string> OxEditor::creditsProblems()
+{
+    auto& p = ensurePage();
+    return ny::creditsCardProblems (p, p.credits, { 70, 24 }, p.lite ? "OxLite" : "Ox", OX_VERSION_STRING);
+}
+void OxEditor::showCredits (bool show) { if (show) ensurePage().credits.open(); else ensurePage().credits.close(); }
 void OxEditor::useUserPresetFolder (const std::string& folder)
 {
     auto& p = ensurePage();

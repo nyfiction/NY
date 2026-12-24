@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Ox VERSION 0.17.4 LANGUAGES C CXX)
+project(Ox VERSION 0.17.5 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code (the OBJC languages fail on Windows)
 endif()
@@ -92,12 +92,14 @@ heardtime_accept_host_latency()   # (the AU hears from the host how long the son
 
 # Auto polarity (0.15.0): InstanceLink (DEV/Libs/InstanceLink: the shared-memory bus Ox and OxLite instances meet
 # on) and PolarityScan (DEV/Libs/PolarityScan: which tracks to invert); Source/AutoPolarity ties them to the plug-in
-foreach(lib InstanceLink PolarityScan GuideButton)
+# CreditsCard (2026-12-24, the owner: in every plug-in): a click on NY | Ox opens the credits window
+foreach(lib InstanceLink PolarityScan GuideButton CreditsCard)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}/CMakeLists.txt")
         message(FATAL_ERROR "${lib} not found at Libs/${lib} (expected in Libs, next to this project)")
     endif()
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+creditscard_use(METAL steel LICENCES "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses.txt")
 
 # The sound (no framework): the strip, its parameters' table, auto polarity's engine
 add_library(OxStrip STATIC Source/Strip.cpp Source/Quick.cpp Source/Presets.cpp Source/UserPresets.cpp Source/AutoPolarity.cpp)
@@ -125,7 +127,7 @@ makeasound_add_plugin(Ox
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(Ox PUBLIC OxStrip MakeASoundPluginUI MeterViews)
-target_link_libraries(Ox PRIVATE GuideButton)   # (0.17.3: the "?"; its source compiles here, once: never PUBLIC)
+target_link_libraries(Ox PRIVATE GuideButton CreditsCard)   # (0.17.3: the "?"; its source compiles here, once: never PUBLIC)
 target_compile_definitions(Ox PUBLIC OX_VERSION_STRING="${PROJECT_VERSION}")
 
 # OxLite (0.9.0): Ox's sound and parameters with only Quick's panel and live displays. "NY: OxLite", aufx OxLt NYsy,
@@ -139,12 +141,12 @@ makeasound_add_plugin(OxLite
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
 target_link_libraries(OxLite PUBLIC OxStrip MakeASoundPluginUI MeterViews)
-target_link_libraries(OxLite PRIVATE GuideButton)
+target_link_libraries(OxLite PRIVATE GuideButton CreditsCard)
 target_compile_definitions(OxLite PUBLIC OX_VERSION_STRING="${PROJECT_VERSION}" OX_LITE=1)
 
 # Offline tests (no host): the strip, and the plug-in as a host drives it. Not shipped.
 add_executable(OxTests Tools/OxTests.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
-target_link_libraries(OxTests PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews GuideButton)
+target_link_libraries(OxTests PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews GuideButton CreditsCard)
 target_compile_definitions(OxTests PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}"
                                          OX_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 
@@ -156,7 +158,7 @@ res_embed_add(OxTests FILES "${OX_METAL}/ox-background.jpg" "${OX_METAL}/oxlite-
 
 # OxLab: a workbench for tuning Quick's modes and the presets on recordings (render through Ox; metrics). Not shipped.
 add_executable(OxLab Tools/OxLab.cpp Source/OxPlugin.cpp ${OX_EDITOR_SOURCES})
-target_link_libraries(OxLab PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews GuideButton)
+target_link_libraries(OxLab PRIVATE OxStrip MakeASoundPlugin MakeASoundPluginUI MeterViews GuideButton CreditsCard)
 target_compile_definitions(OxLab PRIVATE OX_VERSION_STRING="${PROJECT_VERSION}")
 
 if(WIN32)

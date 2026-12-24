@@ -55,6 +55,8 @@ public:
     void useUserPresetFolder (const std::string& folder);
     bool tubeNoticeShown() const;   // (0.17.0) TUBE's first-time latency notice
     void closeTubeNotice();  // user presets from this folder (tests' pictures)
+    std::vector<std::string> creditsProblems();   // (2026-12-24) the credits window tried with real clicks: what went wrong
+    void showCredits (bool show);                 // (for its picture)
 
     struct Page;
 

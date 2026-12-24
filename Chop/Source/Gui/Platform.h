@@ -39,6 +39,8 @@ struct Platform
     // 2.19.1 (the owner, for the web page): open a link in a new browser tab. Set (the web): the empty window shows
     // PLAYING (how to play) and links frames at its foot. Unset (the Mac): neither.
     std::function<void (const std::string&)> openLink;
+    // open a web address: the default browser (eacp's); the web: a new tab. The credits' links (About)
+    std::function<void (const std::string&)> openWebPage;
     // 2.21.1, the web: move the page down by so many points (a browser window lower than Chop's least height scrolls)
     std::function<void (float)> scrollPage;
     // About's line on the licences: the Mac's and Windows' are in the download; the web's file sits beside the page,

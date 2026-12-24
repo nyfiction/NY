@@ -29,11 +29,12 @@ public:
     void mouseUp (const MouseEvent&) override;   // the web: the licences line opens their file
 
     static constexpr int width = 600;
-    static int height();   // the web's is one line taller
+    static int height();   // (the credits' count decides)
+    Box nameBoxForTest() const { return nameLink.placed(); }
+    Box moreBoxForTest() const { return moreButton.placed(); }
 
 private:
-    // the web only (platform().openLink; the owner, for every web app's credits): the maker's name opens niryaniv.com,
-    // and a last line leads to the other apps
+    // the owner, for every app's credits: the maker's name opens niryaniv.com, and a last line leads to the other apps
     struct NameLink final : Widget
     {
         NameLink();

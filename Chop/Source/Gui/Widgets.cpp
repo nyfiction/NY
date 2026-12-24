@@ -537,7 +537,12 @@ void openInFinder (const std::string& folder)
 
 Platform& platform()
 {
-    static Platform p;
+    static Platform p = []
+    {
+        Platform made;
+        made.openWebPage = [] (const std::string& url) { eacp::Apps::openExternalURL (url); };
+        return made;
+    }();
     return p;
 }
 

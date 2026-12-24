@@ -249,6 +249,7 @@ int main()
     };
     p.revealLabel = "Download";
     p.openLink = [] (const std::string& url) { pageOpenLink (url.c_str()); };   // 2.19.1: PLAYING and the links in the empty window
+    p.openWebPage = p.openLink;
     p.scrollPage = [] (float points) { pageScroll (points); };
     // About: the web version's licences, a file beside the page (Tools/build_web.sh makes it)
     p.licencesNote = "Their licences: Credits and Licenses.txt, beside this page (click to open).";

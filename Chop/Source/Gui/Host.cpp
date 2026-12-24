@@ -112,7 +112,7 @@ void WindowHost::mouseWheel (const eacp::Graphics::MouseEvent& e) { hideTip(); C
 void WindowHost::keyDown (const eacp::Graphics::KeyEvent& e)
 {
     hideTip();
-    if (! passToHost || view.modalOpen())
+    if (! passToHost || (view.modalOpen() && ! view.onlyAboutOpen()))
         return ComponentHost::keyDown (e);
     if (! view.keyDown (e) && ! passToHost (e))
         passKeyOn();
@@ -120,7 +120,7 @@ void WindowHost::keyDown (const eacp::Graphics::KeyEvent& e)
 
 void WindowHost::keyUp (const eacp::Graphics::KeyEvent& e)
 {
-    if (! passToHost || view.modalOpen())
+    if (! passToHost || (view.modalOpen() && ! view.onlyAboutOpen()))
         return ComponentHost::keyUp (e);
     if (! view.keyUp (e) && ! passToHost (e))
         passKeyOn();

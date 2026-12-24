@@ -16,6 +16,7 @@
 //   --preset-menu-check
 //   --preset-switch-check   (2.13.1: after another preset, a key plays only the new one)
 //   --host-keys-check       (2.20.1: in a music app Space and unused keys go on to the host; the app keeps Space)
+//   --about-check           (the credits: opened from NY | CHOP, their links, the ways to close, a host's keys)
 //   --icon <png>
 // A relative <png> goes into the build folder; one inside Google Drive is refused (the owner's rule).
 
@@ -345,6 +346,8 @@ public:
             presetSwitchCheck();
         else if (mode == "--host-keys-check")
             hostKeysCheck();
+        else if (mode == "--about-check")
+            aboutCheck();
         else if (mode == "--progress-snapshot" && arguments.size() >= 4)
             progressSnapshot();
         else
@@ -382,6 +385,8 @@ private:
     }
     MainView& window() { return windowHost().main(); }
     fs::path sibling (const std::string& suffix) const { return png.parent_path() / (png.stem().string() + suffix + ".png"); }
+    std::vector<std::string> opened;   // --about-check
+    int aboutFailures = 0;
     void finish (int code)
     {
         eacp::Apps::setReturnValue (code);
@@ -761,6 +766,82 @@ private:
     // 2.20.1 (the owner: a plug-in's window must not keep the keys the host uses, above all the space bar): the same
     // preset opened in the plug-in's window inside a host and in the app's window, a note selected, then keys sent
     // through each window's own dispatch. Kept = the window used it; passed on = it went (or would go) to the host.
+    // the credits window in the app's window and in a hosted one: no browser is opened, the addresses are only noted
+    void aboutCheck()
+    {
+        hosted = std::make_unique<sc::ChopPlugin>();   // no AppSide: as inside a music app
+        hosted->prepare ({ 48000.0, 512, MS::BusLayout::instrument() });
+        hostedEditor = hosted->createEditor();
+        auto& hostView = static_cast<sc::gui::WindowHost&> (hostedEditor->view());
+        hostView.setBounds ({ 0, 0, 1280, 800 });
+        hostView.resized();
+        sc::gui::platform().openWebPage = [this] (const std::string& url) { opened.push_back (url); };
+        aboutSteps (hostView, true, [this] { aboutSteps (windowHost(), false, [this] { finish (aboutFailures == 0 ? 0 : 1); }); });
+    }
+
+    static void clickAt (sc::gui::WindowHost& v, float x, float y)
+    {
+        G::MouseEvent e;
+        e.pos = { x, y };
+        e.type = G::MouseEventType::Down;
+        v.dispatchMouseEvent (e);
+        e.type = G::MouseEventType::Up;
+        v.dispatchMouseEvent (e);
+    }
+
+    static bool keyKept (sc::gui::WindowHost& v, uint16_t code, const char* text)
+    {
+        eacp::Graphics::KeyEvent k;
+        k.keyCode = code;
+        k.characters = k.charactersIgnoringModifiers = text;
+        k.type = eacp::Graphics::KeyEventType::Down;
+        return v.dispatchKeyEvent (k);
+    }
+
+    void aboutSteps (sc::gui::WindowHost& v, bool inHost, std::function<void()> then)
+    {
+        namespace K = eacp::Graphics::KeyCode;
+        auto expect = [this, inHost] (const std::string& what, bool ok)
+        {
+            std::cout << (ok ? "ok    " : "WRONG ") << (inHost ? "in a host: " : "in the app: ") << what << std::endl;
+            aboutFailures += ok ? 0 : 1;
+        };
+        auto open = [&v] { return v.main().aboutForTest(); };
+        opened.clear();
+        clickAt (v, 100, 38);
+        expect ("a click on NY | CHOP opens the credits", open() != nullptr);
+        if (open() == nullptr)
+            return then();
+        const auto at = open()->placed(), name = open()->nameBoxForTest(), more = open()->moreBoxForTest();
+        expect ("the panel is inside the window", at.y >= 0 && at.bottom() <= 800);
+        clickAt (v, at.x + name.cx(), at.y + name.cy());
+        clickAt (v, at.x + more.cx(), at.y + more.cy());
+        expect ("the two links", opened == std::vector<std::string> { "https://niryaniv.com/", "https://niryaniv.com/apps/" });
+        if (inHost)
+        {
+            expect ("Space goes on to the music app", ! keyKept (v, K::Space, " "));
+            expect ("B goes on to the music app", ! keyKept (v, K::B, "b"));
+        }
+        clickAt (v, at.cx(), at.cy());
+        eacp::Threads::callAfter (eacp::Time::MS { 100 }, [this, &v, open, expect, then, at]
+        {
+            expect ("a click inside leaves it open", open() != nullptr);
+            clickAt (v, at.x - 60, at.cy());
+            eacp::Threads::callAfter (eacp::Time::MS { 100 }, [this, &v, open, expect, then]
+            {
+                expect ("a click beside it closes it", open() == nullptr);
+                clickAt (v, 60, 38);
+                expect ("it opens again", open() != nullptr);
+                expect ("Escape is kept", keyKept (v, K::Escape, ""));
+                eacp::Threads::callAfter (eacp::Time::MS { 100 }, [open, expect, then]
+                {
+                    expect ("Escape closes it", open() == nullptr);
+                    then();
+                });
+            });
+        });
+    }
+
     void hostKeysCheck()
     {
         hosted = std::make_unique<sc::ChopPlugin>();   // no AppSide: as inside a music app
@@ -937,7 +1018,7 @@ bool isSnapshotMode()
 {
     if (arguments.empty())
         return false;
-    for (const char* m : { "--snapshot", "--record-panel", "--progress-snapshot", "--preset-menu-check", "--preset-switch-check", "--host-keys-check", "--icon", "--text-metrics" })
+    for (const char* m : { "--snapshot", "--record-panel", "--progress-snapshot", "--preset-menu-check", "--preset-switch-check", "--host-keys-check", "--about-check", "--icon", "--text-metrics" })
         if (arguments[0] == m)
             return true;
     return false;

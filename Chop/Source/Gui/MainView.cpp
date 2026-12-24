@@ -238,14 +238,11 @@ MainView::MainView (Player& p) : player (p), dimmer (std::make_unique<Dimmer>())
     add (emptyState);
     progressOverlay.show (false);
     add (progressOverlay);
-    if (platform().openLink)   // the web page
-    {
-        markLink.setHandlesMouseEvents (true);
-        markLink.setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
-        markLink.onClick = [this] { focus(); showAbout(); };
-        add (markLink);
-        dimmer->onClick = [this] { if (about != nullptr) closeModal(); };   // beside About (the other panels hold work)
-    }
+    markLink.setHandlesMouseEvents (true);
+    markLink.setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
+    markLink.onClick = [this] { focus(); showAbout(); };
+    add (markLink);
+    dimmer->onClick = [this] { if (about != nullptr) closeModal(); };   // beside About (the other panels hold work)
     dimmer->show (false);
     add (*dimmer);
 
@@ -1394,10 +1391,7 @@ bool MainView::keyDown (const KeyEvent& key)
         return true;
     }
     if (about != nullptr)
-    {
-        about->key (key);
-        return true;
-    }
+        return about->key (key);
     if (card != nullptr)
     {
         card->key (key);
@@ -1514,11 +1508,9 @@ void MainView::filesDropped (const eacp::Vector<std::string>& files, eacp::UI::P
         openFile (files[0]);
 }
 
-void MainView::mouseDown (const MouseEvent& e)
+void MainView::mouseDown (const MouseEvent&)
 {
     focus();
-    if (markBox().contains (e.position.x, e.position.y))   // the About box (in the app and in a host)
-        showAbout();
 }
 
 bool MainView::mouseWheelMove (const MouseEvent& e)

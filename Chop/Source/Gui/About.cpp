@@ -81,8 +81,10 @@ const Credit credits[] = {
     { "eacp", "Eyal Amir", true, "the window: its drawing, menus and file dialogs" },
     { "EA Data Structures  \xc2\xb7  esimd  \xc2\xb7  miro  \xc2\xb7  resembed", "Eyal Amir", true,
       "what MakeASound and eacp build on" },
-    { "SampleCore  \xc2\xb7  SamplePlay  \xc2\xb7  EffectsCore  \xc2\xb7  AudioInputsMS  \xc2\xb7  PerKeyPressure", "Nir Yaniv", false,
-      "the notes found and measured, played, effects, recording, aftertouch" },
+    { "SampleCore  \xc2\xb7  SamplePlay  \xc2\xb7  EffectsCore  \xc2\xb7  AudioInputsMS", "Nir Yaniv", false,
+      "the notes found and measured, played, effects, recording" },
+    { "PerKeyPressure  \xc2\xb7  HeardTime  \xc2\xb7  GuideButton", "Nir Yaniv", false,
+      "aftertouch, displays in time with the sound, the \"?\"" },
 #if defined (_WIN32)
     { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  VST 3 SDK", "David Reid, Signalsmith Audio, Steinberg", false,
       "audio devices and FLAC, pitch, the VST3 format" },
@@ -93,7 +95,7 @@ const Credit credits[] = {
 #endif
 };
 constexpr int wellHeight = 52 + 54 * (int) std::size (credits);   // 54 a credit
-constexpr int baseHeight = 248 + wellHeight, moreHeight = 44;     // moreHeight: the web's last line
+constexpr int baseHeight = 248 + wellHeight, moreHeight = 44;     // moreHeight: the last line
 
 // pieces of one line, left to right, each in its own colour; the last one cut to what is left
 struct Piece
@@ -126,21 +128,17 @@ AboutPanel::AboutPanel()
     closeButton.textOff = look::onAccent;
     closeButton.onClick = [this] { if (onClose) onClose(); };
     add (closeButton);
-    const bool links = platform().openLink != nullptr;
     moreButton.textSize = 12.5f;
     moreButton.setMouseCursor (eacp::Graphics::MouseCursor::PointingHand);
     moreButton.setTip ("https://niryaniv.com/apps/");
-    moreButton.onClick = [] { if (platform().openLink) platform().openLink ("https://niryaniv.com/apps/"); };
-    for (Widget* w : { (Widget*) &nameLink, (Widget*) &moreButton })
-    {
-        w->show (links);
-        add (*w);
-    }
+    moreButton.onClick = [] { platform().openWebPage ("https://niryaniv.com/apps/"); };
+    add (nameLink);
+    add (moreButton);
 }
 
 int AboutPanel::height()
 {
-    return baseHeight + (platform().openLink ? moreHeight : 0);
+    return baseHeight + moreHeight;
 }
 
 AboutPanel::NameLink::NameLink()
@@ -161,8 +159,8 @@ void AboutPanel::NameLink::draw (Canvas& g)
 
 void AboutPanel::NameLink::mouseUp (const MouseEvent& e)
 {
-    if (area().contains (e.position.x, e.position.y) && platform().openLink)
-        platform().openLink ("https://niryaniv.com/");
+    if (area().contains (e.position.x, e.position.y))
+        platform().openWebPage ("https://niryaniv.com/");
 }
 
 bool AboutPanel::key (const KeyEvent& k)
@@ -180,8 +178,6 @@ bool AboutPanel::key (const KeyEvent& k)
 void AboutPanel::resized()
 {
     closeButton.place ({ (float) width - margin - 104, (float) baseHeight - margin - 30, 104, 30 });
-    if (! platform().openLink)
-        return;
     // over "Nir Yaniv" in "Created by Nir Yaniv" (draw's places)
     nameLink.place ({ margin + 92 + 23 + Canvas::width ("Created by ", byType()), margin + 66, Canvas::width ("Nir Yaniv", nameType()), 20 });
     // the last line, centred: the words and the button after them
@@ -209,10 +205,7 @@ void AboutPanel::draw (Canvas& g)
     g.colour (look::dimText);
     g.text ("Version " CHOP_VERSION, { x + 1, y + 40, 200, 18 }, Type::plain (12.5f));
     const Box by { x + 1, y + 62, r.w - x - margin, 20 };
-    if (platform().openLink)   // (nameLink draws the name)
-        pieces (g, by, { { "Created by ", look::softText, byType() } });
-    else
-        pieces (g, by, { { "Created by ", look::softText, byType() }, { "Nir Yaniv", look::text, nameType() } });
+    pieces (g, by, { { "Created by ", look::softText, byType() } });   // (nameLink draws the name)
 
     // the credits, in a well like the window's read-outs
     const Box well { margin, iconBox.bottom() + 28, r.w - 2 * margin, (float) wellHeight };
@@ -241,11 +234,8 @@ void AboutPanel::draw (Canvas& g)
     const bool link = platform().openLink && ! platform().licencesUrl.empty();
     g.colour (link ? look::accent : look::dimText);
     g.text (platform().licencesNote, licencesBox(), Type::plain (11.5f));
-    if (platform().openLink)
-    {
-        g.colour (look::softText);
-        g.text (moreText, moreBox, moreType());
-    }
+    g.colour (look::softText);
+    g.text (moreText, moreBox, moreType());
 }
 
 Box AboutPanel::licencesBox() const

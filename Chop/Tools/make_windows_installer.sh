@@ -140,8 +140,8 @@ CREDITS
 -------
 Chop was created by Nir Yaniv. It is built with MakeASound, the audio plug-in library by Eyal Amir, and his
 libraries eacp, EA Data Structures, esimd, miro and resembed (MIT licence); Steinberg's VST 3 SDK (MIT licence);
-miniaudio by David Reid; Signalsmith Stretch; and NY's own SampleCore, SamplePlay, EffectsCore, AudioInputsMS and
-PerKeyPressure. Their licences are in "Credits and Licenses.txt". VST is a trademark of Steinberg Media Technologies
+miniaudio by David Reid; Signalsmith Stretch; and NY's own SampleCore, SamplePlay, EffectsCore, AudioInputsMS,
+PerKeyPressure, HeardTime and GuideButton. Their licences are in "Credits and Licenses.txt". VST is a trademark of Steinberg Media Technologies
 GmbH.
 TXT
 ZIP="$OUT/Chop-$VERSION-Windows.zip"

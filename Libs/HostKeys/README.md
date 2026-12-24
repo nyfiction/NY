@@ -10,6 +10,8 @@ host's shortcuts work, while the panel is open and has been clicked. The rule fo
 - macOS: eacp's `EmbedderKeyForwarder` sends the key event up the host's responder chain, or to the host's main window
   when the panel is a window of its own. Elsewhere: makeasound's `Editor::forwardUnhandledKey`, then eacp's
   `passKeyOn()`.
+- Cmd-. (1.0.1): a host that shows the panel from a helper process (Logic) lost it, since macOS turns it into "cancel"
+  there. The panel's view takes that command and makes it the key again. Nothing to do in the plug-in.
 
 CMake: `add_subdirectory(.../Libs/HostKeys ...)` and `target_link_libraries(MyPlugin PRIVATE HostKeys)`. An INTERFACE
 library: its sources compile inside the plug-in, which already has eacp and makeasound.

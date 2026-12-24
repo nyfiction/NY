@@ -148,6 +148,26 @@ if (MUG_MODE === 'tablet')
     height: 0; pointer-events: none; }
   .wk span { position: absolute; bottom: 22%; left: 0; right: 0; text-align: center; font: 600 15px Helvetica, Arial;
     color: #8a7a55; pointer-events: none; }
+
+  /* ---- the credits on a tablet and a phone (the computer has them on Mug's own panel): the title opens them ---- */
+  .mark { cursor: pointer; touch-action: manipulation; }
+  #credits { display: none; position: fixed; inset: 0; z-index: 8; align-items: center; justify-content: center;
+    padding: 16px; box-sizing: border-box; background: rgba(0, 0, 0, .6); font-size: 15px; }
+  html.mode-tablet #credits { font-size: 24px; }
+  #credits.open { display: flex; }
+  #credits .card { position: relative; box-sizing: border-box; width: 36em; max-width: 100%; max-height: 100%; overflow: auto;
+    padding: 1.4em 1.6em; background: linear-gradient(#24272a, #1b1d1f); border: 1px solid #5a554b; border-radius: .6em;
+    color: #ece5d3; line-height: 1.45; text-align: left; }
+  #credits .ttl { font-size: 2.2em; margin-bottom: .3em; }
+  #credits p { margin: .5em 0; }
+  #credits .cap { color: #f2a33a; font-weight: 700; font-size: .8em; letter-spacing: .06em; }
+  #credits hr { border: 0; border-top: 1px solid #5a554b; margin: .9em 0; }
+  #credits a { color: #f2a33a; }
+  #credits .nb { white-space: nowrap; }
+  #credits a.here { display: inline-block; padding: .3em 1em; margin-left: .3em; border: 1px solid #f2a33a; border-radius: .35em;
+    background: #0e0e0d; font-weight: 700; text-decoration: none; }
+  #creditsClose { position: absolute; right: .3em; top: .2em; width: 2em; height: 2em; border: 0; background: none;
+    color: #ece5d3; font: 1.4em Helvetica, Arial, sans-serif; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -170,7 +190,7 @@ if (MUG_MODE === 'tablet')
 </div>
 <div id="phone">
   <img src="icon-512.png" alt="">
-  <h1><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1>
+  <h1 class="mark" role="button" tabindex="0" title="About Mug Synth"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1>
   <p>This app requires a computer or an iPad.</p>
   <small>Open nyfiction.com/mug on a Mac, a PC or a tablet.</small>
 </div>
@@ -178,7 +198,7 @@ if (MUG_MODE === 'tablet')
 <div id="tablet">
   <div id="thead">
     <img src="icon-180.png" alt="">
-    <div class="logo"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></div>
+    <div class="logo mark" role="button" tabindex="0" title="About Mug Synth"><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></div>
     <div id="preset"><button class="tbtn" id="presetPrev">&#9664;</button><div id="presetName">&nbsp;</div>
       <button class="tbtn" id="presetNext">&#9654;</button></div>
     <button class="tbtn" id="openSettings">SETTINGS</button>
@@ -194,6 +214,21 @@ if (MUG_MODE === 'tablet')
     <div id="keys"></div>
   </div>
 </div>
+<div id="credits" role="dialog" aria-modal="true" aria-label="About Mug Synth"><div class="card">
+  <button id="creditsClose" aria-label="Close">&times;</button>
+  <span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span>
+  <p class="cap">VERSION __MUG_VERSION__</p>
+  <p>A stereo, dual-chain analog-style synthesizer.</p>
+  <p><b>Created by <a href="https://niryaniv.com/" target="_blank" rel="noopener">Nir Yaniv</a></b></p>
+  <hr>
+  <p class="cap">BUILT WITH</p>
+  <p>MakeASound, the audio plug-in library by Eyal Amir, and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed
+    (MIT licence). Emscripten and its C / C++ libraries (MIT and LLVM licences). stb by Sean Barrett and the DejaVu fonts,
+    inside eacp. EffectsCore and PerKeyPressure, NY's own libraries.</p>
+  <p><a href="licenses.txt" target="_blank" rel="noopener">The licence texts</a></p>
+  <hr>
+  <p>For more of Nir's apps and plugins, <span class="nb">click <a class="here" href="https://niryaniv.com/apps/" target="_blank" rel="noopener">here</a></span></p>
+</div></div>
 <div id="cover"><img src="icon-180.png" alt=""><h1><span class="ttl"><span class="ny">NY</span><span class="sep"></span><span class="nm">Mug</span><span class="sub">SYNTH</span></span></h1><div id="bar"><div></div></div><button id="playBtn">Tap to play</button>
   <div id="status">Loading...</div></div>
 <script>
@@ -551,6 +586,28 @@ if (MUG_MODE === 'tablet') {
     };
     draw();
   };
+}
+
+// ---- the credits on a tablet and a phone: the title opens them; the x, a tap outside or Esc closes ----
+if (MUG_MODE !== 'desktop') {
+  const credits = document.getElementById('credits'), closeBtn = document.getElementById('creditsClose');
+  let from = null;
+  const open = e => { from = e.currentTarget; credits.classList.add('open'); closeBtn.focus(); };
+  const close = () => { credits.classList.remove('open'); if (from) from.focus(); };
+  for (const m of document.querySelectorAll('.mark')) {
+    m.addEventListener('click', open);
+    m.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(e); } });
+  }
+  closeBtn.onclick = close;
+  credits.addEventListener('click', e => { if (e.target === credits) close(); });
+  addEventListener('keydown', e => {
+    if (!credits.classList.contains('open')) return;
+    if (e.key === 'Escape') close();
+    if (e.key === 'Tab') {   // the Tab key stays inside the card
+      const all = [...credits.querySelectorAll('button, a')], i = all.indexOf(document.activeElement);
+      e.preventDefault(); all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+    }
+  });
 }
 
 // ---- ?debug: a line of state at the bottom (for checking a tablet without its console) ----

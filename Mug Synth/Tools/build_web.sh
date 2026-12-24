@@ -26,5 +26,9 @@ cp "$WEB/build/MugWeb.js" "$WEB/build/MugWeb.wasm" "$WEB/site/"
 # the engine's size, for the tablet page's loading bar (the server sends it compressed, without a length)
 sed -i '' "s/const MUG_WASM_BYTES = 0;/const MUG_WASM_BYTES = $(stat -f %z "$WEB/site/MugWeb.wasm");/" "$WEB/site/index.html"
 grep -q "const MUG_WASM_BYTES = [1-9]" "$WEB/site/index.html" || { echo "build_web: wasm size not written into the page" >&2; exit 1; }
+# the version, for the credits on a tablet and a phone (Mug's panel knows its own)
+VER="$(sed -nE 's/.*project\(MugSynth VERSION ([0-9.]+).*/\1/p' "$ROOT/CMakeLists.txt")"
+sed -i '' "s/__MUG_VERSION__/$VER/" "$WEB/site/index.html"
+grep -q "VERSION [0-9][0-9.]*</p>" "$WEB/site/index.html" || { echo "build_web: version not written into the page" >&2; exit 1; }
 du -sh "$WEB/site"/* | sed 's|'"$WEB/site/"'||'
 echo "Built: $WEB/site"

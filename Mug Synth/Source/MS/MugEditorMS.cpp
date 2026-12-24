@@ -1388,10 +1388,40 @@ struct MugEditorMS::Page final : ui::ComponentHost
         AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
 #if defined (__EMSCRIPTEN__)
         static constexpr float extraH = 15.0f;   // the browser version names one more line of libraries (1.6.6)
+        static constexpr float moreH = 18.0f;    // ... and ends with a line to NY's other apps
+        // The browser version's links (the owner, 2026-12-24: every NY web app's credits). They open when the press is let go
+        // on them: browsers refuse a new tab at the start of a touch.
+        enum class Target { none, name, licences, apps };
+        Rect nameArea {}, appsButton {};         // set by paint, which measures the text
+        Target pressed = Target::none, over = Target::none;
+        Target targetAt (Point p) const
+        {
+            if (nameArea.contains (p)) return Target::name;
+            if (licenceLine().contains (p)) return Target::licences;
+            if (appsButton.contains (p)) return Target::apps;
+            return Target::none;
+        }
+        void setOver (Target t)
+        {
+            if (t == over) return;
+            over = t;
+            setMouseCursor (t == Target::none ? eacp::Graphics::MouseCursor::Default : eacp::Graphics::MouseCursor::PointingHand);
+            repaint();
+        }
+        void mouseMove (const ui::MouseEvent& e) override { setOver (targetAt (e.position)); }
+        void mouseExit (const ui::MouseEvent&) override { setOver (Target::none); }
+        void mouseCancel (const ui::MouseEvent&) override { pressed = Target::none; }
+        void mouseUp (const ui::MouseEvent& e) override
+        {
+            const auto t = std::exchange (pressed, Target::none);
+            if (t == Target::none || t != targetAt (e.position)) return;
+            eacp::Apps::openExternalURL (t == Target::name ? "https://niryaniv.com/"
+                                         : t == Target::apps ? "https://niryaniv.com/apps/" : "https://nyfiction.com/mug/licenses.txt");
+        }
 #else
-        static constexpr float extraH = 0.0f;
+        static constexpr float extraH = 0.0f, moreH = 0.0f;
 #endif
-        Rect card() const { return centred (getLocalBounds().center(), 520, 290 + extraH); }
+        Rect card() const { return centred (getLocalBounds().center(), 520, 290 + extraH + moreH); }
         Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
         Rect licenceLine() const { const auto c = card(); return rect (c.x + 36, c.y + 236 + extraH, c.w - 72, 14); }
 
@@ -1429,7 +1459,17 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setFont (uiFont (12.0f));
             g.drawText ("A stereo, dual-chain analog-style synthesizer.", rect (x, c.y + 78, w, 16));
             g.setFont (uiFont (13.0f, true));
+#if defined (__EMSCRIPTEN__)
+            const std::string by = "Created by ", nir = "Nir Yaniv";
+            const float byW = g.measureText (by), nirW = g.measureText (nir);
+            g.drawText (by, rect (x, c.y + 98, byW + 4, 18));
+            nameArea = rect (x + byW, c.y + 96, nirW, 22);
+            g.setColour (over == Target::name ? colour::cream : colour::amber);
+            g.drawText (nir, rect (x + byW, c.y + 98, nirW + 4, 18));
+            g.fillRect (rect (x + byW, c.y + 115, nirW, 1.0f));   // underlined: a link (not by colour alone)
+#else
             g.drawText ("Created by Nir Yaniv", rect (x, c.y + 98, w, 18));
+#endif
 
             g.setColour (colour::moduleEdge);
             g.fillRect (rect (x, c.y + 128, w, 1.0f));
@@ -1461,12 +1501,32 @@ struct MugEditorMS::Page final : ui::ComponentHost
 #endif
             g.setColour (Color::fromARGB (0xff6b665d));
             g.setFont (uiFont (8.5f));
+#if defined (__EMSCRIPTEN__)
+            // the way out beside the x: the card's last line is the one to NY's other apps
+            g.drawText ("click outside or press Esc to close", rect (closeBox().x - 206, closeBox().y, 200, closeBox().h), ui::Justification::Right);
+            g.setColour (colour::moduleEdge);
+            g.fillRect (rect (x, c.bottom() - 48, w, 1.0f));
+            g.setColour (colour::cream);
+            g.setFont (uiFont (12.0f));
+            const std::string more = "For more of Nir's apps and plugins, click";
+            const float moreW = g.measureText (more);
+            g.drawText (more, rect (x, c.bottom() - 37, moreW + 4, 22));
+            appsButton = rect (x + moreW + 8, c.bottom() - 37, 48, 22);
+            g.setColour (colour::ink);
+            g.fillRoundedRect (appsButton, 4);
+            g.setColour (over == Target::apps ? colour::cream : colour::amber);
+            g.drawRoundedRect (reduced (appsButton, 0.5f), 4, 1);
+            g.setFont (uiFont (11.0f, true));
+            g.drawText ("here", appsButton, ui::Justification::Centred);
+#else
             g.drawText ("click outside or press Esc to close", rect (c.x, c.bottom() - 22, c.w, 22), ui::Justification::Centred);
+#endif
         }
         void mouseDown (const ui::MouseEvent& e) override
         {
 #if defined (__EMSCRIPTEN__)
-            if (licenceLine().contains (e.position)) { eacp::Apps::openExternalURL ("https://nyfiction.com/mug/licenses.txt"); return; }
+            pressed = targetAt (e.position);
+            if (pressed != Target::none) return;
 #endif
             if (! card().contains (e.position) || closeBox().contains (e.position))
                 setVisible (false);
@@ -1477,6 +1537,16 @@ struct MugEditorMS::Page final : ui::ComponentHost
             return false;
         }
     };
+
+#if defined (__EMSCRIPTEN__)
+    // The browser version (the owner, 2026-12-24): a click on NY | Mug SYNTH opens the About card, as the "i" does.
+    struct TitleMark final : ui::Component
+    {
+        std::function<void()> onClick;
+        TitleMark() { setInterceptsMouseClicks (true); setMouseCursor (eacp::Graphics::MouseCursor::PointingHand); }
+        void mouseUp (const ui::MouseEvent& e) override { if (getLocalBounds().contains (e.position) && onClick) onClick(); }
+    };
+#endif
 
     // ---------------------------------------------------------------- modulation matrix (0.27.0)
     struct ModCell final : Synced
@@ -2045,6 +2115,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
     ny::GuideButton guideButton { "Mug Synth", "mugsynth-releases" };   // (1.6.5) the "?" beside the "i": opens the guide
     HelpOverlay helpOverlay;
     AboutOverlay aboutOverlay;
+#if defined (__EMSCRIPTEN__)
+    TitleMark titleMark;
+#endif
     std::unique_ptr<ModMatrix> modPanel;
     // The preset selector (1.4.14, PresetViews: Ox's selector, shared): < > and the preset's name open a browser grouped
     // by ROLE (the categories) or CHARACTER (Presets.h presetCharacters); the user's presets at its foot (x: to the Trash).
@@ -2134,6 +2207,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
         guideButton.ink = guideButton.ring = colour::amber;
         guideButton.font = [] (float size) { return uiFont (size, true); };
         aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
+#if defined (__EMSCRIPTEN__)
+        titleMark.setBounds (rect ((float) (cheekW + margin) - 4, 6, 206, (float) headerH - 12));   // the title's letters (paintTitle)
+        titleMark.onClick = [this] { aboutButton.onClick(); };
+        root.addAndMakeVisible (titleMark);
+#endif
 
         // 1.4.14: the preset bar (was the PRESET label and box) ends where the box did; MOD MATRIX moved left for it.
         const float barRight = (float) (width - cheekW - margin - 48 - 70);

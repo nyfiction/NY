@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 # DeepFuzz (by NY; Fuz until 0.6.0): a bass guitar into a tight synth-like fuzz bass, played live (2026-12-19).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(DeepFuzz VERSION 0.11.1 LANGUAGES C CXX)
+project(DeepFuzz VERSION 0.11.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()

@@ -76,8 +76,8 @@ SHOT="$BUILD_DIR/test-output/release/screenshot.png"
 BINARY="$COMPONENT/Contents/MacOS/Mug Synth"
 [[ -f "$SHOT" && "$SHOT" -nt "$BINARY" && ! "$SHOT" -nt "$PASSED" ]] \
     || { say "error: no screenshot from this build's test run - run Tools/build.sh --test" >&2; exit 1; }
-[[ "$(sips -g pixelWidth -g pixelHeight "$SHOT" | awk '/pixel/ {printf "%s ", $2}')" == "1438 628 " ]] \
-    || { say "error: the screenshot is not the window's normal size (1438 x 628)" >&2; exit 1; }
+[[ "$(sips -g pixelWidth -g pixelHeight "$SHOT" | awk '/pixel/ {printf "%s ", $2}')" == "1096 628 " ]] \
+    || { say "error: the screenshot is not the window's normal size (1096 x 628)" >&2; exit 1; }
 
 # The repository: create it once (public, no source, ever). Its files are README.md and screenshot.png.
 if ! "$GH" repo view "$REPO" >/dev/null 2>&1; then

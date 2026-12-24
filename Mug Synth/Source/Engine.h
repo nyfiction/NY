@@ -101,6 +101,7 @@ public:
             r[n] *= settings.volumeGain;
         }
 
+        publishMixer (l, r, numSamples);
         scope.push (l, r, numSamples);
         wave.push (l, r, numSamples);   // 1.4.13: the header's waveform display (its own reader)
     }
@@ -131,6 +132,11 @@ public:
     std::atomic<float> ribbonDisplay { 0.0f };     // ribbon -1..1 as heard, after the touch glide (0.33.1)
     std::atomic<float> modSourceDisplay[mod::numSrc] {};   // matrix sources now (0.27.0)
 
+    // The mixer's meters (1.7.0), linear peaks: OSC 1, 2, 3, NOISE as they leave their faders (all voices, by power), then
+    // the output's left and right after VOLUME.
+    static constexpr int numMeters = 6;
+    std::atomic<float> mixerDisplay[numMeters] {};
+
     // Newest sounding note's envelope position, for the envelope displays.
     // Index 0 = filter contour, 1 = loudness contour. stage -1 = no note sounding.
     struct EnvelopeDisplay
@@ -148,6 +154,30 @@ public:
     } voiceMonitor;
 
 private:
+    void publishMixer (const float* l, const float* r, int numSamples)
+    {
+        float now[numMeters] {};
+        for (int i = 0; i < voices.numVoices(); ++i)
+            for (int s = 0; s < 4; ++s)
+            {
+                const float v = voices.voice (i).getSourceLevel (s);
+                now[s] += v * v;
+            }
+        for (int s = 0; s < 4; ++s) now[s] = std::sqrt (now[s]);
+        for (int n = 0; n < numSamples; ++n)
+        {
+            now[4] = std::max (now[4], std::abs (l[n]));
+            now[5] = std::max (now[5], std::abs (r[n]));
+        }
+        const float fall = std::exp (-(float) numSamples / (0.15f * (float) std::max (1.0, sampleRate)));
+        for (int m = 0; m < numMeters; ++m)
+        {
+            meter[m] = std::max (now[m], meter[m] * fall);
+            if (meter[m] < 1.0e-5f) meter[m] = 0.0f;
+            mixerDisplay[m].store (meter[m], std::memory_order_relaxed);
+        }
+    }
+
     void publishDisplays()
     {
         // Strongest key pressure across voices, for the pressure readout.
@@ -208,6 +238,7 @@ private:
     Polyphony voices { globals, settings, numVoices };   // which voice plays what; PerKeyPressure routing
     StereoFX fx;
     std::vector<float> left_, right_;   // always stereo; the shell fits it to its output
+    float meter[numMeters] {};
     double sampleRate = 0.0;   // until prepare()
 };
 

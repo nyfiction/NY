@@ -31,10 +31,11 @@ namespace
 {
 // ------------------------------------------------------------------------------------------------ look
 // Layout grid (pixels). Every control sits in a fixed-size cell.
-constexpr int cellW = 74, cellH = 96, pad = 10, titleH = 28, gap = 8;
+constexpr int cellW = 74, cellH = 96, pad = 10, titleH = 28;
 constexpr int cheekW = 26, margin = 12, headerH = 50;
+constexpr int panelW = 1096, panelH = 628;   // the window (1.7.0; 1438 wide until 1.6.8). Another size or plate: make Resources/panel.jpg again
 constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // the knobs' travel: 216 deg .. 504 deg (7 to 5 o'clock)
-constexpr float pi = 3.14159265f, twoPi = 6.28318531f;
+constexpr float twoPi = 6.28318531f;
 
 namespace colour
 {
@@ -183,7 +184,7 @@ std::string fixed (float v, int decimals)
 // The Stereo Field help text: edit it here.
 const char* const stereoHelpText =
     "Each voice runs two complete synth chains, one per side (left and right).\n\n"
-    "LINK makes them identical. With LINK off, the CHAIN SPREAD knobs set how far the right chain "
+    "LINK makes them identical. With LINK off, the sliders under it set how far the right chain "
     "departs from the left: pitch (DETUNE), FILTER, LFO PHASE and RATE, envelope speed (ENV OFFSET), analog "
     "DRIFT and the Pulse wave's width (PW L/R). FREE PHASE starts each note's oscillators at a random point.\n\n"
     "SPACE: NOTE PING bounces successive notes left and right. WIDTH widens or narrows the image, "
@@ -245,27 +246,45 @@ struct Synced : ui::Component
     virtual void sync() {}
 };
 
+// A knob or slider, which the mod wheel and key pressure may move (the owner's principle, 0.16.0 pressure, 1.6.2 the wheel,
+// 1.7.0 on sliders and faders too): every control they move shows it while they do. Pressure is orange-red, outside the
+// control's travel: a glow, a bar (knobs: an arc) to the hardest-pressed key's value, a dot per pressed key. The mod wheel is
+// pale yellow, on the travel itself (knobs: the rim): an outline, and a bar / arc to where the wheel takes it.
+struct Movable : Synced
+{
+    explicit Movable (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+    float wheelTo = -1.0f;          // where the mod wheel takes this control, 0..1; < 0 = the wheel doesn't move it
+    float wheelLevel = 0.0f;        // the wheel's position while it moves this control (the outline's brightness)
+    std::vector<float> dots;        // one per pressed key (0..1 positions)
+    float halo = 0.0f;              // the strongest pressure while pressure moves this control (the TOUCH sliders: uses it)
+    virtual void marksChanged() { repaint(); }
+
+    float furthestDot (float pos) const
+    {
+        float far = pos;
+        for (float d : dots)
+            if (std::abs (d - pos) > std::abs (far - pos))
+                far = d;
+        return far;
+    }
+};
+
 // ------------------------------------------------------------------------------------------------ knob
-class Knob final : public Synced
+class Knob final : public Movable
 {
 public:
-    Knob (Link l, std::string labelText, bool stereoStyle, int stepCount, bool bipolarScale, bool showValueText)
-        : link (l), label (std::move (labelText)), stereo (stereoStyle), steps (stepCount), bipolar (bipolarScale),
+    Knob (Link l, std::string labelText, int stepCount, bool bipolarScale, bool showValueText)
+        : Movable (l), label (std::move (labelText)), steps (stepCount), bipolar (bipolarScale),
           showValue (showValueText)
     {
-        setInterceptsMouseClicks (true);
     }
 
-    Link link;
     std::string label;
-    bool stereo, bipolar;
     int steps;
+    bool bipolar;
     bool showValue;
-    float wheelTo = -1.0f;          // where the mod wheel takes this knob, 0..1; < 0 = the wheel doesn't move it (1.6.2:
-                                    // every knob a wheel route moves; until then MOD PITCH only)
-    float wheelLevel = 0.0f;        // the wheel's position while it moves this knob (the rim ring's brightness)
-    std::vector<float> dots;        // one per pressed key (0..1 positions)
-    float halo = 0.0f;              // the strongest pressure while pressure moves this knob
+    float radius = 20.0f, labelY = 73.0f;   // (the filter's two are smaller, 1.7.0); the centre is always 45 px down
     std::function<void (const std::string&, Rect)> showBubble;   // the value popup while dragging
     std::function<void()> hideBubble;
 
@@ -286,15 +305,11 @@ public:
     void updateArcs()
     {
         const float pos = link.norm();
-        float far = pos;
-        for (float d : dots)
-            if (std::abs (d - pos) > std::abs (far - pos))
-                far = d;
+        const float far = furthestDot (pos);
         if (builtOnce && pos == builtPos && wheelTo == builtWheel && far == builtFar)
             return;
         builtOnce = true; builtPos = pos; builtWheel = wheelTo; builtFar = far;
-        const Point c = knobArea().center();
-        const float radius = knobRadius();
+        const Point c = centre();
         if (wheelTo >= 0.0f && std::abs (wheelTo - pos) > 0.002f) setArc (wheelArc, c, radius - 1.8f, angleOf (pos), angleOf (wheelTo), 3.6f);
         else wheelArc.clear();
         if (std::abs (far - pos) > 0.002f) setArc (pressureArc, c, radius + 3.0f, angleOf (pos), angleOf (far), 4.2f);
@@ -304,26 +319,25 @@ public:
     void resized() override
     {
         // The halo runs along the whole travel, so its geometry never changes.
-        setArc (haloRing, knobArea().center(), knobRadius() + 3.0f, startAngle, endAngle, 2.6f);
-        setArc (wheelRim, knobArea().center(), knobRadius() - 1.8f, startAngle, endAngle, 2.2f);   // the wheel's, on the rim
+        setArc (haloRing, centre(), radius + 3.0f, startAngle, endAngle, 2.6f);
+        setArc (wheelRim, centre(), radius - 1.8f, startAngle, endAngle, 2.2f);   // the wheel's, on the rim
         builtOnce = false;
         updateArcs();
     }
 
-    Rect knobArea() const { return rect ((float) cellW * 0.5f - 36.0f, 10.0f, 72.0f, 70.0f); }
-    float knobRadius() const { const auto a = knobArea(); return std::min (a.w, a.h) * 0.5f - 15.0f; }
+    void marksChanged() override { updateArcs(); repaint(); }
+
+    Point centre() const { return { getWidth() * 0.5f, 45.0f }; }
     static float angleOf (float p) { return startAngle + p * (endAngle - startAngle); }
 
     void paint (ui::Graphics& g) override
     {
         const float pos = shown = link.norm();
         updateArcs();   // a no-op unless something changed since the shapes were built
-        const auto area = knobArea();
-        const Point c = area.center();
-        const float radius = knobRadius();
+        const Point c = centre();
 
         // Scale: tick marks around the knob, with 0-10 numbers like a vintage front panel.
-        g.setColour (stereo ? colour::teal.withAlpha (0.8f) : colour::cream.withAlpha (0.85f));
+        g.setColour (colour::cream.withAlpha (0.85f));
         const int ticks = steps > 1 ? steps : 11;
         for (int i = 0; i < ticks; ++i)
         {
@@ -390,11 +404,7 @@ public:
         // Key pressure (0.16.0): an arc to the hardest-pressed key's value, and a dot per pressed key.
         if (! dots.empty())
         {
-            float far = pos;
-            for (float d : dots)
-                if (std::abs (d - pos) > std::abs (far - pos))
-                    far = d;
-            const float ring = radius + 3.0f;
+            const float far = furthestDot (pos), ring = radius + 3.0f;
             if (std::abs (far - pos) > 0.002f)
             {
                 g.setColour (colour::hot);
@@ -411,18 +421,18 @@ public:
 
         // Pointer line on the skirt.
         const float angle = angleOf (pos);
-        g.setColour (stereo ? colour::teal : Color::white());
+        g.setColour (Color::white());
         g.drawLine (onCircle (c, angle, radius * 0.66f), onCircle (c, angle, radius * 0.97f), 2.6f);
 
         // Label, and the value for stepped knobs (and BEND RANGE)
         g.setColour (colour::cream);
         g.setFont (uiFont (9.5f, true));
-        g.drawText (label, rect (0, 73, (float) cellW, 12), ui::Justification::Centred);
+        g.drawText (label, rect (0, labelY, getWidth(), 12), ui::Justification::Centred);
         if (showValue)
         {
-            g.setColour (stereo ? colour::teal : colour::amber);
+            g.setColour (colour::amber);
             g.setFont (uiFont (9.0f));
-            g.drawText (link.text(), rect (0, 85, (float) cellW, 11), ui::Justification::Centred);
+            g.drawText (link.text(), rect (0, labelY + 12, getWidth(), 11), ui::Justification::Centred);
         }
     }
 
@@ -473,17 +483,29 @@ private:
     }
 };
 
-// ------------------------------------------------------------------------------------------------ vertical slider
-class VSlider final : public Synced
+// ------------------------------------------------------------------------------------------------ slider
+// Three looks of one control (1.7.0): upright (contours, filter, TOUCH), the mixer's fader (a wide cap and thin level meters
+// beside it) and a row (its name, a sideways slider, its value). Drag from the cap or click a place on the travel; Shift is
+// fine (4x), double-click the default, the mouse wheel small steps.
+class Slider final : public Movable
 {
 public:
-    VSlider (Link l, bool bipolarScale) : link (l), bipolar (bipolarScale) { setInterceptsMouseClicks (true); }
+    enum class Look { upright, fader, row };
+    Slider (Link l, Look sliderLook, bool bipolarScale) : Movable (l), look (sliderLook), bipolar (bipolarScale) {}
 
-    Link link;
+    Look look;
     bool bipolar;
-    float glow = 0.0f;   // pressure in use (the PRESSURE sliders)
+    std::string name;               // rows only
+    float nameW = 0.0f;             // rows: the name's width; the value takes the last 40 px
+    Color accent = colour::amber;   // rows: the scale, the filled part and the value
+    float centreX = -1.0f;          // faders: the slot's place (< 0: the middle)
+    bool numbers = false;           // faders: 10 / 5 / 0 beside the scale
+    int numMeters = 0;              // faders: thin level meters right of the slot
+    std::array<int, 2> litSegments {};   // ... how much of each is lit
     std::function<void (const std::string&, Rect)> showBubble;
     std::function<void()> hideBubble;
+
+    static constexpr int meterSegments = 40;
 
     void sync() override
     {
@@ -491,62 +513,207 @@ public:
         if (n != shown) { shown = n; repaint(); }
     }
 
-    // The travel: the cap's centre goes from the bottom (0) to the top (1), 12 px in from each end.
-    float top() const { return 12.0f; }
-    float bottom() const { return getHeight() - 12.0f; }
+    void setMeter (int index, float fraction)
+    {
+        const int lit = (int) std::lround (std::clamp (fraction, 0.0f, 1.0f) * (float) meterSegments);
+        if (lit != litSegments[(size_t) index]) { litSegments[(size_t) index] = lit; repaint(); }
+    }
+
+    // The travel: where the cap's centre is at 0 and at 1, along x for a row, along y for the others.
+    bool sideways() const { return look == Look::row; }
+    float low() const { return sideways() ? nameW + 8.0f : getHeight() - endGap(); }
+    float high() const { return sideways() ? getWidth() - 48.0f : endGap(); }
+    float endGap() const { return look == Look::fader ? 14.0f : 12.0f; }
+    float across() const { return sideways() ? getHeight() * 0.5f + 1.0f : centreX >= 0.0f ? centreX : getWidth() * 0.5f; }
+    float place (float norm) const { return low() + (high() - low()) * norm; }
+
+    // A box round (place along the travel, offset across it): `along` long, `wide` across.
+    Rect box (float at, float offset, float along, float wide) const
+    {
+        return sideways() ? centred ({ at, across() + offset }, along, wide) : centred ({ across() + offset, at }, wide, along);
+    }
+    // A bar between two values.
+    Rect bar (float from, float to, float offset, float wide) const
+    {
+        const float a = place (from), b = place (to);
+        return box ((a + b) * 0.5f, offset, std::abs (b - a), wide);
+    }
 
     void paint (ui::Graphics& g) override
     {
-        shown = link.norm();
-        const float cx = getWidth() * 0.5f, t = top(), b = bottom();
-        const float pos = b - (b - t) * shown;
+        const float pos = shown = link.norm();
+        const bool fader = look == Look::fader, row = look == Look::row;
+        const float length = std::abs (high() - low()), slotW = fader ? 6.0f : 4.0f, middle = (low() + high()) * 0.5f;
 
-        // Scale: 11 ticks (0-10) on the left; bipolar sliders mark the centre.
+        // Scale: 11 ticks (0-10) left of the slot (a row: above it); bipolar sliders mark the centre.
         for (int i = 0; i <= 10; ++i)
         {
-            const float ty = b - (b - t) * (float) i / 10.0f;
-            const bool major = i % 5 == 0, centre = bipolar && i == 5;
-            g.setColour (colour::cream.withAlpha (centre ? 0.95f : (major ? 0.75f : 0.4f)));
-            g.drawLine ({ cx - (centre ? 13.0f : (major ? 11.0f : 9.5f)), ty }, { cx - 6.5f, ty }, centre ? 1.4f : 1.0f);
+            const bool major = i % 5 == 0, zero = bipolar && i == 5;
+            const float at = place ((float) i / 10.0f), alpha = zero ? 0.95f : (major ? 0.75f : 0.4f);
+            const float len = row ? (zero ? 4.0f : major ? 3.0f : 2.0f) : (zero ? 6.5f : major ? 4.5f : 3.0f);
+            const float near = row ? 5.0f : 6.5f;
+            g.setColour ((row ? accent : colour::cream).withAlpha (alpha));
+            g.fillRect (box (at, -(near + len * 0.5f), zero ? 1.4f : 1.0f, len));
+            if (numbers && major)
+            {
+                g.setColour (colour::cream.withAlpha (0.85f));
+                g.setFont (uiFont (7.5f));
+                g.drawText (std::to_string (i), rect (across() - 27.0f, at - 5.0f, 13.0f, 10.0f), ui::Justification::Right);
+            }
         }
-        if (glow > 0.002f)
+
+        // Key pressure's glow, behind the slot
+        if (halo > 0.002f)
         {
-            g.setColour (colour::hot.withAlpha (0.2f + 0.6f * std::min (1.0f, glow)));
-            g.fillRoundedRect (rect (cx - 5.0f, t - 6.0f, 10.0f, b - t + 12.0f), 4.0f);
+            g.setColour (colour::hot.withAlpha (0.2f + 0.6f * std::min (1.0f, halo)));
+            g.fillRoundedRect (box (middle, 0.0f, length + 12.0f, slotW + 6.0f), 4.0f);
         }
-        const auto slot = rect (cx - 2.0f, t - 4.0f, 4.0f, b - t + 8.0f);
+        const auto slot = box (middle, 0.0f, length + 8.0f, slotW);
         g.setColour (Color::fromARGB (0xff070707));
         g.fillRoundedRect (slot, 2.0f);
         g.setColour (colour::moduleEdge);
         g.drawRoundedRect (slot, 2.0f, 1.0f);
+        if (row)
+        {
+            g.setColour (accent);
+            g.fillRect (bar (bipolar ? 0.5f : 0.0f, pos, 0.0f, 2.0f));
+        }
+        if (fader) paintMeters (g);
 
-        const auto cap = centred ({ cx, pos }, 20.0f, 12.0f);
-        g.setColour (Color::black (0.55f));
-        g.fillRoundedRect (rect (cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2), 2.5f);
-        g.setGradient (ui::Gradient::vertical (Color::fromARGB (0xff3c3c3c), cap.y, Color::fromARGB (0xff080808), cap.bottom()));
-        g.fillRoundedRect (cap, 2.5f);
-        g.clearGradient();
-        g.setColour (Color::fromARGB (0xff5a5751));
-        g.drawRoundedRect (cap, 2.5f, 0.8f);
-        g.setColour (Color::fromARGB (0xffe2dfd8));
-        g.drawLine ({ cap.x + 2.5f, pos }, { cap.right() - 2.5f, pos }, 1.8f);
+        // The mod wheel: the slot's outline, and a bar in it to where the wheel takes the control
+        if (wheelTo >= 0.0f)
+        {
+            g.setColour (colour::wheelRing.withAlpha (0.3f + 0.4f * std::min (1.0f, wheelLevel)));
+            g.drawRoundedRect (box (middle, 0.0f, length + 9.0f, slotW + 1.0f), 2.5f, 1.4f);
+            g.setColour (colour::wheelRing);
+            g.fillRect (bar (pos, wheelTo, 0.0f, 3.0f));
+        }
+        const float dotLine = slotW * 0.5f + (row ? 3.0f : 4.5f);   // pressure's own line beside the slot
+        if (! dots.empty())
+        {
+            g.setColour (colour::hot);
+            g.fillRect (bar (pos, furthestDot (pos), dotLine, 3.0f));
+        }
+
+        paintCap (g, place (pos), fader);
+
+        // Over the cap, so that small moves show too
+        if (wheelTo >= 0.0f && std::abs (wheelTo - pos) > 0.002f)
+        {
+            const auto mark = box (place (wheelTo), 0.0f, 2.0f, slotW + 7.0f);
+            g.setColour (Color::black (0.6f));
+            g.fillRect (reduced (mark, -0.8f));
+            g.setColour (colour::wheelRing);
+            g.fillRect (mark);
+        }
+        for (float d : dots)
+        {
+            const float size = row ? 5.0f : 5.5f;
+            g.setColour (Color::black (0.6f));
+            fillCircle (g, box (place (d), dotLine, size + 1.8f, size + 1.8f));
+            g.setColour (colour::hot);
+            fillCircle (g, box (place (d), dotLine, size, size));
+        }
+
+        if (row)
+        {
+            g.setColour (colour::cream);
+            g.setFont (uiFont (8.5f, true));
+            g.drawText (name, rect (0, across() - 6.0f, nameW, 12.0f));
+            g.setColour (accent);
+            const auto text = valueText();
+            float size = 9.0f;
+            g.setFont (uiFont (size));
+            while (size > 6.5f && g.measureText (text) > 39.0f) { size -= 0.5f; g.setFont (uiFont (size)); }
+            g.drawText (text, rect (getWidth() - 40.0f, across() - 6.0f, 40.0f, 12.0f), ui::Justification::Right);
+        }
     }
 
-    void mouseDown (const ui::MouseEvent& e) override { link.begin(); follow (e); }
-    void mouseDrag (const ui::MouseEvent& e) override { follow (e); }
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        const float at = along (e), cap = place (link.norm()), reach = look == Look::fader ? 11.0f : 8.0f;
+        const float from = std::min (low(), high()) - 6.0f, to = std::max (low(), high()) + 6.0f;
+        dragged = link.norm();
+        link.begin();
+        if (std::abs (at - cap) > reach && at >= from && at <= to)   // beside the cap: it comes to the pointer
+            dragged = std::clamp ((at - low()) / (high() - low()), 0.0f, 1.0f);
+        last = at;
+        move();
+    }
+    void mouseDrag (const ui::MouseEvent& e) override
+    {
+        const float at = along (e);
+        dragged += (at - last) / (high() - low()) * (e.modifiers.shift ? 0.25f : 1.0f);
+        last = at;
+        move();
+    }
     void mouseUp (const ui::MouseEvent&) override { link.end(); if (hideBubble) hideBubble(); }
     void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+    bool mouseWheelMove (const ui::MouseEvent& e) override
+    {
+        // whole steps for a parameter that has them (BEND: semitones)
+        const float step = std::string_view (link.param.id()) == mug::id::bendRange ? 1.0f / (link.param.maxValue() - link.param.minValue()) : 0.01f;
+        link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? step : -step));
+        sync();
+        return true;
+    }
 
 private:
-    float shown = -1.0f;
-    void follow (const ui::MouseEvent& e)
+    float shown = -1.0f, dragged = 0.0f, last = 0.0f;
+    float along (const ui::MouseEvent& e) const { return sideways() ? e.position.x : e.position.y; }
+
+    std::string valueText() const   // the readout with real signs, short enough for a row
     {
-        link.set ((bottom() - e.position.y) / std::max (1.0f, bottom() - top()));
+        auto s = link.text();
+        if (s.rfind ("+-", 0) == 0) s = "\xc2\xb1" + s.substr (2);
+        if (const auto deg = s.find (" deg"); deg != std::string::npos) s = s.substr (0, deg) + "\xc2\xb0";
+        return s;
+    }
+
+    void move()
+    {
+        link.set (dragged);
         sync();
         if (showBubble)
         {
             const auto b = getBounds();
-            showBubble (link.text(), rect (b.x + b.w * 0.5f - 40.0f, b.y - 20.0f, 80.0f, 18.0f));
+            showBubble (link.text(), rect (b.x + across() - 40.0f, b.y - 20.0f, 80.0f, 18.0f));
+        }
+    }
+
+    void paintCap (ui::Graphics& g, float at, bool fader)
+    {
+        const auto cap = box (at, 0.0f, fader ? 17.0f : sideways() ? 9.0f : 12.0f, fader ? 22.0f : sideways() ? 14.0f : 20.0f);
+        g.setColour (Color::black (0.55f));
+        g.fillRoundedRect (rect (cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2), 2.5f);
+        g.setGradient (ui::Gradient::vertical (Color::fromARGB (fader ? 0xff4c4c4c : 0xff3c3c3c), cap.y, Color::fromARGB (0xff080808), cap.bottom()));
+        g.fillRoundedRect (cap, 2.5f);
+        g.clearGradient();
+        g.setColour (Color::fromARGB (0xff5a5751));
+        g.drawRoundedRect (cap, 2.5f, 0.8f);
+        if (fader)   // grip lines
+        {
+            g.setColour (Color::black (0.8f));
+            for (float d : { -5.0f, 5.0f }) g.fillRect (box (at + d, 0.0f, 1.0f, 16.0f));
+        }
+        g.setColour (Color::fromARGB (0xffe2dfd8));
+        g.fillRect (box (at, 0.0f, 1.8f, fader ? 18.0f : sideways() ? 10.0f : 15.0f));
+    }
+
+    void paintMeters (ui::Graphics& g)
+    {
+        const float top = high() - 8.0f, h = low() - high() + 16.0f, step = h / (float) meterSegments;
+        for (int m = 0; m < numMeters; ++m)
+        {
+            const float x = across() + 14.0f + (float) m * 6.0f;
+            g.setColour (Color::fromARGB (0xff070707));
+            g.fillRoundedRect (rect (x, top, 4.0f, h), 1.0f);
+            const int lit = litSegments[(size_t) m];
+            for (int i = 0; i < lit; i += 2)   // two steps a segment; the loudest ones are cream
+            {
+                g.setColour (i >= meterSegments * 4 / 5 ? colour::cream : colour::amber);
+                g.fillRect (rect (x + 0.6f, top + h - (float) (i + 2) * step + 0.6f, 2.8f, 2.0f * step - 1.0f));
+            }
         }
     }
 };
@@ -571,9 +738,10 @@ public:
         const auto r = reduced (getLocalBounds(), 2);
         g.setColour (Color::black());
         g.fillRoundedRect (reduced (r, -1), 4);
-        const auto topHalf = rect (r.x, r.y, r.w, r.h * 0.5f), bottomHalf = rect (r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f);
-        const auto& pressed = shown ? bottomHalf : topHalf;   // the half pushed in is darker
-        const auto& raised = shown ? topHalf : bottomHalf;
+        // On: the right half stands out in the switch's colour (1.7.0: sideways); the half pushed in is darker
+        const auto leftHalf = rect (r.x, r.y, r.w * 0.5f, r.h), rightHalf = rect (r.x + r.w * 0.5f, r.y, r.w * 0.5f, r.h);
+        const auto& pressed = shown ? leftHalf : rightHalf;
+        const auto& raised = shown ? rightHalf : leftHalf;
         const Color face = shown ? accent : Color::fromARGB (0xff6d6a64);
         g.setColour (face);
         g.fillRoundedRect (raised, 3);
@@ -582,7 +750,7 @@ public:
         g.setColour (Color::white (isMouseOver() ? 0.35f : 0.2f));
         g.drawRoundedRect (r, 4, 1);
         g.setColour (Color::black (0.8f));
-        g.setFont (uiFont (8.0f, true));
+        g.setFont (uiFont (6.5f, true));
         g.drawText (shown ? "ON" : "OFF", raised, ui::Justification::Centred);
     }
 
@@ -609,6 +777,9 @@ public:
     }
     Link link;
     std::vector<std::string> labels;
+    Color accent = colour::amber;
+    std::vector<mug::LfoShape> waves;   // drawn instead of the labels (the LFOs, 1.7.0)
+    float textSize = 8.5f;
     float minMargin = 0.0f;   // after a paint: the narrowest space left and right of a label in its segment (tests)
 
     void sync() override
@@ -630,16 +801,37 @@ public:
             const auto seg = rect (r.x + segW * (float) i, r.y, segW, r.h);
             if (i == index)
             {
-                g.setColour (colour::amber);
+                g.setColour (accent);
                 g.fillRoundedRect (reduced (seg, 1.0f), 2);
             }
+            if (! waves.empty())
+            {
+                g.setColour (i == index ? Color::black() : colour::cream);
+                paintWave (g, waves[(size_t) i], reduced (seg, 5.0f, 4.0f));
+                continue;
+            }
             g.setColour (i == index ? Color::black() : colour::dimCream);
-            g.setFont (uiFont (8.5f, true));
+            g.setFont (uiFont (textSize, true));
             g.drawText (labels[(size_t) i], seg, ui::Justification::Centred);
             minMargin = std::min (minMargin, (segW - g.measureText (labels[(size_t) i])) * 0.5f);
         }
-        g.setColour (colour::amber.withAlpha (0.6f));
+        g.setColour (accent.withAlpha (0.6f));
         g.drawRoundedRect (r, 3, 1);
+    }
+
+    static void paintWave (ui::Graphics& g, mug::LfoShape shape, const Rect& r)
+    {
+        std::vector<Point> p;   // one cycle in 0..1 x 0..1, up = 0
+        switch (shape)
+        {
+            case mug::LfoShape::triangle:   p = { { 0, 1 }, { 0.25f, 0 }, { 0.75f, 1 }, { 1, 0 } }; break;
+            case mug::LfoShape::sine:       for (int i = 0; i <= 12; ++i) p.push_back ({ (float) i / 12.0f, 0.5f - 0.5f * std::sin (twoPi * (float) i / 12.0f) }); break;
+            case mug::LfoShape::square:     p = { { 0, 1 }, { 0, 0 }, { 0.5f, 0 }, { 0.5f, 1 }, { 1, 1 }, { 1, 0 } }; break;
+            case mug::LfoShape::saw:        p = { { 0, 1 }, { 0.5f, 0 }, { 0.5f, 1 }, { 1, 0 } }; break;
+            case mug::LfoShape::sampleHold: p = { { 0, 0.6f }, { 0.25f, 0.6f }, { 0.25f, 0 }, { 0.5f, 0 }, { 0.5f, 1 }, { 0.75f, 1 }, { 0.75f, 0.35f }, { 1, 0.35f } }; break;
+        }
+        for (size_t i = 1; i < p.size(); ++i)
+            g.drawLine ({ r.x + r.w * p[i - 1].x, r.y + r.h * p[i - 1].y }, { r.x + r.w * p[i].x, r.y + r.h * p[i].y }, 1.3f);
     }
 
     void mouseDown (const ui::MouseEvent& e) override
@@ -749,20 +941,12 @@ private:
 struct MugEditorMS::Page final : ui::ComponentHost
 {
     // ---------------------------------------------------------------- layout description (as before 1.4.0)
-    struct Cell { const char* paramId; const char* label; };
-    struct Slot { const char* paramId; const char* label; Rect bounds; };
+    struct Caption { std::string text; Rect area; Color colour; float size = 8.5f; ui::Justification place = ui::Justification::Left; };
     struct Module
     {
         std::string title;
-        int cols = 1, rows = 1;
-        std::vector<Cell> cells;
-        std::vector<std::string> rowCaptions;
-        bool stereo = false;
         Rect bounds;
-        int width = 0, inset = 0, gridRows = -1;
-        std::vector<Slot> slots {};
-        std::vector<std::pair<std::string, Rect>> captions {};
-        std::vector<Rect> separators {};
+        bool stereo = false, hasHelp = false;   // teal; room for the "?" at the title's right
     };
 
     // ---------------------------------------------------------------- the panel's own drawing
@@ -785,6 +969,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         float bend = 0, modWheel = 0, ribbon = 0, pressure = 0;
         int scale = 0, chord = 0;
         std::array<float, mug::mod::numSrc> sources {};
+        std::array<float, Engine::numMeters> meters {};
         std::array<Envelope, 2> envelopes {};
         std::array<Voice, Engine::numVoices> voices {};
         std::vector<float> scopeL, scopeR, waveL, waveR;   // the sound that arrived since the tick before
@@ -814,6 +999,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         now.pressure = e.pressureDisplay.load (relaxed);
         now.scale = e.scaleDisplay.load (relaxed);
         now.chord = e.chordDisplay.load (relaxed);
+        for (size_t m = 0; m < now.meters.size(); ++m) now.meters[m] = e.mixerDisplay[m].load (relaxed);
         for (size_t r = 0; r < now.sources.size(); ++r) now.sources[r] = e.modSourceDisplay[r].load (relaxed);
         for (size_t i = 0; i < 2; ++i)
             now.envelopes[i] = { e.envelopeDisplay.stage[i].load (relaxed), e.envelopeDisplay.level[i].load (relaxed),
@@ -858,12 +1044,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
         {
             refresh();
             const float rowH = getHeight() / 4.0f;
-            constexpr float nameW = 78.0f, readW = 52.0f;
+            constexpr float nameW = 66.0f, readW = 42.0f;
             auto row = [&] (int index, const std::string& name, float value, bool bipolar, const std::string& readout, bool hotBar)
             {
                 const auto area = rect (0, rowH * (float) index, getWidth(), rowH);
                 g.setColour (colour::amber);
-                g.setFont (uiFont (8.5f, true));
+                g.setFont (uiFont (8.0f, true));
                 g.drawText (name, rect (area.x, area.y, nameW, area.h));
                 const auto bar = rect (area.x + nameW, area.y + area.h * 0.5f - 4.0f, area.w - nameW - readW - 6.0f, 8.0f);
                 g.setColour (colour::ink);
@@ -1052,15 +1238,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (colour::stereoEdge);
             g.drawRoundedRect (reduced (r, 0.5f), 6, 1);
             const Color dimLabel = Color::fromARGB (0xff5d7380), track = Color::fromARGB (0xff1c2c36);
-            g.setFont (uiFont (8.5f, true));
-            g.setColour (colour::orange);
-            g.drawText ("VOICE MONITOR", rect (12, 8, 200, 12));
             g.setFont (uiFont (8.5f));
             const float lx = r.w - 108;
             g.setColour (colour::amber);    g.fillRoundedRect (rect (lx, 11, 9, 7), 1.5f);
             g.setColour (colour::dimCream); g.drawText ("pressure", rect (lx + 13, 8, 44, 12));
             g.setColour (colour::teal);     g.fillRoundedRect (rect (lx + 64, 11, 9, 7), 1.5f);
             g.setColour (colour::dimCream); g.drawText ("L / R", rect (lx + 77, 8, 28, 12));
+            const float side = r.w < 200.0f ? 7.0f : 12.0f;
 
             auto levelToFraction = [] (float level)
             {
@@ -1076,17 +1260,17 @@ struct MugEditorMS::Page final : ui::ComponentHost
             for (const auto& c : cols)
                 if (c.state != 0) { ++sounding; lowNote = std::min (lowNote, c.note); highNote = std::max (highNote, c.note); }
             const int voices = std::clamp ((sounding + 7) / 8 * 8, 8, Engine::numVoices);
-            const float colW = (r.w - 24) / (float) voices, barTop = 34, barH = r.h - 82;
-            const bool named = colW >= 20.0f;
+            const float colW = (r.w - 2.0f * side) / (float) voices, barTop = 26, barH = r.h - 72, inset = colW < 30.0f ? 1.0f : 6.0f;
+            const bool named = colW >= 16.0f;
             if (! named)
             {
                 g.setFont (uiFont (10.0f, true));
                 g.setColour (colour::cream);
                 g.drawText (std::to_string (sounding) + " voices   " + noteName (lowNote) + " - " + noteName (highNote),
-                            rect (12, barTop + barH + 12, r.w - 24, 14), ui::Justification::Centred);
+                            rect (side, barTop + barH + 12, r.w - 2.0f * side, 14), ui::Justification::Centred);
                 g.setFont (uiFont (7.5f));
                 g.setColour (dimLabel);
-                g.drawText ("of " + std::to_string (Engine::numVoices), rect (12, barTop + barH + 27, r.w - 24, 11),
+                g.drawText ("of " + std::to_string (Engine::numVoices), rect (side, barTop + barH + 27, r.w - 2.0f * side, 11),
                             ui::Justification::Centred);
             }
             for (int i = 0; i < voices; ++i)
@@ -1095,7 +1279,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 const bool held = col.state == 1, active = col.state != 0;
                 const float pressure = std::clamp (col.pressure, 0.0f, 1.0f);
                 const float levels[2] { levelToFraction (col.levelL), levelToFraction (col.levelR) };
-                const float x0 = 12 + (float) i * colW, u = std::min (1.0f, colW / 52.0f), px = x0 + colW / 2 - 24 * u;
+                const float x0 = side + (float) i * colW, u = std::min (1.0f, colW / 52.0f), px = x0 + colW / 2 - 24 * u;
                 if (i > 0) { g.setColour (track); g.fillRect (rect (x0 - 1, barTop, 1.0f, named ? r.h - barTop - 14 : barH)); }
                 g.setColour (track);
                 g.fillRoundedRect (rect (px, barTop, 18 * u, barH), 3);
@@ -1114,7 +1298,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                         g.setColour (held ? colour::teal : Color::fromARGB (0xff4d6470));
                         g.fillRoundedRect (rect (bx, barTop + barH * (1 - levels[c]), 9 * u, barH * levels[c]), 2);
                     }
-                    if (named)
+                    if (named && colW >= 30.0f)
                     {
                         g.setColour (dimLabel);
                         g.setFont (uiFont (7.0f, true));
@@ -1127,13 +1311,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 const std::string name = active ? noteName (col.note) : std::string ("-");
                 float size = 10.0f;
                 g.setFont (uiFont (size, true));
-                while (size > 7.0f && g.measureText (name) > colW - 6) { size -= 0.5f; g.setFont (uiFont (size, true)); }
+                while (size > 6.5f && g.measureText (name) > colW - inset) { size -= 0.5f; g.setFont (uiFont (size, true)); }
                 g.setColour (! active ? Color::fromARGB (0xff4a5a63) : held ? colour::cream : colour::dimCream);
-                g.drawText (name, rect (x0, barTop + barH + 12, colW - 6, 14), ui::Justification::Centred);
-                g.setFont (uiFont (7.5f));
+                g.drawText (name, rect (x0, barTop + barH + 12, colW - inset, 14), ui::Justification::Centred);
+                g.setFont (uiFont (colW < 30.0f ? 6.5f : 7.5f));
                 g.setColour (held ? colour::teal : dimLabel);
                 g.drawText (held ? "held" : active ? (colW >= 36.0f ? "release" : "rel.") : "free",
-                            rect (x0, barTop + barH + 27, colW - 6, 11), ui::Justification::Centred);
+                            rect (x0, barTop + barH + 27, colW - inset, 11), ui::Justification::Centred);
             }
         }
     };
@@ -1171,7 +1355,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.fillRoundedRect (area, 6);
             g.setColour (colour::stereoEdge);
             g.drawRoundedRect (reduced (area, 0.5f), 6, 1);
-            const auto meter = reduced (rect (area.x, area.bottom() - 22, area.w, 22), 10, 6);
+            const auto meter = reduced (rect (area.x, area.bottom() - 22, area.w, 22), 17, 6);
             const auto plot = reduced (rect (area.x, area.y, area.w, area.h - 22), 8);
             const Point c = plot.center();
             const float half = std::min (plot.w, plot.h) * 0.5f;
@@ -1209,7 +1393,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     };
 
-    // 1.4.13: an oscilloscope in the header, as wide as the OSCILLATOR BANK below it; since 1.4.14 two screens side by side,
+    // 1.4.13: an oscilloscope in the header, between the title and MOD MATRIX; since 1.4.14 two screens side by side,
     // L and R, each about half of it. Each shows its side of the output over the last ~25 ms, both started on the same
     // rising zero crossing (of a smoothed L + R) so the two stand still together and show how the sides differ, and both
     // scaled to the louder side's recent peak (a quiet pad fills them as a loud lead does; a quieter side looks
@@ -1388,16 +1572,22 @@ struct MugEditorMS::Page final : ui::ComponentHost
         AboutOverlay() { setInterceptsMouseClicks (true); setWantsKeyboardFocus (true); }
 #if defined (__EMSCRIPTEN__)
         static constexpr float extraH = 15.0f;   // the browser version names one more line of libraries (1.6.6)
-        static constexpr float moreH = 18.0f;    // ... and ends with a line to NY's other apps
-        // The browser version's links (the owner, 2026-12-24: every NY web app's credits). They open when the press is let go
-        // on them: browsers refuse a new tab at the start of a touch.
+#else
+        static constexpr float extraH = 0.0f;
+#endif
+        static constexpr float moreH = 18.0f;    // the last line, to NY's other apps
+        // The links (the owner, 2026-12-24: every NY app's credits): a new tab in a browser, the default browser from the
+        // plug-in. They open when the press is let go on them: browsers refuse a new tab at the start of a touch.
+        std::function<void (const std::string&)> openLink = [] (const std::string& url) { eacp::Apps::openExternalURL (url); };   // the test tool puts its own here
         enum class Target { none, name, licences, apps };
         Rect nameArea {}, appsButton {};         // set by paint, which measures the text
         Target pressed = Target::none, over = Target::none;
         Target targetAt (Point p) const
         {
             if (nameArea.contains (p)) return Target::name;
-            if (licenceLine().contains (p)) return Target::licences;
+#if defined (__EMSCRIPTEN__)
+            if (licenceLine().contains (p)) return Target::licences;   // the plug-in's line names a file instead
+#endif
             if (appsButton.contains (p)) return Target::apps;
             return Target::none;
         }
@@ -1415,12 +1605,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
         {
             const auto t = std::exchange (pressed, Target::none);
             if (t == Target::none || t != targetAt (e.position)) return;
-            eacp::Apps::openExternalURL (t == Target::name ? "https://niryaniv.com/"
-                                         : t == Target::apps ? "https://niryaniv.com/apps/" : "https://nyfiction.com/mug/licenses.txt");
+            openLink (t == Target::name ? "https://niryaniv.com/"
+                      : t == Target::apps ? "https://niryaniv.com/apps/" : "https://nyfiction.com/mug/licenses.txt");
         }
-#else
-        static constexpr float extraH = 0.0f, moreH = 0.0f;
-#endif
         Rect card() const { return centred (getLocalBounds().center(), 520, 290 + extraH + moreH); }
         Rect closeBox() const { const auto c = card(); return rect (c.right() - 34, c.y + 8, 24, 24); }
         Rect licenceLine() const { const auto c = card(); return rect (c.x + 36, c.y + 236 + extraH, c.w - 72, 14); }
@@ -1434,7 +1621,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.fillRoundedRect (c, 8);
             g.clearGradient();
             // The sides: pieces of the panel's own outside frame, at their own size, a screw at each end
-            const float sideH = (c.h - 16) * 0.5f, pw = 1438, ph = 628;
+            const float sideH = (c.h - 16) * 0.5f, pw = panelW, ph = panelH;
             for (const auto& [from, x] : { std::pair { 6.0f, c.x }, std::pair { pw - 20.0f, c.right() - 14 } })
             {
                 drawMetal (*this, g, rect (from, 5, 14, sideH), x, c.y + 8);
@@ -1459,7 +1646,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setFont (uiFont (12.0f));
             g.drawText ("A stereo, dual-chain analog-style synthesizer.", rect (x, c.y + 78, w, 16));
             g.setFont (uiFont (13.0f, true));
-#if defined (__EMSCRIPTEN__)
             const std::string by = "Created by ", nir = "Nir Yaniv";
             const float byW = g.measureText (by), nirW = g.measureText (nir);
             g.drawText (by, rect (x, c.y + 98, byW + 4, 18));
@@ -1467,9 +1653,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (over == Target::name ? colour::cream : colour::amber);
             g.drawText (nir, rect (x + byW, c.y + 98, nirW + 4, 18));
             g.fillRect (rect (x + byW, c.y + 115, nirW, 1.0f));   // underlined: a link (not by colour alone)
-#else
-            g.drawText ("Created by Nir Yaniv", rect (x, c.y + 98, w, 18));
-#endif
 
             g.setColour (colour::moduleEdge);
             g.fillRect (rect (x, c.y + 128, w, 1.0f));
@@ -1501,7 +1684,6 @@ struct MugEditorMS::Page final : ui::ComponentHost
 #endif
             g.setColour (Color::fromARGB (0xff6b665d));
             g.setFont (uiFont (8.5f));
-#if defined (__EMSCRIPTEN__)
             // the way out beside the x: the card's last line is the one to NY's other apps
             g.drawText ("click outside or press Esc to close", rect (closeBox().x - 206, closeBox().y, 200, closeBox().h), ui::Justification::Right);
             g.setColour (colour::moduleEdge);
@@ -1518,16 +1700,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.drawRoundedRect (reduced (appsButton, 0.5f), 4, 1);
             g.setFont (uiFont (11.0f, true));
             g.drawText ("here", appsButton, ui::Justification::Centred);
-#else
-            g.drawText ("click outside or press Esc to close", rect (c.x, c.bottom() - 22, c.w, 22), ui::Justification::Centred);
-#endif
         }
         void mouseDown (const ui::MouseEvent& e) override
         {
-#if defined (__EMSCRIPTEN__)
             pressed = targetAt (e.position);
             if (pressed != Target::none) return;
-#endif
             if (! card().contains (e.position) || closeBox().contains (e.position))
                 setVisible (false);
         }
@@ -1538,15 +1715,13 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     };
 
-#if defined (__EMSCRIPTEN__)
-    // The browser version (the owner, 2026-12-24): a click on NY | Mug SYNTH opens the About card, as the "i" does.
+    // The owner, 2026-12-24 (every NY app): a click on NY | Mug SYNTH opens the About card, as the "i" does.
     struct TitleMark final : ui::Component
     {
         std::function<void()> onClick;
         TitleMark() { setInterceptsMouseClicks (true); setMouseCursor (eacp::Graphics::MouseCursor::PointingHand); }
         void mouseUp (const ui::MouseEvent& e) override { if (getLocalBounds().contains (e.position) && onClick) onClick(); }
     };
-#endif
 
     // ---------------------------------------------------------------- modulation matrix (0.27.0)
     struct ModCell final : Synced
@@ -1726,28 +1901,29 @@ struct MugEditorMS::Page final : ui::ComponentHost
             bendMode = std::make_unique<SegmentSwitch> (page.link (mug::id::bendMode), std::vector<std::string> { "SMOOTH", "CHROMATIC", "SCALE", "ARP" });
             addAndMakeVisible (*bendMode);
         }
+        static constexpr float colW = 47.0f, headW = 138.0f, depthGap = 12.0f;   // 1.7.0, for the narrower window (58 / 150 / 14 before)
         static constexpr float wheelGap = 10.0f;   // the PITCH WHEEL row sits a little apart: it routes nothing
         // The PITCH WHEEL row's places, in cell columns, all on one line: RANGE label 0, box 1; OCTAVE label 2, button 3;
-        // MODE label 4, switch 5-10 (four equal segments, at least 10 px beside CHROMATIC);
-        // SCALE (in ARP: CHORD) label 11, name 12-13, note 14-.
+        // MODE label 4, switch 5-11 (four equal segments, at least 10 px beside CHROMATIC);
+        // SCALE (in ARP: CHORD) label 12, name 13-14, note 15- (and under DEPTH, which this row doesn't have).
         Rect wheelSpan (int firstColumn, int columns) const
         {
             const auto a = cellBounds (mod::numSrc, firstColumn);
-            return rect (a.x, a.y, (float) columns * 58.0f - 4.0f, a.h);
+            return rect (a.x, a.y, (float) columns * colW - 3.0f, a.h);
         }
 
         Rect card() const
         {
             using namespace mug::mod;
-            return centred (getLocalBounds().center(), 24.0f + 150.0f + (float) numDst * 58.0f + 14.0f + 56.0f + 24.0f,
+            return centred (getLocalBounds().center(), 24.0f + headW + (float) numDst * colW + depthGap + colW + 21.0f,
                             48.0f + 36.0f + (float) (numSrc + 1) * 34.0f + wheelGap + 50.0f);
         }
         Rect cellBounds (int row, int column) const
         {
             const auto c = card();
-            const float x = column < mod::numDst ? c.x + 24.0f + 150.0f + (float) column * 58.0f
-                                                 : c.x + 24.0f + 150.0f + (float) mod::numDst * 58.0f + 14.0f;
-            return rect (std::round (x), std::round (c.y + 48.0f + 36.0f + (float) row * 34.0f + (row >= mod::numSrc ? wheelGap : 0.0f)), 54.0f, 28.0f);
+            const float x = column < mod::numDst ? c.x + 24.0f + headW + (float) column * colW
+                                                 : c.x + 24.0f + headW + (float) mod::numDst * colW + depthGap;
+            return rect (std::round (x), std::round (c.y + 48.0f + 36.0f + (float) row * 34.0f + (row >= mod::numSrc ? wheelGap : 0.0f)), colW - 3.0f, 28.0f);
         }
         // The dashed outlines of routes that cannot exist, as one eacp shape (1.4.3; until then a 3 x 1 rectangle
         // per dash): each side's centre line cut 3 on / 3 off, starting 4 px in from the corner, as before.
@@ -1786,7 +1962,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             }
             bendRange->setBounds (wheelSpan (1, 1));
             bendOctave->setBounds (wheelSpan (3, 1));
-            bendMode->setBounds (wheelSpan (5, 6));
+            bendMode->setBounds (wheelSpan (5, 7));
             buildImpossible();
         }
         int activeRoutes() const
@@ -1857,15 +2033,18 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.fillRect (rect (c.x + 20, c.y + 42, c.w - 40, 1.0f));
 
             // Column headers (two lines when long)
-            g.setFont (uiFont (10.0f, true));
             for (int d = 0; d <= numDst; ++d)
             {
+                g.setFont (uiFont (9.0f, true));
                 const auto cb = cellBounds (0, d);
                 std::string name = d == numDst ? std::string ("DEPTH") : std::string (dstName[d]);
                 std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char ch) { return (char) std::toupper (ch); });
                 g.setColour (d == numDst ? colour::amber : colour::cream);
                 const auto space = name.find (' ');
-                if (g.measureText (name) > cb.w + 4 && space != std::string::npos)
+                const auto first = name.substr (0, space);
+                float size = 9.0f;
+                while (size > 7.0f && g.measureText (first) > cb.w + 2) { size -= 0.5f; g.setFont (uiFont (size, true)); }
+                if (g.measureText (name) > cb.w + 2 && space != std::string::npos)
                 {
                     g.drawText (name.substr (0, space), rect (cb.x - 2, c.y + 50, cb.w + 4, 14), ui::Justification::Centred);
                     g.drawText (name.substr (space + 1), rect (cb.x - 2, c.y + 64, cb.w + 4, 14), ui::Justification::Centred);
@@ -1877,11 +2056,11 @@ struct MugEditorMS::Page final : ui::ComponentHost
             for (int r = 0; r < numSrc; ++r)
             {
                 const auto cell = cellBounds (r, 0);
-                const auto head = rect (c.x + 24.0f, cell.y, 142.0f, cell.h);
+                const auto head = rect (c.x + 24.0f, cell.y, headW - 8.0f, cell.h);
                 std::string name = srcName[r];
                 std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char ch) { return (char) std::toupper (ch); });
                 g.setColour (colour::cream);
-                g.setFont (uiFont (11.5f, true));
+                g.setFont (uiFont (10.5f, true));
                 g.drawText (name, rect (head.x, head.y, head.w, 16.0f));
                 std::string info;
                 if (r == lfo1) info = fixed (page.plugin.params.find (mug::id::lfoRate)->getValue(), 2) + " Hz";
@@ -1895,7 +2074,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
                 if (! info.empty())
                 {
                     g.setColour (colour::dimCream);
-                    g.setFont (uiFont (9.5f));
+                    g.setFont (uiFont (8.5f));
                     g.drawText (info, rect (head.x, head.y, head.w, 16.0f), ui::Justification::Right);
                 }
                 const bool bipolarSource = r == lfo1 || r == lfo2 || r == key || r == ribbon;
@@ -1931,7 +2110,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (colour::moduleEdge);
             g.fillRect (rect (cellBounds (0, numDst).x - 8.0f, c.y + 52.0f, 1.0f, (float) numSrc * 34.0f + 30.0f));
             g.setColour (colour::dimCream);
-            g.setFont (uiFont (10.0f));
+            g.setFont (uiFont (9.5f));
             g.drawText ("Shift-drag: fine   \xc2\xb7   double-click: back to 0   \xc2\xb7   \xe2\x97\x8f also on the main panel   \xc2\xb7   "
                         "dashed: not possible   \xc2\xb7   DEPTH scales a whole row   \xc2\xb7   Esc or click outside to close",
                         rect (c.x + 24.0f, c.bottom() - 34.0f, c.w - 48.0f, 16.0f), ui::Justification::Centred);
@@ -1942,9 +2121,9 @@ struct MugEditorMS::Page final : ui::ComponentHost
             const auto cell = cellBounds (mod::numSrc, 0);
             g.setColour (colour::moduleEdge);
             g.fillRect (rect (c.x + 20.0f, cell.y - wheelGap * 0.5f - 3.0f, cellBounds (0, mod::numDst).x - 8.0f - (c.x + 20.0f), 1.0f));
-            const auto head = rect (c.x + 24.0f, cell.y, 142.0f, cell.h);
+            const auto head = rect (c.x + 24.0f, cell.y, headW - 8.0f, cell.h);
             g.setColour (colour::cream);
-            g.setFont (uiFont (11.5f, true));
+            g.setFont (uiFont (10.5f, true));
             g.drawText ("PITCH WHEEL", rect (head.x, head.y, head.w, 16.0f));
             const auto bar = rect (head.x, head.y + 20.0f, head.w, 4.0f);   // the wheel, like the bipolar sources
             g.setColour (Color::fromARGB (0xff2c2a27));
@@ -1955,15 +2134,15 @@ struct MugEditorMS::Page final : ui::ComponentHost
             g.setColour (colour::dimCream);
             g.fillRect (rect (mid - 0.5f, bar.y - 1.0f, 1.0f, bar.h + 2.0f));
 
-            g.setFont (uiFont (10.0f, true));
+            g.setFont (uiFont (9.0f, true));
             g.setColour (colour::amber);
             g.drawText ("RANGE", wheelSpan (0, 1), ui::Justification::Centred);
             g.drawText ("OCTAVE", wheelSpan (2, 1), ui::Justification::Centred);
             g.drawText ("MODE", wheelSpan (4, 1), ui::Justification::Centred);
             const int mode = (int) std::lround (bendMode->link.plain());
             const bool arpMode = mode == 3, scaleMode = mode == 2 || arpMode;
-            g.drawText (arpMode ? "CHORD" : "SCALE", wheelSpan (11, 1), ui::Justification::Centred);
-            const auto nameBox = reduced (wheelSpan (12, 2), 0.5f);
+            g.drawText (arpMode ? "CHORD" : "SCALE", wheelSpan (12, 1), ui::Justification::Centred);
+            const auto nameBox = reduced (wheelSpan (13, 2), 0.5f);
             g.setColour (Color::fromARGB (0xff232220));
             g.fillRoundedRect (nameBox, 4);
             g.setColour (scaleMode ? colour::amber.withAlpha (0.9f) : colour::moduleEdge);
@@ -1976,10 +2155,10 @@ struct MugEditorMS::Page final : ui::ComponentHost
             while (size > 6.0f && g.measureText (name) > nameBox.w - 8.0f) { size -= 0.5f; g.setFont (uiFont (size, scaleMode)); }
             g.drawText (name, nameBox, ui::Justification::Centred);
             g.setColour (colour::dimCream);
-            g.setFont (uiFont (9.5f));
-            const auto note = wheelSpan (14, mod::numDst - 14);
+            g.setFont (uiFont (8.5f));
+            const auto note = wheelSpan (15, mod::numDst - 15);
             g.drawText ("from the last chord (3+ notes)",
-                        rect (note.x + 4.0f, note.y, note.w, note.h), ui::Justification::Left);
+                        rect (note.x + 2.0f, note.y, note.w + depthGap + colW - 2.0f, note.h), ui::Justification::Left);
         }
         void mouseDown (const ui::MouseEvent& e) override
         {
@@ -2093,18 +2272,14 @@ struct MugEditorMS::Page final : ui::ComponentHost
     MugSynthMS& plugin;
     Root root { *this };
     std::vector<Module> modules;
-    std::vector<std::unique_ptr<Synced>> controls;     // knobs, sliders, rockers (and the switches / bars below)
+    std::vector<Caption> captions;
+    std::vector<Rect> lines;                           // the thin dividers inside modules
+    std::vector<std::unique_ptr<Synced>> controls;     // knobs, sliders, switches, bars
     std::vector<std::pair<std::string, Synced*>> byId; // which control shows which parameter
-    std::vector<std::pair<Rect, std::string>> sliderLabels;
-    Knob* modPitchKnob = nullptr;
-    SegmentSwitch* slopeSwitch = nullptr;
-    std::array<SegmentSwitch*, 3> stackSwitches {};
-    std::array<StereoBar*, 3> stereoBars {};
-    Rect slopeSwitchArea, scopeArea, monitorArea, helpButtonArea, performanceArea, filterEnvArea, ampEnvArea;
-    std::array<Rect, 3> stackSwitchAreas {}, stereoBarAreas {}, fanBarAreas {};
-    std::array<StereoBar*, 3> fanBars {};
+    std::array<StereoBar*, 3> stereoBars {}, fanBars {};
     std::array<Knob*, 3> pwKnobs {}, morphKnobs {};   // 1.4.11: one cell, PW on Pulse, MORPH on the other waves
-    int width = 1438, height = 628;
+    std::array<Slider*, 5> mixerFaders {};            // 1.7.0: OSC 1-3, NOISE, VOLUME (their meters)
+    static constexpr int width = panelW, height = panelH;
 
     WheelsDisplay wheels { *this };
     EnvelopeView filterEnvView { *this, 0 }, ampEnvView { *this, 1 };
@@ -2115,9 +2290,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
     ny::GuideButton guideButton { "Mug Synth", "mugsynth-releases" };   // (1.6.5) the "?" beside the "i": opens the guide
     HelpOverlay helpOverlay;
     AboutOverlay aboutOverlay;
-#if defined (__EMSCRIPTEN__)
     TitleMark titleMark;
-#endif
     std::unique_ptr<ModMatrix> modPanel;
     // The preset selector (1.4.14, PresetViews: Ox's selector, shared): < > and the preset's name open a browser grouped
     // by ROLE (the categories) or CHARACTER (Presets.h presetCharacters); the user's presets at its foot (x: to the Trash).
@@ -2180,22 +2353,12 @@ struct MugEditorMS::Page final : ui::ComponentHost
     explicit Page (MugSynthMS& p) : plugin (p)
     {
         setBackgroundColour (colour::panel);
-        buildModules();
-        createControls();
+        buildPanel();
         modPanel = std::make_unique<ModMatrix> (*this);
 
         for (auto* c : std::initializer_list<ui::Component*> { &scope, &waveDisplay, &filterEnvView, &ampEnvView, &voiceMonitor, &wheels, &helpButton,
                                                               &aboutButton, &guideButton, &presetBar, &saveButton, &modButton })
             root.addAndMakeVisible (*c);
-        scope.setBounds (scopeArea);
-        for (const auto& m : modules)   // the waveform display: above the OSCILLATOR BANK, as wide, inside the header
-            if (m.title == "OSCILLATOR BANK")
-                waveDisplay.setBounds (rect (m.bounds.x, 9.0f, m.bounds.w, (float) headerH - 17.0f));
-        filterEnvView.setBounds (filterEnvArea);
-        ampEnvView.setBounds (ampEnvArea);
-        voiceMonitor.setBounds (monitorArea);
-        wheels.setBounds (performanceArea);
-        helpButton.setBounds (helpButtonArea);
         helpButton.onClick = [this] { modPanel->setVisible (false); aboutOverlay.setVisible (false); helpOverlay.setVisible (true); helpOverlay.toFront(); helpOverlay.grabKeyboardFocus(); };
         // The About button: a small amber "i" right of SAVE, at the header's right end (1.4.9: the NY mark moved into
         // the title at the left, so PRESET, SAVE and "i" moved 46 px right).
@@ -2207,16 +2370,14 @@ struct MugEditorMS::Page final : ui::ComponentHost
         guideButton.ink = guideButton.ring = colour::amber;
         guideButton.font = [] (float size) { return uiFont (size, true); };
         aboutButton.onClick = [this] { modPanel->setVisible (false); helpOverlay.setVisible (false); aboutOverlay.setVisible (true); aboutOverlay.toFront(); aboutOverlay.grabKeyboardFocus(); };
-#if defined (__EMSCRIPTEN__)
         titleMark.setBounds (rect ((float) (cheekW + margin) - 4, 6, 206, (float) headerH - 12));   // the title's letters (paintTitle)
         titleMark.onClick = [this] { aboutButton.onClick(); };
         root.addAndMakeVisible (titleMark);
-#endif
 
         // 1.4.14: the preset bar (was the PRESET label and box) ends where the box did; MOD MATRIX moved left for it.
-        const float barRight = (float) (width - cheekW - margin - 48 - 70);
+        const float barRight = (float) (width - cheekW - margin - 48 - 70), barW = 252;
         presetBar.showSave = false;   // Mug keeps its own SAVE / SAVE AS
-        presetBar.setBounds (rect (barRight - 306, 13, 306, 26));   // (1.6.5: 24 narrower, for the "?")
+        presetBar.setBounds (rect (barRight - barW, 13, barW, 26));
         presetBar.onStep = [this] (int direction) { stepPreset (direction); };
         presetBar.onName = [this] { if (browser->isVisible()) closeBrowser(); else openBrowser(); };
         saveButton.setBounds (rect (barRight + 6, 13, 64, 26));
@@ -2269,242 +2430,241 @@ struct MugEditorMS::Page final : ui::ComponentHost
 
     Link link (const char* pid) { return Link { plugin, *plugin.params.find (pid) }; }
 
-    // ---------------------------------------------------------------- layout (the same as the JUCE panel, 0.33.1)
-    void buildModules()
+    // ---------------------------------------------------------------- layout (1.7.0, the owner's choice of the mockups)
+    // The top row follows the sound: OSCILLATORS, MIXER over FILTER, MODIFIERS (both contours, both LFOs); under it the STEREO
+    // FIELD, VOICES, TOUCH over PLAYING. Places are in points; a module's metal plate is in Resources/panel.jpg
+    // (Resources/panel.json has the same numbers).
+    template <typename C>
+    C* place (const char* pid, std::unique_ptr<C> control, const Rect& area)
+    {
+        auto* c = control.get();
+        c->setBounds (area);
+        byId.push_back ({ pid, c });
+        root.addAndMakeVisible (*c);
+        controls.push_back (std::move (control));
+        return c;
+    }
+    std::function<void (const std::string&, Rect)> bubbleShower() { return [this] (const std::string& t, Rect r) { bubbleText = t; bubbleArea = r; root.repaint(); }; }
+    std::function<void()> bubbleHider() { return [this] { bubbleText.clear(); root.repaint(); }; }
+
+    Knob* addKnob (const char* pid, const char* label, const Rect& area, bool bipolar = false, float radius = 20.0f, float labelY = 73.0f)
+    {
+        const mug::ParamSpec* spec = nullptr;
+        for (const auto& s : mug::parameterSpecs()) if (std::string_view (s.id) == pid) spec = &s;
+        const bool isChoice = spec->kind == mug::ParamSpec::Kind::choice;
+        auto k = std::make_unique<Knob> (link (pid), label, isChoice ? (int) spec->choices.size() : 0, bipolar, isChoice);
+        k->radius = radius;
+        k->labelY = labelY;
+        k->showBubble = bubbleShower();
+        k->hideBubble = bubbleHider();
+        return place (pid, std::move (k), area);
+    }
+    // An upright slider with its slot's middle at cx, from top to top + h, and its label (one or two lines) under it.
+    Slider* addSlider (const char* pid, const char* label, float cx, float top, float h, float w, bool bipolar = false, const char* label2 = nullptr)
+    {
+        auto s = std::make_unique<Slider> (link (pid), Slider::Look::upright, bipolar);
+        s->showBubble = bubbleShower();
+        s->hideBubble = bubbleHider();
+        captions.push_back ({ label, rect (cx - 25, top + h + 4, 50, 10), colour::cream, 7.5f, ui::Justification::Centred });
+        if (label2 != nullptr) captions.push_back ({ label2, rect (cx - 25, top + h + 13, 50, 10), colour::cream, 7.5f, ui::Justification::Centred });
+        return place (pid, std::move (s), rect (cx - w * 0.5f, top - 8, w, h + 16));
+    }
+    Slider* addFader (const char* pid, const char* label, float cx, float top, float h, bool numbers, int meters)
+    {
+        auto s = std::make_unique<Slider> (link (pid), Slider::Look::fader, false);
+        s->centreX = numbers ? 29.0f : 16.0f;
+        s->numbers = numbers;
+        s->numMeters = meters;
+        s->showBubble = bubbleShower();
+        s->hideBubble = bubbleHider();
+        const float x = cx - s->centreX, right = cx + 14.0f + (float) meters * 6.0f + 1.0f;
+        captions.push_back ({ label, rect (cx - 25 + (meters > 1 ? 6 : 4), top + h + 8, 50, 12), colour::cream, 9.0f, ui::Justification::Centred });
+        return place (pid, std::move (s), rect (x, top - 6, right - x, h + 12));
+    }
+    // A row: name, sideways slider, value; cy is its middle.
+    Slider* addRow (const char* pid, const char* name, float x, float cy, float w, float nameW, float h, Color accent, bool bipolar = false)
+    {
+        auto s = std::make_unique<Slider> (link (pid), Slider::Look::row, bipolar);
+        s->name = name;
+        s->nameW = nameW;
+        s->accent = accent;
+        return place (pid, std::move (s), rect (x, cy - h * 0.5f, w, h));
+    }
+    SegmentSwitch* addSwitch (const char* pid, std::vector<std::string> labels, const Rect& area)
+    {
+        return place (pid, std::make_unique<SegmentSwitch> (link (pid), std::move (labels)), area);
+    }
+    StereoBar* addBar (const char* pid, const Rect& area) { return place (pid, std::make_unique<StereoBar> (link (pid)), area); }
+    void addCaption (const char* text, float x, float y, Color c = colour::amber) { captions.push_back ({ text, rect (x, y, 160, 11), c }); }
+    void addRule (float x, float y, float w) { lines.push_back (rect (x, y, w, 1)); }
+    void addDivider (float x, float y, float h) { lines.push_back (rect (x, y, 1, h)); }
+
+    void buildPanel()
     {
         using namespace mug;
+        const float x1 = (float) (cheekW + margin), y1 = (float) headerH, y2 = 386;
         modules = {
-            { "CONTROLLERS", 4, 3,
-              { { id::volume, "VOLUME" }, { id::glide, "GLIDE" }, { id::bendRange, "BEND RANGE" }, { id::voiceMode, "VOICE MODE" },
-                { id::lfoRate, "LFO 1 RATE" }, { id::lfoShape, "LFO 1 WAVE" }, { id::lfo2Rate, "LFO 2 RATE" }, { id::lfo2Shape, "LFO 2 WAVE" },
-                { id::lfoPitch, "MOD PITCH" }, { id::lfoFilter, "MOD FILTER" }, { id::lfoAmp, "MOD AMP" }, { id::lfoDelay, "LFO 1 DELAY" } },
-              { "", "LFOS", "LFO 1 MODULATION" } },
-            { "OSCILLATOR BANK", 6, 3,
-              { { id::osc1Range, "RANGE" }, { id::pitchEnv, "ENV > PITCH" }, { id::osc1Wave, "WAVEFORM" }, { id::osc1Pw, "PW" }, { id::osc1Spread, "SPREAD" }, { id::osc1Phase, "PHASE" },
-                { id::osc2Range, "RANGE" }, { id::osc2Detune, "DETUNE" },  { id::osc2Wave, "WAVEFORM" }, { id::osc2Pw, "PW" }, { id::osc2Spread, "SPREAD" }, { id::osc2Phase, "PHASE" },
-                { id::osc3Range, "RANGE" }, { id::osc3Detune, "DETUNE" },  { id::osc3Wave, "WAVEFORM" }, { id::osc3Pw, "PW" }, { id::osc3Spread, "SPREAD" }, { id::osc3Phase, "PHASE" } },
-              { "OSCILLATOR 1", "OSCILLATOR 2", "OSCILLATOR 3" } },
-            { "MIXER", 2, 3,
-              { { id::mixOsc1, "OSC 1" }, { id::mixNoise, "NOISE" }, { id::mixOsc2, "OSC 2" }, { id::drive, "DRIVE" },
-                { id::mixOsc3, "OSC 3" }, { id::hpCutoff, "HI-PASS" } },
-              {} },
-            { "MODIFIERS", 5, 3,
-              { { id::cutoff, "CUTOFF" }, { id::emphasis, "EMPHASIS" }, { id::contour, "CONTOUR AMT" }, { id::keyTrack, "KBD TRACK" },
-                { id::envPw, "ENV > PW" } },
-              { "FILTER" } },
+            { "OSCILLATORS", rect (x1, y1, 464, 324) },
+            { "MIXER", rect (510, y1, 240, 158) },
+            { "FILTER", rect (510, 216, 240, 158) },
+            { "MODIFIERS", rect (758, y1, 300, 324) },
+            { "STEREO FIELD", rect (x1, y2, 484, 228), true, true },
+            { "VOICES", rect (530, y2, 170, 228), true },
+            { "TOUCH", rect (708, y2, 350, 118) },
+            { "PLAYING", rect (708, 512, 350, 102) },
         };
-
-        int natural = gap * ((int) modules.size() - 1);
-        for (auto& m : modules)
-            natural += pad * 2 + m.cols * cellW;
-        constexpr int slotW = 26, scopeW = 136, stereoCols = 9;
-        constexpr int touchW = pad * 2 + 10 * slotW + 8;
-        int stereoW = pad + stereoCols * cellW + 16 + scopeW + 16 + 206 + pad;
-        stereoW = std::max (stereoW, natural - gap - touchW);
-        const int rowW = stereoW + gap + touchW;
-        const int extra = std::max (0, rowW - natural);
-
-        int x = cheekW + margin;
-        const int y = headerH;
-        for (size_t i = 0; i < modules.size(); ++i)
-        {
-            auto& m = modules[i];
-            const int share = extra / (int) modules.size() + (i + 1 == modules.size() ? extra % (int) modules.size() : 0);
-            m.inset = share / 2;
-            m.bounds = rect ((float) x, (float) y, (float) (pad * 2 + m.cols * cellW + share), (float) (titleH + m.rows * cellH + 8));
-            x = (int) m.bounds.right() + gap;
-        }
-        const int left = cheekW + margin;
-
-        for (auto& m : modules)
-        {
-            const float x0 = m.bounds.x + (float) (pad + m.inset), top = m.bounds.y;
-            if (m.title == "OSCILLATOR BANK")
-                for (int r = 0; r < 3; ++r)
-                {
-                    stackSwitchAreas[(size_t) r] = rect (x0 + 76, top + titleH + (float) (r * cellH), 68, 13);
-                    m.captions.push_back ({ "STACK", rect (x0 + 76 + 74, top + titleH + (float) (r * cellH) + 1, 40, 11) });
-                    m.captions.push_back ({ "STEREO", rect (x0 + 4 * cellW + 8, top + titleH + (float) (r * cellH) + 1, 44, 11) });
-                    stereoBarAreas[(size_t) r] = rect (x0 + 4 * cellW + 54, top + titleH + (float) (r * cellH), (float) (2 * cellW - 62), 13);
-                    // 1.4.11: FAN above MORPH (the PW knob's cell): how far a stack's copies spread across the morph.
-                    m.captions.push_back ({ "FAN", rect (x0 + 3 * cellW - 26, top + titleH + (float) (r * cellH) + 1, 24, 11) });
-                    fanBarAreas[(size_t) r] = rect (x0 + 3 * cellW, top + titleH + (float) (r * cellH), (float) (cellW - 12), 13);
-                }
-            if (m.title == "MODIFIERS")
-            {
-                m.gridRows = 1;
-                slopeSwitchArea = rect (x0 + 40, top + titleH, 117, 13);
-                const char* names[] { "A", "D", "S", "R" };
-                const char* filterIds[] { id::fAttack, id::fDecay, id::fSustain, id::fRelease };
-                const char* ampIds[]    { id::aAttack, id::aDecay, id::aSustain, id::aRelease };
-                const int bankW = m.cols * cellW / 2, sw = bankW / 4;
-                const float sy = top + titleH + cellH + 16;
-                for (int b = 0; b < 2; ++b)
-                {
-                    const float gx = x0 + (float) (b * bankW);
-                    m.captions.push_back ({ b == 0 ? "FILTER CONTOUR" : "LOUDNESS CONTOUR", rect (gx + (b == 0 ? 0 : 6), top + titleH + cellH + 1, (float) bankW, 11) });
-                    for (int i = 0; i < 4; ++i)
-                        m.slots.push_back ({ b == 0 ? filterIds[i] : ampIds[i], names[i], rect (gx + (float) (i * sw), sy, (float) sw, 92) });
-                    (b == 0 ? filterEnvArea : ampEnvArea) = rect (gx + 4, sy + 108, (float) (bankW - 8), 62);
-                }
-                m.separators.push_back (rect (x0 + (float) bankW, top + titleH + cellH + 4, 1, (float) (2 * cellH - 4)));
-            }
-        }
-
-        Module st { "STEREO FIELD", stereoCols, 2,
-            { { id::stLink, "LINK L/R" }, { id::stFreePhase, "FREE PHASE" }, { id::stDetune, "DETUNE" },
-              { id::stFilter, "FILTER" }, { id::stLfoPhase, "LFO PHASE" }, { id::stLfoRate, "LFO RATE" },
-              { id::stEnv, "ENV OFFSET" }, { id::stDrift, "DRIFT" }, { id::stPw, "PW L/R" },
-              { id::stPing, "NOTE PING" }, { id::stWidth, "WIDTH" }, { id::chorus, "CHORUS" },
-              { id::dlyTime, "DELAY TIME" }, { id::dlyFeedback, "FEEDBACK" }, { id::dlyMix, "DELAY MIX" },
-              { id::revTime, "REVERB TIME" }, { id::revMix, "REVERB MIX" }, { nullptr, "" } },
-            { "CHAIN SPREAD   L  <>  R", "SPACE" }, true };
-        st.bounds = rect ((float) left, modules.front().bounds.bottom() + 12, (float) stereoW, (float) (titleH + 2 * cellH + 8));
-        const float gridRight = st.bounds.x + pad + st.cols * cellW;
-        scopeArea = rect (gridRight + 16, st.bounds.y + titleH + 2, (float) scopeW, (float) (2 * cellH - 4));
-        monitorArea = rect (scopeArea.right() + 16, scopeArea.y, st.bounds.right() - pad - (scopeArea.right() + 16), scopeArea.h);
-        helpButtonArea = rect (st.bounds.right() - 32, st.bounds.y + 5, 18, 18);
-
-        Module touch { "TOUCH", 0, 1 };
-        touch.width = touchW;
-        touch.gridRows = 0;
-        constexpr int touchH = titleH + 12 + 70 + 14 + 4;
-        touch.bounds = rect (st.bounds.right() + gap, st.bounds.y, (float) touchW, (float) touchH);
-        {
-            const float x0 = touch.bounds.x + pad, top = touch.bounds.y;
-            const float y0 = top + titleH, sy = y0 + 12, sh = 70, px = x0 + 3 * slotW + 8;
-            const std::pair<const char*, const char*> vel[] { { id::velAmp, "LOUD" }, { id::velFilterEnv, "F.ENV" }, { id::velAttack, "ATK" } };
-            const std::pair<const char*, const char*> at[]  { { id::atFilter, "FILT" }, { id::atVibrato, "VIB" }, { id::atPitch, "PITCH" },
-                                                              { id::atAmp, "LOUD" }, { id::atDrive, "DRIVE" }, { id::atSpread, "L/R" }, { id::atPw, "PW" } };
-            for (int i = 0; i < 3; ++i)
-                touch.slots.push_back ({ vel[i].first, vel[i].second, rect (x0 + (float) (i * slotW), sy, (float) slotW, sh) });
-            for (int i = 0; i < 7; ++i)
-                touch.slots.push_back ({ at[i].first, at[i].second, rect (px + (float) (i * slotW), sy, (float) slotW, sh) });
-            touch.captions.push_back ({ "VELOCITY >", rect (x0, y0 + 1, (float) (3 * slotW + 4), 11) });
-            touch.captions.push_back ({ "PRESSURE >", rect (px, y0 + 1, 100, 11) });
-            touch.separators.push_back (rect (px - 5, y0 + 2, 1, (float) (touchH - titleH - 8)));
-        }
-        Module perf { "PERFORMANCE", 0, 1 };
-        perf.width = touchW;
-        perf.gridRows = 0;
-        perf.bounds = rect (touch.bounds.x, touch.bounds.bottom() + gap, (float) touchW, st.bounds.bottom() - touch.bounds.bottom() - gap);
-        performanceArea = rect (perf.bounds.x + pad, perf.bounds.y + titleH - 2, (float) (touchW - 2 * pad), perf.bounds.h - titleH - 2);
-        modules.push_back (std::move (st));
-        modules.push_back (std::move (touch));
-        modules.push_back (std::move (perf));
-
-        float w = 0, h = 0;
-        for (auto& m : modules) { w = std::max (w, m.bounds.right()); h = std::max (h, m.bounds.bottom()); }
-        width = (int) w + margin + cheekW;
-        height = (int) h + 14;
+        waveDisplay.setBounds (rect (240, 9, 300, 33));
+        buildOscillators (x1 + pad, y1 + titleH);
+        buildMixerAndFilter();
+        buildModifiers (758, y1);
+        buildStereoField (x1, y2);
+        voiceMonitor.setBounds (rect (538, y2 + 28, 154, 190));
+        buildTouchAndPlaying (708, y2);
+        updateMorphKnobs();
     }
 
-    void createControls()
+    void buildOscillators (float x, float y)
     {
         using namespace mug;
-        auto bubble = [this] (const std::string& t, Rect r) { bubbleText = t; bubbleArea = r; root.repaint(); };
-        auto noBubble = [this] { bubbleText.clear(); root.repaint(); };
-        for (auto& m : modules)
-        {
-            for (int i = 0; i < (int) m.cells.size(); ++i)
-            {
-                const auto& cell = m.cells[(size_t) i];
-                if (cell.paramId == nullptr)
-                    continue;
-                const auto cellBox = rect (m.bounds.x + (float) (pad + m.inset + (i % m.cols) * cellW),
-                                           m.bounds.y + (float) (titleH + (i / m.cols) * cellH), (float) cellW, (float) cellH);
-                const ParamSpec* spec = nullptr;
-                for (const auto& s : parameterSpecs()) if (std::string_view (s.id) == cell.paramId) spec = &s;
-                std::unique_ptr<Synced> c;
-                if (spec->kind == ParamSpec::Kind::toggle)
-                {
-                    const bool link = std::string_view (cell.paramId) == id::stLink;
-                    auto r = std::make_unique<Rocker> (Page::link (cell.paramId), m.stereo ? (link ? colour::teal : colour::orange) : colour::amber);
-                    r->setBounds (rect (cellBox.x + cellBox.w * 0.5f - 16, cellBox.y + 18, 32, 48));
-                    sliderLabels.push_back ({ rect (cellBox.x, cellBox.y + 73, cellBox.w, 12), cell.label });
-                    c = std::move (r);
-                }
-                else
-                {
-                    const std::string_view pid (cell.paramId);
-                    const bool bipolar = pid == id::osc2Detune || pid == id::osc3Detune || pid == id::envPw || pid == id::stLfoRate || pid == id::atFilter;
-                    const bool isChoice = spec->kind == ParamSpec::Kind::choice;
-                    auto k = std::make_unique<Knob> (Page::link (cell.paramId), cell.label, m.stereo, isChoice ? (int) spec->choices.size() : 0,
-                                                     bipolar, isChoice || pid == id::bendRange);
-                    k->setBounds (cellBox);
-                    k->showBubble = bubble;
-                    k->hideBubble = noBubble;
-                    if (pid == id::lfoPitch) modPitchKnob = k.get();
-                    c = std::move (k);
-                }
-                byId.push_back ({ cell.paramId, c.get() });
-                root.addAndMakeVisible (*c);
-                controls.push_back (std::move (c));
-            }
-            for (const auto& slot : m.slots)
-            {
-                const std::string_view pid (slot.paramId);
-                auto s = std::make_unique<VSlider> (Page::link (slot.paramId), pid == id::atFilter || pid == id::atPitch || pid == id::atPw);
-                s->setBounds (slot.bounds);
-                s->showBubble = bubble;
-                s->hideBubble = noBubble;
-                sliderLabels.push_back ({ rect (slot.bounds.x - 6, slot.bounds.bottom() + 3, slot.bounds.w + 12, 11), std::string ("~") + slot.label });
-                byId.push_back ({ slot.paramId, s.get() });
-                root.addAndMakeVisible (*s);
-                controls.push_back (std::move (s));
-            }
-        }
-
-        auto sw = std::make_unique<SegmentSwitch> (link (id::fSlope), std::vector<std::string> { "24 dB", "12 dB", "VINT" });
-        sw->setBounds (slopeSwitchArea);
-        slopeSwitch = sw.get();
-        byId.push_back ({ id::fSlope, sw.get() });
-        root.addAndMakeVisible (*sw);
-        controls.push_back (std::move (sw));
-        const char* stackIds[] { id::osc1Stack, id::osc2Stack, id::osc3Stack };
-        const char* stereoIds[] { id::osc1Stereo, id::osc2Stereo, id::osc3Stereo };
+        struct Osc { const char *range, *tune, *wave, *pw, *morph, *spread, *phase, *stack, *fan, *stereo; };
+        const Osc oscs[] {
+            { id::osc1Range, id::pitchEnv, id::osc1Wave, id::osc1Pw, id::osc1Morph, id::osc1Spread, id::osc1Phase, id::osc1Stack, id::osc1Fan, id::osc1Stereo },
+            { id::osc2Range, id::osc2Detune, id::osc2Wave, id::osc2Pw, id::osc2Morph, id::osc2Spread, id::osc2Phase, id::osc2Stack, id::osc2Fan, id::osc2Stereo },
+            { id::osc3Range, id::osc3Detune, id::osc3Wave, id::osc3Pw, id::osc3Morph, id::osc3Spread, id::osc3Phase, id::osc3Stack, id::osc3Fan, id::osc3Stereo } };
+        const char* names[] { "OSCILLATOR 1", "OSCILLATOR 2", "OSCILLATOR 3" };
         for (int i = 0; i < 3; ++i)
         {
-            auto st = std::make_unique<SegmentSwitch> (link (stackIds[i]), std::vector<std::string> { "1", "2", "3", "4" });
-            st->setBounds (stackSwitchAreas[(size_t) i]);
-            stackSwitches[(size_t) i] = st.get();
-            byId.push_back ({ stackIds[i], st.get() });
-            root.addAndMakeVisible (*st);
-            controls.push_back (std::move (st));
-            auto bar = std::make_unique<StereoBar> (link (stereoIds[i]));
-            bar->setBounds (stereoBarAreas[(size_t) i]);
-            stereoBars[(size_t) i] = bar.get();
-            byId.push_back ({ stereoIds[i], bar.get() });
-            root.addAndMakeVisible (*bar);
-            controls.push_back (std::move (bar));
+            const auto& o = oscs[i];
+            const float rowY = y + (float) (i * cellH);
+            auto cell = [&] (int column) { return rect (x + (float) (column * cellW), rowY, (float) cellW, (float) cellH); };
+            if (i > 0) addRule (x - 2, rowY, 448);
+            addKnob (o.range, "RANGE", cell (0));
+            addKnob (o.tune, i == 0 ? "ENV > PITCH" : "DETUNE", cell (1), i > 0);
+            addKnob (o.wave, "WAVEFORM", cell (2));
+            // MORPH (1.4.11) in the PW knob's cell; the waveform decides which one shows (updateMorphKnobs). Each keeps its
+            // own value, so going to Pulse and back brings the width and the morph back as they were.
+            pwKnobs[(size_t) i] = addKnob (o.pw, "PW", cell (3));
+            morphKnobs[(size_t) i] = addKnob (o.morph, "MORPH", cell (3));
+            addKnob (o.spread, "SPREAD", cell (4));
+            addKnob (o.phase, "PHASE", cell (5));
+            // The row's caption line: name, STACK, FAN above MORPH, STEREO above SPREAD and PHASE
+            addCaption (names[i], x, rowY + 1);
+            addSwitch (o.stack, { "1", "2", "3", "4" }, rect (x + 76, rowY, 68, 13));
+            addCaption ("STACK", x + 150, rowY + 1);
+            addCaption ("FAN", x + 3 * cellW - 26, rowY + 1);
+            fanBars[(size_t) i] = addBar (o.fan, rect (x + 3 * cellW, rowY, cellW - 12, 13));
+            addCaption ("STEREO", x + 4 * cellW + 8, rowY + 1);
+            stereoBars[(size_t) i] = addBar (o.stereo, rect (x + 4 * cellW + 54, rowY, 2 * cellW - 62, 13));
         }
+    }
 
-        // MORPH (1.4.11): its own knob in the PW knob's cell; the waveform decides which one shows (updateMorphKnobs).
-        // Each keeps its own value, so going to Pulse and back brings the width and the morph back as they were.
-        const char* pwIds[]    { id::osc1Pw, id::osc2Pw, id::osc3Pw };
-        const char* morphIds[] { id::osc1Morph, id::osc2Morph, id::osc3Morph };
-        const char* fanIds[]   { id::osc1Fan, id::osc2Fan, id::osc3Fan };
-        for (int i = 0; i < 3; ++i)
+    void buildMixerAndFilter()
+    {
+        using namespace mug;
+        const char* mixIds[] { id::mixOsc1, id::mixOsc2, id::mixOsc3, id::mixNoise };
+        const char* mixNames[] { "OSC 1", "OSC 2", "OSC 3", "NOISE" };
+        for (int i = 0; i < 4; ++i)
+            mixerFaders[(size_t) i] = addFader (mixIds[i], mixNames[i], 543.0f + 37.0f * (float) i, 84, 90, i == 0, 1);
+        addDivider (680, 78, 118);
+        mixerFaders[4] = addFader (id::volume, "VOLUME", 712, 84, 90, false, 2);
+
+        addSwitch (id::fSlope, { "24 dB", "12 dB", "VINT" }, rect (520, 243, 112, 13));
+        addKnob (id::cutoff, "CUTOFF", rect (511, 257, 67, 90), false, 18.0f, 72.0f);
+        addKnob (id::emphasis, "EMPHASIS", rect (577, 257, 63, 90), false, 15.0f, 72.0f);
+        addDivider (641, 244, 120);
+        addSlider (id::contour, "CONT.", 657, 246, 92, 26, false, "AMT");
+        addSlider (id::keyTrack, "KBD", 683, 246, 92, 26, false, "TRACK");
+        addSlider (id::drive, "DRIVE", 709, 246, 92, 26);
+        addSlider (id::hpCutoff, "HI", 735, 246, 92, 26, false, "PASS");
+    }
+
+    void buildModifiers (float x, float y)
+    {
+        using namespace mug;
+        const float half = 150, l = x + 10, r = x + half + 10, w = half - 20;
+        const char* names[] { "A", "D", "S", "R" };
+        const char* ids[2][4] { { id::fAttack, id::fDecay, id::fSustain, id::fRelease }, { id::aAttack, id::aDecay, id::aSustain, id::aRelease } };
+        for (int b = 0; b < 2; ++b)
         {
-            auto* pwKnob = dynamic_cast<Knob*> (findControl (pwIds[i]));
-            auto k = std::make_unique<Knob> (link (morphIds[i]), "MORPH", false, 0, false, false);
-            k->setBounds (pwKnob->getBounds());
-            k->showBubble = pwKnob->showBubble;
-            k->hideBubble = pwKnob->hideBubble;
-            pwKnobs[(size_t) i] = pwKnob;
-            morphKnobs[(size_t) i] = k.get();
-            byId.push_back ({ morphIds[i], k.get() });
-            root.addAndMakeVisible (*k);
-            controls.push_back (std::move (k));
-
-            auto fan = std::make_unique<StereoBar> (link (fanIds[i]));
-            fan->setBounds (fanBarAreas[(size_t) i]);
-            fanBars[(size_t) i] = fan.get();
-            byId.push_back ({ fanIds[i], fan.get() });
-            root.addAndMakeVisible (*fan);
-            controls.push_back (std::move (fan));
+            const float bx = b == 0 ? l : r;
+            addCaption (b == 0 ? "FILTER CONTOUR" : "LOUDNESS CONTOUR", bx, y + 29);
+            for (int i = 0; i < 4; ++i)
+                addSlider (ids[b][i], names[i], bx + 14 + 34.0f * (float) i, y + 46, 64, 32);
+            (b == 0 ? filterEnvView : ampEnvView).setBounds (rect (bx, y + 128, w, 44));
         }
-        updateMorphKnobs();
+        addDivider (x + half, y + 28, 146);
+
+        addRule (l, y + 180, 2 * half - 20);
+        addCaption ("LFO 1", l, y + 187);
+        addSwitch (id::lfoShape, { "", "", "", "", "" }, rect (l + 32, y + 185, w - 32, 15))->waves
+            = { LfoShape::triangle, LfoShape::sine, LfoShape::square, LfoShape::saw, LfoShape::sampleHold };
+        addRow (id::lfoRate, "RATE", l, y + 215, w, 34, 20, colour::amber);
+        addRow (id::lfoDelay, "DELAY", l, y + 235, w, 34, 20, colour::amber);
+        addCaption ("LFO 2", r, y + 187);
+        addSwitch (id::lfo2Shape, { "", "", "", "" }, rect (r + 32, y + 185, w - 32, 15))->waves
+            = { LfoShape::sine, LfoShape::triangle, LfoShape::square, LfoShape::saw };
+        addRow (id::lfo2Rate, "RATE", r, y + 215, w, 34, 20, colour::amber);
+
+        addRule (l, y + 249, 2 * half - 20);
+        addCaption ("LFO 1 >", l, y + 254);
+        addRow (id::lfoPitch, "PITCH", l, y + 275, w, 34, 17, colour::amber);
+        addRow (id::lfoFilter, "FILTER", l, y + 292, w, 34, 17, colour::amber);
+        addRow (id::lfoAmp, "AMP", l, y + 309, w, 34, 17, colour::amber);
+        addCaption ("FILTER CONTOUR >", r, y + 254);
+        addRow (id::envPw, "PULSE W.", r, y + 275, w, 42, 17, colour::amber, true);
+    }
+
+    void buildStereoField (float x, float y)
+    {
+        using namespace mug;
+        const float w = 172, l = x + 10, r = x + 199;
+        const std::pair<const char*, const char*> switches[] { { id::stLink, "LINK L/R" }, { id::stFreePhase, "FREE PHASE" } };
+        for (int i = 0; i < 2; ++i)
+        {
+            const float sx = l + 85.0f * (float) i;
+            place (switches[i].first, std::make_unique<Rocker> (link (switches[i].first), i == 0 ? colour::teal : colour::orange), rect (sx, y + 26, 34, 17));
+            captions.push_back ({ switches[i].second, rect (sx + 38, y + 29, 52, 11), colour::cream, 8.0f });
+        }
+        const std::pair<const char*, const char*> spread[] { { id::stDetune, "DETUNE" }, { id::stFilter, "FILTER" }, { id::stLfoPhase, "LFO PHASE" },
+            { id::stLfoRate, "LFO RATE" }, { id::stEnv, "ENV OFFSET" }, { id::stDrift, "DRIFT" }, { id::stPw, "PW L/R" } };
+        const std::pair<const char*, const char*> space[] { { id::stPing, "NOTE PING" }, { id::stWidth, "WIDTH" }, { id::dlyTime, "DELAY TIME" },
+            { id::dlyFeedback, "FEEDBACK" }, { id::dlyMix, "DELAY MIX" }, { id::revTime, "REVERB TIME" }, { id::revMix, "REVERB MIX" } };
+        for (int i = 0; i < 7; ++i)
+        {
+            const float cy = y + 60 + 23.5f * (float) i;
+            addRow (spread[i].first, spread[i].second, l, cy, w, 60, 22, colour::teal, spread[i].first == id::stLfoRate);
+            addRow (space[i].first, space[i].second, r, cy, w, 68, 22, colour::teal);
+        }
+        addDivider (x + 190, y + 28, 190);
+        addCaption ("SPACE", r, y + 29, colour::orange);
+        captions.push_back ({ "CHORUS", rect (r + 42, y + 29, 44, 11), colour::cream });
+        addSwitch (id::chorus, { "Off", "I", "II" }, rect (r + 84, y + 27, w - 84, 15))->accent = colour::teal;
+        scope.setBounds (rect (x + 378, y + 28, 98, 190));
+        helpButton.setBounds (rect (x + 484 - 28, y + 5, 18, 18));
+    }
+
+    void buildTouchAndPlaying (float x, float y)
+    {
+        using namespace mug;
+        const std::pair<const char*, const char*> touch[] { { id::velAmp, "LOUD" }, { id::velFilterEnv, "F.ENV" }, { id::velAttack, "ATK" },
+            { id::atFilter, "FILT" }, { id::atVibrato, "VIB" }, { id::atPitch, "PITCH" }, { id::atAmp, "LOUD" },
+            { id::atDrive, "DRIVE" }, { id::atSpread, "L/R" }, { id::atPw, "PW" } };
+        addCaption ("VELOCITY >", x + 10, y + 26);
+        addCaption ("PRESSURE >", x + 118, y + 26);
+        for (int i = 0; i < 10; ++i)
+        {
+            const auto* pid = touch[i].first;
+            addSlider (pid, touch[i].second, x + 25 + 33.0f * (float) i + (i > 2 ? 6 : 0), y + 42, 56, 32,
+                       pid == id::atFilter || pid == id::atPitch || pid == id::atPw);
+        }
+        addDivider (x + 110, y + 27, 84);
+
+        const float py = 512;
+        wheels.setBounds (rect (x + 10, py + 27, 170, 69));
+        addDivider (x + 186, py + 28, 66);
+        addSwitch (id::voiceMode, { "Poly", "Mono", "Legato", "Low M." }, rect (x + 194, py + 28, 146, 16))->textSize = 7.5f;
+        addRow (id::glide, "GLIDE", x + 194, py + 63, 146, 34, 22, colour::amber);
+        addRow (id::bendRange, "BEND", x + 194, py + 84, 146, 34, 22, colour::amber);
     }
 
     Synced* findControl (const char* pid) const
@@ -2525,35 +2685,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         const float tw = g.measureText (m.title) + 20, cy = title.y + title.h * 0.5f, cx = title.x + title.w * 0.5f;
         g.setColour ((m.stereo ? colour::teal : colour::cream).withAlpha (0.35f));
         g.drawLine ({ r.x + 10, cy }, { cx - tw * 0.5f, cy }, 1);
-        g.drawLine ({ cx + tw * 0.5f, cy }, { r.right() - (m.stereo ? 42.0f : 10.0f), cy }, 1);
-
-        const int gridRows = m.gridRows < 0 ? m.rows : m.gridRows;
-        for (int row = 0; row < m.rows; ++row)
-        {
-            const float rowY = r.y + (float) (titleH + row * cellH);
-            if (row > 0 && (row < gridRows || (row == gridRows && ! m.slots.empty())))
-            {
-                g.setColour (colour::rule);
-                g.drawLine ({ r.x + 8, rowY }, { m.stereo ? scopeArea.x - 12 : r.right() - 8, rowY }, 1);
-            }
-            if (row < (int) m.rowCaptions.size() && ! m.rowCaptions[(size_t) row].empty())
-            {
-                g.setColour ((m.stereo ? colour::orange : colour::amber).withAlpha (0.9f));
-                g.setFont (uiFont (8.5f, true));
-                g.drawText (m.rowCaptions[(size_t) row], rect (r.x + (float) (pad + m.inset), rowY + 1, 300, 11));
-            }
-        }
-        for (const auto& [text, area] : m.captions)
-        {
-            g.setColour (colour::amber.withAlpha (0.9f));
-            g.setFont (uiFont (8.5f, true));
-            g.drawText (text, area);
-        }
-        for (const auto& line : m.separators)
-        {
-            g.setColour (colour::rule);
-            g.fillRect (line);
-        }
+        g.drawLine ({ cx + tw * 0.5f, cy }, { r.right() - (m.hasHelp ? 38.0f : 10.0f), cy }, 1);
     }
 
     void paintPanel (ui::Graphics& g)
@@ -2567,12 +2699,14 @@ struct MugEditorMS::Page final : ui::ComponentHost
         for (auto& m : modules)
             paintModule (g, m);
 
-        for (auto& [area, text] : sliderLabels)
+        g.setColour (colour::rule);
+        for (const auto& line : lines)
+            g.fillRect (line);
+        for (const auto& c : captions)
         {
-            const bool slider = ! text.empty() && text[0] == '~';
-            g.setColour (colour::cream);
-            g.setFont (uiFont (slider ? 7.5f : 9.5f, true));
-            g.drawText (slider ? text.substr (1) : text, area, ui::Justification::Centred);
+            g.setColour (c.colour);
+            g.setFont (uiFont (c.size, true));
+            g.drawText (c.text, c.area, c.place);
         }
     }
 
@@ -2598,6 +2732,7 @@ struct MugEditorMS::Page final : ui::ComponentHost
         updateMorphKnobs();
         for (auto& c : controls) c->sync();
         wheels.refresh();
+        updateMeters();
         updateWheelIndicators();
         filterEnvView.refresh();
         ampEnvView.refresh();
@@ -2619,71 +2754,89 @@ struct MugEditorMS::Page final : ui::ComponentHost
         }
     }
 
-    // 1.6.2 (the owner: rings like pressure's for the mod wheel, in another colour): every knob a wheel route moves, with
-    // where the wheel takes it now (the voice's own maths, as for pressure below). Routes with no knob of their own (Pitch,
-    // Vib 2, Attack) show only in the matrix.
-    void updateWheelIndicators()
+    // 1.7.0: the mixer's meters. A source: 0 dB = one full wave, -33..+15 dB (a chord adds up); the output: -48..0 dB of full scale.
+    void updateMeters()
+    {
+        auto fraction = [] (float level, float lowest) { return level > 1.0e-5f ? (20.0f * std::log10 (level) - lowest) / 48.0f : 0.0f; };
+        for (size_t i = 0; i < 4; ++i) mixerFaders[i]->setMeter (0, fraction (live.meters[i], -33.0f));
+        mixerFaders[4]->setMeter (0, fraction (live.meters[4], -48.0f));
+        mixerFaders[4]->setMeter (1, fraction (live.meters[5], -48.0f));
+    }
+
+    // Every control that a matrix source moves, with how it moves it: visit (parameter, route amount, the voice's own maths:
+    // the control's value and source x route -> the value it has now). Used for the mod wheel (1.6.2) and key pressure
+    // (0.16.0; since 1.7.0 its matrix routes too, not only the TOUCH ones). Destinations with no control of their own
+    // (Pitch, Vib 2, Attack) show only in the matrix.
+    using Moved = std::function<double (double, float)>;
+    void eachMovedControl (int source, const std::function<void (const char*, float, const Moved&)>& visit)
     {
         using namespace mug;
-        const float wheel = wheels.mod;
-        const float depth = plugin.params.find (mod::depthId (mod::wheel))->getValue();
-        auto amount = [&] (int d) { const char* pid = mod::cellId (mod::wheel, d); return pid != nullptr ? plugin.params.find (pid)->getValue() * depth : 0.0f; };
         auto value = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
-        std::map<Knob*, float> targets;   // knob -> its value with the wheel
-        auto move = [&] (const char* pid, float route, const std::function<double (double, float)>& moved)
+        const float depth = value (mod::depthId (source));
+        auto move = [&] (const char* pid, int destination, const Moved& moved)
         {
-            auto* k = dynamic_cast<Knob*> (findControl (pid));
-            if (k == nullptr || std::abs (route) < 0.001f) return;
-            auto& p = k->link.param;
-            targets[k] = p.toNormalized ((float) std::clamp (moved (p.getValue(), wheel * route), (double) p.minValue(), (double) p.maxValue()));
+            const char* cell = mod::cellId (source, destination);
+            const float route = cell != nullptr ? value (cell) * depth : 0.0f;
+            if (std::abs (route) >= 0.001f) visit (pid, route, moved);
         };
-        const bool linked = value (id::stLink) > 0.5f;
-        move (id::lfoPitch, amount (mod::vib1), [] (double b, float g) { return b + g; });                       // MOD PITCH: +1 st
-        move (id::cutoff,   amount (mod::cutoff), [] (double b, float g) { return b * std::exp2 (3.0 * g); });
-        move (id::emphasis, amount (mod::emph),   [] (double b, float g) { return b + 0.5 * g; });
-        move (id::contour,  amount (mod::envAmt), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
-        move (id::drive,    amount (mod::drive),  [] (double b, float g) { return b + g; });
-        move (id::volume,   amount (mod::loud),   [] (double b, float g) { return 1.0 + g > 1.0e-4 ? b + 20.0 * std::log10 (1.0 + g) : -1.0e9; });
-        move (id::lfoRate,  amount (mod::lfo1Rate), [] (double b, float g) { return b * std::exp2 (2.0 * g); });
-        move (id::lfo2Rate, amount (mod::lfo2Rate), [] (double b, float g) { return b * std::exp2 (2.0 * g); });
+        const Moved scaled = [] (double b, float g) { return b * std::max (0.0, 1.0 + g); }, added = [] (double b, float g) { return b + g; };
+        const Moved faster = [] (double b, float g) { return b * std::exp2 (2.0 * g); };
+        move (id::lfoPitch, mod::vib1, added);                       // LFO 1 > PITCH: +1 st
+        move (id::cutoff,   mod::cutoff, [] (double b, float g) { return b * std::exp2 (3.0 * g); });
+        move (id::emphasis, mod::emph,   [] (double b, float g) { return b + 0.5 * g; });
+        move (id::contour,  mod::envAmt, scaled);
+        move (id::drive,    mod::drive,  added);
+        move (id::volume,   mod::loud,   [] (double b, float g) { return 1.0 + g > 1.0e-4 ? b + 20.0 * std::log10 (1.0 + g) : -1.0e9; });
+        move (id::lfoRate,  mod::lfo1Rate, faster);
+        move (id::lfo2Rate, mod::lfo2Rate, faster);
         for (const char* pid : { id::lfoPitch, id::lfoFilter, id::lfoAmp })
-            if (value (pid) > 0.0f)
-                move (pid, amount (mod::lfo1Amt), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
-        if (! linked)
+            if (value (pid) > 0.0f) move (pid, mod::lfo1Amt, scaled);
+        if (value (id::stLink) <= 0.5f)
         {
-            move (id::stDetune, amount (mod::lr), [] (double b, float g) { return b + 30.0 * g; });
-            move (id::stFilter, amount (mod::lr), [] (double b, float g) { return b + 12.0 * g; });
+            move (id::stDetune, mod::lr, [] (double b, float g) { return b + 30.0 * g; });
+            move (id::stFilter, mod::lr, [] (double b, float g) { return b + 12.0 * g; });
         }
-        move (id::mixOsc1, amount (mod::oscMix), [] (double b, float g) { return b * std::clamp (1.0 + g, 0.0, 2.0); });
-        move (id::mixOsc2, amount (mod::oscMix), [] (double b, float g) { return b * std::clamp (1.0 - g, 0.0, 2.0); });
+        move (id::mixOsc1, mod::oscMix, [] (double b, float g) { return b * std::clamp (1.0 + g, 0.0, 2.0); });
+        move (id::mixOsc2, mod::oscMix, [] (double b, float g) { return b * std::clamp (1.0 - g, 0.0, 2.0); });
         const char* waveIds[]   { id::osc1Wave, id::osc2Wave, id::osc3Wave };
         const char* pwIds[]     { id::osc1Pw, id::osc2Pw, id::osc3Pw };
         const char* morphIds[]  { id::osc1Morph, id::osc2Morph, id::osc3Morph };
         const char* spreadIds[] { id::osc1Spread, id::osc2Spread, id::osc3Spread };
         for (int i = 0; i < 3; ++i)
         {
-            const bool pulse = std::lround (value (waveIds[i])) == (int) Wave::pulse;
-            if (pulse) move (pwIds[i], amount (mod::pw), [] (double b, float g) { return b + 40.0 * g; });
-            else move (morphIds[i], amount (mod::morph), [] (double b, float g) { return b + g; });
-            if (value (spreadIds[i]) > 0.0f)
-                move (spreadIds[i], amount (mod::spread), [] (double b, float g) { return b * std::max (0.0, 1.0 + g); });
+            if (std::lround (value (waveIds[i])) == (int) Wave::pulse) move (pwIds[i], mod::pw, [] (double b, float g) { return b + 40.0 * g; });
+            else move (morphIds[i], mod::morph, added);
+            if (value (spreadIds[i]) > 0.0f) move (spreadIds[i], mod::spread, scaled);
         }
-        for (auto& c : controls)
-            if (auto* k = dynamic_cast<Knob*> (c.get()))
+    }
+    Movable* movable (const char* pid) const { return dynamic_cast<Movable*> (findControl (pid)); }
+    static float movedTo (Movable& c, const Moved& moved, float amount)   // 0..1
+    {
+        auto& p = c.link.param;
+        return p.toNormalized ((float) std::clamp (moved (p.getValue(), amount), (double) p.minValue(), (double) p.maxValue()));
+    }
+
+    void updateWheelIndicators()
+    {
+        const float wheel = wheels.mod;
+        std::map<Movable*, float> targets;   // control -> its value with the wheel
+        if (wheel > 0.001f)
+            eachMovedControl (mug::mod::wheel, [&] (const char* pid, float route, const Moved& moved)
             {
-                const auto it = targets.find (k);
-                const float to = it != targets.end() && wheel > 0.001f ? it->second : -1.0f;
-                const float level = to >= 0.0f ? wheel : 0.0f;
-                if (to != k->wheelTo || std::abs (level - k->wheelLevel) > 0.01f)
-                {
-                    k->wheelTo = to; k->wheelLevel = level; k->updateArcs(); k->repaint();
-                }
+                if (auto* c = movable (pid)) targets[c] = movedTo (*c, moved, wheel * route);
+            });
+        for (auto& control : controls)
+            if (auto* c = dynamic_cast<Movable*> (control.get()))
+            {
+                const auto it = targets.find (c);
+                const float to = it != targets.end() ? it->second : -1.0f, level = to >= 0.0f ? wheel : 0.0f;
+                if (to != c->wheelTo || std::abs (level - c->wheelLevel) > 0.01f) { c->wheelTo = to; c->wheelLevel = level; c->marksChanged(); }
             }
     }
     float wheelTargetOf (const std::string& pid)   // test tool
     {
-        auto* k = dynamic_cast<Knob*> (findControl (pid.c_str()));
-        return k != nullptr ? k->wheelTo : -2.0f;
+        auto* c = movable (pid.c_str());
+        return c != nullptr ? c->wheelTo : -2.0f;
     }
 
     // PW on a Pulse, MORPH on Triangle / Saw / Square (1.4.11). FAN is lit while it has copies to spread.
@@ -2714,52 +2867,43 @@ struct MugEditorMS::Page final : ui::ComponentHost
             stereoBars[(size_t) i]->setActive (! linked && value (stackIds[i]) > 0.5f && value (spreadIds[i]) > 0.0f);
     }
 
-    // Which knob each PRESSURE amount moves, and by how much per key (the voice's own maths): CUTOFF x 2^(FILT x 3 oct x p),
-    // DRIVE + p, VOLUME + 6 dB, stereo DETUNE + 30 ct and FILTER + 12 st (not with LINK), each Pulse oscillator's PW + 40 points.
+    // Key pressure: a dot per pressed key on every control it moves; the TOUCH > PRESSURE sliders in use glow.
     void updatePressureIndicators()
     {
         using namespace mug;
-        auto amount = [this] (const char* pid) { return plugin.params.find (pid)->getValue(); };
         std::vector<float> keys;
         for (const auto& voice : live.voices)
             if (voice.state == 1 && voice.pressure > 0.01f) keys.push_back (voice.pressure);
         float strongest = 0.0f;
         for (float k : keys) strongest = std::max (strongest, k);
 
-        auto setDots = [&] (const char* targetId, float sensitivity, const std::function<double (double, float)>& moved)
+        std::map<Movable*, std::vector<float>> marks;   // control -> its value for each pressed key
+        if (! keys.empty())
         {
-            auto* k = dynamic_cast<Knob*> (findControl (targetId));
-            if (k == nullptr) return;
-            std::vector<float> dots;
-            auto& p = k->link.param;
-            if (std::abs (sensitivity) > 0.001f)
-                for (float pr : keys)
-                    dots.push_back (p.toNormalized ((float) std::clamp (moved (p.getValue(), pr), (double) p.minValue(), (double) p.maxValue())));
-            const float halo = dots.empty() ? 0.0f : strongest;
-            if (dots != k->dots || std::abs (halo - k->halo) > 0.01f) { k->dots = dots; k->halo = halo; k->updateArcs(); k->repaint(); }
-        };
-        const float pressDepth = amount (mod::depthId (mod::press));
-        const float atFilter = amount (id::atFilter) * pressDepth, atDrive = amount (id::atDrive) * pressDepth, atAmp = amount (id::atAmp) * pressDepth;
-        const float atSpread = amount (id::stLink) > 0.5f ? 0.0f : amount (id::atSpread) * pressDepth;
-        setDots (id::cutoff,   atFilter, [&] (double b, float p) { return b * std::exp2 (atFilter * 3.0 * p); });
-        setDots (id::drive,    atDrive,  [&] (double b, float p) { return b + atDrive * p; });
-        setDots (id::volume,   atAmp,    [&] (double b, float p) { return b + 6.0 * atAmp * p; });
-        setDots (id::stDetune, atSpread, [&] (double b, float p) { return b + 30.0 * atSpread * p; });
-        setDots (id::stFilter, atSpread, [&] (double b, float p) { return b + 12.0 * atSpread * p; });
-        const float atPw = amount (id::atPw) * pressDepth;
-        const char* waveIds[] { id::osc1Wave, id::osc2Wave, id::osc3Wave };
-        const char* pwIds[]   { id::osc1Pw, id::osc2Pw, id::osc3Pw };
-        for (int i = 0; i < 3; ++i)
-            setDots (pwIds[i], std::lround (amount (waveIds[i])) == 3 ? atPw : 0.0f, [&] (double b, float p) { return b + 40.0 * atPw * p; });
-
-        for (const char* pid : { id::atFilter, id::atVibrato, id::atPitch, id::atAmp, id::atDrive, id::atSpread, id::atPw })
-            if (auto* s = dynamic_cast<VSlider*> (findControl (pid)))
+            eachMovedControl (mod::press, [&] (const char* pid, float route, const Moved& moved)
             {
-                const float used = pid == id::atSpread ? atSpread : amount (pid);
-                const float glow = std::abs (used) > 0.001f ? strongest : 0.0f;
-                if (std::abs (s->glow - glow) > 0.003f) { s->glow = glow; s->repaint(); }
+                auto* c = movable (pid);
+                if (c == nullptr) return;
+                auto& dots = marks[c];
+                dots.clear();
+                for (float pressure : keys) dots.push_back (movedTo (*c, moved, pressure * route));
+            });
+            for (const char* pid : { id::atFilter, id::atVibrato, id::atPitch, id::atAmp, id::atDrive, id::atSpread, id::atPw })
+            {
+                const bool unheard = pid == id::atSpread && plugin.params.find (id::stLink)->getValue() > 0.5f;
+                if (std::abs (plugin.params.find (pid)->getValue()) > 0.001f && ! unheard) marks[movable (pid)];   // glows, no dots
+            }
+        }
+        for (auto& control : controls)
+            if (auto* c = dynamic_cast<Movable*> (control.get()))
+            {
+                const auto it = marks.find (c);
+                const auto dots = it != marks.end() ? it->second : std::vector<float>();
+                const float halo = it != marks.end() ? strongest : 0.0f;
+                if (dots != c->dots || std::abs (halo - c->halo) > 0.01f || (halo == 0.0f) != (c->halo == 0.0f)) { c->dots = dots; c->halo = halo; c->marksChanged(); }
             }
     }
+    int pressureDotsOn (const std::string& pid) const { auto* c = movable (pid.c_str()); return c != nullptr ? (int) c->dots.size() : -1; }   // test tool
 
     // ---------------------------------------------------------------- presets
     int wantedItemId() const
@@ -3058,6 +3202,12 @@ void MugEditorMS::clickBendOctave() { ensurePage().modPanel->bendOctave->click()
 float MugEditorMS::bendModeMargin() const { return ensurePage().modPanel->bendMode->minMargin; }
 bool MugEditorMS::morphKnobShown (int i) const { return ensurePage().morphKnobs[(size_t) i]->isVisible(); }
 float MugEditorMS::wheelTargetOf (const std::string& pid) const { return ensurePage().wheelTargetOf (pid); }
+int MugEditorMS::pressureDotsOn (const std::string& pid) const { return ensurePage().pressureDotsOn (pid); }
+std::array<int, 6> MugEditorMS::mixerMeters() const
+{
+    const auto& f = ensurePage().mixerFaders;
+    return { f[0]->litSegments[0], f[1]->litSegments[0], f[2]->litSegments[0], f[3]->litSegments[0], f[4]->litSegments[0], f[4]->litSegments[1] };
+}
 int MugEditorMS::waveDisplayPoints() const { return ensurePage().waveDisplay.points; }
 float MugEditorMS::waveDisplayHeight() const { return ensurePage().waveDisplay.drawnHeight; }
 void MugEditorMS::showHelp (bool shown)
@@ -3073,6 +3223,15 @@ void MugEditorMS::showAbout (bool shown)
     auto& p = ensurePage();
     if (shown) p.aboutButton.onClick();
     else p.aboutOverlay.setVisible (false);
+}
+void MugEditorMS::onLink (std::function<void (const std::string&)> open) { ensurePage().aboutOverlay.openLink = std::move (open); }
+std::vector<std::array<float, 2>> MugEditorMS::aboutCentres() const
+{
+    auto& p = ensurePage();
+    std::vector<std::array<float, 2>> centres;
+    for (const auto& r : { p.titleMark.getBounds(), p.aboutOverlay.nameArea, p.aboutOverlay.appsButton })
+        centres.push_back ({ r.x + r.w * 0.5f, r.y + r.h * 0.5f });
+    return centres;
 }
 bool MugEditorMS::isAboutShown() const { return ensurePage().aboutOverlay.isVisible(); }
 int MugEditorMS::shapeBuildCount() { return shapeBuilds; }

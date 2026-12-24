@@ -339,7 +339,7 @@ int main()
 
     auto options = ui::WindowOptions {};
     options.title = "Mug Synth";
-    options.width = 1438;
+    options.width = 1096;
     options.height = 628;
     return eacp::Apps::run<MugApp> (options);
 }

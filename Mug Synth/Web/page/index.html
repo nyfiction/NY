@@ -17,7 +17,7 @@ const MUG_MODE = (() => {
   return Math.min(screen.width, screen.height) >= 600 ? 'tablet' : 'phone';
 })();
 document.documentElement.classList.add('mode-' + MUG_MODE);
-// the tablet page is laid out 1460 points wide and the browser fits it to the screen: Mug's panel (1438 wide) then fits
+// the tablet page is laid out 1460 points wide and the browser fits it to the screen: Mug's panel (1096 wide) then fits
 // too, and its taps still land right (its pointer maths read page points, so it can't be shrunk with CSS instead)
 if (MUG_MODE === 'tablet')
   document.querySelector('meta[name=viewport]').content = 'width=1460, user-scalable=no';
@@ -43,11 +43,11 @@ if (MUG_MODE === 'tablet')
 <style>
   html, body { margin: 0; min-height: 100%; background: #0e1220; color: #c9cede;
                font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-  /* the panel at its own size (1438 x 628 points), centred; a narrower window scrolls sideways */
-  #frame { width: 1438px; height: 628px; margin: 32px auto 0; box-shadow: 0 10px 40px rgba(0, 0, 0, .55); }
-  #canvas { width: 1438px !important; height: 628px !important; display: block; outline: none; }
+  /* the panel at its own size (1096 x 628 points), centred; a narrower window scrolls sideways */
+  #frame { width: 1096px; height: 628px; margin: 32px auto 0; box-shadow: 0 10px 40px rgba(0, 0, 0, .55); }
+  #canvas { width: 1096px !important; height: 628px !important; display: block; outline: none; }
   /* under the panel: framed like the panel's own modules (dark face, warm edge, the title on a rule) */
-  .section { box-sizing: border-box; width: 1438px; margin: 14px auto 0; padding: 10px 24px 14px; background: #24272a;
+  .section { box-sizing: border-box; width: 1096px; margin: 14px auto 0; padding: 10px 24px 14px; background: #24272a;
              border: 1px solid #3b3834; border-radius: 8px; color: #9d968a; text-align: center; line-height: 1.7; }
   #links { margin-bottom: 24px; padding: 9px 24px; }   /* no title: just the frame round the links */
   .section h2 { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; font: 700 12px -apple-system,
@@ -106,7 +106,7 @@ if (MUG_MODE === 'tablet')
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   html.mode-tablet #help, html.mode-tablet #links { display: none; }
   html.mode-tablet #frame { position: fixed; left: 0; top: 0; margin: 0; visibility: hidden; z-index: 0; }
-  html.mode-tablet.settings #frame { visibility: visible; z-index: 5; left: calc(50vw - 719px); top: calc(50% - 284px); }
+  html.mode-tablet.settings #frame { visibility: visible; z-index: 5; left: calc(50vw - 548px); top: calc(50% - 284px); }
   html.mode-tablet.settings #settingsBar { display: flex; }
   html.mode-tablet.settings #tablet { visibility: hidden; }
   #settingsBar { position: fixed; left: 0; right: 0; top: 0; height: 96px; z-index: 5; align-items: center;

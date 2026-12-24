@@ -1,5 +1,5 @@
-// Mug Synth's panel on eacp (1.4.0, step 4 of the move off JUCE): the same window as before (1438 x 628, the same
-// modules, knobs, sliders, switches, displays, PRESET menu, SAVE / SAVE AS, the "?" help and the MOD MATRIX), drawn
+// Mug Synth's panel on eacp (1.4.0, step 4 of the move off JUCE): 1096 x 628 since 1.7.0 (1438 before), its
+// knobs, sliders, faders, switches, displays, preset browser, SAVE / SAVE AS, the "?" help and the MOD MATRIX, drawn
 // with eacp's component tier (GPU). Every control reads and writes the plug-in's parameters (with host gestures,
 // so automation records), and a 30 Hz timer keeps the panel in step with the host and the engine's displays.
 //
@@ -9,6 +9,8 @@
 
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,8 +49,12 @@ public:
     bool isHelpShown() const;
     void showAbout (bool shown);                       // the "i" button's About card
     bool isAboutShown() const;
+    std::vector<std::array<float, 2>> aboutCentres() const;        // 1.6.9: the middle of the title, the card's name link, its "here" button
+    void onLink (std::function<void (const std::string&)> open);   // ... and what opens a link (instead of the browser)
     bool morphKnobShown (int oscillator) const;   // 1.4.11: MORPH (not PW) in that oscillator's cell
     float wheelTargetOf (const std::string& paramId) const;   // 1.6.2: where the mod wheel takes that knob (0..1; -1 none)
+    int pressureDotsOn (const std::string& paramId) const;    // 1.7.0: the dots (pressed keys) that control shows (-1: not a knob or slider)
+    std::array<int, 6> mixerMeters() const;   // 1.7.0: lit steps (of 40) of OSC 1-3, NOISE, the output's L and R
     int waveDisplayPoints() const;        // 1.4.13: points in the header waveform's last trace
     float waveDisplayHeight() const;      // ... and how tall it is (0..1 of its screen)
     static int shapeBuildCount();                      // vector shapes built so far (idle ticks must build none)

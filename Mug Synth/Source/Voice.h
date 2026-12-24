@@ -116,6 +116,7 @@ public:
         samplesSinceOn = samplesSinceOff = 0;
         released = false;
         chainLevel[0] = chainLevel[1] = 0.0f;
+        std::fill (std::begin (sourceLevel), std::end (sourceLevel), 0.0f);
 
         lfo.reset();
         lfoRight.reset();
@@ -205,6 +206,10 @@ public:
         m.level[1] = chainLevel[1];
         return m;
     }
+
+    // The mixer's meters (1.7.0): how much of this voice each source is (OSC 1-3, NOISE), after its fader and with the note's
+    // loudness: peak followers like the chain levels.
+    float getSourceLevel (int source) const { return active ? sourceLevel[source] : 0.0f; }
 
     // Where this note's (left-chain) envelopes are, for the GUI's envelope displays.
     // stage: 0 attack, 1 decay, 2 sustain, 3 release. progress: 0..1 within that stage.
@@ -471,6 +476,7 @@ public:
                 const double spreadScale = spreadMod ? std::max (0.0, 1.0 + (double) (s.lfoSpread * lfoVal * lfoFade)
                                                                         + (double) G[mod::spread]) : 1.0;
                 float mixed = noise * s.noise;
+                float source[4] { 0.0f, 0.0f, 0.0f, mixed };   // each source alone, for the mixer's meters (1.7.0)
                 float lowMixed = 0.0f;   // LOW MONO while fading: the 32' / 16' oscillators, crossed over below
                 for (int i = 0; i < 3; ++i)
                 {
@@ -495,6 +501,7 @@ public:
                         sum *= std::clamp (1.0f + (i == 0 ? G[mod::oscMix] : -G[mod::oscMix]), 0.0f, 2.0f);
                     if (s.mix[i] > 0.0001f)
                     {
+                        source[i] = sum * stackGain[i] * s.mix[i] * (lowFading && lowOsc[i] ? lowGain : 1.0f);
                         if (lowFading && lowOsc[i]) lowMixed += sum * stackGain[i] * s.mix[i];
                         else                        mixed    += sum * stackGain[i] * s.mix[i];
                     }
@@ -535,6 +542,9 @@ public:
                 if (s.dstOn[mod::loud]) y *= std::max (0.0f, 1.0f + G[mod::loud]);
                 sideOut[c] = y;
                 chainLevel[c] = std::max (std::abs (y), chainLevel[c] * levelFall);
+                const float loudness = aEnv * velGainNow;
+                for (int i = 0; i < 4; ++i)   // (both sides into one meter; the fall is per sample, so once a side)
+                    sourceLevel[i] = std::max (std::abs (source[i]) * loudness, c == 0 ? sourceLevel[i] * levelFall : sourceLevel[i]);
             }
 
             const double lfoHz = s.dstOn[mod::lfo1Rate] ? (double) (s.lfoRate * lfo1RateMul) : (double) s.lfoRate;
@@ -685,6 +695,7 @@ public:
 
 private:
     float maxAmpJump = 0.0f;
+    float sourceLevel[4] {};  // the same per mixer source (1.7.0)
     float chainLevel[2] {};   // peak-follower output level of the L and R chains (voice monitor)
     float pressureTarget = 0, pressure = 0, atVibratoPhase = 0;
     float lfo1RateMul = 1.0f, lfo2IncMul = 1.0f;   // matrix rate routes (0.27.0)

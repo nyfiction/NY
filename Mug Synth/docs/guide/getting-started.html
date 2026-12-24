@@ -4,7 +4,7 @@
   Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the window
   screenshots that the test tool writes to <build>/test-output/guide/ (main.png, help.png)
   next to it as images/*.png, and replaces @VERSION@ with the version from CMakeLists.txt.
-  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1438x628 frame (0.25.0 layout: top-row modules CONTROLLERS 38/316, OSC BANK 362/464, MIXER 834/168, MODIFIERS 1010/390; STEREO FIELD 38/1066, TOUCH 1112/288 (y386 h128), PERFORMANCE 1112/288 (y522 h92); 0.33.1).
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1096x628 frame (1.7.0; each module's x, y, w, h: Resources/panel.json).
   KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or GUI.
 -->
 <html lang="en">
@@ -13,7 +13,7 @@
 <title>Mug Synth - Getting Started</title>
 <style>
   @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
-  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --teal: #1f9aa3; --rule: #e3e5ea; --frame-w: 1438; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --teal: #1f9aa3; --rule: #e3e5ea; --frame-w: 1096; }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
          font-size: 10.5pt; line-height: 1.45; margin: 0; }
@@ -85,7 +85,7 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
     it while it sounds (section 3).</li>
   <li><b>Use the wheels and pedal</b>: the pitch wheel bends, the mod wheel adds vibrato, the sustain pedal holds notes. <span class="ctl">MOD MATRIX</span>
     (top) chooses what the wheel, pressure and the LFOs move (section 4).</li>
-  <li><b>Make it yours</b>: turn the knobs, then <span class="ctl">SAVE AS</span> to keep the sound among your presets.
+  <li><b>Make it yours</b>: move the knobs and sliders, then <span class="ctl">SAVE AS</span> to keep the sound among your presets.
     Your project also remembers it.</li>
 </ol>
 
@@ -93,42 +93,42 @@ which you can keep identical or let drift apart for wide, living sounds.</p>
 <figure>
   <div class="shot">
     <img src="images/main.png" alt="The Mug Synth window">
-    <!-- positions in % of the 1438x628 window: top-row callouts sit on each module's bottom edge -->
-    <div class="callout" style="left: 71.6%; top: 4.1%">1</div>
-    <div class="callout" style="left: 97.4%; top: 85.4%">11</div>
-    <div class="callout" style="left: 58.6%; top: 8.4%">12</div>
-    <div class="callout" style="left: 12.7%; top: 60.5%">2</div>
-    <div class="callout" style="left: 31.6%; top: 60.5%">3</div>
-    <div class="callout" style="left: 65.5%; top: 60.5%">4</div>
-    <div class="callout" style="left: 92.0%; top: 60.5%">5</div>
-    <div class="callout" style="left: 2.6%;  top: 62.4%">6</div>
-    <div class="callout" style="left: 97.4%; top: 63.2%">7</div>
-    <div class="callout" style="left: 52.0%; top: 74.8%">8</div>
-    <div class="callout" style="left: 64.6%; top: 74.8%">9</div>
-    <div class="callout" style="left: 75.2%; top: 63.7%">10</div>
+    <!-- positions in % of the 1096x628 window: top-row callouts sit on each module's bottom edge -->
+    <div class="callout" style="left: 68.1%; top: 8.8%">1</div>
+    <div class="callout" style="left: 14.0%; top: 60.2%">2</div>
+    <div class="callout" style="left: 63.0%; top: 33.8%">3</div>
+    <div class="callout" style="left: 53.6%; top: 59.6%">4</div>
+    <div class="callout" style="left: 90.0%; top: 60.2%">5</div>
+    <div class="callout" style="left: 3.5%; top: 62.6%">6</div>
+    <div class="callout" style="left: 96.5%; top: 63.0%">7</div>
+    <div class="callout" style="left: 42.4%; top: 88.5%">8</div>
+    <div class="callout" style="left: 48.0%; top: 79.5%">9</div>
+    <div class="callout" style="left: 48.0%; top: 60.2%">10</div>
+    <div class="callout" style="left: 96.5%; top: 83.2%">11</div>
+    <div class="callout" style="left: 50.8%; top: 8.4%">12</div>
   </div>
   <figcaption>The preset &ldquo;Pad: Twin Horizons&rdquo; with a chord held: two keys pressed harder (amber bars), one note releasing.</figcaption>
 </figure>
 <ol class="legend">
   <li>The <b>preset</b> (&lt; &gt;, its name: the browser) and <span class="ctl">SAVE</span>: sounds by role or character, yours too.</li>
-  <li><span class="ctl">CONTROLLERS</span>: volume, glide, voice mode, bend range and the two LFOs.</li>
-  <li><span class="ctl">OSCILLATOR BANK</span>: the three oscillators, each a stack of 1&ndash;4.</li>
-  <li><span class="ctl">MIXER</span>: oscillator and noise levels, drive, hi-pass.</li>
-  <li><span class="ctl">MODIFIERS</span>: the filter, and the two contours (envelopes) with live displays.</li>
+  <li><span class="ctl">OSCILLATORS</span>: the three oscillators, each a stack of 1&ndash;4.</li>
+  <li><span class="ctl">MIXER</span>: a fader and a level meter for each oscillator, the noise and the output.</li>
+  <li><span class="ctl">FILTER</span>: its type, cutoff and emphasis, how far it is moved, drive and hi-pass.</li>
+  <li><span class="ctl">MODIFIERS</span>: the two contours (envelopes) with live displays, and the two LFOs.</li>
   <li><span class="ctl">STEREO FIELD</span>: how the left and right chains differ.</li>
   <li><span class="ctl">TOUCH</span>: what striking (velocity) and pressing (aftertouch) a key does.</li>
   <li>The <b>scope</b>: a picture of the stereo image.</li>
   <li>The <b>voice monitor</b>: every sounding note, its pressure and its left/right level.</li>
   <li>The <b>?</b> button: a short explanation of the Stereo Field.</li>
-  <li><span class="ctl">PERFORMANCE</span>: pitch wheel, mod wheel, ribbon and pressure, live.</li>
+  <li><span class="ctl">PLAYING</span>: the wheels, ribbon and pressure live; voice mode, glide, bend.</li>
   <li><span class="ctl">MOD MATRIX</span>: what moves what (section 4).</li>
 </ol>
-<div class="tip">Drag a knob or slider up/down (knobs also left/right); its value pops up while you drag.
+<div class="tip">Drag a knob or slider; its value shows while you drag. Hold <b>Shift</b> for fine steps.
 <b>Double-click</b> a knob or slider to reset it to its default.</div>
 
 <h2>1. Pick a preset</h2>
 <figure>
-  <div class="crop" style="--x:770; --y:0; --w:544; --h:590; width: 46%"><img src="images/presets.png" alt="The preset browser, grouped by character"></div>
+  <div class="crop" style="--x:400; --y:0; --w:544; --h:598; width: 44%"><img src="images/presets.png" alt="The preset browser, grouped by character"></div>
 </figure>
 <p>A new Mug Synth starts on <b>Pad: Twin Horizons</b>; <b>Lead: Basic Saws</b> is the plainest starting point.
 <b>&lt; &gt;</b> step through the presets. Click the preset&rsquo;s name to open the <b>browser</b>: tabs of categories,
@@ -160,14 +160,14 @@ Esc or a click outside closes it. Choosing a preset sets <i>every</i> control, s
 browser&rsquo;s foot (on one of yours the button reads <b>SAVE</b>). Settings are also saved with your project.</div>
 
 <h2>2. Shape the sound</h2>
-<p>The top row follows the signal from left to right: oscillators &rarr; mixer &rarr; filter &rarr; amplifier.</p>
+<p>The top row follows the signal: oscillators &rarr; mixer &rarr; filter, with what shapes them over time at the right.</p>
 
-<h3>Oscillator bank</h3>
+<h3>Oscillators</h3>
 <figure>
-  <div class="crop" style="--x:362; --y:50; --w:464; --h:324; width: 55.6%"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:38; --y:50; --w:464; --h:324; width: 55.6%"><img src="images/main.png" alt=""></div>
 </figure>
     <ul>
-      <li>The <b>waveform display</b> at the top, above the oscillators, shows the sound&rsquo;s shape as you play: watch MORPH, PW and the filter change it.</li>
+      <li>The <b>waveform display</b> at the top shows the sound&rsquo;s shape as you play: watch MORPH, PW and the filter change it.</li>
       <li><span class="ctl">RANGE</span>: the octave, in organ &ldquo;feet&rdquo;: 32&prime; (lowest) &hellip; 8&prime; (normal) &hellip; 2&prime; (highest).</li>
       <li><span class="ctl">WAVEFORM</span>: Triangle (soft), Saw (bright, buzzy), Square (hollow), Pulse (thinner, nasal).
         <span class="ctl">PW</span>: the Pulse&rsquo;s width, 50% (square-like) to a thin 5%; LFO 1 can sweep it (<span class="ctl">MOD MATRIX</span>: LFO 1 &gt; PW).</li>
@@ -190,66 +190,80 @@ browser&rsquo;s foot (on one of yours the button reads <b>SAVE</b>). Settings ar
 
 <h3>Mixer</h3>
 <div class="side">
-  <div class="crop" style="--x:834; --y:50; --w:168; --h:324; width: 19.7%"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:510; --y:50; --w:240; --h:158; width: 36%"><img src="images/main.png" alt=""></div>
   <div>
     <ul>
-      <li><span class="ctl">OSC 1/2/3</span>: the level of each oscillator.</li>
-      <li><span class="ctl">NOISE</span>: a soft (pink) noise, for breath, wind, hats and snares.</li>
-      <li><span class="ctl">DRIVE</span>: pushes the mix into the filter harder, for warmth and grit. The classic analog trick.</li>
-      <li><span class="ctl">HI-PASS</span>: removes the low end (off at its minimum). Useful for thin sounds, snares and hats.</li>
+      <li><span class="ctl">OSC 1/2/3</span> and <span class="ctl">NOISE</span> (a soft, pink noise for breath, wind, hats and snares):
+        a fader each. The thin <b>meter</b> beside a fader shows how much of that source is in the sound now.</li>
+      <li><span class="ctl">VOLUME</span>: the output level, with a meter for the left and one for the right.</li>
     </ul>
   </div>
 </div>
 
-<h3>Modifiers: filter and contours</h3>
-<figure>
-  <div class="crop" style="--x:1010; --y:50; --w:390; --h:324; width: 49.8%"><img src="images/main.png" alt=""></div>
-</figure>
+<h3>Filter</h3>
+<div class="side">
+  <div class="crop" style="--x:510; --y:216; --w:240; --h:158; width: 36%"><img src="images/main.png" alt=""></div>
+  <div>
 <ul>
-  <li><span class="ctl">24 dB | 12 dB | VINT</span> (next to FILTER): the filter type. <b>24 dB</b> is the ladder: round,
+  <li><span class="ctl">CUTOFF</span>: how bright the sound is (the filter lets frequencies below this through).</li>
+  <li><span class="ctl">EMPHASIS</span>: the resonant &ldquo;squelch&rdquo; at the cutoff. Near its maximum the filter whistles at the cutoff pitch while you play.</li>
+  <li><span class="ctl">CONT. AMT</span>: how far the filter contour opens the filter on each note.
+    <span class="ctl">KBD TRACK</span>: how much the filter follows the keyboard (higher notes brighter).</li>
+</ul>
+  </div>
+</div>
+<ul>
+  <li><span class="ctl">DRIVE</span>: pushes the mix into the filter harder, for warmth and grit. The classic analog trick.
+    <span class="ctl">HI PASS</span>: removes the low end (off at its minimum). Useful for thin sounds, snares and hats.</li>
+  <li><span class="ctl">24 dB | 12 dB | VINT</span>: the filter type. <b>24 dB</b> is the ladder: round,
     warm and dark (most presets). <b>12 dB</b> is the bright filter: more open and more nasal, the sound of
     early-80s film scores. <b>VINT</b> (24 dB Vintage) is a closer model of a vintage transistor ladder: every
     stage saturates, so pushed with DRIVE or EMPHASIS it growls and its resonance rounds off more; it runs at twice
     the sample rate for a cleaner top end, and each voice&rsquo;s filter is very slightly different, like real
     components. It uses a little more CPU. The classic analog basses, leads, brass and plucks use it.</li>
-  <li><span class="ctl">CUTOFF</span>: how bright the sound is (the filter lets frequencies below this through).</li>
-  <li><span class="ctl">EMPHASIS</span>: the resonant &ldquo;squelch&rdquo; at the cutoff. Near its maximum the filter whistles at the cutoff pitch while you play.</li>
-  <li><span class="ctl">CONTOUR AMT</span>: how far the filter contour opens the filter on each note.</li>
-  <li><span class="ctl">KBD TRACK</span>: how much the filter follows the keyboard (higher notes brighter).
-    <span class="ctl">ENV &gt; PW</span>: the contour also moves the pulse width.</li>
-  <li><span class="ctl">FILTER CONTOUR</span> and <span class="ctl">LOUDNESS CONTOUR</span>: two envelopes, each with four sliders:
-    <span class="ctl">A</span>ttack (fade-in time), <span class="ctl">D</span>ecay (fall time),
-    <span class="ctl">S</span>ustain (level while the key is held) and <span class="ctl">R</span>elease (fade-out after you let go).</li>
-  <li>Under each contour, a display draws its shape as you set it. A white dot follows the most recent note through
-    attack, decay, sustain and release, so you can <i>see</i> what the sliders do while you play.</li>
 </ul>
 
-<h3>Controllers: volume, bend and LFO</h3>
+<h3>Modifiers: contours and LFOs</h3>
 <div class="side">
-  <div class="crop" style="--x:38; --y:50; --w:316; --h:324; width: 36.7%"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:758; --y:50; --w:300; --h:324; width: 38%"><img src="images/main.png" alt=""></div>
   <div>
-    <ul>
-      <li><span class="ctl">VOLUME</span>: the output level.</li>
-      <li><span class="ctl">GLIDE</span>: pitch slides from the previous note (portamento).</li>
-      <li><span class="ctl">BEND RANGE</span>: how far the <b>pitch wheel</b> bends, &plusmn;1 to &plusmn;24 semitones
-        (&plusmn;2 normally, &plusmn;12 for octave slides).</li>
-      <li><span class="ctl">VOICE MODE</span>: <b>Poly</b>; <b>Mono</b> (one note at a time); <b>Legato</b> (overlapping
-        notes slide, no new attack); <b>Low Mono</b> (only the lowest held key plays the 32&prime;/16&prime; low end: a clean bass note under any chord).</li>
-      <li><span class="ctl">LFO 1</span> and <span class="ctl">LFO 2 RATE</span> / <span class="ctl">WAVE</span>: two slow
-        oscillators that move things; they restart with every note. LFO 2 drives the pressure vibrato.</li>
-      <li><span class="ctl">MOD PITCH</span> (vibrato), <span class="ctl">MOD FILTER</span> (wah), <span class="ctl">MOD AMP</span> (tremolo):
-        how much LFO 1 moves each one (more in the matrix). <span class="ctl">LFO 1 DELAY</span> fades it in after each note starts.</li>
-      <li>The <b>wheels</b>: pitch bends every note by up to BEND RANGE; mod adds up to 1 semitone of vibrato
-        (MOD PITCH shows it); pads, strings and Cinema presets use a gentler vibrato
-        from LFO 2 instead, which keeps the note in tune, and presets whose LFO 1 is slow (Android, Super Android, the stereo
-        basses, Hollow Phase) give the wheel a tone to change instead: brighter, growlier or more hollow. Both show live in <span class="ctl">PERFORMANCE</span>, under TOUCH.</li>
-    </ul>
+<ul>
+  <li><span class="ctl">FILTER CONTOUR</span> and <span class="ctl">LOUDNESS CONTOUR</span>: two envelopes, each with four sliders:
+    <span class="ctl">A</span>ttack (fade-in time), <span class="ctl">D</span>ecay (fall time),
+    <span class="ctl">S</span>ustain (level while the key is held) and <span class="ctl">R</span>elease (fade-out after you let go).
+    The display under each draws its shape; a white dot follows the most recent note through it.</li>
+  <li><span class="ctl">LFO 1</span> and <span class="ctl">LFO 2</span>: two slow oscillators that move things, each with a wave and a
+    <span class="ctl">RATE</span>; they restart with every note. <span class="ctl">DELAY</span> fades LFO 1 in after each note starts. LFO 2 drives the pressure vibrato.</li>
+  <li><span class="ctl">LFO 1 &gt;</span> <span class="ctl">PITCH</span> (vibrato), <span class="ctl">FILTER</span> (wah),
+    <span class="ctl">AMP</span> (tremolo): how much LFO 1 moves each one (more in the matrix).</li>
+  <li><span class="ctl">FILTER CONTOUR &gt; PULSE W.</span>: the contour also moves the pulse width.</li>
+</ul>
   </div>
 </div>
 
+<h3>Playing: wheels, voice mode, glide and bend</h3>
+<div class="side">
+  <div class="crop" style="--x:708; --y:512; --w:350; --h:102; width: 44%"><img src="images/main.png" alt=""></div>
+  <div>
+    <ul>
+      <li>The <b>pitch wheel</b>, <b>mod wheel</b>, <b>ribbon</b> and the strongest <b>pressure</b> Mug Synth is receiving, live.</li>
+      <li><span class="ctl">GLIDE</span>: pitch slides from the previous note (portamento).</li>
+      <li><span class="ctl">BEND</span>: how far the <b>pitch wheel</b> bends, &plusmn;1 to &plusmn;24 semitones
+        (&plusmn;2 normally, &plusmn;12 for octave slides).</li>
+    </ul>
+  </div>
+</div>
+<ul>
+      <li>The <b>voice switch</b>: <b>Poly</b>; <b>Mono</b> (one note at a time); <b>Legato</b> (overlapping
+        notes slide, no new attack); <b>Low M.</b> = Low Mono (only the lowest held key plays the 32&prime;/16&prime; low end: a clean bass note under any chord).</li>
+      <li>The <b>mod wheel</b> adds up to 1 semitone of vibrato; pads, strings and Cinema presets use a gentler vibrato
+        from LFO 2 instead, which keeps the note in tune, and presets whose LFO 1 is slow (Android, Super Android, the stereo
+        basses, Hollow Phase) give the wheel a tone to change instead: brighter, growlier or more hollow.</li>
+</ul>
+
 <h2>3. Play with feeling: the TOUCH section</h2>
 <div class="side">
-  <div class="crop" style="--x:1112; --y:386; --w:288; --h:228; width: 38.4%"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:708; --y:386; --w:350; --h:118; width: 46%"><img src="images/main.png" alt=""></div>
   <div>
 <h3>Velocity: how hard you strike a key</h3>
 <ul>
@@ -263,15 +277,14 @@ browser&rsquo;s foot (on one of yours the button reads <b>SAVE</b>). Settings ar
 <h3>Pressure (aftertouch): pressing a key you are holding</h3>
 <ul>
   <li><span class="ctl">FILT</span>: pressing opens the filter (or closes it, when set below the centre line), by up to 3 octaves.</li>
-  <li><span class="ctl">VIB</span>: pressing adds vibrato from <b>LFO 2</b> (its RATE and WAVE are in CONTROLLERS).</li>
+  <li><span class="ctl">VIB</span>: pressing adds vibrato from <b>LFO 2</b> (in MODIFIERS).</li>
   <li><span class="ctl">PITCH</span>: pressing bends the note up to 2 semitones (down, below the centre line).</li>
   <li><span class="ctl">LOUD</span>: pressing swells the volume. <span class="ctl">DRIVE</span>: pressing adds grit.</li>
   <li><span class="ctl">L/R</span>: pressing pulls the two chains apart, so the sound widens. <span class="ctl">PW</span>: pressing moves the pulse width.</li>
-  <li><span class="ctl">PERFORMANCE</span> (under TOUCH) shows the pitch wheel, mod wheel, ribbon and the strongest
-    pressure Mug Synth is receiving, live. If PRESSURE doesn&rsquo;t move, your keyboard (or your music app) isn&rsquo;t sending aftertouch.</li>
-  <li><b>While you press</b>, each knob that pressure moves (CUTOFF, DRIVE, VOLUME, PW, Stereo DETUNE, FILTER) gets an
-    orange-red ring and arc, <b>one dot per pressed key</b>; the PRESSURE sliders in use glow. The <b>mod wheel</b> does the
-    same in pale yellow, on the knob&rsquo;s rim: every knob it moves, with an arc to where the wheel takes it.</li>
+  <li>If PRESSURE in <span class="ctl">PLAYING</span> (under TOUCH) doesn&rsquo;t move, your keyboard (or your music app) isn&rsquo;t sending aftertouch.</li>
+  <li><b>While you press</b>, every knob, slider and fader that pressure moves glows orange-red, with <b>one dot per
+    pressed key</b> where that key takes it; the PRESSURE sliders in use glow too. The <b>mod wheel</b> does the
+    same in pale yellow, on the knob&rsquo;s rim or in the slider&rsquo;s slot, with a mark where the wheel takes the control.</li>
 </ul>
 <p>Every factory preset has its own velocity and aftertouch settings, chosen for that sound.</p>
 <div class="tip"><b>Per-key pressure.</b> With a keyboard that sends <b>polyphonic aftertouch</b>, or an <b>MPE</b> keyboard, each key has its own pressure:
@@ -282,7 +295,7 @@ a single channel, the keys merge and their pressure becomes shared.</div>
 
 <h2>4. The modulation matrix</h2>
 <figure>
-  <div class="crop" style="--x:92; --y:72; --w:1254; --h:484"><img src="images/mod.png" alt="The modulation matrix"></div>
+  <div class="crop" style="--x:26; --y:70; --w:1044; --h:488"><img src="images/mod.png" alt="The modulation matrix"></div>
 </figure>
 <p>Click <span class="ctl">MOD MATRIX</span> at the top to see and change <b>what moves what</b>. Each row is a source, each
 column something it can move; a cell says how much (drag it up or down, <b>Shift</b> for fine steps, double-click for 0).
@@ -298,30 +311,30 @@ Amber cells push up, teal ones push down. The button shows how many routes are o
     the other categories use it for expression: drive and resonance (Bass, Drums), vibrato (Lead),
     swell and vibrato (Strings), snap (Pluck), the speed of the movement (Cinema, SFX).</li>
   <li><span class="ctl">PITCH WHEEL</span>, the last row, sets how the wheel bends rather than what it moves:
-    <span class="ctl">RANGE</span> (the same setting as BEND RANGE; <span class="ctl">OCTAVE</span> beside it steps it
+    <span class="ctl">RANGE</span> (the same setting as BEND; <span class="ctl">OCTAVE</span> beside it steps it
     0 / 1 / 2 octaves: &plusmn;2, &plusmn;12, &plusmn;24 semitones) and <span class="ctl">MODE</span>:
     <b>Smooth</b> glides as usual, <b>Chromatic</b> moves in semitones like a slide over frets, <b>Scale</b> moves only
     through the notes of a scale, taken from the last chord you played (3 or more notes held at once; C major until
     then), and <b>Arp</b> only through the notes of that chord, as far up or down as RANGE reaches: set OCTAVE to 1 or 2
     for it. The box beside it names the scale or the chord. A note outside them stays itself with the wheel at rest.</li>
   <li><span class="ctl">DEPTH</span> scales a whole row: turn Pressure down to make a preset less touchy.</li>
-  <li>A dot marks a route that is also a control on the main panel (the TOUCH sliders, MOD PITCH, KBD TRACK&hellip;):
+  <li>A dot marks a route that is also a control on the main panel (the TOUCH sliders, LFO 1 &gt; PITCH, KBD TRACK&hellip;):
     they are the same setting, so moving one moves the other.</li>
 </ul>
 
 <h2 class="stereo">5. The Stereo Field</h2>
 <figure>
-  <div class="crop" style="--x:38; --y:386; --w:1066; --h:228"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:38; --y:386; --w:662; --h:228"><img src="images/main.png" alt=""></div>
 </figure>
 <p>Every voice plays <b>two</b> complete chains, left and right. The top row sets what both share;
 the Stereo Field sets how far the <b>right</b> chain departs from the left.</p>
 <h3>Chain spread</h3>
 <ul>
-  <li><span class="ctl">LINK L/R</span> (on): both sides identical, a centred, mono sound. Off: the knobs below take effect.</li>
+  <li><span class="ctl">LINK L/R</span> (on): both sides identical, a centred, mono sound. Off: the sliders under it take effect.</li>
   <li><span class="ctl">FREE PHASE</span> (on): each note starts its oscillators at a random point, like an analog synth. Off: every note starts the same (punchier, more consistent).</li>
   <li><span class="ctl">DETUNE</span>: tunes the sides slightly apart, for a slow, wide beating.</li>
   <li><span class="ctl">FILTER</span>: one side darker, the other brighter. <span class="ctl">PW L/R</span>: a different Pulse width per side.</li>
-  <li><span class="ctl">LFO PHASE</span>: the LFO moves the two sides at different times; at 180&deg; they move in opposite directions (auto-pan with MOD AMP).</li>
+  <li><span class="ctl">LFO PHASE</span>: the LFO moves the two sides at different times; at 180&deg; they move in opposite directions (auto-pan with LFO 1 &gt; AMP).</li>
   <li><span class="ctl">LFO RATE</span>: one side&rsquo;s LFO runs faster (right above centre, left below), so the sides drift in and out of step.</li>
   <li><span class="ctl">ENV OFFSET</span>: the right side&rsquo;s contours run slower, so the sound blooms from left to right.</li>
   <li><span class="ctl">DRIFT</span>: slow, random pitch wandering on each side, like old analog oscillators.</li>
@@ -348,7 +361,7 @@ Above 100% <span class="ctl">WIDTH</span>, wide sounds can partly cancel out. Wa
   <li>The <b>?</b> button opens a short explanation. Click outside it, or press <kbd>Esc</kbd>, to close it.</li>
 </ul>
 <figure>
-  <div class="crop" style="--x:439; --y:149; --w:560; --h:330; width: 38%"><img src="images/help.png" alt="The Stereo Field help panel"></div>
+  <div class="crop" style="--x:268; --y:149; --w:560; --h:330; width: 38%"><img src="images/help.png" alt="The Stereo Field help panel"></div>
   <figcaption>The help panel opened with the ? button.</figcaption>
 </figure>
 
@@ -375,7 +388,7 @@ track, or group those tracks together in your music app.</p>
   <li>For a wide pad: LINK off, a little <span class="ctl">DETUNE</span> and <span class="ctl">DRIFT</span>,
     <span class="ctl">LFO PHASE</span> 90&ndash;180&deg;, <span class="ctl">CHORUS</span> on, and keep <span class="ctl">WIDTH</span> at or below 100%.</li>
   <li>For a huge unison sound: <span class="ctl">STACK</span> 3&ndash;4 on a saw, <span class="ctl">SPREAD</span> 15&ndash;40 cents.</li>
-  <li>For basses keep <span class="ctl">LINK L/R</span> on and <span class="ctl">VOICE MODE</span> on Low Mono: a solid, clean low end.</li>
+  <li>For basses keep <span class="ctl">LINK L/R</span> on and the voice switch on <b>Low M.</b>: a solid, clean low end.</li>
   <li>If a sound is silent, check <span class="ctl">VOLUME</span>, the <span class="ctl">OSC</span> levels in the mixer,
     and <span class="ctl">CUTOFF</span> (fully closed is silent).</li>
   <li>To play a sound with the wheel or pressure, route its <span class="ctl">MOD MATRIX</span> row to Cutoff, Vib 1 or PW.</li>
@@ -386,7 +399,7 @@ track, or group those tracks together in your music app.</p>
 <p>Mug Synth was created by <b>Nir Yaniv</b>. It is built with <b>MakeASound</b>, the audio plug-in library by
 <b>Eyal Amir</b>, and his libraries eacp, Miro, EADataStructures, ESIMD and ResEmbed (MIT
 licence); Apple&rsquo;s AudioUnitSDK (Apache License 2.0); Steinberg&rsquo;s VST 3 SDK (MIT); and NY&rsquo;s own EffectsCore and
-PerKeyPressure libraries. Licences: &ldquo;Licenses.txt&rdquo;, next to this guide. The <b>i</b> button shows them too.</p>
+PerKeyPressure libraries. Licences: &ldquo;Licenses.txt&rdquo;, next to this guide. A click on Mug&rsquo;s name, or the <b>i</b> button, shows them too.</p>
 
 <div class="footer">Mug Synth @VERSION@ &middot; NY &middot; The small <b>?</b> in the window opens this guide.</div>
 

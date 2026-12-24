@@ -1663,6 +1663,119 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         ok &= good;
     }
 
+    // 1.7.0: the wheel and pressure marks are on every kind of control: with a wheel and a pressure route to every destination,
+    // each knob, slider, fader and row they move shows where the wheel takes it and a dot per pressed key; released and the
+    // wheel down: none. Picture mug_gui_marks.png.
+    {
+        namespace mod = mug::mod;
+        using namespace mug::id;
+        Player g;
+        for (int d = 0; d < mod::numDst; ++d)
+            for (int s : { (int) mod::wheel, (int) mod::press })
+                if (const char* cell = mod::cellId (s, d)) setParam (g.proc, cell, s == mod::wheel ? 0.3f : 0.5f);
+        for (const char* pid : { osc1Spread, osc2Spread, osc3Spread }) setParam (g.proc, pid, 30.0f);
+        for (const char* pid : { osc2Morph, osc3Morph, lfoFilter, lfoAmp, drive, emphasis }) setParam (g.proc, pid, 0.2f);
+        setParam (g.proc, lfoPitch, 1.0f);
+        setParam (g.proc, osc1Wave, 3);
+        setParam (g.proc, osc3Wave, 0);   // (a Pulse by default: PW, not MORPH)
+        setParam (g.proc, mixOsc1, 0.5f);
+        setParam (g.proc, mixOsc2, 0.6f);
+        const char* moved[] { cutoff, emphasis, contour, drive, volume, lfoRate, lfo2Rate, lfoPitch, lfoFilter, lfoAmp, stDetune, stFilter,
+                              mixOsc1, mixOsc2, osc1Pw, osc2Morph, osc3Morph, osc1Spread, osc2Spread, osc3Spread };
+        for (int n : { 48, 55, 60 }) g.at (0.0, Msg::on (1, n, 100));
+        g.at (0.1, Msg::keyPressure (1, 48, 110));
+        g.at (0.1, Msg::keyPressure (1, 60, 55));
+        g.at (0.1, Msg::cc (1, 1, 100));
+        g.runUntil (0.4);
+        MugEditorMS editor (g.proc);
+        editor.tick();
+        std::string missing;
+        for (const char* pid : moved)
+            if (editor.pressureDotsOn (pid) != 2 || editor.wheelTargetOf (pid) < 0.0f) missing += std::string (" ") + pid;
+        const bool others = editor.pressureDotsOn (mixNoise) == 0 && editor.wheelTargetOf (mixNoise) < 0.0f && editor.pressureDotsOn (osc1Morph) == 0;
+        ok &= savePng (editor, outDir / "mug_gui_marks.png");
+        g.at (0.5, Msg::keyPressure (1, 48, 0));
+        g.at (0.5, Msg::keyPressure (1, 60, 0));
+        g.at (0.5, Msg::cc (1, 1, 0));
+        g.runUntil (0.9);
+        editor.tick();
+        std::string left;
+        for (const char* pid : moved)
+            if (editor.pressureDotsOn (pid) != 0 || editor.wheelTargetOf (pid) >= 0.0f) left += std::string (" ") + pid;
+        const bool good = missing.empty() && others && left.empty();
+        std::printf ("wheel and pressure marks: %d controls of every kind marked (missing:%s), unmoved ones not %d, gone at rest (left:%s): %s\n",
+                     (int) std::size (moved), missing.empty() ? " none" : missing.c_str(), others, left.empty() ? " none" : left.c_str(), good ? "ok" : "FAILED");
+        ok &= good;
+    }
+
+    // 1.7.0: the mixer: each source's meter follows its own fader, the output's both sides move; and faders and rows by real
+    // mouse events: a drag from the cap, Shift = 4 times finer, no jump, a double-click's default, a click on the travel.
+    {
+        namespace gk = eacp::Graphics;
+        using namespace mug::id;
+        auto metersWith = [] (std::initializer_list<std::pair<const char*, float>> values)
+        {
+            Player g;
+            for (const auto& [pid, v] : values) setParam (g.proc, pid, v);
+            g.at (0.0, Msg::on (1, 60, 100));
+            g.runUntil (0.3);
+            MugEditorMS editor (g.proc);
+            editor.tick();
+            return editor.mixerMeters();
+        };
+        bool good = true;
+        const char* mix[] { mixOsc1, mixOsc2, mixOsc3, mixNoise };
+        std::string shown;
+        for (int only = 0; only < 4; ++only)
+        {
+            const auto m = metersWith ({ { mix[0], only == 0 ? 1.0f : 0.0f }, { mix[1], only == 1 ? 1.0f : 0.0f },
+                                         { mix[2], only == 2 ? 1.0f : 0.0f }, { mix[3], only == 3 ? 1.0f : 0.0f } });
+            for (int i = 0; i < 4; ++i) good &= (m[(size_t) i] > 5) == (i == only);
+            good &= m[4] > 5 && m[5] > 5;
+            shown += " " + std::to_string (m[(size_t) only]);
+        }
+        const auto silent = metersWith ({ { volume, -36.0f } }), loud = metersWith ({ { volume, 6.0f } });
+        good &= silent[4] < loud[4] && silent[0] == loud[0];
+
+        Synth proc;
+        MugEditorMS editor (proc);
+        auto send = [&] (gk::MouseEventType type, float x, float y, bool shift)
+        {
+            gk::MouseEvent e;
+            e.pos = e.downPos = { x, y };
+            e.type = type;
+            e.modifiers.shift = shift;
+            editor.view().dispatchMouseEvent (e);
+        };
+        auto drag = [&] (float x, float y, float dx, float dy, bool shift)
+        {
+            send (gk::MouseEventType::Down, x, y, shift);
+            for (int i = 1; i <= 4; ++i) send (gk::MouseEventType::Dragged, x + dx * (float) i / 4, y + dy * (float) i / 4, shift);
+            send (gk::MouseEventType::Up, x + dx, y + dy, shift);
+        };
+        // OSC 2's fader: its slot at x 580, 1 at y 92, 0 at y 166
+        setParam (proc, mixOsc2, 0.5f);
+        editor.tick();
+        drag (580, 131, 0, -18.5f, false);
+        const float full = value (proc, mixOsc2);
+        setParam (proc, mixOsc2, 0.5f);
+        editor.tick();
+        drag (580, 131, 0, -18.5f, true);
+        const float fine = value (proc, mixOsc2);
+        drag (580, 166, 0, 0, false);
+        const float clicked = value (proc, mixOsc2);
+        good &= std::abs (full - 0.75f) < 0.01f && std::abs (fine - 0.5625f) < 0.01f && clicked < 0.01f;
+        // STEREO FIELD's DRIFT row: x 48, name 60, so 0 at x 116 and 1 at 172; its middle y 386 + 60 + 5 * 23.5
+        setParam (proc, stDrift, 0.0f);
+        editor.tick();
+        drag (116, 564, 28, 0, false);
+        const float row = value (proc, stDrift);
+        good &= std::abs (row - 0.5f) < 0.02f;
+        std::printf ("mixer: meters alone%s, output %d -> %d; fader drag 0.50 -> %.2f, Shift -> %.4f, a click at 0 -> %.2f, a row 0 -> %.2f: %s\n",
+                     shown.c_str(), silent[4], loud[4], full, fine, clicked, row, good ? "ok" : "FAILED");
+        ok &= good;
+    }
+
     // 32 voices (1.4.7): 13 keys held, one released: the voice monitor widens to 16 columns with the count line.
     {
         Player g;
@@ -1721,6 +1834,57 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         good &= editor.isAboutShown() && ! editor.isHelpShown() && savePng (editor, outDir / "mug_gui_about.png");
         editor.showAbout (false);
         good &= ! editor.isAboutShown();
+        {   // 1.6.9: a real click on the title opens the About card; its two links (recorded here, no browser opens); the hand
+            // cursor; and with the card open the space bar still goes to the music app, Esc closes the card.
+            namespace gk = eacp::Graphics;
+            std::vector<std::string> opened;
+            editor.onLink ([&opened] (const std::string& url) { opened.push_back (url); });
+            auto send = [&] (gk::MouseEventType type, float x, float y)
+            {
+                gk::MouseEvent e;
+                e.pos = e.downPos = { x, y };
+                e.type = type;
+                editor.view().dispatchMouseEvent (e);
+            };
+            auto hand = [&] (std::array<float, 2> at)
+            {
+                send (gk::MouseEventType::Moved, at[0], at[1]);
+                return editor.view().getMouseCursor().getShape() == gk::MouseCursor::PointingHand;
+            };
+            auto click = [&] (std::array<float, 2> at)
+            {
+                send (gk::MouseEventType::Moved, at[0], at[1]);
+                send (gk::MouseEventType::Down, at[0], at[1]);
+                send (gk::MouseEventType::Up, at[0], at[1]);
+            };
+            auto key = [&] (uint16_t code, const char* ch, bool down)
+            {
+                gk::KeyEvent e;
+                e.keyCode = code; e.characters = ch; e.charactersIgnoringModifiers = ch;
+                e.type = down ? gk::KeyEventType::Down : gk::KeyEventType::Up;
+                return editor.view().dispatchKeyEvent (e);
+            };
+            const auto at = editor.aboutCentres();
+            const bool titleHand = hand (at[0]);
+            click (at[0]);
+            const bool titleOpens = editor.isAboutShown();
+            const bool handOnly = hand (at[1]) && hand (at[2]) && ! hand ({ 548, 330 });   // the last: plain text in the card
+            click (at[1]);
+            click (at[2]);
+            const bool links = opened == std::vector<std::string> { "https://niryaniv.com/", "https://niryaniv.com/apps/" };
+            const bool spaceKept = key (gk::KeyCode::Space, " ", true) | key (gk::KeyCode::Space, " ", false);
+            const bool stillOpen = editor.isAboutShown();
+            const bool escCloses = key (gk::KeyCode::Escape, "\x1b", true) && ! editor.isAboutShown();
+            key (gk::KeyCode::Escape, "\x1b", false);
+            click (at[0]);
+            click ({ 200, 500 });   // beside the card
+            const bool outsideCloses = ! editor.isAboutShown() && opened.size() == 2;
+            const bool ok = titleHand && titleOpens && handOnly && links && ! spaceKept && stillOpen && escCloses && outsideCloses;
+            std::printf ("credits: title opens %d, links %d, hand cursor %d %d, space passed on %d, Esc closes %d, a click outside closes %d: %s\n",
+                         titleOpens, links, titleHand, handOnly, ! spaceKept, escCloses, outsideCloses, ok ? "ok" : "FAILED");
+            good &= ok;
+            editor.showAbout (false);
+        }
         editor.showModMatrix (true);
         good &= editor.isModMatrixShown() && savePng (editor, outDir / "mug_gui_mod.png");
         {   // keys (1.4.10): the panel keeps no key it does not use (the space bar is the music app's play / stop);
@@ -1767,7 +1931,7 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         }
         {   // 1.5.0: the panel's metal picture is built in, decodes, and is 2 pixels a point
             const int mw = editor.panelMetalWidth(), mh = editor.panelMetalHeight();
-            const bool metalOk = mw == 2 * 1438 && mh == 2 * 628;
+            const bool metalOk = mw == 2 * 1096 && mh == 2 * 628;
             std::printf ("panel metal: %d x %d: %s\n", mw, mh, metalOk ? "ok" : "FAILED");
             good &= metalOk;
         }
@@ -1777,12 +1941,12 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
             std::printf ("MODE switch: narrowest label margin %.1f px (at least 10): %s\n", margin, marginOk ? "ok" : "FAILED");
             good &= marginOk;
         }
-        std::printf ("editor 1438 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
+        std::printf ("editor 1096 x 628 -> %s (+ help, matrix): %s\n", mug::ms::UserPresetFiles::utf8 (outDir / "mug_gui.png").c_str(), good ? "ok" : "FAILED");
         ok &= good;
     }
 
     // Getting Started guide screenshots (<out>/guide/main.png, help.png, mod.png), used by Tools/make_guide.sh, and
-    // the GitHub release screenshot (<out>/release/screenshot.png, 1438 x 628; screenshot@2x.png for the websites). A pad preset with a chord held: notes
+    // the GitHub release screenshot (<out>/release/screenshot.png, 1096 x 628; screenshot@2x.png for the websites). A pad preset with a chord held: notes
     // played top-down, pressure on two keys, the top note released, wheels and ribbon moved, so every display shows
     // something. Demo content only.
     {
@@ -1793,8 +1957,8 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         g.at (0.6, Msg::keyPressure (1, 60, 55));
         g.at (1.3, Msg::off (1, 67));
         g.at (1.2, Msg::bend (1, 8192 + 3000));     // 0.15.0: the wheels
-        g.at (1.2, Msg::cc (1, 1, 70));             // mod wheel: arc on MOD PITCH
-        g.at (1.2, Msg::cc (1, 9, 92));             // 0.33.1: the ribbon a little right (PERFORMANCE)
+        g.at (1.2, Msg::cc (1, 1, 70));             // mod wheel: arc on LFO 1 > PITCH
+        g.at (1.2, Msg::cc (1, 9, 92));             // 0.33.1: the ribbon a little right (PLAYING)
         g.runUntil (1.45);
 
         const auto guideDir = outDir / "guide", releaseDir = outDir / "release";
@@ -1805,12 +1969,12 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         editor.tick();
         const auto release = editor.snapshotPNG (1.0f);
         const auto [w, h] = pngSize (release);
-        good &= w == 1438 && h == 628 && writeBytes (releaseDir / "screenshot.png", release);
+        good &= w == 1096 && h == 628 && writeBytes (releaseDir / "screenshot.png", release);
         // (2026-12-20, the Apps Websites session with the owner's OK) the same picture drawn at 2x for the websites' galleries
         // (Retina, full screen); screenshot.png stays 1x, as the release page and its scripts expect
         const auto release2x = editor.snapshotPNG (2.0f);
         const auto [w2, h2] = pngSize (release2x);
-        good &= w2 == 2876 && h2 == 1256 && writeBytes (releaseDir / "screenshot@2x.png", release2x);
+        good &= w2 == 2192 && h2 == 1256 && writeBytes (releaseDir / "screenshot@2x.png", release2x);
         editor.showHelp (true);
         good &= savePng (editor, guideDir / "help.png");
         editor.showHelp (false);

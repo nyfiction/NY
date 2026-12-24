@@ -2,6 +2,7 @@
 #include "Look.h"
 #include "Platform.h"
 #include <algorithm>
+#include <iterator>
 
 namespace sc::gui
 {
@@ -45,7 +46,6 @@ void drawIcon (Canvas& g, Box at)
 namespace
 {
 constexpr float margin = 36, inner = 22;
-constexpr int baseHeight = 570, moreHeight = 44;   // moreHeight: the web's last line
 const char* const moreText = "For more of Nir's apps and plugins, click";
 Type byType() { return Type::plain (14.0f); }
 Type nameType() { return Type::strong (14.0f); }
@@ -59,8 +59,20 @@ struct Credit
     const char* role;
 };
 
-// the same as docs/credits.txt
+// the same as docs/credits.txt (the web: as Tools/make_credits.sh writes it for the web, what that build holds)
 const Credit credits[] = {
+#if defined (__EMSCRIPTEN__)
+    { "eacp", "Eyal Amir", true, "the window: its drawing, menus and file dialogs" },
+    { "EA Data Structures  \xc2\xb7  esimd  \xc2\xb7  miro  \xc2\xb7  resembed", "Eyal Amir", true, "what eacp builds on" },
+    { "SampleCore  \xc2\xb7  SamplePlay  \xc2\xb7  EffectsCore  \xc2\xb7  AudioInputsMS", "Nir Yaniv", false,
+      "the notes found and measured, played, effects, recording" },
+    { "PerKeyPressure  \xc2\xb7  HeardTime  \xc2\xb7  GuideButton", "Nir Yaniv", false,
+      "aftertouch, displays in time with the sound, the \"?\"" },
+    { "Signalsmith Stretch  \xc2\xb7  stb  \xc2\xb7  DejaVu fonts", "Signalsmith Audio, Sean Barrett, DejaVu", false,
+      "pitch, pictures, lettering" },
+    { "Emscripten  \xc2\xb7  libc++  \xc2\xb7  compiler-rt  \xc2\xb7  musl  \xc2\xb7  coi-serviceworker", "Emscripten, LLVM, musl, Guido Zuidhof", false,
+      "running in the browser" },
+#else
 #if defined (_WIN32)
     { "MakeASound", "Eyal Amir", true, "the VST3 plug-in, audio devices and MIDI" },
 #else
@@ -78,7 +90,10 @@ const Credit credits[] = {
     { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  AudioUnitSDK", "David Reid, Signalsmith Audio, Apple", false,
       "audio devices and FLAC, pitch, the AU format" },
 #endif
+#endif
 };
+constexpr int wellHeight = 52 + 54 * (int) std::size (credits);   // 54 a credit
+constexpr int baseHeight = 248 + wellHeight, moreHeight = 44;     // moreHeight: the web's last line
 
 // pieces of one line, left to right, each in its own colour; the last one cut to what is left
 struct Piece
@@ -200,7 +215,7 @@ void AboutPanel::draw (Canvas& g)
         pieces (g, by, { { "Created by ", look::softText, byType() }, { "Nir Yaniv", look::text, nameType() } });
 
     // the credits, in a well like the window's read-outs
-    const Box well { margin, iconBox.bottom() + 28, r.w - 2 * margin, 322 };
+    const Box well { margin, iconBox.bottom() + 28, r.w - 2 * margin, (float) wellHeight };
     g.colour (look::field);
     g.fillRound (well, 8.0f);
     g.colour (look::panelLine);

@@ -93,7 +93,7 @@ EOF
     if [[ "$FOR" == web ]]; then
         sed -e '/^- MakeASound by Eyal Amir/d' -e '/^- miniaudio by/d' -e "/^- Apple's AudioUnitSDK/d" \
             -e 's/, which MakeASound and eacp build on\./, which eacp builds on./' \
-            -e 's/AudioInputsMS (recording and Auto Detect)/AudioInputsMS (recording)/' \
+            -e 's/AudioInputsMS (recording and Auto Detect) and PerKeyPressure (per-key aftertouch)\./AudioInputsMS (recording), PerKeyPressure (per-key aftertouch), HeardTime (displays in time with the sound) and GuideButton (the "?" button)./' \
             "$ROOT/docs/credits.txt"
         echo "- stb by Sean Barrett and the DejaVu fonts, inside eacp."
         echo "- Emscripten, which runs Chop in the browser, with LLVM's libc++ and compiler-rt and musl libc."

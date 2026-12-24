@@ -127,26 +127,20 @@ double& MixerPanel::gainOf (const std::string& id, bool& ok)
 void MixerPanel::meters()
 {
     bool any = false;
+    // Falls about 25 dB a second, a muted one is at zero at once. Drawn again for every change, however small: a
+    // meter is in dB, so a step too small to matter near full level is still several segments near the bottom
+    // (with a threshold here the falling meters froze at about -40 dB).
+    auto follow = [&any] (float& level, float peak, bool muted)
     {
-        const float peak = app.engine().takeMasterPeak();
-        const float next = std::max (peak, masterLevel * 0.82f);
-        if (std::abs (next - masterLevel) > 0.002f) any = true;
-        masterLevel = next < 0.001f ? 0.0f : next;
-    }
-    {
-        const float peak = app.engine().takeMonitorPeak();
-        const float next = std::max (peak, monitorLevel * 0.82f);
-        if (std::abs (next - monitorLevel) > 0.002f) any = true;
-        monitorLevel = next < 0.001f ? 0.0f : next;
-    }
-    for (const auto& a : app.project().audio)
-    {
-        const float peak = app.engine().takePeak (a);
-        auto& l = levels[a.id];
-        const float next = std::max (peak, l * 0.82f);   // falls about 25 dB a second
-        if (std::abs (next - l) > 0.002f) any = true;
-        l = next < 0.001f ? 0.0f : next;
-    }
+        const float next = muted ? 0.0f : std::max (peak, level * 0.82f);
+        const float shown = next < 0.001f ? 0.0f : next;
+        if (shown != level) any = true;
+        level = shown;
+    };
+    const auto& project = app.project();
+    follow (masterLevel, app.engine().takeMasterPeak(), project.master.mute);
+    follow (monitorLevel, app.engine().takeMonitorPeak(), false);
+    for (const auto& a : project.audio) follow (levels[a.id], app.engine().takePeak (a), a.mute);
     // the mix's waveform: one column a point
     const bool live = app.engine().mixWave (waveSeconds, std::max (1, (int) waveBox().w - 8), waveLow, waveHigh);
     if (live || waveLive) any = true;

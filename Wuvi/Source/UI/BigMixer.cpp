@@ -154,13 +154,14 @@ void BigMixer::meters()
     for (const auto& c : channels())
     {
         const float level = app.meterLevel (c.id);
-        if (std::abs (level - levels[c.id]) > 0.002f) any = true;
+        if (level != levels[c.id]) any = true;   // (any change: see MixerPanel::meters)
         levels[c.id] = level;
         const float r = app.engine().takeReductionDb (c.id);
         auto& shown = reductions[c.id];
-        const float next = std::min (r, shown * 0.85f);   // (falls back slowly)
-        if (std::abs (next - shown) > 0.05f) any = true;
-        shown = next > -0.05f ? 0.0f : next;
+        float next = std::min (r, shown * 0.85f);   // (falls back slowly)
+        if (next > -0.05f) next = 0.0f;
+        if (next != shown) any = true;
+        shown = next;
     }
     // the shown channel's sound: the last 3 s, and the spectrum of its newest samples
     if (! selection.empty())

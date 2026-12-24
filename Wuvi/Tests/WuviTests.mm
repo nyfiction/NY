@@ -1839,6 +1839,10 @@ static void testChannels()
         return toneLevel (x, hz, rate);
     };
     ChannelStrip flat;
+    // a new source and the Master start with everything off (the owner, 2026-12-23: the compressor too), and then the
+    // sound's level is untouched, loud sound included
+    CHECK (flat.flat() && AudioSource().strip.flat() && MasterBus().strip.flat());
+    CHECK (near (run (flat, 1000, 0.98f, true), 0.98, 0.0005));
     CHECK (near (run (flat, 1000, 0.25f), 0.25, 0.005));   // all off: as it was
     ChannelStrip eq;
     eq.eqOn = true;

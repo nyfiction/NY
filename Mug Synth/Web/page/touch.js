@@ -314,7 +314,7 @@ const atStart = setInterval(() => {
   count = info.params.length;
   at = Object.fromEntries(info.params.map((p, i) => [p.id, i]));
   readValues(); refreshPreset();
-  $('#full').classList.toggle('can', !!navigator.gpu);   // Mug's panel is drawn with WebGPU
+  $('#full').classList.toggle('can', !!Module.preinitializedWebGPUDevice);   // Mug's panel is drawn with WebGPU: only when the browser really gave a device
   bar.style.width = '100%';
   setTimeout(() => { if (running()) liftCover(); else { show('Ready'); cover.classList.add('ready'); } }, 250);
   ready = true;

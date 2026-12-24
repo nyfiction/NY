@@ -270,6 +270,17 @@ int main (int argc, char** argv)
         play (65.4, 48000 * 6);
         CHECK (std::abs (std::atof (editor.loudnessText().c_str())) < 0.4);
         shot ("panel.png");
+        // the credits window: opened, closed and its links tried with clicks; closed, the panel is as before
+        {
+            const auto before = editor.snapshotPNG (2.0f);
+            const auto wrong = editor.creditsProblems();
+            for (const auto& w : wrong) std::printf ("credits window: %s\n", w.c_str());
+            CHECK (wrong.empty());
+            CHECK (editor.snapshotPNG (2.0f) == before);
+            editor.showCredits (true);
+            shot ("credits.png");
+            editor.showCredits (false);
+        }
         {
             // the guide's picture: a sung C2 as the owner's octaver leaves it (measured), Init, matched
             Host g;

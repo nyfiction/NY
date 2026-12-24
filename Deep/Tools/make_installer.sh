@@ -104,8 +104,8 @@ If your music app was open during the installation, quit it completely (Cmd-Q)
 and open it again.
 
 On the bass track, add an Audio Unit effect:  NY > Deep
-For bass guitar, click the preset's name at the top and choose one under GUITAR.
-For sung bass, start with Init, the preset it opens with.
+It opens with Init, a starting point for bass guitar; there are more under GUITAR (click
+the preset's name at the top). For sung bass, start with Sung Start, under NATURAL.
 
 Then open the guide, in this folder or with the small "?" in the window:
     "$GUIDE"  - the controls, the presets, MATCH

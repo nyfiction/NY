@@ -57,6 +57,8 @@ public:
     bool balloonFits() const;                             // its text inside its edges (after a snapshot)
     bool showsParameter (const std::string& path) const;  // a control for "Bass/Sub"
     static bool backgroundFits();                         // the picture behind it was read, and is this panel's size
+    std::vector<std::string> creditsProblems();           // the credits window tried with real clicks: what went wrong
+    void showCredits (bool show);
     std::vector<unsigned char> snapshotPNG (float scale);
 
     struct Page;

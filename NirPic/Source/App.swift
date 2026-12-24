@@ -706,6 +706,9 @@ struct NirPicApp: App {
         }
         .defaultSize(width: 680, height: 560)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About NirPic") { CreditsWindow.open() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open…") { model.showOpenPanel() }
                     .keyboardShortcut("o")

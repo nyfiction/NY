@@ -18,6 +18,7 @@ outside libraries. macOS 13 or later, Apple Silicon.
 - `Source/PSDFile.swift`, `Source/SVGArt.swift`, `Source/PSDImporter.swift`: reading PSDs (from the published file
   format), vector layers stored as SVG, and making the PNG and AI files.
 - `Source/Distributor.swift`: Distribute (moves a drawing's PNG, AI and small JPEG into year folders) and Settings.
+- `Source/CreditsWindow.swift`: the credits, opened by a click on the name in the title bar or from the app menu.
 - `Source/Snapshot.swift`: a demo-only picture of the window for the download page.
 - `Resources/Info.plist`; `Tools/`: `build.sh`, `install_local.sh`, `make_installer.sh`, `publish_release.sh`,
   `snapshot.sh`, `check_screenshot.swift`, `make_icon.swift`, release notes, the download page's README.

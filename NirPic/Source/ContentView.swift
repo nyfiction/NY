@@ -43,6 +43,7 @@ struct ContentView: View {
         }
         .frame(minWidth: 860, minHeight: 440)
         .background(WindowFrameKeeper())
+        .background(TitleCreditsButton())
     }
 
     // MARK: - File list / drop zone

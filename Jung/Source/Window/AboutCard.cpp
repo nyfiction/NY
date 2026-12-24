@@ -1,5 +1,6 @@
 #include "AboutCard.h"
 #include <GuideButton/GuideButton.h>
+#include <eacp/Core/Core.h>
 #include <cmath>
 
 namespace jung::window
@@ -19,6 +20,8 @@ namespace
     Color stripeColour (int i) { return i < 8 ? colours::voice (i) : colours::bass; }
 }
 
+std::function<void (const std::string&)> AboutCard::opener;
+
 AboutCard::AboutCard()
 {
     setWantsKeyboardFocus (true);
@@ -36,8 +39,22 @@ void AboutCard::hide() { setVisible (false); }
 
 Box AboutCard::card() const
 {
-    const float w = 560, h = 346;
+    const float w = 560, h = 372;
     return { std::round ((getWidth() - w) / 2), std::round ((getHeight() - h) / 2), w, h };
+}
+
+void AboutCard::layoutLinks() const
+{
+    // Estimates for before the first paint (paint replaces them with the measured text)
+    const auto c = card();
+    if (nameArea.w <= 0) nameArea = { c.x + 40 + 86, c.y + 136, 74, 20 };
+    if (hereArea.w <= 0) hereArea = { c.x + 40 + 238, c.getBottom() - 52, 40, 20 };
+}
+
+void AboutCard::openLink (const char* url)
+{
+    if (opener) opener (url);
+    else eacp::Apps::openExternalURL (url);   // the default browser, in a new tab or window: the music app stays open
 }
 
 Box AboutCard::closeBox() const
@@ -96,7 +113,16 @@ void AboutCard::paint (Painter& g)
                 kit::Align::left);
     y += 24;
     g.setFont (font (15.0f, true));
-    g.drawText ("Created by Nir Yaniv", Box { x, y, w, 20 }, kit::Align::left, false);
+    {
+        // "Nir Yaniv" is a link to the owner's site: amber and underlined
+        const char* lead = "Created by ";
+        const float leadW = g.textWidth (lead), nameW = g.textWidth ("Nir Yaniv");
+        g.drawText (lead, Box { x, y, w, 20 }, kit::Align::left, false);
+        nameArea = { x + leadW - 2, y - 1, nameW + 4, 22 };
+        g.setColour (colours::accent);
+        g.drawText ("Nir Yaniv", Box { x + leadW, y, nameW + 4, 20 }, kit::Align::left, false);
+        g.fillRect (Box { x + leadW, y + 18, nameW, 1 });
+    }
 
     y += 36;
     g.setColour (colours::panelEdge);
@@ -125,8 +151,26 @@ void AboutCard::paint (Painter& g)
 
     g.setColour (colours::dimText);
     g.setFont (font (11.5f));
-    g.drawText ("The licence texts are in Licenses.txt, in the installer's folder.", Box { x, c.getBottom() - 50, w, 16 },
+    g.drawText ("The licence texts are in Licenses.txt, in the installer's folder.", Box { x, c.getBottom() - 76, w, 16 },
                 kit::Align::left, false);
+
+    // The last line: more of Nir's apps, "here" a small button to the apps page
+    g.setColour (colours::text);
+    g.setFont (font (13.0f));
+    {
+        const char* lead = "For more of Nir's apps and plugins, click ";
+        const float leadW = g.textWidth (lead);
+        const float by = c.getBottom() - 53;
+        g.drawText (lead, Box { x, by, w, 18 }, kit::Align::left, false);
+        g.setFont (font (12.0f, true));
+        const float hereW = g.textWidth ("here") + 16;
+        hereArea = { x + leadW + 2, by - 1, hereW, 20 };
+        g.setColour (colours::accent.withAlpha (0.16f));
+        g.fillRoundedRect (hereArea, 5.0f);
+        g.setColour (colours::accent);
+        g.drawRoundedRect (hereArea.reduced (0.5f), 5.0f, 1.0f);
+        g.drawText ("here", hereArea, kit::Align::centred, false);
+    }
     g.setColour (colours::argb (0xff6f6a61));
     g.setFont (font (10.5f));
     g.drawText ("click outside or press Esc to close", Box { c.x, c.getBottom() - 28, c.w, 18 }, kit::Align::centred, false);
@@ -134,9 +178,21 @@ void AboutCard::paint (Painter& g)
 
 void AboutCard::mouseDown (const kit::Mouse& m)
 {
+    layoutLinks();
+    if (nameArea.contains (m.position)) { openLink (siteUrl); return; }
+    if (hereArea.contains (m.position)) { openLink (appsUrl); return; }
     if (! card().contains (m.position) || closeBox().contains (m.position))
         hide();
 }
+
+void AboutCard::mouseMove (const kit::Mouse& m)
+{
+    layoutLinks();
+    const bool onLink = nameArea.contains (m.position) || hereArea.contains (m.position) || closeBox().contains (m.position);
+    setMouseCursor (onLink ? eacp::Graphics::MouseCursor::PointingHand : eacp::Graphics::MouseCursor::Default);
+}
+
+void AboutCard::mouseExit (const kit::Mouse&) { setMouseCursor (eacp::Graphics::MouseCursor::Default); }
 
 bool AboutCard::keyPressed (const kit::Key& k)
 {

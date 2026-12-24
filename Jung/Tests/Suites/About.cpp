@@ -34,6 +34,42 @@ struct AboutSuite final : Suite
         check (c.x >= 0 && c.getRight() <= 1280 && c.y >= 0 && c.getBottom() <= 728, "the card fits the window");
         if (! outputFolder().empty())
             check (jung::kit::snapshot (w, outputFolder() / "about.png", 2.0f), "picture written");
+        else
+            jung::kit::snapshot (w, std::filesystem::temp_directory_path() / "jung-about-check.png", 1.0f);   // paints: the links get their measured areas
+
+        section ("Credits links (2026-12-24): the name opens niryaniv.com, \"here\" the apps page; neither closes the card");
+        {
+            std::vector<std::string> opened;
+            jung::window::AboutCard::opener = [&opened] (const std::string& url) { opened.push_back (url); };
+            const auto nb = about.nameBox(), hb = about.hereBox();
+            check (nb.w > 30 && hb.w > 20, "both links have an area once painted");
+            check (c.contains (nb.getCentre()) && c.contains (hb.getCentre()), "both inside the card");
+            check (hb.y > nb.y + 100, "\"here\" is on the last line, below the name");
+            jung::kit::Mouse onName;
+            onName.position = nb.getCentre();
+            about.mouseDown (onName);
+            jung::kit::Mouse onHere;
+            onHere.position = hb.getCentre();
+            about.mouseDown (onHere);
+            same ((int) opened.size(), 2, "two addresses opened");
+            if (opened.size() == 2)
+            {
+                same (opened[0], std::string ("https://niryaniv.com/"), "the name");
+                same (opened[1], std::string ("https://niryaniv.com/apps/"), "here");
+            }
+            check (about.isVisible(), "the card stays open");
+            about.mouseMove (onHere);
+            check (about.getMouseCursor() == eacp::Graphics::MouseCursor::PointingHand, "a hand over the link");
+            jung::kit::Mouse plain;
+            plain.position = { c.getCentreX(), c.y + 250 };
+            about.mouseMove (plain);
+            check (about.getMouseCursor() == eacp::Graphics::MouseCursor::Default, "an arrow elsewhere");
+            check (w.getLogoButton().getMouseCursor() == eacp::Graphics::MouseCursor::PointingHand, "a hand over NY | JUNG");
+            jung::kit::Key space;
+            space.key = ' ';
+            check (! about.keyPressed (space), "other keys are not kept (they go on to the music app)");
+            jung::window::AboutCard::opener = nullptr;
+        }
 
         section ("1.7.1: the guide's \"?\" at the bottom left, clear of the footer's text and controls");
         {

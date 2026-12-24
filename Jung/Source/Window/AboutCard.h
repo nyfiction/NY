@@ -16,17 +16,30 @@ public:
     void hide();
     void paint (Painter&) override;
     void mouseDown (const kit::Mouse&) override;
+    void mouseMove (const kit::Mouse&) override;
+    void mouseExit (const kit::Mouse&) override;
     bool keyPressed (const kit::Key&) override;
 
     Box card() const;
     Box closeBox() const;
+    // The credits' links (the owner, 2026-12-24, every NY app): the name opens niryaniv.com, "here" the apps page
+    Box nameBox() const { return nameArea; }
+    Box hereBox() const { return hereArea; }
+    static constexpr const char* siteUrl = "https://niryaniv.com/";
+    static constexpr const char* appsUrl = "https://niryaniv.com/apps/";
+    static std::function<void (const std::string&)> opener;   // tests: gets the address instead of the browser
+
+private:
+    void openLink (const char* url);
+    mutable Box nameArea, hereArea;   // set by paint (the text's real width); before that, close estimates
+    void layoutLinks() const;
 };
 
 // The NY | JUNG mark and version in the top bar, as one invisible button (the window paints the mark itself)
 class LogoButton final : public kit::Component
 {
 public:
-    LogoButton() { setTooltip ("About Jung"); }
+    LogoButton() { setTooltip ("About Jung"); setMouseCursor (eacp::Graphics::MouseCursor::PointingHand); }
     std::function<void()> onClick;
     void mouseUp (const kit::Mouse& m) override { if (getLocalBox().contains (m.position) && onClick) onClick(); }
 };

@@ -844,16 +844,22 @@ private:
 
     void hostKeysCheck()
     {
+        // 2.21.8: Cmd-. as "cancel" (Logic's helper process) becomes a key again in a host only; the app's view, made
+        // first, doesn't take it (the class of view is shared here, so it is read before the hosted one exists)
+        auto takesCancel = [] (eacp::Graphics::View& v)
+        { return [(__bridge NSView*) v.getHandle() respondsToSelector: @selector (cancelOperation:)] == YES; };
+        const bool appTakesCancel = takesCancel (windowHost());
         hosted = std::make_unique<sc::ChopPlugin>();   // no AppSide: as inside a music app
         hosted->prepare ({ 48000.0, 512, MS::BusLayout::instrument() });
         hostedEditor = hosted->createEditor();
         auto& hostView = static_cast<sc::gui::WindowHost&> (hostedEditor->view());
         hostView.setBounds ({ 0, 0, 1280, 800 });
         hostView.resized();
+        const bool hostTakesCancel = takesCancel (hostView);
         auto& appView = windowHost();
         hostView.main().choosePresetForTest (1);
         appView.main().choosePresetForTest (1);
-        switchTimer = std::make_unique<eacp::Threads::Timer> ([this, &hostView, &appView]
+        switchTimer = std::make_unique<eacp::Threads::Timer> ([this, &hostView, &appView, appTakesCancel, hostTakesCancel]
         {
             hostView.main().timerTickForTest();
             appView.main().timerTickForTest();
@@ -894,6 +900,8 @@ private:
             };
             expect ("in a host, Space down", keep (hostView, K::Space, " ", true), false);
             expect ("in a host, Space up", keep (hostView, K::Space, " ", false), false);
+            expect ("in a host, the cancel command (Cmd-. in a helper process)", hostTakesCancel, true);
+            expect ("in the app, the cancel command (as before)", appTakesCancel, false);
             expect ("in a host, B (unused) down", keep (hostView, K::B, "b", true), false);
             expect ("in a host, A (plays a note) down", keep (hostView, K::A, "a", true), true);
             expect ("in a host, A up", keep (hostView, K::A, "a", false), true);

@@ -4,6 +4,7 @@
 #include <eacp/Core/Threads/EventLoop.h>
 #include <eacp/Core/Threads/ThreadUtils.h>
 #include <cstdlib>
+#include <optional>
 
 namespace sc
 {
@@ -128,8 +129,9 @@ public:
         if (plugin.insideHost())
         {
             host.main().setSpaceToHost (true);
+            hostKeys.emplace (host);   // (2.21.8: only here, so the app's own Cmd-. stays as it was)
             host.passToHost = [this] (const eacp::Graphics::KeyEvent& key)
-            { return forwardUnhandledKey (key) || hostKeys.pass (key); };
+            { return forwardUnhandledKey (key) || hostKeys->pass (key); };
         }
     }
     ~ChopEditor() override { --plugin.openEditors; }
@@ -147,7 +149,7 @@ public:
 private:
     ChopPlugin& plugin;
     gui::WindowHost host;   // 2.1.0: eacp's component host, MainView its root
-    HostKeys hostKeys { host };
+    std::optional<HostKeys> hostKeys;   // inside a music app
 };
 
 MS::OwningPointer<MS::Editor> ChopPlugin::createEditor() { return EA::makeOwned<ChopEditor> (*this); }

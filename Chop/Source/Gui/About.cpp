@@ -68,8 +68,9 @@ const Credit credits[] = {
       "the notes found and measured, played, effects, recording" },
     { "PerKeyPressure  \xc2\xb7  HeardTime  \xc2\xb7  GuideButton", "Nir Yaniv", false,
       "aftertouch, displays in time with the sound, the \"?\"" },
-    { "Signalsmith Stretch  \xc2\xb7  stb  \xc2\xb7  DejaVu fonts", "Signalsmith Audio, Sean Barrett, DejaVu", false,
-      "pitch, pictures, lettering" },
+    { "Signalsmith Stretch  \xc2\xb7  Signalsmith Linear", "Signalsmith Audio", false, "pitch" },
+    { "miniz  \xc2\xb7  fmt  \xc2\xb7  stb  \xc2\xb7  DejaVu fonts", "Rich Geldreich, Victor Zverovich, Sean Barrett, DejaVu", false,
+      "inside eacp" },
     { "Emscripten  \xc2\xb7  libc++  \xc2\xb7  compiler-rt  \xc2\xb7  musl  \xc2\xb7  coi-serviceworker", "Emscripten, LLVM, musl, Guido Zuidhof", false,
       "running in the browser" },
 #else
@@ -85,12 +86,12 @@ const Credit credits[] = {
       "the notes found and measured, played, effects, recording" },
     { "PerKeyPressure  \xc2\xb7  HeardTime  \xc2\xb7  GuideButton", "Nir Yaniv", false,
       "aftertouch, displays in time with the sound, the \"?\"" },
+    { "Signalsmith Stretch  \xc2\xb7  Signalsmith Linear  \xc2\xb7  miniz  \xc2\xb7  fmt", "Signalsmith Audio, Rich Geldreich, Victor Zverovich", false,
+      "pitch; inside eacp" },
 #if defined (_WIN32)
-    { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  VST 3 SDK", "David Reid, Signalsmith Audio, Steinberg", false,
-      "audio devices and FLAC, pitch, the VST3 format" },
+    { "miniaudio  \xc2\xb7  VST 3 SDK", "David Reid, Steinberg", false, "audio devices and FLAC, the VST3 format" },
 #else
-    { "miniaudio  \xc2\xb7  Signalsmith Stretch  \xc2\xb7  AudioUnitSDK", "David Reid, Signalsmith Audio, Apple", false,
-      "audio devices and FLAC, pitch, the AU format" },
+    { "miniaudio  \xc2\xb7  AudioUnitSDK", "David Reid, Apple", false, "audio devices and FLAC, the AU format" },
 #endif
 #endif
 };

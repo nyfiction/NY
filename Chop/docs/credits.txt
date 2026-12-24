@@ -6,5 +6,6 @@ Built with:
 - EA Data Structures, esimd, miro and resembed by Eyal Amir, which MakeASound and eacp build on.
 - Nir Yaniv's libraries: SampleCore (finding and measuring the notes, the zone files), SamplePlay (playing the samples), EffectsCore (the effects and limiters), AudioInputsMS (recording and Auto Detect), PerKeyPressure (per-key aftertouch), HeardTime (displays in time with the sound) and GuideButton (the "?" button).
 - miniaudio by David Reid: audio devices and FLAC files.
-- Signalsmith Stretch by Signalsmith Audio.
+- Signalsmith Stretch and Signalsmith Linear by Signalsmith Audio.
+- miniz by Rich Geldreich and others, and fmt by Victor Zverovich and contributors, inside eacp.
 - Apple's AudioUnitSDK.

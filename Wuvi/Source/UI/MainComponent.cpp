@@ -8,6 +8,7 @@
 #include "MacWindow.h"
 #include "Core/ProjectFile.h"
 #include "Kit/FileDialogs.h"
+#include <iostream>
 #include <chrono>
 #include <cmath>
 
@@ -116,6 +117,7 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     addChildComponent (sourceDialog);
     addChildComponent (shotDialogView);
     addChildComponent (streamDialog);
+    addChildComponent (credits);      // (under the quit question)
     addChildComponent (quitDialog);
     quitDialog.onStopAndQuit = [this] { stopAndQuit(); };
     shotView.addChildComponent (textPanel);   // (over the picture, as the layer dialog is)
@@ -133,6 +135,7 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     shotDialogView.setVisible (false);
     streamDialog.setVisible (false);
     quitDialog.setVisible (false);
+    credits.setVisible (false);
     textPanel.setVisible (false);
     updateRates();
     syncEngine();
@@ -370,6 +373,23 @@ void MainComponent::sourceChanged (const std::string& id)
     if (v == nullptr) return;
     arrange::lineUp (*v, *shot);
     lineUpPending[id] = now() + 10;
+}
+
+void MainComponent::showCredits()
+{
+    endTextEditing();   // (its editor is a native view over the window)
+    credits.setBounds (getLocalBox());
+    credits.open();
+}
+
+bool MainComponent::tryCredits()
+{
+    const bool wasRecording = recording();
+    auto press = [this] { credits.close(); top.pressTitle(); return credits.isVisible(); };
+    auto esc = [this] { ui::Key k; k.key = ui::Key::escape; return keyPressed (k) && ! credits.isVisible(); };
+    const bool ok = press() && credits.tryIt (press) && press() && esc() && recording() == wasRecording;
+    std::cout << "credits: " << (ok ? "all as it should be" : "WRONG") << ", recording " << recording() << std::endl;
+    return ok;
 }
 
 void MainComponent::shotDialog (const std::string& id)
@@ -614,7 +634,7 @@ void MainComponent::chatTick()
     {
         return c.isVisible() && ! ui::Box { c.getX() + dx, c.getY() + dy, c.getWidth(), c.getHeight() }.getIntersection (at).isEmpty();
     };
-    const bool covered = gallery || sourceDialog.isVisible() || shotDialogView.isVisible() || streamDialog.isVisible() || quitDialog.isVisible()
+    const bool covered = gallery || sourceDialog.isVisible() || shotDialogView.isVisible() || streamDialog.isVisible() || quitDialog.isVisible() || credits.isVisible()
                        || ui::anyMenuOpen() || over (shotView.layerDialog(), 0, 0)
                        || over (textPanel, shotView.getX(), shotView.getY()) || over (colourPicker, shotView.getX(), shotView.getY());
     chat.tick ({ at.x, at.y }, covered);
@@ -1052,10 +1072,11 @@ bool MainComponent::perform (int id)
 bool MainComponent::keyPressed (const ui::Key& k)
 {
     if (quitDialog.isVisible()) return quitDialog.keyPressed (k);
+    if (credits.isVisible() && credits.keyPressed (k)) return true;
     // 1 .. 9, 0 (the owner, 2026-12-18): the shown shot's pictures on / off, numbered as the Pictures list shows them
     // (1 = its top row, the front); as each row's M. Not while a dialog is open or a text is being written.
     if (k.key >= '0' && k.key <= '9' && ! k.mods.isAnyModifierKeyDown() && ! gallery && editingText.empty()
-        && ! sourceDialog.isVisible() && ! shotDialogView.isVisible() && ! streamDialog.isVisible())
+        && ! sourceDialog.isVisible() && ! shotDialogView.isVisible() && ! streamDialog.isVisible() && ! credits.isVisible())
     {
         auto* shot = currentShot();
         const int n = k.key == '0' ? 10 : k.key - '0';
@@ -1227,6 +1248,7 @@ void MainComponent::resized()
     sourceDialog.setBounds (getLocalBox());
     streamDialog.setBounds (getLocalBox());
     quitDialog.setBounds (getLocalBox());
+    credits.setBounds (getLocalBox());
     shotDialogView.setBounds (getLocalBox());
     updatePreviewSizes();
     // Wuvi's own window as a source: the picture (or the gallery) is a still in it, else it would show itself

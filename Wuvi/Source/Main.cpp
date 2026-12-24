@@ -235,7 +235,7 @@ struct WuviApp
         demoWindow = has ("--demo-window");
         if (demoWindow)
         {
-            ChatWeb::onlySay = true;
+            ChatWeb::onlySay = Credits::onlySay = true;
             keychain::useMemoryOnly();
             StreamDialog::forChecks = true;
             main = std::make_unique<MainComponent> (commands, fs::path(), false);
@@ -463,6 +463,8 @@ struct WuviApp
             if (has ("--video-dialog") && shot != nullptr && shot->video.size() > 1) main->editSource (shot->video[1].id);
             if (has ("--shot-dialog")) main->shotDialog ({});
             if (has ("--stream-dialog")) main->openStreamDialog();
+            if (has ("--credits")) main->showCredits();
+            if (has ("--try-credits") && ! main->tryCredits()) std::cerr << "FAILED: the credits" << std::endl;
             // --stream-live <url>: streams to a test server from the open dialog (which then goes by itself), pictured
             // 3 s later; --stream-stop: the Stream button pressed once more first
             if (const auto url = value ("--stream-live"); ! url.empty())

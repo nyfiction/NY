@@ -89,6 +89,8 @@ public:
     virtual float meterLevel (const std::string& channelId) = 0;
     // The shot dialog: a new shot (empty id) or that shot's name and size
     virtual void shotDialog (const std::string& shotId) = 0;
+    // Wuvi's credits (a click on the title)
+    virtual void showCredits() = 0;
     // A text element: edited in place (rich text, the floating text panel); ended by Done, Escape or a click elsewhere
     virtual void editText (const std::string& sourceId) = 0;
     virtual void endTextEditing() = 0;

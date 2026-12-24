@@ -140,6 +140,8 @@ TopBar::TopBar (App& a) : app (a)
     addAndMakeVisible (gear);
     guide.setTooltip ("The Getting Started guide");
     addAndMakeVisible (guide);
+    title.onClick = [this] { app.showCredits(); };
+    addAndMakeVisible (title);
     refresh();
 }
 
@@ -274,5 +276,9 @@ void TopBar::resized()
     placeRight (rateLabel, ui::textWidth ("Frame rate", uiFont (12)) + 2, 20);
     placeRight (format, 150);
     placeRight (formatLabel, ui::textWidth ("Format", uiFont (12)) + 2, 20);
+    // the title as TopBar::paint draws it (in a narrow window: only up to the Format menu)
+    const float titleW = 20 + ui::textWidth ("NY", nyFont (18)) + 25 + ui::textWidth ("wuvi", uiFont (24, true)) + 10
+                       + ui::textWidth ("RECORDER", uiFont (11, true)) - 4;
+    title.setBounds (12, std::round (h / 2) - 18, std::min (titleW, format.getX() - 16), 36);
 }
 } // namespace wuvi

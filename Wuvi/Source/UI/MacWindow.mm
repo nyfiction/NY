@@ -12,6 +12,11 @@ void letWindowsBelowKeepDrawing (void* handle)
     w.backgroundColor = [NSColor colorWithSRGBRed: 0.106 green: 0.114 blue: 0.133 alpha: 0.999];
 }
 
+void openWebPage (const char* address)
+{
+    if (NSURL* u = [NSURL URLWithString: @(address)]; u != nil) [NSWorkspace.sharedWorkspace openURL: u];
+}
+
 void runMainLoopUntil (const std::function<bool()>& done, double seconds)
 {
     const auto end = CFAbsoluteTimeGetCurrent() + seconds;

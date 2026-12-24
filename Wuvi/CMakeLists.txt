@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.6.5 LANGUAGES C CXX)
+project(Wuvi VERSION 0.6.6 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -163,6 +163,7 @@ add_executable(Wuvi MACOSX_BUNDLE
     Source/UI/TextEditor.mm
     Source/UI/MacWindow.mm
     Source/UI/Metal.cpp
+    Source/UI/Credits.cpp
     "${WUVI_ICNS}")
 set_source_files_properties("${WUVI_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 set_target_properties(Wuvi PROPERTIES
@@ -175,6 +176,8 @@ target_link_libraries(Wuvi PRIVATE GuideButton WuviKit WuviEngine WuviCore "-fra
 # the window's metal (Source/UI/Metal.h), built into the program
 res_embed_add(Wuvi NAMESPACE WuviMetal CATEGORY WuviMetal
     FILES Resources/metal/wuvi-metal-plate.jpg Resources/metal/wuvi-metal-frame.jpg)
+# the licence texts, shown in the credits (Source/UI/Credits.h)
+res_embed_add(Wuvi NAMESPACE WuviTexts CATEGORY WuviTexts FILES Resources/Licences.txt)
 add_custom_command(TARGET Wuvi POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Licences.txt" "$<TARGET_BUNDLE_CONTENT_DIR:Wuvi>/Resources/Licences.txt")
 

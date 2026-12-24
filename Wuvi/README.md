@@ -62,6 +62,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Permissions**: macOS asks the first time Wuvi records the screen or the Mac's sound (Screen & System Audio
   Recording), a camera, or a microphone. Allow them; System Settings > Privacy & Security changes them later. A
   source's Edit dialog opens the right page if one is missing.
+- **Credits**: click the NY | wuvi title (top left) for the version, what Wuvi is built with and the licence texts.
 
 ## Building
 

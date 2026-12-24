@@ -69,6 +69,8 @@ public:
     void openMixer (const std::string& channelId) override;
     float meterLevel (const std::string& channelId) override { return mixer.level (channelId); }
     void shotDialog (const std::string&) override;
+    void showCredits() override;
+    bool tryCredits();   // (a check: the title, the links, the x, a click outside, Escape, scrolling; says what it finds)
     void editText (const std::string& sourceId) override;
     void endTextEditing() override;
     std::pair<int, int> textSize (const VideoSource&) override;
@@ -166,6 +168,7 @@ private:
     StreamDialog streamDialog { *this };
     ShotDialog shotDialogView;
     QuitDialog quitDialog;
+    Credits credits;
     bool completing = false;     // a stopped take's files are being completed
     bool quitWhenDone = false;
     bool streamOn() const;

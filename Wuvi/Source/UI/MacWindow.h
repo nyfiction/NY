@@ -7,6 +7,8 @@
 namespace wuvi
 {
 void letWindowsBelowKeepDrawing (void* nsWindow);
+// A web page in the default browser
+void openWebPage (const char* address);
 // Runs the main run loop until `done` says so, at most this long (completing a take when the Mac logs out)
 void runMainLoopUntil (const std::function<bool()>& done, double seconds);
 }

@@ -9,6 +9,8 @@
 #include <MeterViews/Meters.h>
 #include <PresetViews/PresetViews.h>
 #include <GuideButton/GuideButton.h>
+#include <CreditsCard/CreditsCard.h>
+#include <CreditsCard/Testing.h>
 #include <eacp/Core/Core.h>
 #include <eacp/UI/UI.h>
 
@@ -1129,6 +1131,29 @@ struct FuzEditor::Page final : ui::ComponentHost
     float limiting = 0.0f;
     Button match, helpKey;
     ny::GuideButton guideButton { "DeepFuzz", "deepfuzz-releases" };
+    // the credits window (the owner, 2026-12-24: in every app and plug-in): a click on NY | DeepFuzz opens it
+    ny::CreditsMark creditsMark;
+    ny::CreditsCard credits { creditsText() };
+    static ny::CreditsText creditsText()   // (as docs/licenses.txt, which it shows too)
+    {
+        return { "DeepFuzz", FUZ_VERSION_STRING,
+                 { { "MakeASound", "by Eyal Amir: the plug-in" },
+                   { "eacp", "by Eyal Amir: the window and its graphics (with miniz and {fmt} inside)" },
+                   { "Miro, EADataStructures, ESIMD, ResEmbed", "by Eyal Amir: what MakeASound and eacp build on" },
+#if defined (_WIN32)
+                   { "VST 3 SDK", "by Steinberg Media Technologies GmbH: the VST3 format" },
+#else
+                   { "AudioUnitSDK", "by Apple: the Audio Unit format" },
+#endif
+                   { "Signalsmith Stretch, Signalsmith Linear", "by Geraint Luff / Signalsmith Audio: part of EffectsCore" },
+                   { "EffectsCore, MeterViews, PresetViews, HostKeys", "NY's own: the sound, the meters, the presets, the keys" } },
+#if defined (_WIN32)
+                 "VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries."
+#else
+                 {}
+#endif
+               };
+    }
     HoverArea meterArea;
     Balloon balloon;
     std::map<std::string, ui::Component*> helped;      // the controls that have a balloon
@@ -1204,6 +1229,7 @@ struct FuzEditor::Page final : ui::ComponentHost
     // (only SAVE's name field types; Escape closes what is open)
     void keyDown (const eacp::Graphics::KeyEvent& key) override
     {
+        if (credits.keyDown (key)) return;   // (open, it takes Esc; every other key still goes on to the host)
         if (savePrompt.isVisible()) { ui::ComponentHost::keyDown (key); return; }
         if (key.keyCode == ui::KeyCode::Escape && (deletePrompt.isVisible() || browser->isVisible()))
         {
@@ -1214,6 +1240,7 @@ struct FuzEditor::Page final : ui::ComponentHost
     }
     void keyUp (const eacp::Graphics::KeyEvent& key) override
     {
+        if (credits.keyUp (key)) return;
         if (savePrompt.isVisible()) ui::ComponentHost::keyUp (key); else hostKeys.handOn (key, editor, *this);
     }
     // the presets
@@ -1441,6 +1468,11 @@ struct FuzEditor::Page final : ui::ComponentHost
         addHelp ("Match", match);
         addHelp ("Help", helpKey);
         root.addChildComponent (balloon);
+        // the credits window: its mark over the drawn NY | DeepFuzz, the card itself in front of everything
+        root.addAndMakeVisible (creditsMark);
+        creditsMark.setBounds ({ cheekW + margin, 4, 205, 40 });
+        creditsMark.onClick = [this] { credits.open(); };
+        root.addChildComponent (credits);
 
         setBounds ({ 0, 0, width, height });
         root.setBounds ({ 0, 0, width, height });
@@ -1899,6 +1931,13 @@ void FuzEditor::useUserFolder (const std::string& folder, const std::string& tra
 std::string FuzEditor::balloonTitle() const { return ensurePage().balloon.isVisible() ? ensurePage().balloon.text.title : ""; }
 bool FuzEditor::balloonFits() const { return ensurePage().balloon.fits; }
 bool FuzEditor::showsParameter (const std::string& path) const { return ensurePage().controlFor.count (path) > 0; }
+
+std::vector<std::string> FuzEditor::creditsProblems()
+{
+    auto& p = ensurePage();
+    return ny::creditsCardProblems (p, p.credits, { 90, 24 }, "DeepFuzz", FUZ_VERSION_STRING);
+}
+void FuzEditor::showCredits (bool show) { if (show) ensurePage().credits.open(); else ensurePage().credits.close(); }
 
 std::vector<unsigned char> FuzEditor::snapshotPNG (float scale)
 {

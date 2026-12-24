@@ -15,9 +15,9 @@ on:
   push:
     branches: [main]
     tags: ["deepfuzz-v*"]
-    paths: ["DeepFuzz/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", ".github/workflows/deepfuzz.yml"]
+    paths: ["DeepFuzz/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", "Libs/CreditsCard/**", ".github/workflows/deepfuzz.yml"]
   pull_request:
-    paths: ["DeepFuzz/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", ".github/workflows/deepfuzz.yml"]
+    paths: ["DeepFuzz/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", "Libs/CreditsCard/**", ".github/workflows/deepfuzz.yml"]
   workflow_dispatch:
     inputs:
       tag:

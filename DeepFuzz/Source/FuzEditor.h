@@ -59,6 +59,8 @@ public:
     bool balloonFits() const;                             // its text inside its edges (after a snapshot)
     bool showsParameter (const std::string& path) const;  // a control for "Fuzz/Tone"
     std::vector<unsigned char> snapshotPNG (float scale);
+    std::vector<std::string> creditsProblems();           // the credits window tried with real clicks: what went wrong ("" none)
+    void showCredits (bool show);
 
     struct Page;
 

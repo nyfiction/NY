@@ -159,7 +159,7 @@ with each download. VST is a trademark of Steinberg Media Technologies GmbH.
 DeepFuzz is free and open source, under the MIT licence: see [LICENSE](LICENSE). The libraries inside keep their own
 licences: see [THIRD-PARTY-LICENCES.txt](THIRD-PARTY-LICENCES.txt).
 
-All product and company names (macOS, Windows, Logic Pro, VST and others) are trademarks of their owners. They are named
+All product and company names (macOS, Windows, VST and others) are trademarks of their owners. They are named
 only to say what the software works with; NY isn't affiliated with those companies or endorsed by them.
 EOF
 put_file README.md "$README_FILE" "README: DeepFuzz $VERSION" >/dev/null

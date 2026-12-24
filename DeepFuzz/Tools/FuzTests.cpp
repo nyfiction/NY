@@ -458,6 +458,17 @@ static void panel()
     p.parameters().clean.mute.setOn (false);
     e.tick();
     check (picture ("panel"), "a picture of the panel");
+    // the credits window (2026-12-24): opened, closed and its links tried with real clicks; closed, the panel is as before
+    {
+        const auto before = e.snapshotPNG (2.0f);
+        const auto wrong = e.creditsProblems();
+        for (const auto& w : wrong) std::printf ("credits window: %s\n", w.c_str());
+        check (wrong.empty(), "the credits window: NY | DeepFuzz opens it, its links, scrolling, Esc, the x and a click outside work", (double) wrong.size());
+        check (e.snapshotPNG (2.0f) == before, "the credits window closed: the panel is as before");
+        e.showCredits (true);
+        check (picture ("credits"), "a picture of the credits window");
+        e.showCredits (false);
+    }
     const float loudLift = e.levelerDb();
     check (e.gateOpen() && e.gateLevel() > -25 && loudLift < 0.5f, "a strong note: the gate lit, the leveler not lifting, dB", loudLift);
     play (65.4, 0.8, 0.02f);

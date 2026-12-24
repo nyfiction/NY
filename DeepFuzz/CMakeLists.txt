@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 # DeepFuzz (by NY; Fuz until 0.6.0): a bass guitar into a tight synth-like fuzz bass, played live (2026-12-19).
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
-project(DeepFuzz VERSION 0.11.0 LANGUAGES C CXX)
+project(DeepFuzz VERSION 0.11.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -60,9 +60,10 @@ add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FR
 
 # MeterViews (the meters), PresetViews (the preset bar and browser), HostKeys (keys the panel does not use go to the host),
 # HeardTime (the live displays wait until their sound is heard)
-foreach(lib MeterViews HostKeys PresetViews HeardTime GuideButton)
+foreach(lib MeterViews HostKeys PresetViews HeardTime GuideButton CreditsCard)   # (CreditsCard: a click on NY | DeepFuzz opens the credits)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+creditscard_use(METAL enamel LICENCES "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses.txt")   # (enamel: the Deep family)
 heardtime_accept_host_latency()   # (the AU hears from the host how long the song holds this track back)
 # the panel's background picture, as a source file (Source/Background.h)
 set(FUZ_PICTURE "${CMAKE_CURRENT_SOURCE_DIR}/Resources/deepfuzz-background.jpg")
@@ -87,12 +88,12 @@ makeasound_add_plugin(DeepFuzz
     VERSION "${PROJECT_VERSION}"
     SOURCES ${FUZ_SOURCES})
 target_link_libraries(DeepFuzz PUBLIC FuzSound MakeASoundPluginUI MeterViews PresetViews HeardTime)
-target_link_libraries(DeepFuzz PRIVATE HostKeys GuideButton)   # (its sources compile here, once: never PUBLIC)
+target_link_libraries(DeepFuzz PRIVATE HostKeys GuideButton CreditsCard)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(DeepFuzz PUBLIC FUZ_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host). Not shipped.
 add_executable(FuzTests Tools/FuzTests.cpp ${FUZ_SOURCES})
-target_link_libraries(FuzTests PRIVATE FuzSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime GuideButton)
+target_link_libraries(FuzTests PRIVATE FuzSound MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime GuideButton CreditsCard)
 target_compile_definitions(FuzTests PRIVATE FUZ_VERSION_STRING="${PROJECT_VERSION}" FUZ_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 if(WIN32)
     add_executable(FuzLoadTest Tools/FuzLoadTest.cpp)   # (CI: the built VST3 loads as a music app loads it)

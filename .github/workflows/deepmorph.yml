@@ -15,9 +15,9 @@ on:
   push:
     branches: [main]
     tags: ["deepmorph-v*"]
-    paths: ["DeepMorph/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", ".github/workflows/deepmorph.yml"]
+    paths: ["DeepMorph/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", "Libs/CreditsCard/**", ".github/workflows/deepmorph.yml"]
   pull_request:
-    paths: ["DeepMorph/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", ".github/workflows/deepmorph.yml"]
+    paths: ["DeepMorph/**", "Libs/EffectsCore/**", "Libs/MeterViews/**", "Libs/PresetViews/**", "Libs/HostKeys/**", "Libs/HeardTime/**", "Libs/GuideButton/**", "Libs/CreditsCard/**", ".github/workflows/deepmorph.yml"]
   workflow_dispatch:
     inputs:
       tag:

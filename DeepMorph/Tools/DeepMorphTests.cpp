@@ -241,6 +241,20 @@ int main (int argc, char** argv)
         for (auto& [path, p] : h.byPath) CHECK (e.showsParameter (path) && deepmorph::Help::find (path) != nullptr);
         CHECK (e.cycleText() == "- PLAY" && e.cyclesShown() == 0);
         save (e, dir / "panel-start.png");
+        {   // the credits window: opened, closed and its links tried with clicks; closed, the panel is as before
+            const auto before = e.snapshotPNG (2.0f);
+            const auto wrong = e.creditsProblems();
+            for (const auto& w : wrong) std::printf ("credits window: %s\n", w.c_str());
+            CHECK (wrong.empty());
+            CHECK (e.snapshotPNG (2.0f) == before);
+            e.showCredits (true);
+            save (e, dir / "panel-credits.png");
+            const auto shown = e.creditsShown();
+            for (const char* name : { "MakeASound", "eacp", "Miro", "EADataStructures", "ESIMD", "ResEmbed", "Signalsmith Stretch", "Signalsmith Linear", "miniz", "fmt", "EffectsCore" })
+                CHECK (shown.find (name) != std::string::npos);
+            e.showCredits (false);
+            CHECK (e.snapshotPNG (2.0f) == before);
+        }
         for (double rate : { 44100.0, 192000.0 })
             for (double hz : { 60.0, 140.0, 440.0, 900.0 })
             {

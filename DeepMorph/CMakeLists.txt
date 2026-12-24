@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(DeepMorph VERSION 0.6.0 LANGUAGES C CXX)
+project(DeepMorph VERSION 0.6.1 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -61,10 +61,12 @@ set(MAKEASOUND_BUILD_PLUGIN ON CACHE BOOL "DeepMorph: makeasound plug-in part on
 add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FROM_ALL)
 
 # MeterViews (the meters), PresetViews (the preset bar and browser), HostKeys (keys the panel does not use go to the host),
-# HeardTime (the live displays wait until their sound is heard), GuideButton (the "?")
-foreach(lib MeterViews HostKeys PresetViews HeardTime GuideButton)
+# HeardTime (the live displays wait until their sound is heard), GuideButton (the "?"),
+# CreditsCard (a click on NY | DeepMorph: the credits window)
+foreach(lib MeterViews HostKeys PresetViews HeardTime GuideButton CreditsCard)
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+creditscard_use(METAL enamel LICENCES "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses.txt")
 heardtime_accept_host_latency()   # (the Audio Unit hears how far the host holds its tracks back)
 
 add_library(DeepMorphSound STATIC Source/Presets.cpp)
@@ -101,12 +103,12 @@ makeasound_add_plugin(DeepMorph
     VERSION "${PROJECT_VERSION}"
     SOURCES ${DEEPMORPH_SOURCES})
 target_link_libraries(DeepMorph PUBLIC DeepMorphSound DeepMorphPictures MakeASoundPluginUI MeterViews PresetViews HeardTime)
-target_link_libraries(DeepMorph PRIVATE HostKeys GuideButton)   # (its sources compile here, once: never PUBLIC)
+target_link_libraries(DeepMorph PRIVATE HostKeys GuideButton CreditsCard)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(DeepMorph PUBLIC DEEPMORPH_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests of the plug-in and its panel (no host). Not shipped.
 add_executable(DeepMorphTests Tools/DeepMorphTests.cpp ${DEEPMORPH_SOURCES})
-target_link_libraries(DeepMorphTests PRIVATE DeepMorphSound DeepMorphPictures MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime GuideButton)
+target_link_libraries(DeepMorphTests PRIVATE DeepMorphSound DeepMorphPictures MakeASoundPlugin MakeASoundPluginUI MeterViews PresetViews HostKeys HeardTime GuideButton CreditsCard)
 target_compile_definitions(DeepMorphTests PRIVATE DEEPMORPH_VERSION_STRING="${PROJECT_VERSION}" DEEPMORPH_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 if(WIN32)
     add_executable(DeepMorphLoadTest Tools/DeepMorphLoadTest.cpp)   # (CI: the built VST3 loads as a music app loads it)

@@ -2,7 +2,7 @@
 // THE CYCLES: the last eight cycles coming in and going out, held still, every 2nd one marked; beside it LISTEN FOR, GATE
 // and the length of the cycle found. Under it SHAPE | EVERY 2ND CYCLE | FILTER | OUTPUT (MATCH sets Output so the loudness is
 // the input's: pressed before 3 s were heard, it listens first). The first time the pointer rests on a control a balloon says
-// what it does (Help.h; HELP: every time). Every control writes the plug-in's parameters with host gestures; a 30 Hz timer
+// what it does (Help.h; HELP: every time). A click on NY | DeepMorph opens the credits (Libs/CreditsCard). Every control writes the plug-in's parameters with host gestures; a 30 Hz timer
 // keeps the panel in step; every key goes on to the music app.
 #pragma once
 
@@ -51,6 +51,9 @@ public:
     void openSave();                                      // as SAVE
     std::string presetTitle() const;                      // "Lead - Reed", " *" after it once changed
     static void useUserFolder (const std::string& folder, const std::string& trash);   // (never the user's own)
+    std::vector<std::string> creditsProblems();           // the credits window tried with real clicks: what went wrong
+    void showCredits (bool show);
+    std::string creditsShown() const;                     // its scrolling text
     std::string balloonTitle() const;                     // the balloon showing ("" = none)
     bool balloonFits() const;                             // its text inside its edges (after a snapshot)
     bool showsParameter (const std::string& path) const;  // a control for "Shape/Width"

@@ -161,6 +161,31 @@ void Engine::reset()
     playedDb = loudestDb = -100;
     envNow = stageTimeNow = openedNow = 0;
     stageNow = resting;
+    lfoOn = lfoWorks (wanted);
+    lfoPhase = lfoTime = 0;
+    lfoNow = 0;
+    lfoShown = 0;
+}
+
+float lfoAt (int shape, double phase)
+{
+    const auto p = (float) phase;
+    return shape == lfoSaw ? 1 - 2 * p : shape == lfoSawUp ? 2 * p - 1 : shape == lfoPulse ? (p < 0.5f ? 1.0f : -1.0f) : (float) std::sin (2 * pi * phase);
+}
+
+void Engine::moveLfo (float seconds)
+{
+    if (! lfoOn) { lfoTime = 1e6; lfoPhase = 0; lfoNow = 0; return; }      // (turned up while a note sounds: it begins there, at full rate)
+    float to = 0;
+    if (gateOpen)
+    {
+        to = lfoAt (wanted.lfoShape, lfoPhase);
+        const double gone = lfoTime * 1000, u = gone < wanted.lfoDelay ? gone / wanted.lfoDelay : 1;
+        lfoPhase += std::clamp (wanted.lfoRate, 0.01f, 40.0f) * seconds * (u * u * (3 - 2 * u));     // (its rate rises along an S curve)
+        lfoPhase -= std::floor (lfoPhase);
+        lfoTime += seconds;
+    }
+    lfoNow += std::min (1.0f, seconds / 0.003f) * (to - lfoNow);           // (its jumps, and a new note's, take 3 ms)
 }
 
 float Engine::inputAt (double t) const
@@ -485,12 +510,13 @@ void Engine::draw (Layer& a, const Look& look, double t, float ago, double cycle
     else a.wide.gain = 0;
     a.plain = d;
     const float jump = (valueAt (a.plain, joint, false) + valueAt (a.wide, joint, true)) * a.rise.from - was;
-    if (look.shape == voice || within)
+    const bool swung = soft && lfoOn && ! within;           // (another width sits higher or lower: under a sine that step is a click)
+    if (look.shape == voice || within || swung)
     {
         // a voice has no corners of its own here: from piece to piece it glides
         const float left = a.seamLeft > 0 ? a.seam * seamShape ((float) a.seamLeft / (float) a.seamLength) : 0.0f;
         a.seam = left - jump;
-        a.seamLength = a.seamLeft = std::max (1, (int) std::min ((within ? 0.003 : 0.002) * rate, 0.3 * cycle));
+        a.seamLength = a.seamLeft = std::max (1, (int) std::min ((swung ? 0.005 : within ? 0.003 : 0.002) * rate, (swung ? 0.8 : 0.3) * cycle));
     }
     else a.steps.add (ago, jump);
 }
@@ -500,7 +526,7 @@ void Engine::draw (Layer& a, const Look& look, double t, float ago, double cycle
 void Engine::secondStarts (double t, float ago, bool first)
 {
     const auto look = look2();
-    const double wish = std::clamp (wanted.phase, -90.0f, 90.0f) / 360;
+    const double wish = moved (std::clamp (wanted.phase, -90.0f, 90.0f), wanted.lfoPhase2, lfoPhaseSwing, -90, 90) / 360;
     if (first)
     {
         if (balanceNow <= 0) two = Layer();      // (nothing left of when it was last heard)
@@ -592,6 +618,7 @@ void Engine::process (float* const* channels, int numChannels, int count)
 
     // the filter's envelope
     const bool alone = loudnessAlone();
+    lfoOn = lfoWorks (wanted);
     const float dt = 1 / r, slide = dt / 0.04f, rises = dt / (std::max (0.5f, wanted.attack) * 0.001f), knob = dt / 0.015f;
     const float falls = std::exp (-3000 * dt / std::max (1.0f, wanted.decay)), lets = std::exp (-3000 * dt / std::max (1.0f, wanted.release));   // (most of the way in the time set)
     const float held = std::clamp (wanted.sustain, 0.0f, 100.0f) / 100, touching = std::clamp (wanted.touch, 0.0f, 100.0f) / 100;
@@ -628,7 +655,7 @@ void Engine::process (float* const* channels, int numChannels, int count)
         const float bright = std::abs (in - body3);
         brightPeak = std::max (bright, brightPeak * fall);
         brightMean += lasting * (bright - brightMean);
-        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; heard = sinceAttack = sinceLost = 0; stage = attacking; stageTime = 0; }
+        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; heard = sinceAttack = sinceLost = 0; stage = attacking; stageTime = 0; lfoNoteStarts(); }
         else if (gateOpen && topLevel < gateLevel * 0.5f) { gateOpen = false; armed = false; }
 
         if (++softCount >= every8)
@@ -639,7 +666,13 @@ void Engine::process (float* const* channels, int numChannels, int count)
             if (deep) listenLow();
             else heard = sinceAttack = sinceLost = forever;      // (all of the sound counts)
             if (sinceNote < 320) ++sinceNote;      // (40 ms: one attack is one note)
-            else if (! alone && gateOpen && softAt % 8 == 0 && noteStarts()) { sinceNote = 0; stage = attacking; stageTime = 0; }   // (from where the envelope is: no jump)
+            else if ((! alone || lfoOn) && gateOpen && softAt % 8 == 0 && noteStarts())
+            {
+                sinceNote = 0;
+                lfoNoteStarts();
+                if (! alone) { stage = attacking; stageTime = 0; }   // (from where the envelope is: no jump)
+            }
+            moveLfo ((float) every8 / r);
             if (! gateOpen) sinceLook = 0;
             else if (! locked && ++sinceLook >= 20)
             {
@@ -782,6 +815,7 @@ void Engine::process (float* const* channels, int numChannels, int count)
     }
     shown1 = shown2 = nullptr;
     envNow.store (envelope, std::memory_order_relaxed);
+    lfoShown.store (lfoNow, std::memory_order_relaxed);
     stageNow.store (stage, std::memory_order_relaxed);
     stageTimeNow.store (stageTime, std::memory_order_relaxed);
     openedNow.store (std::max (gateOpen ? highest : 0.0f, openedNow.load (std::memory_order_relaxed)), std::memory_order_relaxed);   // (a reading taken in between shows again: harmless)

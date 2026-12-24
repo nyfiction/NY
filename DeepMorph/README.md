@@ -20,6 +20,7 @@ also an octave lower, with no added delay. For any instrument that plays one not
 - The length of a cycle is the shift at which the last cycles repeat; it is looked for again at every cycle. No cycles (an s, breath, silence): the sound passes
   round the shaper, at the CONSONANTS level.
 - Two shapes can be drawn from the same cycles, the second up to a quarter of a cycle earlier or later (PHASE), mixed by BALANCE.
+- An LFO, started afresh by every note, moves their widths and the phase; each cycle takes its value as it begins.
 - Each cycle is drawn at a length known beforehand, so nothing waits: no latency. Jumps are band-limited steps.
 - A stereo track is found and drawn from both sides together; the dry part of MIX stays stereo. Sides in exactly opposite phase cancel.
 

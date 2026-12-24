@@ -2,7 +2,8 @@
 // doesn't name is as in Settings {} (Init). Output is set so a part comes out about as loud as it went in (measured on sung,
 // spoken and bass recordings: DeepMorphLab loudness).
 //
-// A preset's name is what users see and remember: after the first release never rename one; add new ones at the end of their category.
+// A preset's name is what users see and remember, and what songs keep: rename one only with a line in nameNow; add new ones at the end
+// of the list (a place in it is the host's program number).
 #pragma once
 
 #include <EffectsCore/CycleShaper.h>
@@ -23,4 +24,5 @@ struct Preset
     Settings settings;
 };
 const std::vector<Preset>& factoryPresets();   // Init first
+const std::string& nameNow (const std::string& name);   // a factory preset's name in an older song, as it is called today
 } // namespace deepmorph

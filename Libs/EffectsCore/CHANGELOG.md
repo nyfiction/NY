@@ -1,5 +1,11 @@
 # EffectsCore changelog
 
+## 1.21.0 (2026-12-24)
+Cycle Shaper only: a slow wave (lfoShape: sine, saw, saw upwards, pulse; lfoRate, lfoDelay, lfoAmount) that moves the first shape's width, the
+second's width and its phase about where they are set, in any combination. Every note starts it afresh; within
+lfoDelay it speeds up from standstill to its full rate, along an S curve. With
+lfoAmount 0, the default, the sound is 1.20.0's, bit for bit. shownLfo for a display.
+
 ## 1.20.0 (2026-12-23)
 Cycle Shaper: the filter opens by an envelope (attack, decay, sustain, release; started by the gate and by every new attack while the sound
 goes on) times how loud the playing is (touch: 0 not at all, 50 as before, 100 a follower: 14 dB under the loudest of late opens nothing).

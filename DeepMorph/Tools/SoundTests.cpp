@@ -515,12 +515,89 @@ int main()
             Settings s; s.listen = (int) (u() * 2.99f); s.shape = (int) (u() * 4.99f); s.every = (int) (u() * 1.99f); s.stretch = 100 * u(); s.width = u() * 100; s.dynamics = u() * 100; s.consonants = -60 + 60 * u(); s.howMuch = 100 * u();
             s.shape2 = (int) (u() * 4.99f); s.every2 = (int) (u() * 1.99f); s.stretch2 = 100 * u(); s.howMuch2 = 100 * u(); s.width2 = 100 * u(); s.phase = -90 + 180 * u(); s.balance = 100 * u();
             s.cutoff = 20 * std::pow (1000.0f, u()); s.emphasis = 100 * u(); s.follow = 100 * u(); s.open = 4 * u(); s.attack = 0.5f + 100 * u(); s.decay = 5 + 500 * u(); s.sustain = 100 * std::round (u()); s.release = 5 + 500 * u(); s.touch = 100 * std::round (u()); s.mix = 100 * u();
+            s.lfoShape = (int) (u() * 3.99f); s.lfoRate = 0.1f + 20 * u(); s.lfoDelay = 200 * u(); s.lfoAmount = 100 * u(); s.lfoWidth1 = (int) (u() * 1.99f); s.lfoWidth2 = (int) (u() * 1.99f); s.lfoPhase2 = (int) (u() * 1.99f);
             e.set (s); e.process (x.data() + i, 256);
         }
         const long made = allocations - before;
         check (made == 0, "settings thrown about: allocations in process()", (double) made, "0");
         double top = 0; bool sane = true; for (auto v : x) { sane &= std::isfinite (v); top = std::max (top, (double) std::abs (v)); }
         check (sane && top < 3, "   highest peak", top, "< 3");
+    }
+    std::puts ("-- the LFO");
+    {
+        auto follow = [] (Sound x, const Settings& s, Sound* one = nullptr, Sound* two = nullptr)      // where the wave is, every ms
+        {
+            Engine e; e.set (s); e.prepare (48000); Sound at, a (x.size()), b (x.size());
+            for (size_t i = 0; i + 48 <= x.size(); i += 48) { e.showShapes (a.data() + i, b.data() + i); e.process (x.data() + i, 48); at.push_back (e.shownLfo()); }
+            if (one) *one = a;
+            if (two) *two = b;
+            return at;
+        };
+        const auto held = vowel ([] (double) { return 150.0; }, 2);
+        auto q = plain; q.shape = q.shape2 = pulse; q.balance = 50; q.lfoAmount = 100; q.lfoRate = 2;
+        const char* waves[] { "sine", "saw", "inverted saw", "pulse" };
+        for (int w = 0; w < lfoShapeCount; ++w)
+            for (float delay : { 0.0f, 300.0f, 1500.0f })
+            {
+                // the whole course: from standstill to RATE along an S curve, within DELAY; then on at RATE
+                q.lfoShape = w; q.lfoDelay = delay;
+                const auto at = follow (held, q);
+                auto phase = [&] (double ms) { const double T = delay, u = T > 0 ? std::clamp (ms / T, 0.0, 1.0) : 1; return q.lfoRate / 1000 * (T * (u * u * u - u * u * u * u / 2) + std::max (0.0, ms - T)); };
+                auto off = [&] (int late, bool even) { int n = 0, bad = 0; for (size_t i = 30; i < at.size(); ++i, ++n) { const double ms = std::max (0.0, (double) i - late), p = even && ms < delay ? q.lfoRate / 1000 * ms * ms / 2 / delay : phase (ms); bad += std::abs (at[i] - lfoAt (w, p - std::floor (p))) > 0.06; } return 100.0 * bad / n; };
+                double best = 100, straight = 100; for (int late = 0; late < 10; ++late) { best = std::min (best, off (late, false)); if (delay > 0) straight = std::min (straight, off (late, true)); }
+                const std::string name = std::string (waves[w]) + ", DELAY " + std::to_string ((int) delay) + " ms";
+                check (best < 5, name + ": speeds up to RATE along the S curve, % of the time off it", best, "< 5: a jump takes 3 ms, a pulse has up to 8");
+                if (delay > 1000 && w == lfoSine) check (straight > 10, "   (and a straight line isn't taken for it, %)", straight, "> 10");
+            }
+        {
+            // four notes, no silence between: each starts it again
+            auto notes = held; for (size_t i = 0; i < notes.size(); ++i) notes[i] *= (float) std::exp (-(double) (i % 24000) / 5000);
+            q.lfoShape = lfoSine; q.lfoRate = 0.7f; q.lfoDelay = 100;
+            for (int l : { (int) low, (int) mid })
+            {
+                q.listen = l;
+                const auto at = follow (notes, q); double worst = 0;
+                for (int n = 1; n < 4; ++n) worst = std::max ({ worst, (double) std::abs (at[(size_t) (n * 500 + 60)] - std::sin (tau * 0.7 * 0.01)), std::abs (at[(size_t) (n * 500 + 300)] - std::sin (tau * 0.7 * 0.25)) });
+                check (worst < 0.06, std::string (l == low ? "LOW" : "MID") + ", plucked, no silence between: each note starts it afresh, off by", worst, "< 0.06");
+            }
+            q.listen = mid;
+        }
+        {
+            // what is drawn: the widest and narrowest pulse, and only the shape asked for moves
+            auto widths = [] (const Sound& y) { std::pair<double, double> r { 1, 0 }; for (size_t i = 24000; i + 960 < y.size(); i += 320) { int up = 0; for (size_t k = 0; k < 960; ++k) up += y[i + k] > 0; r.first = std::min (r.first, up / 960.0); r.second = std::max (r.second, up / 960.0); } return r; };
+            q.lfoDelay = 0; q.lfoRate = 1; q.width = q.width2 = 50; Sound a, b;
+            for (float amount : { 100.0f, 40.0f })
+                for (int which : { 0, 1 })
+                {
+                    q.lfoAmount = amount; q.lfoWidth1 = which == 0; q.lfoWidth2 = which == 1; q.lfoPhase2 = 0;
+                    follow (held, q, &a, &b);
+                    const auto [lo, hi] = widths (which ? b : a); const auto [lo0, hi0] = widths (which ? a : b);
+                    const double want = 0.45 * amount / 100, off = std::max ({ std::abs (lo - 0.5 + want), std::abs (hi - 0.5 - want), std::abs (lo0 - 0.5), std::abs (hi0 - 0.5) });
+                    check (off < 0.03, "WIDTH " + std::to_string (which + 1) + ", AMOUNT " + std::to_string ((int) amount) + ": moves as far as it should, the other stays, off by", off, "< 0.03");
+                }
+            // PHASE: shape 2's lowest note against shape 1's, at the wave's top and bottom
+            q.shape = q.shape2 = sine; q.lfoWidth1 = q.lfoWidth2 = 0; q.lfoPhase2 = 1; q.lfoAmount = 50; q.lfoRate = 0.5f; follow (held, q, &a, &b);
+            auto later = [&] (size_t from) { std::complex<double> pa = 0, pb = 0; for (size_t i = from; i < from + 1920; ++i) { const auto w = std::polar (1.0, -tau * 150 * (double) i / 48000); pa += (double) a[i] * w; pb += (double) b[i] * w; } return -std::arg (pb / pa) * 360 / tau; };
+            const double top = later (23040), bottom = later (71040);
+            check (std::abs (top - 45) < 4 && std::abs (bottom + 45) < 4, "PHASE 2, AMOUNT 50: its latest, degrees", top, "45, and -45 half a wave on");
+        }
+        {
+            q = plain; auto x = held; q.lfoShape = lfoPulse; q.lfoRate = 7; q.lfoAmount = 0; q.lfoWidth1 = q.lfoWidth2 = q.lfoPhase2 = 1; q.balance = 50;
+            auto none = plain; none.balance = 50; const auto y = run (x, q), z = run (x, none);
+            q.lfoAmount = 80; const auto one = run (x, q, 48000, 1), many = run (x, q, 48000, 977);
+            double d = 0, e = 0; for (size_t i = 0; i < x.size(); ++i) { d = std::max (d, (double) std::abs (y[i] - z[i])); e = std::max (e, (double) std::abs (one[i] - many[i])); }
+            check (d == 0, "AMOUNT 0: as without it", d, "0");
+            check (e == 0, "the same whatever the host's buffer size", e, "0");
+        }
+        auto highs = [] (Sound y) { const double all = rms (y, 0, y.size()); for (int n = 0; n < 4; ++n) { float l = 0; const float g = 1 - (float) std::exp (-tau * 1300 / 48000); for (auto& v : y) { l += g * (v - l); v -= l; } }
+                                    double top = 0; for (size_t i = 4800; i + 192 < y.size(); i += 192) top = std::max (top, rms (y, i, i + 192)); return dB (top / all); };
+        for (int w = 0; w < lfoShapeCount; ++w)      // no clicks of its own under a sine: against the same sound with WIDTH held at its farthest
+        {
+            q = plain; q.shape = q.shape2 = sine; q.balance = 50; q.width = q.width2 = 50; q.lfoShape = w; q.lfoRate = 6; q.lfoAmount = 40; q.lfoWidth1 = q.lfoWidth2 = q.lfoPhase2 = 1;
+            auto still = q; still.lfoAmount = 0; still.width = still.width2 = 32;
+            const double h = highs (run (held, q)), far = highs (run (held, still));
+            check (h < std::max (far + 6, -45.0), std::string (waves[w]) + " at 6 Hz under a sine: highs, dB (held at its end: " + std::to_string ((int) std::lround (far)) + ")", h, "+6 at most, or < -45");
+        }
     }
     {
         // turning CUTOFF, MIX and OUTPUT under a held sine: what appears over 8 kHz

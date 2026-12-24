@@ -115,6 +115,19 @@ struct FilterGroup : ParameterGroup
     TextParam release { "Release", FloatRange::withCentre (5, 3000, 250), Settings {}.release, "ms", 0, TextParam::Off::never, added };
     TextParam touch { "Touch", { 0, 100 }, Settings {}.touch, "%", 0, TextParam::Off::never, added };
 };
+// 0.7.0: a slow wave that moves the widths and the phase. (versionHint: these come after all the older ones)
+constexpr ParameterOptions addedThird { .versionHint = 3 };
+struct LfoGroup : ParameterGroup
+{
+    LfoGroup() : ParameterGroup ("LFO") { add (shape, rate, delay, amount, width1, width2, phase2); }
+    ChoiceParam shape { "Shape", { "Sine", "Saw", "Inverted saw", "Pulse" }, Settings {}.lfoShape, addedThird };
+    TextParam rate { "Rate", FloatRange::withCentre (0.1f, 20, 2), Settings {}.lfoRate, "Hz", 1, TextParam::Off::never, addedThird };
+    TextParam delay { "Delay", FloatRange::withCentre (0, 3000, 500), Settings {}.lfoDelay, "ms", 0, TextParam::Off::never, addedThird };
+    TextParam amount { "Amount", { 0, 100 }, Settings {}.lfoAmount, "%", 0, TextParam::Off::never, addedThird };
+    ChoiceParam width1 { "Width 1", { "Off", "On" }, Settings {}.lfoWidth1, addedThird };
+    ChoiceParam width2 { "Width 2", { "Off", "On" }, Settings {}.lfoWidth2, addedThird };
+    ChoiceParam phase2 { "Phase 2", { "Off", "On" }, Settings {}.lfoPhase2, addedThird };
+};
 struct OutputGroup : ParameterGroup
 {
     OutputGroup() : ParameterGroup ("Output") { add (mix, output); }
@@ -123,7 +136,7 @@ struct OutputGroup : ParameterGroup
 };
 struct DeepMorphParams : ParameterGroup
 {
-    DeepMorphParams() { add (cycles, shape, second, shape2, second2, shapes, filter, output); }
+    DeepMorphParams() { add (cycles, shape, second, shape2, second2, shapes, filter, lfo, output); }
     CyclesGroup cycles;
     ShapeGroup shape;
     SecondGroup second;
@@ -131,6 +144,7 @@ struct DeepMorphParams : ParameterGroup
     Second2Group second2;
     ShapesGroup shapes;
     FilterGroup filter;
+    LfoGroup lfo;
     OutputGroup output;
 };
 

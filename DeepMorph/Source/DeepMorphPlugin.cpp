@@ -15,6 +15,7 @@ std::string TextParam::valueToText (float plain) const
     if (off == Off::atTop && plain > 0.95f * maxValue()) return "off";
     char buf[32];
     if (unit == "Hz" && plain >= 999.5f) { std::snprintf (buf, sizeof (buf), "%.1f kHz", plain / 1000); return buf; }
+    if (unit == "Hz" && decimals == 1 && plain < 0.995f) { std::snprintf (buf, sizeof (buf), "%.2f Hz", plain); return buf; }
     if (unit == "ms") { std::snprintf (buf, sizeof (buf), plain < 9.95f ? "%.1f ms" : "%.0f ms", plain); return buf; }
     if (unit == "deg") { std::snprintf (buf, sizeof (buf), "%s%.0f\xc2\xb0", plain >= 0.5f ? "+" : "", std::abs (plain) < 0.5f ? 0.0f : plain); return buf; }
     std::snprintf (buf, sizeof (buf), "%s%.*f", (unit == "dB" || unit == "oct") && plain > 0.05f ? "+" : "", decimals, std::abs (plain) < 0.05f ? 0.0f : plain);
@@ -71,6 +72,8 @@ constexpr Field fields[] {
     { "Filter/Follow", &Settings::follow, nullptr }, { "Filter/Open", &Settings::open, nullptr },   // (Open: DEPTH on the panel)
     { "Filter/Attack", &Settings::attack, nullptr }, { "Filter/Decay", &Settings::decay, nullptr }, { "Filter/Sustain", &Settings::sustain, nullptr },
     { "Filter/Release", &Settings::release, nullptr }, { "Filter/Touch", &Settings::touch, nullptr },
+    { "LFO/Shape", nullptr, &Settings::lfoShape }, { "LFO/Rate", &Settings::lfoRate, nullptr }, { "LFO/Delay", &Settings::lfoDelay, nullptr }, { "LFO/Amount", &Settings::lfoAmount, nullptr },
+    { "LFO/Width 1", nullptr, &Settings::lfoWidth1 }, { "LFO/Width 2", nullptr, &Settings::lfoWidth2 }, { "LFO/Phase 2", nullptr, &Settings::lfoPhase2 },
     { "Output/Mix", &Settings::mix, nullptr }, { "Output/Output", &Settings::output, nullptr } };
 float get (const Settings& s, const Field& f) { return f.value != nullptr ? s.*f.value : (float) (s.*f.choice); }
 void put (Settings& s, const Field& f, float v) { if (f.value != nullptr) s.*f.value = v; else s.*f.choice = std::clamp ((int) std::lround (v), 0, 4); }
@@ -105,6 +108,13 @@ Settings DeepMorphPlugin::settings() const
     s.sustain = p.filter.sustain.get();
     s.release = p.filter.release.get();
     s.touch = p.filter.touch.get();
+    s.lfoShape = p.lfo.shape.getIndex();
+    s.lfoRate = p.lfo.rate.get();
+    s.lfoDelay = p.lfo.delay.get();
+    s.lfoAmount = p.lfo.amount.get();
+    s.lfoWidth1 = p.lfo.width1.getIndex();
+    s.lfoWidth2 = p.lfo.width2.getIndex();
+    s.lfoPhase2 = p.lfo.phase2.getIndex();
     s.mix = p.output.mix.get();
     s.output = p.output.output.get();
     return s;
@@ -183,6 +193,7 @@ void DeepMorphPlugin::choosePreset (const Settings& s, const PresetSource& from)
 void DeepMorphPlugin::programFromState()
 {
     program = matchingProgram();
+    if (! state.presetIsUser) state.presetName = std::string (nameNow (state.presetName));
     if (state.presetName.empty()) state.presetName = program >= 0 ? programName (program) : "";
 }
 void DeepMorphPlugin::loadState (std::string_view data, StateContext context) { StatePlugin::loadState (data, context); programFromState(); }

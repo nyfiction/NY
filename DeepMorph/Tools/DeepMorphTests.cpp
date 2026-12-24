@@ -130,7 +130,7 @@ int main (int argc, char** argv)
 
     {   // the parameters: every one reaches the sound's settings, and reads well
         Host h;
-        CHECK (h.byPath.size() == 27 && h.plugin.equals (Settings {}));
+        CHECK (h.byPath.size() == 34 && h.plugin.equals (Settings {}));
         for (auto& [path, p] : h.byPath)
         {
             const float was = p->getValue(), to = p->isDiscrete() ? (was > 0 ? 0.0f : 1.0f) : 0.3f * p->minValue() + 0.7f * p->maxValue();
@@ -190,7 +190,7 @@ int main (int argc, char** argv)
     {   // the presets: apart, in range, sane; the host's list; a song keeps them
         const auto& list = deepmorph::factoryPresets();
         Host h;
-        CHECK (list.size() == 34 && list[0].name == "Init" && h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
+        CHECK (list.size() == 43 && list[0].name == "Init" && h.plugin.numPrograms() == (int) list.size() && h.plugin.currentProgram() == 0);
         const auto x = vowel (130, 1.0);
         for (size_t i = 0; i < list.size(); ++i)
         {
@@ -207,6 +207,13 @@ int main (int argc, char** argv)
             for (float v : heard[0]) { sane &= std::isfinite (v); top = std::max (top, std::abs (v)); }
             CHECK (sane && top > 0.05f && top < 1.0f);
         }
+        for (const auto& p : list)
+        {   // BASS is for a bass: LOW. Shape 2 set up = BALANCE near the middle, and heard only then
+            const auto& s = p.settings; const Settings plain;
+            if (p.category == deepmorph::PresetCategory::bass) CHECK (s.listen == low);
+            const bool two = s.shape2 != plain.shape2 || s.width2 != plain.width2 || s.phase != plain.phase || s.every2 != plain.every2;
+            CHECK (two ? s.balance >= 45 && s.balance <= 55 : s.balance == 0);
+        }
         for (const auto& [name, stretch, cutoff] : { std::tuple { "Vocal Bass - Vocal Deep", 80.0f, 7998.97f }, { "Vocal Bass - Vocal Sharp", 30.377f, 4373.72f }, { "Vocal Bass - Vocal Sine", 47.9258f, 13189.2f } })
         {   // the owner's own three, to the digit
             const auto& s = list[(size_t) presetCalled (name)].settings;
@@ -219,7 +226,7 @@ int main (int argc, char** argv)
         CHECK (other.plugin.currentProgram() == 12 && other.plugin.presetSource().name == list[12].name && other.plugin.equals (list[12].settings));
         {   // a song from before the second shape and the envelope: what it doesn't name is as in Init, even in a plug-in that was set otherwise
             auto old = song;
-            for (const char* name : { "\"Shape 2\"", "\"Every 2nd cycle, shape 2\"", "\"Shapes\"", "\"Attack\"", "\"Decay\"", "\"Sustain\"", "\"Release\"", "\"Touch\"" })
+            for (const char* name : { "\"Shape 2\"", "\"Every 2nd cycle, shape 2\"", "\"Shapes\"", "\"LFO\"", "\"Attack\"", "\"Decay\"", "\"Sustain\"", "\"Release\"", "\"Touch\"" })
             {
                 const auto at = old.find (name);
                 CHECK (at != std::string::npos);
@@ -230,6 +237,17 @@ int main (int argc, char** argv)
             was.plugin.loadState (old, {});
             if (! was.plugin.equals (list[12].settings)) std::printf ("an older song:\n%s\n", old.substr (0, 1600).c_str());
             CHECK (was.plugin.equals (list[12].settings));
+        }
+        {   // a song with the preset's name of before 0.6.2
+            const int at = presetCalled ("Octave - Tenor Instrument Down");
+            h.plugin.setCurrentProgram (at);
+            auto old = h.plugin.saveState ({});
+            const auto where = old.find (list[(size_t) at].name);
+            CHECK (at == 5 && where != std::string::npos);
+            if (where != std::string::npos) old.replace (where, list[(size_t) at].name.size(), "Bass - Any Instrument Down");
+            Host was;
+            was.plugin.loadState (old, {});
+            CHECK (was.plugin.currentProgram() == at && was.plugin.presetSource().name == list[(size_t) at].name && was.plugin.equals (list[(size_t) at].settings));
         }
         other.plugin.loadState ("not a song", {});                    // (a broken one does no harm)
         other.run ({ x });
@@ -414,6 +432,49 @@ int main (int argc, char** argv)
         e.pressHelp();
         CHECK (rest ("Shape/Width").empty());
     }
+    {   // the LFO: its keys, and the arcs round the knobs it moves
+        Host h;
+        deepmorph::DeepMorphEditor e (h.plugin);
+        e.chooseFactory (presetCalled ("Bass - Saw over Square"));
+        for (int i = 0; i < 4; ++i) { e.clickAt (710 + 25.0f * (float) i, 610); CHECK (h.plugin.settings().lfoShape == i); }
+        e.clickAt (710, 610);
+        const std::vector<std::string> knobs { "Shape/Width", "Shape 2/Width", "Shape 2/Phase" };
+        auto shown = [&] (int i) { e.tick(); const auto r = e.lfoReach (i); return r[0] <= r[1]; };
+        CHECK (h.plugin.settings().lfoWidth1 == 1 && ! shown (0) && ! shown (1) && ! shown (2));     // (AMOUNT 0)
+        h.set ("LFO/Amount", 40);
+        CHECK (shown (0) && ! shown (1) && ! shown (2));
+        for (int i = 0; i < 3; ++i) e.pressLfoSwitch (i);
+        CHECK (h.plugin.settings().lfoWidth1 == 0 && h.plugin.settings().lfoWidth2 == 1 && h.plugin.settings().lfoPhase2 == 1);
+        CHECK (! shown (0) && shown (1) && shown (2));
+        const auto two = e.lfoReach (1), phase = e.lfoReach (2);
+        CHECK (std::abs (two[0] - (35 - 18 - 5) / 90.0f) < 0.01f && std::abs (two[1] - (35 + 18 - 5) / 90.0f) < 0.01f && std::abs (two[2] - (35 - 5) / 90.0f) < 0.01f);
+        CHECK (std::abs (phase[0] - (45 - 36 + 90) / 180.0f) < 0.01f && std::abs (phase[1] - (45 + 36 + 90) / 180.0f) < 0.01f);
+        float least = 1, most = 0;
+        play (h, e, { vowel (124, 1.5) }, 256, [&] { least = std::min (least, e.lfoReach (1)[2]); most = std::max (most, e.lfoReach (1)[2]); });
+        CHECK (least < two[0] + 0.03f && most > two[1] - 0.03f && least >= two[0] - 0.001f && most <= two[1] + 0.001f);
+        CHECK (h.plugin.settings().width2 == 35.0f && h.plugin.settings().phase == 45.0f);           // (the knobs stay)
+        e.pressLfoSwitch (2);
+        save (e, dir / "panel-lfo.png");
+        const auto text = [&] (float v) { return h.byPath["LFO/Rate"]->valueToText (v); };
+        CHECK (text (0.15f) == "0.15 Hz" && text (2) == "2.0 Hz" && text (12.5f) == "12.5 Hz");
+    }
+    {   // BALANCE: every preset puts it where it says, whatever it was; a double-click: the middle
+        Host h;
+        deepmorph::DeepMorphEditor e (h.plugin);
+        const auto& list = deepmorph::factoryPresets();
+        for (int i = 0; i < (int) list.size(); ++i)
+        {
+            h.set ("Shapes/Balance", i % 2 ? 0.0f : 100.0f);
+            e.chooseFactory (i);
+            CHECK (std::abs (h.byPath["Shapes/Balance"]->getValue() - list[(size_t) i].settings.balance) < 0.01f);
+            if (h.byPath["Shapes/Balance"]->getValue() > 0) std::printf ("both shapes: %s, BALANCE %s\n", list[(size_t) i].name.c_str(), h.byPath["Shapes/Balance"]->valueToText (h.byPath["Shapes/Balance"]->getValue()).c_str());
+        }
+        for (float from : { 0.0f, 23.0f, 100.0f, 50.0f }) { h.set ("Shapes/Balance", from); e.doubleClickBalance(); CHECK (h.byPath["Shapes/Balance"]->getValue() == 50.0f); }
+        e.chooseFactory (presetCalled ("Octave - Tenor Instrument Down"));
+        CHECK (e.presetTitle() == "OCTAVE: Tenor Instrument Down");
+        e.openPresets (true);
+        save (e, dir / "panel-presets-octave.png");
+    }
     {   // the panel's presets: the bar, changed settings marked, stepping round, the user's own
         Host h;
         deepmorph::DeepMorphEditor e (h.plugin);
@@ -427,7 +488,7 @@ int main (int argc, char** argv)
         e.stepPreset (1);
         CHECK (e.presetTitle() == "Init");
         e.stepPreset (-1);
-        CHECK (e.presetTitle() == "OCTAVE: Own Sound and Saw");
+        CHECK (e.presetTitle() == "VOCAL BASS: Vocal Growl");
         e.chooseUser ("My Shape-Test");
         CHECK (e.presetTitle() == "USER: My Shape-Test" && h.plugin.settings().width == 33.0f && h.plugin.settings().shape == triangle);
         e.openPresets (true);

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <MakeASound/Plugin/MakeASoundPlugin.h>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,6 +38,9 @@ public:
     int secondsMarked() const;                            // and how many of its lines start a 2nd one
     void clickAt (float x, float y);                      // a click on a key, by its place on the panel
     void moveKnob (const std::string& path, float up);    // drags a knob this far up
+    std::array<float, 3> lfoReach (int which) const;      // round WIDTH 1, WIDTH 2, PHASE 2: from, to, now (from > to: none)
+    void pressLfoSwitch (int which);                      // as a click on that key
+    void doubleClickBalance();                            // two real presses on the fader's handle
     bool knobEnabled (const std::string& path) const;
     void hover (const std::string& control);              // the pointer rests on a control ("Shape/Width"; "" = on none)
     void holdBack (double seconds);                       // the live displays wait this long, as in a music app (HeardTime)

@@ -21,6 +21,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <tuple>
 
 // the panel's background, compiled in (cmake/EmbedFile.cmake)
 namespace deepmorph::files
@@ -182,6 +183,8 @@ public:
     float radius;
     std::function<bool()> usable;                        // none: always. Unusable: faded into the metal, and the mouse does nothing
     bool enabled() const { return ! usable || usable(); }
+    std::function<std::array<float, 3>()> reach;         // what the LFO moves it through: from, to, and where it is now (0..1); from > to: it doesn't
+    std::array<float, 3> reached { 1, 0, 0 };            // as it is drawn
 
     static constexpr float top = 11.0f;                  // over the ring (the ticks)
     static float heightFor (float r) { return top + 2 * r + 46; }
@@ -191,6 +194,23 @@ public:
         const float n = link.norm();
         const bool on = enabled();
         if (n != shown || on != wasOn) { shown = n; wasOn = on; repaint(); }
+        if (! reach) return;
+        const auto r = reach();
+        if (r == reached) return;
+        if ((r[0] != reached[0] || r[1] != reached[1]) && r[0] <= r[1])
+        {
+            const Point c { getLocalBounds().w * 0.5f, top + radius };
+            eacp::GPUWidgets::Path p;
+            p.setFlatness (0.02f);
+            for (int i = 0; i <= 40; ++i)
+            {
+                const Point at = onCircle (c, startAngle + (r[0] + (r[1] - r[0]) * (float) i / 40) * (endAngle - startAngle), radius + 6);
+                if (i == 0) p.moveTo (at); else p.lineTo (at);
+            }
+            arc.setStroke (p, { .width = 3, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+        }
+        reached = r;
+        repaint();
     }
     void paint (ui::Graphics& g) override
     {
@@ -203,6 +223,16 @@ public:
         {
             const float a = startAngle + (endAngle - startAngle) * (float) i / 10.0f;
             g.drawLine (onCircle (c, a, radius + 4.0f), onCircle (c, a, radius + 8.0f), 1.0f);
+        }
+        if (reach && reached[0] <= reached[1])
+        {
+            g.setColour (colour::amber);
+            g.fillPath (arc);
+            const Point at = onCircle (c, startAngle + reached[2] * (endAngle - startAngle), radius + 6);
+            g.setColour (Color::black());
+            fillCircle (g, centred (at, 8.6f, 8.6f));
+            g.setColour (Color::white());
+            fillCircle (g, centred (at, 7.2f, 7.2f));
         }
         const Rect knob = centred (c, radius * 2, radius * 2);
         g.setColour (Color::black (0.6f));
@@ -256,6 +286,7 @@ public:
         return true;
     }
 private:
+    ui::PathShape arc { *this };
     float shown = -1.0f, dragStart = 0.0f;
     Point downPos;
     bool dragging = false, wasOn = true;
@@ -304,7 +335,7 @@ public:
         sync();
     }
     void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
-    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (link.defaultNorm()); sync(); }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (0.5f); sync(); }   // the middle (Init's "only 1" is the top)
     bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? -0.01f : 0.01f)); sync(); return true; }
 private:
     float shown = -1, dragStart = 0, downY = 0;
@@ -575,6 +606,37 @@ private:
     int shown = -1, over = -1;
 };
 
+// One key that is on or off by itself: what the LFO moves
+class Switch final : public Synced
+{
+public:
+    Switch (Link l, std::string text) : link (l), label (std::move (text)) { setInterceptsMouseClicks (true); }
+    Link link;
+    std::string label;
+    bool on() const { return link.plain() > 0.5f; }
+    void sync() override { if (on() != shown) { shown = on(); repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = on();
+        const auto b = getLocalBounds();
+        const Rect r { 1, 1, b.w - 2, b.h - 2 };
+        if (shown) fillAmber (g, r, 3);
+        else
+        {
+            g.setColour (Color::fromARGB (0xff17181b)); g.fillRoundedRect (r, 3);
+            g.setColour (over ? colour::dimCream : colour::moduleEdge); g.drawRoundedRect (r, 3, 1);
+        }
+        g.setColour (shown ? Color::black() : colour::cream);
+        g.setFont (uiFont (8.0f, true));
+        g.drawText (label, { r.x - 4, r.y, r.w + 8, r.h }, ui::Justification::Centred);
+    }
+    void mouseDown (const ui::MouseEvent&) override { if (onHover) onHover (false); link.setPlainOnce (on() ? 0.0f : 1.0f); sync(); }
+    void mouseEnter (const ui::MouseEvent& e) override { over = true; repaint(); Synced::mouseEnter (e); }
+    void mouseExit (const ui::MouseEvent& e) override { over = false; repaint(); Synced::mouseExit (e); }
+private:
+    bool shown = false, over = false;
+};
+
 // the shapes' little pictures: corners at (x, y), 0..1 across and down
 void polyline (ui::Graphics& g, const Rect& r, std::initializer_list<Point> at, Color c, float w)
 {
@@ -594,7 +656,7 @@ void shapeIcon (ui::Graphics& g, int shape, const Rect& r, Color c)
     else if (shape == pulse) polyline (g, r, { { 0, 1 }, { 0, 0 }, { 0.45f, 0 }, { 0.45f, 1 }, { 1, 1 }, { 1, 0 } }, c, 2);
 }
 // (the two round ones: one stroked line, smooth at any size)
-void roundIcon (ui::PathShape& shape, bool isSine, const Rect& r)
+void roundIcon (ui::PathShape& shape, bool isSine, const Rect& r, float w = 2)
 {
     eacp::GPUWidgets::Path p;
     p.setFlatness (0.02f);
@@ -604,7 +666,7 @@ void roundIcon (ui::PathShape& shape, bool isSine, const Rect& r)
         const Point at { r.x + r.w * x, r.y + r.h * 0.5f * (1 - y) };
         if (i == 0) p.moveTo (at); else p.lineTo (at);
     }
-    shape.setStroke (p, { .width = 2, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+    shape.setStroke (p, { .width = w, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
 }
 
 // (what comes out, over four cycles, as high as its place)
@@ -810,6 +872,9 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     std::unique_ptr<Choice> listenFor;
     std::array<std::unique_ptr<Choice>, 2> shapes, everySecond;   // for shape 1 and shape 2
     std::unique_ptr<Fader> balance;
+    std::unique_ptr<Choice> lfoShape;
+    std::array<std::unique_ptr<Switch>, 3> lfoMoves;            // WIDTH 1, WIDTH 2, PHASE 2
+    std::array<Knob*, 3> swung {};                              //   and those knobs
     std::array<std::vector<float>, 2> keyShown;                 // OCTAVE DOWN's pictures: their heights (tests)
     std::map<std::string, Synced*> controlFor;
     std::vector<Module> modules;
@@ -825,6 +890,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         float inPeak = 0.0f, outPeak = 0.0f; // the highest since the last tick
         float opened = 0, filterShape = 0, filterStageTime = 0;   // the filter: how far it opened (the highest too); A D S R alone
         int filterStage = 0;
+        float lfo = 0;                       // -1..1
         void absorb (const Live& before)     // (the one before this was passed over: its extremes still count)
         {
             inPeak = std::max (inPeak, before.inPeak);
@@ -974,6 +1040,27 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         layoutShape (0, 282, "Shape/", "Every 2nd cycle/");
         layoutShape (1, 426, "Shape 2/", "Every 2nd cycle, shape 2/");
         knob ("Shape 2/Phase", "PHASE", 464, 486, 20, 76);
+        {
+            using namespace fx::cycleshaper;
+            const std::tuple<const char*, const char*, const char*, float> places[3] { { "LFO/Width 1", "Shape/Width", "WIDTH 1", lfoWidthSwing }, { "LFO/Width 2", "Shape 2/Width", "WIDTH 2", lfoWidthSwing },
+                                                                                       { "LFO/Phase 2", "Shape 2/Phase", "PHASE 2", lfoPhaseSwing } };
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto& [path, moves, label, swing] = places[(size_t) i];
+                auto& s = lfoMoves[(size_t) i] = std::make_unique<Switch> (link (path), label);
+                root.addAndMakeVisible (*s);
+                s->setBounds ({ 805.0f + 40.0f * (float) i, 599, 40, 22 });
+                controlFor[path] = s.get();
+                auto* k = swung[(size_t) i] = static_cast<Knob*> (controlFor.at (moves));
+                k->reach = [this, on = link (path), amount = link ("LFO/Amount"), it = link (moves), most = swing]
+                {
+                    const float far = most * amount.plain() / 100;
+                    if (on.plain() < 0.5f || far <= 0) return std::array<float, 3> { 1, 0, 0 };
+                    auto at = [&it, far] (float x) { return it.param->toNormalized (std::clamp (it.plain() + far * x, it.param->minValue(), it.param->maxValue())); };
+                    return std::array<float, 3> { at (-1), at (1), at (live.lfo) };
+                };
+            }
+        }
 
         modules.push_back ({ "BALANCE", { 940, 282, 218, 280 } });
         balance = std::make_unique<Fader> (link ("Shapes/Balance"));
@@ -983,18 +1070,35 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         knob ("Shape/Dynamics", "DYNAMICS", 1110, 370, 20);
         knob ("Shape/Consonants", "CONSONANTS", 1110, 470, 20);
 
-        modules.push_back ({ "FILTER", { 32, 570, 900, 136 } });
+        modules.push_back ({ "FILTER", { 32, 570, 651, 136 } });
         const std::pair<const char*, const char*> filterKnobs[] { { "Filter/Cutoff", "CUTOFF" }, { "Filter/Emphasis", "EMPHASIS" }, { "Filter/Follow", "FOLLOW" },
                                                                   { "Filter/Open", "DEPTH" } /* (the id songs keep: OPEN until 0.5.0) */, { "Filter/Touch", "TOUCH" } };
-        for (int i = 0; i < 5; ++i) knob (filterKnobs[i].first, filterKnobs[i].second, 82.0f + 84.0f * (float) i, 630, 20, 76);
+        const std::pair<float, float> filterPlaces[] { { 66, 56 }, { 126, 64 }, { 187, 58 }, { 244, 54 }, { 297, 52 } };   // (middle, width)
+        for (int i = 0; i < 5; ++i) knob (filterKnobs[i].first, filterKnobs[i].second, filterPlaces[i].first, 630, 16, filterPlaces[i].second);
         envelope = std::make_unique<EnvelopeView> (link ("Filter/Attack"), link ("Filter/Decay"), link ("Filter/Sustain"), link ("Filter/Release"),
                                                    link ("Filter/Cutoff"), link ("Filter/Open"), link ("Filter/Touch"));
         root.addAndMakeVisible (*envelope);
-        envelope->setBounds ({ 480, 602, 214, 94 });
-        knob ("Filter/Attack", "A", 730, 630, 16, 50);
-        knob ("Filter/Decay", "D", 784, 630, 16, 50);
-        knob ("Filter/Sustain", "S", 838, 630, 16, 50);
-        knob ("Filter/Release", "R", 892, 630, 16, 50);
+        envelope->setBounds ({ 336, 602, 142, 94 });
+        knob ("Filter/Attack", "A", 507, 630, 16, 49);
+        knob ("Filter/Decay", "D", 556, 630, 16, 49);
+        knob ("Filter/Sustain", "S", 605, 630, 16, 49);
+        knob ("Filter/Release", "R", 654, 630, 16, 49);
+
+        modules.push_back ({ "LFO", { 691, 570, 241, 136 } });
+        lfoShape = choice ("LFO/Shape", { { 699, 600, 23, 20 }, { 724, 600, 23, 20 }, { 749, 600, 23, 20 }, { 774, 600, 23, 20 } }, 0);
+        { const auto& k = lfoShape->keys[0]; roundIcon (lfoShape->curve0, true, { k.x + 4.5f, k.y + 5.5f, 14, 9 }, 1.6f); }
+        lfoShape->face = [s = lfoShape.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
+        {
+            const auto c = on ? Color::black() : colour::cream;
+            const Rect at { r.x + 5, r.y + 5, 13, 10 };
+            if (i == 0) { g.setColour (c); g.fillPath (s->curve0); }
+            else if (i == 1) polyline (g, at, { { 0, 0.5f }, { 0, 0 }, { 1, 1 }, { 1, 0.5f } }, c, 1.6f);
+            else if (i == 2) polyline (g, at, { { 0, 0.5f }, { 0, 1 }, { 1, 0 }, { 1, 0.5f } }, c, 1.6f);
+            else polyline (g, at, { { 0, 1 }, { 0, 0 }, { 0.5f, 0 }, { 0.5f, 1 }, { 1, 1 } }, c, 1.6f);
+        };
+        knob ("LFO/Rate", "RATE", 735, 647, 14, 72);
+        knob ("LFO/Delay", "DELAY", 812, 647, 14, 72);
+        knob ("LFO/Amount", "AMOUNT", 889, 647, 14, 72);
 
         modules.push_back ({ "OUTPUT", { 940, 570, 218, 136 } });
         knob ("Output/Mix", "MIX", 1045, 621, 14, 58);
@@ -1376,6 +1480,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         now.cycleMs = (float) (1000.0 * plugin.cycleSamples() / plugin.sampleRate());
         now.filterShape = plugin.shaper().shownEnvelope();
         now.filterStage = plugin.shaper().shownStage();
+        now.lfo = plugin.shaper().shownLfo();
         now.filterStageTime = plugin.shaper().shownStageTime();
         if (seconds > 0)   // (reading these clears them)
         {
@@ -1433,6 +1538,8 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             else note = cycleNote;
             if (text != cycleText || note != cycleNote) { cycleText = text; cycleNote = note; root.repaint(); }
         }
+
+        for (auto* k : swung) k->sync();     // (the LFO, round the knobs it moves)
 
         // the filter's envelope: like THE CYCLES it stands still while nothing plays
         if (moved && seconds > 0) envelope->push (live.opened);
@@ -1513,7 +1620,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             g.setLetterSpacing (0.0f);
         }
         g.setColour (colour::moduleEdge);
-        g.fillRect ({ 466, 602, 1, 96 });
+        g.fillRect ({ 327, 602, 1, 96 });
         g.fillRect ({ 1062, 316, 1, 232 });
         caption (g, "LISTEN FOR", 94, 85, 9, colour::dimCream);
         caption (g, "CYCLE", 94, 217, 9, colour::dimCream);
@@ -1602,13 +1709,22 @@ bool DeepMorphEditor::showsParameter (const std::string& path) const { return en
 void DeepMorphEditor::clickAt (float x, float y)   // (a control's own mouseDown, where it lies on the panel)
 {
     auto& p = ensurePage();
-    for (auto* c : { p.listenFor.get(), p.shapes[0].get(), p.shapes[1].get(), p.everySecond[0].get(), p.everySecond[1].get() })
+    for (auto* c : { p.listenFor.get(), p.shapes[0].get(), p.shapes[1].get(), p.everySecond[0].get(), p.everySecond[1].get(), p.lfoShape.get() })
         if (const auto b = c->getBounds(); b.contains (Point { x, y }))
         {
             ui::MouseEvent e;
             e.position = { x - b.x, y - b.y };
             c->mouseDown (e);
         }
+}
+std::array<float, 3> DeepMorphEditor::lfoReach (int which) const { return ensurePage().swung[(size_t) which]->reached; }
+void DeepMorphEditor::pressLfoSwitch (int which) { ensurePage().lfoMoves[(size_t) which]->mouseDown ({}); }
+void DeepMorphEditor::doubleClickBalance()   // (as the window sends it: press, release, press, double-click, release)
+{
+    auto& f = *ensurePage().balance;
+    ui::MouseEvent e;
+    e.position = { Fader::x, Fader::top + f.link.norm() * (Fader::bottom - Fader::top) };
+    f.mouseDown (e); f.mouseUp (e); f.mouseDown (e); f.mouseDoubleClick (e); f.mouseUp (e);
 }
 bool DeepMorphEditor::knobEnabled (const std::string& path) const
 {

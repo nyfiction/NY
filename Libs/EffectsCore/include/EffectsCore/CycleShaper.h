@@ -14,6 +14,7 @@
 #pragma once
 
 #include "EffectsCore/Filters.h"
+#include <algorithm>
 #include <atomic>
 #include <vector>
 
@@ -21,6 +22,7 @@ namespace fx::cycleshaper
 {
 enum Shape { voice, sine, triangle, saw, pulse, shapeCount };
 enum Listen { low, mid, high };
+enum LfoShape { lfoSine, lfoSaw /* falls */, lfoSawUp, lfoPulse, lfoShapeCount };
 enum Every { keep, octaveDown };   // what happens to every 2nd cycle
 
 struct Settings
@@ -52,9 +54,19 @@ struct Settings
     int every2 = keep;
     float stretch2 = 100, howMuch2 = 100;
     float balance = 0;        // %: 0 only the first, 50 both alike, 100 only the second
+    // a slow wave that moves the widths and the phase about where they are set. Every note starts it afresh (the gate, or a new attack)
+    int lfoShape = lfoSine;
+    float lfoRate = 2;        // Hz
+    float lfoDelay = 0;       // ms from the note's start until it goes at its full rate: from standstill, along an S curve. 0: at once
+    float lfoAmount = 0;      // %: 100 moves a width by 45 points and the phase by 90 degrees, to both sides (never past their ends). 0: off
+    int lfoWidth1 = 1, lfoWidth2 = 0, lfoPhase2 = 0;   // what it moves
     float mix = 100;          // %
     float output = 0;         // dB
 };
+
+constexpr float lfoWidthSwing = 45, lfoPhaseSwing = 90;     // at 100 %
+inline bool lfoWorks (const Settings& s) { return s.lfoAmount > 0 && (s.lfoWidth1 != 0 || s.lfoWidth2 != 0 || s.lfoPhase2 != 0); }
+float lfoAt (int shape, double phase);                      // -1..1; phase: 0..1
 
 // A step with nothing over the top of the band, as early as it can be (minimum phase): what it differs by from a plain step
 class Steps
@@ -93,6 +105,8 @@ public:
     float shownStageTime() const { return stageTimeNow.load (std::memory_order_relaxed); }
     float takeOpened() { return openedNow.exchange (0, std::memory_order_relaxed); }   // how far it really opened (0..1): the highest since last asked
 
+    float shownLfo() const { return lfoShown.load (std::memory_order_relaxed); }   // where the slow wave is, -1..1 (0 before it begins and between notes)
+
     // called at every cycle start, on the audio thread, for a display: the sample time, whether it was taken as a cycle,
     // whether it is a 2nd one (what an octave down removes or stretches over)
     void (*onCycle) (void*, double, bool, bool) = nullptr;
@@ -123,8 +137,11 @@ private:
     void secondStarts (double t, float ago, bool first);
     void secondGoesOn();
     void setBalance();
-    Look look1() const { return { wanted.shape, wanted.width, wanted.every, wanted.stretch, wanted.howMuch }; }
-    Look look2() const { return { wanted.shape2, wanted.width2, wanted.every2, wanted.stretch2, wanted.howMuch2 }; }
+    float moved (float set, int on, float swing, float least, float most) const { return on == 0 || ! lfoOn ? set : std::clamp (set + swing * wanted.lfoAmount / 100 * lfoNow, least, most); }
+    void moveLfo (float seconds);
+    void lfoNoteStarts() { lfoPhase = lfoTime = 0; }
+    Look look1() const { return { wanted.shape, moved (wanted.width, wanted.lfoWidth1, lfoWidthSwing, 5, 95), wanted.every, wanted.stretch, wanted.howMuch }; }
+    Look look2() const { return { wanted.shape2, moved (wanted.width2, wanted.lfoWidth2, lfoWidthSwing, 5, 95), wanted.every2, wanted.stretch2, wanted.howMuch2 }; }
     float inputAt (double t) const;
     struct Repeat { double lag = 0; float same = 0, near = 0; double nearLag = 0; };   // near: the best close to a given length
     Repeat findRepeat (double close);
@@ -186,5 +203,10 @@ private:
     bool loudnessAlone() const { return wanted.attack < 0.51f && wanted.sustain > 99.99f && std::abs (wanted.touch - 50) < 0.01f; }
     std::atomic<float> envNow { 0 }, stageTimeNow { 0 }, openedNow { 0 };
     std::atomic<int> stageNow { 0 };
+    // the slow wave: moved at 8 kHz, taken by each cycle as it begins
+    bool lfoOn = false;
+    double lfoPhase = 0, lfoTime = 0;
+    float lfoNow = 0;
+    std::atomic<float> lfoShown { 0 };
 };
 } // namespace fx::cycleshaper

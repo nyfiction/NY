@@ -661,7 +661,7 @@ EmptyState::EmptyState()
     add (instruments);
     links[0].name = "Nir Yaniv's audio plug-ins";
     links[0].site = "niryaniv.com";
-    links[0].url = "https://niryaniv.com/audio-plugins/";
+    links[0].url = "https://niryaniv.com/apps/";
     links[1].name = "Chop for the Mac (app and Audio Unit)";
     links[1].site = "free download on GitHub";
     links[1].url = "https://github.com/nyfiction/chop-releases/releases";

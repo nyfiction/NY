@@ -8,12 +8,14 @@
 namespace fuz
 {
 SettingParam::SettingParam (std::string_view n, float Settings::* f, float min, float max, float centre, std::string u, int d)
-    : FloatParam (n, u == "wave" ? FloatRange { min, max, 1.0f } : centre > min && centre != 0 ? FloatRange::withCentre (min, max, centre) : FloatRange { min, max }, startingSound().*f),
+    : FloatParam (n, u == "wave" || u == "onoff" || u == "target" ? FloatRange { min, max, 1.0f } : centre > min && centre != 0 ? FloatRange::withCentre (min, max, centre) : FloatRange { min, max }, startingSound().*f),
       field (f), unit (std::move (u)), decimals (d) {}
 
 std::string SettingParam::valueToText (float plain) const
 {
     if (unit == "wave") return fx::bassfuzz::waveNames()[(size_t) std::clamp ((int) std::lround (plain), 0, (int) fx::bassfuzz::waveCount - 1)];
+    if (unit == "onoff") return plain > 0.5f ? "On" : "Off";
+    if (unit == "target") return plain > 0.5f ? "All" : "Fuzz";
     if (unit == "dB" && minValue() <= -60 && field != &Settings::gateDb && plain <= -59.9f) return "off";
     char buf[32];
     std::snprintf (buf, sizeof (buf), "%.*f", decimals, plain);
@@ -29,6 +31,9 @@ float SettingParam::textToValue (std::string_view text) const
             if (text.size() >= 2 && names[i].size() >= text.size() && std::equal (text.begin(), text.end(), names[i].begin(), [] (char a, char b) { return std::tolower ((unsigned char) a) == std::tolower ((unsigned char) b); }))
                 return (float) i;
     }
+    auto is = [&] (std::string_view word) { return text.size() == word.size() && std::equal (text.begin(), text.end(), word.begin(), [] (char a, char b) { return std::tolower ((unsigned char) a) == std::tolower ((unsigned char) b); }); };
+    if (unit == "onoff") return is ("on") ? 1.0f : is ("off") ? 0.0f : FloatParam::textToValue (text);
+    if (unit == "target") return is ("all") ? 1.0f : is ("fuzz") ? 0.0f : FloatParam::textToValue (text);
     return FloatParam::textToValue (text);
 }
 

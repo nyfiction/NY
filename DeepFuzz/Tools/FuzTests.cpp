@@ -389,7 +389,8 @@ static void plugin()
     int count = 0, toggles = 0;
     fuz::FuzPlugin p;
     p.parameters().forEach ([&] (MakeASound::Parameter& q, std::string_view, std::string_view, bool, bool, auto) { (dynamic_cast<fuz::SettingParam*> (&q) ? count : toggles)++; });
-    check (count == settings && count == 33, "a parameter for every setting", count);
+    check (count == settings && count == 43, "a parameter for every setting", count);
+    check (p.parameters().clean.top.maxValue() >= 3000 && p.parameters().clean.top.minValue() <= 70, "CLEAN TOP reaches 3 kHz (0.11.0)");
     check (toggles == 6, "and MUTE and SOLO for each layer", toggles);
     check (p.currentProgram() == 0, "a new DeepFuzz starts on the first preset");
 }
@@ -547,7 +548,7 @@ static void panel()
         (has ? shown : hidden)++;
         if (has != (fuz::Help::find (std::string (id)) != nullptr)) check (false, ("a balloon for each knob shown, and no other: " + std::string (id)).c_str());
     });
-    check (shown == 39 && hidden == 0, "a control for every parameter", shown);
+    check (shown == 49 && hidden == 0, "a control for every parameter", shown);
     bool fits = true;
     for (const auto& c : fuz::Help::controls())
     {
@@ -881,7 +882,7 @@ static void waves()
     check (older.wave == 0, "settings from before 0.10.0: the saw");
     int theirs = 0;
     for (const auto& pr : fuz::factoryPresets()) if (pr.settings.wave != 0) ++theirs;
-    check (theirs == 4 && fuz::factoryPresets().size() == 19, "four new presets use the other waves, at the end of the list", theirs);
+    check (theirs == 5 && fuz::factoryPresets().size() == 30, "five presets use the other waves (0.10.0; FILTER's Blip too)", theirs);
     // MUTE and SOLO: the layers heard, as the engine hears them; never part of a preset
     {
         const double r = 48000;
@@ -923,11 +924,200 @@ static void waves()
     }
 }
 
+
+// the envelope filter (0.11.0): off it changes nothing; on the fuzz it leaves the bass and the synth alone; each note opens it and it closes again
+// SWELL at a new note while the last still sounds (the owner heard clicks, 0.11.0): the fuzz falls to the note's start over a few
+// ms, never in one sample; from silence it starts as it did; with SWELL 0 nothing changes
+static void swellClick()
+{
+    const double rate = 44100;
+    auto fuzzOf = [&] (fuz::Settings s, bool legato)
+    {
+        Samples x ((size_t) (1.2 * rate));
+        if (legato) { pluck (x, rate, 0.1, 0.45, 55, 0.3f); pluck (x, rate, 0.5, 0.6, 73.4, 0.3f); }   // (the second starts as the first ends)
+        else pluck (x, rate, 0.5, 0.6, 73.4, 0.3f);
+        fuz::Engine e;
+        e.set (s);
+        e.hear = { false, false, true };
+        e.prepare (rate, 128);
+        for (size_t i = 0; i < x.size(); i += 128) e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i));
+        return x;
+    };
+    auto biggestStep = [&] (const Samples& y, double from, double to)
+    {
+        float most = 0;
+        for (size_t i = (size_t) (from * rate); i < (size_t) (to * rate); ++i) most = std::max (most, std::abs (y[i] - y[i - 1]));
+        return most;
+    };
+    const auto& list = fuz::factoryPresets();
+    for (const char* name : { "Classic - Grit", "Synth - Slow Bloom", "Classic - Halfway" })
+    {
+        const auto it = std::find_if (list.begin(), list.end(), [&] (const fuz::Preset& p) { return p.name == name; });
+        auto flat = it->settings;
+        flat.swell = 0;   // (the pluck itself steps too: what SWELL adds is measured against the same notes without it)
+        const float atChange = biggestStep (fuzzOf (it->settings, true), 0.49, 0.53), plain = biggestStep (fuzzOf (flat, true), 0.49, 0.53);
+        check (atChange < 1.15f * plain, (std::string ("SWELL: no jump where a note follows another (") + name + "), x the same without SWELL").c_str(), atChange / plain);
+    }
+    auto flat = list[0].settings;
+    flat.swell = 0;
+    const float fromSilence = biggestStep (fuzzOf (list[0].settings, false), 0.49, 0.53), plain = biggestStep (fuzzOf (flat, false), 0.49, 0.53);
+    check (fromSilence < 1.15f * plain, "SWELL: a note out of silence starts no harder than without SWELL", fromSilence / plain);
+}
+
+static void filterTest()
+{
+    const double rate = 48000, hz = 55;
+    auto render = [&] (fuz::Settings s, fuz::Engine::Layers hear, std::vector<int>* stages = nullptr)
+    {
+        Samples x ((size_t) (1.6 * rate));
+        pluck (x, rate, 0.1, 0.9, hz, 0.3f);
+        fuz::Engine e;
+        e.set (s);
+        e.hear = hear;
+        e.prepare (rate, 128);
+        for (size_t i = 0; i < x.size(); i += 128)
+        {
+            e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i));
+            if (stages) stages->push_back (e.shownFilterStage());
+        }
+        return x;
+    };
+    const auto grit = fuz::factoryPresets()[0].settings;
+    const fuz::Engine::Layers all { true, true, true }, cleanSynth { true, true, false }, fuzzOnly { false, false, true }, cleanOnly { true, false, false };
+    {
+        auto moved = grit;
+        moved.filterCutoff = 900; moved.filterDepth = 5; moved.filterEmphasis = 80; moved.filterAll = 1; moved.filterAttack = 50;
+        check (render (grit, all) == render (moved, all), "FILTER off: its other settings change nothing, sample for sample");
+    }
+    auto on = grit;
+    on.filterOn = 1; on.filterCutoff = 150; on.filterDepth = 4; on.filterEmphasis = 30; on.filterAttack = 2; on.filterDecay = 150; on.filterSustain = 0; on.filterRelease = 100;
+    check (render (grit, cleanSynth) == render (on, cleanSynth), "FILTER on the fuzz: the bass and the synth as without it, sample for sample");
+    auto bright = [&] (const Samples& y, double from, double to)   // how much of it lies high: its slope's level over its own, dB
+    {
+        double d = 0, v = 0;
+        for (size_t i = (size_t) (from * rate); i < (size_t) (to * rate); ++i) { d += (double) (y[i] - y[i - 1]) * (y[i] - y[i - 1]); v += (double) y[i] * y[i]; }
+        return 10 * std::log10 ((d + 1e-20) / (v + 1e-20));
+    };
+    std::vector<int> stages;
+    const auto swept = render (on, fuzzOnly, &stages), plainFuzz = render (grit, fuzzOnly);
+    const double opened = bright (swept, 0.11, 0.16), closed = bright (swept, 0.7, 0.8);
+    check (opened - closed > 6, "FILTER: open at the note's start, closed later on, dB brighter", opened - closed);
+    check (bright (plainFuzz, 0.7, 0.8) - closed > 6, "FILTER: closed, the fuzz darker than without the filter, dB", bright (plainFuzz, 0.7, 0.8) - closed);
+    const auto stageAt = [&] (double t) { return stages[std::min (stages.size() - 1, (size_t) (t * rate / 128))]; };
+    check (stageAt (0.115) == 1 || stageAt (0.115) == 2, "FILTER: the pluck starts its envelope", stageAt (0.115));
+    check (stageAt (1.55) == 0, "FILTER: after the note it has closed and rests", stageAt (1.55));
+    auto partial = [&] (const Samples& y, double f)   // dB of the partial at f over 0.4-0.8 s
+    {
+        double re = 0, im = 0;
+        for (size_t i = (size_t) (0.4 * rate); i < (size_t) (0.8 * rate); ++i) { re += y[i] * std::cos (turn * f * (double) i / rate); im -= y[i] * std::sin (turn * f * (double) i / rate); }
+        return 10 * std::log10 (re * re + im * im + 1e-20);
+    };
+    auto lowAll = on;
+    lowAll.filterAll = 1; lowAll.filterCutoff = 4000; lowAll.filterDepth = 0; lowAll.filterEmphasis = 80;
+    const double kept = partial (render (lowAll, cleanOnly), hz) - partial (render (grit, cleanOnly), hz);
+    check (std::abs (kept) < 1.5, "FILTER on all, EMPHASIS 80 %: the note under the cutoff keeps its level, dB", kept);
+    auto darkAll = on;
+    darkAll.filterAll = 1; darkAll.filterCutoff = 60; darkAll.filterDepth = 0;
+    const double cut = partial (render (darkAll, cleanOnly), 3 * hz) - partial (render (grit, cleanOnly), 3 * hz);
+    check (cut < -12, "FILTER on all: the bass itself filtered too (its third harmonic), dB", cut);
+    // TOUCH: a loud note, then a soft one (14 dB under it)
+    auto two = [&] (fuz::Settings s)
+    {
+        Samples x ((size_t) (2.0 * rate));
+        pluck (x, rate, 0.1, 0.8, hz, 0.3f);
+        pluck (x, rate, 1.0, 0.8, hz, 0.06f);
+        fuz::Engine e;
+        e.set (s);
+        e.hear = fuzzOnly;
+        e.prepare (rate, 128);
+        for (size_t i = 0; i < x.size(); i += 128) e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i));
+        return x;
+    };
+    auto touched = on;
+    touched.filterTouch = 100;
+    const auto flat = two (on), felt = two (touched);
+    check (std::abs (bright (felt, 0.11, 0.16) - bright (flat, 0.11, 0.16)) < 1.5, "FILTER TOUCH 100: the loud note opens it as far as TOUCH 0 does, dB", bright (felt, 0.11, 0.16) - bright (flat, 0.11, 0.16));
+    check (bright (flat, 1.01, 1.06) - bright (felt, 1.01, 1.06) > 3, "FILTER TOUCH 100: the soft note opens it less, dB darker", bright (flat, 1.01, 1.06) - bright (felt, 1.01, 1.06));
+    auto follow = on;
+    follow.filterSustain = 100; follow.filterTouch = 100;
+    auto openAt = [&] (fuz::Settings s, double t)   // the envelope as shown (TOUCH in it), t s into one loud note
+    {
+        Samples x ((size_t) (1.2 * rate));
+        pluck (x, rate, 0.1, 0.9, hz, 0.3f);
+        fuz::Engine e;
+        e.set (s);
+        e.prepare (rate, 128);
+        float shown = 0;
+        for (size_t i = 0; i < x.size() && (double) i < (0.1 + t) * rate; i += 128) { e.process (x.data() + i, 128); shown = e.shownFilterEnvelope(); }
+        return shown;
+    };
+    const float early = openAt (follow, 0.05), late = openAt (follow, 0.75);
+    check (early > 0.9f && late < early - 0.1f, "FILTER TOUCH 100, SUSTAIN 100 (a follower): open at the pluck, closing as the note dies away", late);
+    follow.filterTouch = 0;
+    check (openAt (follow, 0.75) > 0.98f, "... and with TOUCH 0 held open (SUSTAIN 100)", openAt (follow, 0.75));
+    // the presets: the 19 from before 0.11.0 keep it off; all after them use it (4 in their kinds, then 7 in FILTER)
+    const auto& list = fuz::factoryPresets();
+    int before = 0, onFuzz = 0, onAll = 0, inFilter = 0, followers = 0, adsr = 0;
+    for (size_t i = 0; i < list.size(); ++i)
+        if (i < 19) before += list[i].settings.filterOn != 0;
+        else
+        {
+            const auto& t = list[i].settings;
+            onFuzz += t.filterOn == 1 && t.filterAll == 0; onAll += t.filterOn == 1 && t.filterAll == 1;
+            if (list[i].category == fuz::PresetCategory::filter) { ++inFilter; followers += t.filterTouch == 100 && t.filterSustain == 100; adsr += t.filterTouch == 0; }
+        }
+    check (before == 0 && onFuzz == 4 && onAll == 7 && list.size() == 30, "FILTER: off in the 19 older presets; the 11 new ones use it (4 on the fuzz)", (double) list.size());
+    check (inFilter == 7 && followers == 4 && adsr == 2, "FILTER: 7 presets in its own kind, 4 of them followers and 2 plain ADSR", inFilter);
+    check (fuz::presetCategoryNames().back() == "FILTER", "FILTER: its kind's name");
+    // MUTE with the filter (the owner asked): the fuzz muted is gone, on FUZZ or ALL, every filter preset, a note ringing when it is muted
+    {
+        auto playing = [&] (const fuz::Settings& st, fuz::Engine::Layers hear, bool muteHalfway)
+        {
+            Samples x ((size_t) (1.6 * rate));
+            pluck (x, rate, 0.1, 1.2, hz, 0.3f);
+            fuz::Engine e;
+            e.set (st);
+            e.prepare (rate, 128);
+            for (size_t i = 0; i < x.size(); i += 128)
+            {
+                e.hear = muteHalfway && i < (size_t) (0.5 * rate) ? all : hear;
+                e.process (x.data() + i, (int) std::min<size_t> (128, x.size() - i));
+            }
+            return x;
+        };
+        int tried = 0, loud = 0;
+        for (size_t i = 19; i < list.size(); ++i)
+        {
+            ++tried;
+            const auto& st = list[i].settings;
+            const auto none = playing (st, { false, false, false }, true);
+            float most = 0;
+            for (size_t k = (size_t) (0.6 * rate); k < none.size(); ++k) most = std::max (most, std::abs (none[k]));   // (10 ms to fade; on ALL a resonant filter rings on up to ~70 ms, as any filter does once its sound stops)
+            loud += most > 1e-5f;
+        }
+        check (tried == 11 && loud == 0, "MUTE with the filter on: muted while a note rings, nothing is heard 100 ms later (11 presets, FUZZ and ALL)", loud);
+        auto onFuzz = list[25].settings, onAll = list[23].settings;   // (Fuzz Wah, Auto Wah)
+        const auto fuzzWahMuted = playing (onFuzz, { true, true, false }, false);
+        auto fuzzSilent = onFuzz;
+        fuzzSilent.filterOn = 0;
+        check (fuzzWahMuted == playing (fuzzSilent, { true, true, false }, false), "MUTE on FUZZ with the filter on FUZZ: the rest exactly as with no filter");
+        double fuzzLeft = 0;
+        const auto allOn = playing (onAll, { false, false, true }, false), allOff = playing (onAll, { false, false, false }, false);
+        for (size_t k = 0; k < allOn.size(); ++k) fuzzLeft += (double) allOff[k] * allOff[k];
+        check (fuzzLeft < 1e-12, "MUTE all three with the filter on ALL: silence", fuzzLeft);
+    }
+    check (fuz::FuzPlugin::settingsOf ({ { "Fuzz/Tone", 30 } }).filterOn == 0, "FILTER: settings from before 0.11.0 have it off");
+    fuz::FuzPlugin p;
+    auto& f = p.parameters().filter;
+    check (f.on.valueToText (1) == "On" && f.on.valueToText (0) == "Off" && f.all.valueToText (0) == "Fuzz" && f.all.valueToText (1) == "All", "FILTER: ON and APPLY TO read as words");
+    check (f.all.textToValue ("all") == 1 && f.on.numSteps() == 1 && f.all.numSteps() == 1, "... set by name, two steps each");
+}
+
 int main (int argc, char** argv)
 {
     if (argc >= 4 && std::string (argv[1]) == "look") return look (argv[2], std::atof (argv[3]), argc > 4 ? std::atoi (argv[4]) : 0);
     const std::string only = argc > 1 ? argv[1] : "";
-    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel }, { "heard", heardTime }, { "wave", waves }, { "fuzz", fuzzShape } };
+    const std::pair<const char*, void (*)()> tests[] { { "follower", follower }, { "delay", delay }, { "alias", alias }, { "rates", rates }, { "safe", safe }, { "leveler", leveler }, { "gate", gate }, { "plugin", plugin }, { "panel", panel }, { "heard", heardTime }, { "wave", waves }, { "fuzz", fuzzShape }, { "filter", filterTest }, { "swell", swellClick } };
     for (auto& [name, test] : tests) if (only.empty() || only == name) test();
     std::printf ("%d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

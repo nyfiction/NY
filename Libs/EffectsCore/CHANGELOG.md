@@ -1,5 +1,20 @@
 # EffectsCore changelog
 
+## 1.19.0 (2026-12-23)
+Bass Fuzz, additive (made for DeepFuzz): an envelope filter. `Filter` (off / on), `Filter on all` (the fuzz layer only / the whole sound,
+before Glue), `Filter cutoff` (Hz, where it rests), `Filter depth` (octaves each note opens it), `Filter emphasis` (%, the ladder's
+feedback), and its envelope: `Filter attack`, `Filter decay` (ms), `Filter sustain` (% of the depth), `Filter release` (ms, once the gate
+has shut), `Filter touch` (%: how much the playing scales the opening; the string's level against the loudest of the last
+seconds, 14 dB under it opening nothing, so a soft note opens it a little and a dying note closes it). A 24 dB ladder low-pass (Filters.h's Ladder24, unchanged); each note's start opens it from where it is. Switching it on or off, or between the
+fuzz and everything, fades over 10 ms. Off (as every earlier setting is) nothing of it runs: the sound is the same bit for bit.
+`Engine::shownFilterEnvelope / Shape / Stage / StageTime` and `takeFilterEnvelopeHigh` (the highest since the last call) for a display. `Clean top`'s
+listed range now reaches 3000 Hz (was 800; the filter itself is unchanged, so the same value sounds the same).
+Fix: `Swell` restarted each note by dropping the fuzz in one sample, a click when a note starts while the last still sounds; it now
+falls there over a few ms (most of the way in 3.5 ms; at once out of silence). Settings with Swell 0 sound as before, bit for bit;
+with Swell, only the first few ms of such notes change.
+Cycle Shaper (CycleShaper.h), now built into the library (`src/CycleShaper.cpp`): redraws every cycle of a single-note sound in another shape
+(sine, triangle, saw, pulse or its own), also an octave down; no latency. Used by DeepMorph.
+
 ## 1.18.1 (2026-12-21)
 Channel EQ: two slopes' names: "24 dB (Ladder)" and "12 dB (Bright)". Their places in the list, their sound and saved settings are the same.
 

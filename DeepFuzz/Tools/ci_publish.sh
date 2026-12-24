@@ -108,7 +108,8 @@ cat > "$README_FILE" <<EOF
 **DeepFuzz** is a live synth fuzz for bass guitar, for the Mac (Audio Unit) and Windows (VST3). It mixes three layers: your
 **clean** bass, for weight; a **synth** that plays your notes along, in step with the string; and a **fuzz**, from gritty mids
 to a thin fizz with one knob. A **leveler** makes soft notes take as well as hard ones, a gate keeps the silences silent, and the
-notes you play scroll by, bends and two-note chords included. It adds no delay.
+notes you play scroll by, bends and two-note chords included. An **envelope filter** opens at every note and closes again,
+on the fuzz alone or on the whole sound, and can follow how hard you play, like an auto-wah. It adds no delay.
 
 ## Download
 

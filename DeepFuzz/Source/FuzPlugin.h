@@ -38,7 +38,7 @@ struct CleanGroup : ParameterGroup
     CleanGroup() : ParameterGroup ("Clean") { add (level, lowCut, top, even, warmth, punch, mute, solo); }
     SettingParam level { "Level", &Settings::cleanLevel, -60, 6, -12, "dB", 1 };
     SettingParam lowCut { "Low cut", &Settings::cleanLow, 25, 150, 60, "Hz" };
-    SettingParam top { "Top", &Settings::cleanTop, 70, 800, 220, "Hz" };
+    SettingParam top { "Top", &Settings::cleanTop, 70, 3000, 300, "Hz" };   // (70 - 800, centre 220, until 0.11.0: up to 3 kHz for the envelope filter on ALL)
     SettingParam even { "Even", &Settings::cleanEven, 0, 100, 0, "%" };
     SettingParam warmth { "Warmth", &Settings::warmth, 0, 100, 0, "%" };
     SettingParam punch { "Punch", &Settings::punch, 0, 100, 0, "%" };   // (0.10.0)
@@ -94,14 +94,32 @@ struct OutputGroup : ParameterGroup
     SettingParam level { "Level", &Settings::output, -24, 12, 0, "dB", 1 };
 };
 
+// The envelope filter (0.11.0, the owner's mockup B): a low-pass each note opens by DEPTH over CUTOFF and lets close again, on the fuzz
+// layer or on everything. Off in every preset made before it, so their sound stays as it was.
+struct FilterGroup : ParameterGroup
+{
+    FilterGroup() : ParameterGroup ("Filter") { add (on, all, cutoff, depth, emphasis, attack, decay, sustain, release, touch); }
+    SettingParam on { "On", &Settings::filterOn, 0, 1, 0, "onoff" };
+    SettingParam all { "Apply to", &Settings::filterAll, 0, 1, 0, "target" };   // Fuzz, All
+    SettingParam cutoff { "Cutoff", &Settings::filterCutoff, 40, 4000, 300, "Hz" };
+    SettingParam depth { "Depth", &Settings::filterDepth, 0, 6, 0, "oct", 1 };
+    SettingParam emphasis { "Emphasis", &Settings::filterEmphasis, 0, 100, 0, "%" };
+    SettingParam attack { "Attack", &Settings::filterAttack, 0.5f, 500, 20, "ms", 1 };
+    SettingParam decay { "Decay", &Settings::filterDecay, 5, 3000, 250, "ms" };
+    SettingParam sustain { "Sustain", &Settings::filterSustain, 0, 100, 0, "%" };
+    SettingParam release { "Release", &Settings::filterRelease, 5, 3000, 250, "ms" };
+    SettingParam touch { "Touch", &Settings::filterTouch, 0, 100, 0, "%" };   // how much the playing scales the opening
+};
+
 struct FuzParams : ParameterGroup
 {
-    FuzParams() { add (string, clean, synth, fuzz, output); }
+    FuzParams() { add (string, clean, synth, fuzz, output, filter); }
     StringGroup string;
     CleanGroup clean;
     SynthGroup synth;
     FuzzGroup fuzz;
     OutputGroup output;
+    FilterGroup filter;   // (0.11.0: last, so every earlier parameter keeps its place)
 };
 
 // What a song keeps beside the parameters: the preset its settings came from

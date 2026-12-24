@@ -34,7 +34,7 @@ namespace
 constexpr float titleH = 24, pad = 10, cheekW = 22, margin = 10;
 constexpr float startAngle = 3.7699112f, endAngle = 8.7964594f;   // 7 to 5 o'clock
 constexpr float twoPi = 6.28318531f;
-constexpr float panelW = 1010, panelH = 620;
+constexpr float panelW = 1170, panelH = 620;   // (1010 until 0.11.0: OUTPUT then took the whole right column; now it is wider, over FILTER)
 constexpr float topRow = 56, bodyH = panelH - topRow - margin;
 constexpr float stringX = cheekW + margin, sideW = 150, laneX = stringX + sideW + 8, laneW = 628, outX = laneX + laneW + 8, outW = panelW - stringX - outX;
 constexpr float laneH = 182, laneStep = (bodyH - laneH) / 2;
@@ -410,9 +410,10 @@ private:
 class Toggle final : public Synced
 {
 public:
-    Toggle (Link l, std::string t) : link (l), letter (std::move (t)) { setInterceptsMouseClicks (true); }
+    Toggle (Link l, std::string t, bool amberOn = false) : link (l), letter (std::move (t)), amber (amberOn) { setInterceptsMouseClicks (true); }
     Link link;
     std::string letter;
+    const bool amber;   // (FILTER's ON: amber when on, as the owner's mockup)
     bool on() const { return link.plain() > 0.5f; }
     void sync() override { if (on() != shown) { shown = on(); repaint(); } }
     void paint (ui::Graphics& g) override
@@ -420,13 +421,16 @@ public:
         shown = on();
         const auto b = getLocalBounds();
         const Rect r { 0.5f, 0.5f, b.w - 1, b.h - 1 };
-        g.setColour (shown ? colour::cream : Color::fromARGB (0xff1a1a1b));
-        g.fillRoundedRect (r, 3.0f);
+        if (shown && amber) fillAmber (g, r, 3.0f);
+        else
+        {
+            g.setColour (shown ? colour::cream : Color::fromARGB (0xff1a1a1b));
+            g.fillRoundedRect (r, 3.0f);
+        }
         if (! shown && over) { g.setColour (Color::white (0.1f)); g.fillRoundedRect (r, 3.0f); }
-        g.setColour (shown ? colour::cream : Color::fromARGB (0xff5c5c5c));
-        g.drawRoundedRect (r, 3.0f, 1.0f);
+        if (! (shown && amber)) { g.setColour (shown ? colour::cream : Color::fromARGB (0xff5c5c5c)); g.drawRoundedRect (r, 3.0f, 1.0f); }
         g.setColour (shown ? colour::stripInk : Color::fromARGB (0xffc4c4c4));
-        g.setFont (uiFont (9.5f, true));
+        g.setFont (uiFont (letter.size() > 1 ? 8.5f : 9.5f, true));
         g.drawText (letter, r, ui::Justification::Centred);
     }
     void mouseDown (const ui::MouseEvent&) override { if (onHover) onHover (false); link.setPlainOnce (on() ? 0.0f : 1.0f); sync(); }
@@ -434,6 +438,211 @@ public:
     void mouseExit (const ui::MouseEvent& e) override { over = false; repaint(); Synced::mouseExit (e); }
 private:
     bool shown = false, over = false;
+};
+
+// FILTER's APPLY TO (0.11.0): FUZZ and ALL side by side in the module's strip, left of its title (as ON is right of it; TOUCH took the
+// place under DEPTH they had in the owner's mockup): the chosen one light with dark ink, the other dark with light ink
+class TargetChoice final : public Synced
+{
+public:
+    explicit TargetChoice (Link l) : link (l) { setInterceptsMouseClicks (true); }
+    Link link;
+    static constexpr float buttonW = 36, gap = 3, width = 2 * buttonW + gap, height = 16;
+    int chosen() const { return link.plain() > 0.5f ? 1 : 0; }
+    Rect button (int i) const { return { (buttonW + gap) * (float) i, 0, buttonW, height }; }
+    void sync() override { if (chosen() != shown) { shown = chosen(); repaint(); } }
+    void paint (ui::Graphics& g) override
+    {
+        shown = chosen();
+        static const char* names[2] { "FUZZ", "ALL" };
+        for (int i = 0; i < 2; ++i)
+        {
+            const Rect r = button (i), b { r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1 };
+            const bool on = i == shown;
+            g.setColour (on ? colour::cream : Color::fromARGB (0xff1a1a1b));
+            g.fillRoundedRect (b, 3.0f);
+            if (! on && i == over) { g.setColour (Color::white (0.1f)); g.fillRoundedRect (b, 3.0f); }
+            g.setColour (on ? colour::cream : Color::fromARGB (0xff5c5c5c));
+            g.drawRoundedRect (b, 3.0f, 1.0f);
+            g.setColour (on ? colour::stripInk : Color::fromARGB (0xffc4c4c4));
+            g.setFont (uiFont (8.5f, true));
+            g.drawText (names[i], b, ui::Justification::Centred);
+        }
+    }
+    void mouseDown (const ui::MouseEvent& e) override
+    {
+        if (onHover) onHover (false);
+        for (int i = 0; i < 2; ++i)
+            if (button (i).contains (e.position) && i != chosen()) { link.setPlainOnce ((float) i); sync(); }
+    }
+    void mouseMove (const ui::MouseEvent& e) override
+    {
+        int at = -1;
+        for (int i = 0; i < 2; ++i) if (button (i).contains (e.position)) at = i;
+        if (at != over) { over = at; repaint(); }
+        Synced::mouseMove (e);
+    }
+    void mouseExit (const ui::MouseEvent& e) override { over = -1; repaint(); Synced::mouseExit (e); }
+private:
+    int shown = -1, over = -1;
+};
+
+// FILTER's screen (0.11.0): the envelope as A, D, S and R set it (time across, each part given room by its length, not to scale), from
+// CUTOFF at the foot to CUTOFF + DEPTH at the top, and a dot where it is now (in step with the sound heard). Amber while it works on the
+// fuzz, white on everything (as the fuzz's and the output's screens). With TOUCH over 0 the playing shapes it, which no drawing of A D
+// S R can show (the owner: the dot jumped with nothing under it): then it draws what it did, the last 3 s scrolling right to left,
+// the dot at the newest end, over the A D S R shape (always shown: the owner, as ATTACK and RELEASE shape it even at TOUCH 100 %),
+// which keeps a dot of its own.
+class EnvelopeView final : public Synced
+{
+public:
+    EnvelopeView (Link a, Link d, Link s, Link r, Link cut, Link dep, Link to, Link feel)
+        : attack (a), decay (d), sustain (s), release (r), cutoff (cut), depth (dep), target (to), touch (feel) { setInterceptsMouseClicks (true); }
+    Link attack, decay, sustain, release, cutoff, depth, target, touch;
+    static constexpr int traceLength = 90;              // ticks of 33 ms: 3 s
+    // a tick's reading for the trace: the highest the envelope reached in it (so a short opening still shows)
+    void push (float high)
+    {
+        trace[(size_t) traceAt] = std::clamp (high, 0.0f, 1.0f);
+        traceAt = (traceAt + 1) % traceLength;
+        if (tracing()) { buildTrace(); repaint(); }
+    }
+    float env = 0, shape = 0, stageTime = 0;        // the envelope (TOUCH in it); A D S R's alone
+    int stage = 0;
+    Point dot { 0, 0 }, shapeDot { 0, 0 };
+    void show (float e, int st, float t, float sh)
+    {
+        const std::array<float, 8> now { attack.plain(), decay.plain(), sustain.plain(), release.plain(), cutoff.plain(), depth.plain(), target.plain(), tracing() ? 1.0f : 0.0f };
+        const bool changed = now != drawnFor;
+        if (changed) { drawnFor = now; build(); if (tracing()) buildTrace(); }
+        env = e; stage = st; stageTime = t; shape = sh;
+        const Point d = dotAt(), sd = shapeDotAt();
+        auto moved = [] (Point a, Point b) { return std::abs (a.x - b.x) > 0.2f || std::abs (a.y - b.y) > 0.2f; };
+        if (changed || moved (d, dot) || moved (sd, shapeDot)) { dot = d; shapeDot = sd; repaint(); }
+    }
+    void sync() override { show (env, stage, stageTime, shape); }
+    void paint (ui::Graphics& g) override
+    {
+        if (drawnFor[0] < 0) show (env, stage, stageTime, shape);
+        const auto b = getLocalBounds(), r = plot();
+        g.setColour (Color::fromARGB (0xff14181a));
+        g.fillRoundedRect (b, 4);
+        g.setColour (colour::moduleEdge);
+        g.drawRoundedRect (b, 4, 1);
+        g.setColour (Color::fromARGB (0xff2a2f31));
+        for (int i = 1; i < 3; ++i) g.fillRect ({ r.x, r.y + r.h * (float) i / 3.0f, r.w, 1 });
+        const Color c = onAll() ? Color::white() : colour::amber;
+        g.setColour (c.withAlpha (0.18f));   // the A D S R shape, always (ATTACK and RELEASE shape it even at TOUCH 100 %)
+        g.fillPath (fill);
+        g.setColour (c);
+        g.fillPath (line);
+        if (tracing())   // TOUCH up: the trace a thin line over the shape, in the other one of amber and white
+        {
+            g.setColour (onAll() ? colour::amber : Color::white());
+            g.fillPath (traceLine);
+        }
+        if (tracing())   // (the trace runs under the labels: they keep a patch of the screen's own dark)
+        {
+            g.setColour (Color::fromARGB (0xff14181a).withAlpha (0.85f));
+            g.fillRoundedRect ({ r.x - 1, r.y - 1, 36, 10 }, 2);
+            g.fillRoundedRect ({ r.x - 1, r.bottom() - 11, 36, 10 }, 2);
+        }
+        g.setColour (colour::dimCream);
+        g.setFont (uiFont (7.0f, true));
+        g.drawText (hzText (cutoff.plain() * std::exp2 (depth.plain())), { r.x + 1, r.y - 1, 60, 10 }, ui::Justification::Left);
+        g.drawText (hzText (cutoff.plain()), { r.x + 1, r.bottom() - 11, 60, 10 }, ui::Justification::Left);
+        static const char* letters[4] { "A", "D", "S", "R" };
+        for (int i = 0; i < 4; ++i) g.drawText (letters[i], { (xs[(size_t) i] + xs[(size_t) i + 1]) * 0.5f - 6, r.bottom() - 9, 12, 9 }, ui::Justification::Centred);
+        g.setColour (Color::white());
+        fillCircle (g, centred (dot, 6, 6));
+        if (tracing()) fillCircle (g, centred (shapeDot, 6, 6));   // (a dot on the shape too, where A D S R alone have it)
+    }
+private:
+    using Path = eacp::GPUWidgets::Path;
+    ui::PathShape line { *this }, fill { *this }, traceLine { *this };
+    std::array<float, 8> drawnFor { -1, -1, -1, -1, -1, -1, -1, -1 };
+    std::array<float, traceLength> trace {};
+    int traceAt = 0;                                // where the next reading goes (the oldest is there now)
+    bool tracing() const { return touch.plain() > 0.0f; }
+    void buildTrace()
+    {
+        const auto r = plot();
+        auto p = path();
+        for (int i = 0; i < traceLength; ++i)
+        {
+            const Point q { r.x + r.w * (float) i / (traceLength - 1), yOf (trace[(size_t) ((traceAt + i) % traceLength)]) };
+            if (i == 0) p.moveTo (q); else p.lineTo (q);
+        }
+        traceLine.setStroke (p, { .width = 1.3f, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+    }
+    std::array<float, 5> xs {};                     // where the rest ends, A, D, S and R end
+    bool onAll() const { return target.plain() > 0.5f; }
+    Rect plot() const { const auto b = getLocalBounds(); return { 6, 7, b.w - 12, b.h - 14 }; }
+    float yOf (float e) const { const auto r = plot(); return r.bottom() - std::clamp (e, 0.0f, 1.0f) * r.h; }
+    static std::string hzText (float hz)
+    {
+        char buf[24];
+        if (hz >= 1000) std::snprintf (buf, sizeof (buf), "%.1f kHz", hz / 1000); else std::snprintf (buf, sizeof (buf), "%.0f Hz", hz);
+        return buf;
+    }
+    float held() const { return std::clamp (sustain.plain(), 0.0f, 100.0f) / 100; }
+    void build()
+    {
+        const auto r = plot();
+        const float lead = 32, hold = 30, room = r.w - lead - hold;
+        auto share = [] (float ms) { return 0.4f + std::log1p (std::max (0.0f, ms) / 5.0f); };   // (longer takes more room, but a 3 s release does not crowd the rest out)
+        const float a = share (attack.plain()), d = share (decay.plain()), rel = share (release.plain()), sum = a + d + rel;
+        xs = { r.x + lead, 0, 0, 0, r.right() };
+        xs[1] = xs[0] + room * a / sum;
+        xs[2] = xs[1] + room * d / sum;
+        xs[3] = xs[2] + hold;
+        const float s = held();
+        auto p = path();
+        auto f = path();
+        p.moveTo ({ r.x, yOf (0) });
+        p.lineTo ({ xs[0], yOf (0) });
+        p.lineTo ({ xs[1], yOf (1) });
+        f.moveTo ({ xs[0], yOf (0) });
+        f.lineTo ({ xs[1], yOf (1) });
+        constexpr int steps = 24;
+        for (int i = 1; i <= steps; ++i)     // decay: most of the way to S in the time set (as the engine: a third of it a step)
+        {
+            const float t = (float) i / steps, e = s + (1 - s) * std::exp (-3.0f * t);
+            const Point q { xs[1] + t * (xs[2] - xs[1]), yOf (e) };
+            p.lineTo (q); f.lineTo (q);
+        }
+        const float sEnd = s + (1 - s) * std::exp (-3.0f);
+        p.lineTo ({ xs[3], yOf (sEnd) }); f.lineTo ({ xs[3], yOf (sEnd) });
+        for (int i = 1; i <= steps; ++i)
+        {
+            const float t = (float) i / steps, e = sEnd * std::exp (-3.0f * t) * (1 - t * t * t);
+            const Point q { xs[3] + t * (xs[4] - xs[3]), yOf (e) };
+            p.lineTo (q); f.lineTo (q);
+        }
+        f.lineTo ({ xs[4], yOf (0) });
+        f.close();
+        line.setStroke (p, { .width = 1.8f, .cap = eacp::GPUWidgets::LineCap::Round, .join = eacp::GPUWidgets::LineJoin::Round });
+        fill.setPath (f);
+    }
+    Point dotAt() const
+    {
+        if (tracing()) return { plot().right(), yOf (trace[(size_t) ((traceAt + traceLength - 1) % traceLength)]) };
+        return along (env);
+    }
+    Point shapeDotAt() const { return along (shape); }
+    Point along (float e) const   // where an envelope at this height is on the A D S R shape, in the stage it is in
+    {
+        auto part = [] (float t, float ms) { return std::clamp (t * 1000.0f / std::max (0.5f, ms), 0.0f, 1.0f); };
+        switch (stage)
+        {
+            case 1: return { xs[0] + std::clamp (e, 0.0f, 1.0f) * (xs[1] - xs[0]), yOf (e) };
+            case 2: return { xs[1] + part (stageTime, decay.plain()) * (xs[2] - xs[1]), yOf (e) };
+            case 3: return { xs[2] + std::clamp (stageTime, 0.0f, 1.0f) * (xs[3] - xs[2]), yOf (e) };
+            case 4: return { xs[3] + part (stageTime, release.plain()) * (xs[4] - xs[3]), yOf (e) };
+            default: return { xs[0], yOf (e) };
+        }
+    }
+    static Path path() { Path p; p.setFlatness (0.05f); return p; }
 };
 
 class Button final : public Synced
@@ -895,6 +1104,7 @@ struct FuzEditor::Page final : ui::ComponentHost
     std::map<std::string, MakeASound::Parameter*> params;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::unique_ptr<WaveChoice> waveChoice;
+    std::unique_ptr<EnvelopeView> envelope;            // FILTER's screen (0.11.0)
     std::vector<std::unique_ptr<Synced>> others;       // the faders, M and S
     std::array<Fader*, 3> faders {};                   // CLEAN's, SYNTH's, FUZZ's
     std::map<std::string, Synced*> controlFor;
@@ -939,12 +1149,16 @@ struct FuzEditor::Page final : ui::ComponentHost
         double played = 0;                             // the plug-in's seconds at this reading
         bool playing = false, open = false, locked = false;
         float hz = 0, stringDb = -100, liftDb = 0, inPeak = 0, outPeak = 0, limiterGain = 1;
+        float filterEnv = 0, filterShape = 0, filterStageTime = 0;   // FILTER's envelope (0.11.0); A D S R's alone
+        float filterHigh = 0;                          // ... the highest it reached since the reading before
+        int filterStage = 0;
         long plucks = 0;
         void absorb (const Live& b)                    // a late timer passes over the reading before this one: its peaks still show
         {
             inPeak = std::max (inPeak, b.inPeak);
             outPeak = std::max (outPeak, b.outPeak);
             limiterGain = std::min (limiterGain, b.limiterGain);
+            filterHigh = std::max (filterHigh, b.filterHigh);
         }
     };
     Live live;                                         // the one to show
@@ -962,6 +1176,11 @@ struct FuzEditor::Page final : ui::ComponentHost
         l.stringDb = l.playing ? e.shownStringDb() : -100.0f;
         l.liftDb = l.open ? e.shownLiftDb() : 0.0f;
         l.plucks = e.shownPlucks();
+        l.filterEnv = l.playing ? e.shownFilterEnvelope() : 0.0f;
+        l.filterShape = l.playing ? e.shownFilterShape() : 0.0f;
+        l.filterStage = l.playing ? e.shownFilterStage() : 0;
+        l.filterStageTime = e.shownFilterStageTime();
+        if (seconds > 0) { const float high = e.takeFilterEnvelopeHigh(); l.filterHigh = l.playing ? high : 0.0f; }
         if (seconds > 0) { l.inPeak = plugin.takeInputPeak(); l.outPeak = plugin.takeOutputPeak(); l.limiterGain = e.takeLowestLimiterGain(); }
         return l;
     }
@@ -1033,9 +1252,9 @@ struct FuzEditor::Page final : ui::ComponentHost
         knobs.push_back (std::move (k));
         return *knobs.back();
     }
-    Knob& smallKnob (const std::string& path, const std::string& label, float cx, float cy)   // (SYNTH's two rows)
+    Knob& smallKnob (const std::string& path, const std::string& label, float cx, float cy, float w = 62)   // (SYNTH's two rows)
     {
-        constexpr float r = 13, w = 62;
+        constexpr float r = 13;
         auto& k = knob (path, label, cx, cy, r, w);
         k.compact = true;
         k.setBounds ({ cx - w * 0.5f, cy - r - Knob::top, w, Knob::compactHeightFor (r) });
@@ -1052,6 +1271,7 @@ struct FuzEditor::Page final : ui::ComponentHost
     // ends in its fader with M and S, after a line at dividerX
     static constexpr float gridX = laneX + 225.0f, gridStep = 66.0f, gridRowY[2] { 56.0f, 126.0f };   // (FUZZ's knobs on SYNTH's first four columns: the owner, 2026-12-20)
     static constexpr float dividerX = laneX + laneW - 90.0f, levelMid = laneX + laneW - 46.0f;   // the LEVEL space after the line, and its middle
+    static constexpr float filterScreenW = 172.0f, filterLineX = outX + pad + filterScreenW + 6;   // FILTER: its screen's width, the line after A D S R
     template <typename C> C& add (std::unique_ptr<C> c, const std::string& path, Rect r)
     {
         root.addAndMakeVisible (*c);
@@ -1121,19 +1341,36 @@ struct FuzEditor::Page final : ui::ComponentHost
                     if (rows[r][k].path != nullptr) smallKnob (rows[r][k].path, rows[r][k].label, gridX + gridStep * (float) k, top + gridRowY[r]);
         }
 
-        // what comes out
-        const float oc = outX + outW * 0.5f;
-        modules.push_back ({ "OUTPUT", { outX, topRow, outW, bodyH } });
+        // what comes out (0.11.0, the owner's mockup B: over the first two lanes, wider; the meters beside GLUE, OUTPUT and MATCH)
+        const float mc = outX + 70, oc = outX + 212;   // the meters' middle, the knobs'
+        modules.push_back ({ "OUTPUT", { outX, topRow, outW, laneStep + laneH } });
         screen (mixWave, { outX + pad, screenY (0), outW - 2 * pad, screenH });
         inMeter.showScale = outMeter.showScale = false;
         inMeter.caption = "IN"; outMeter.caption = "OUT";
-        screen (inMeter, { oc - 34, 240, 22, 168 });
-        screen (outMeter, { oc + 12, 240, 22, 168 });
-        screen (meterArea, { oc - 40, 240, 80, 168 });
-        knob ("Output/Glue", "GLUE", oc - 36, 468, 19, 70);
-        knob ("Output/Level", "OUTPUT", oc + 36, 468, 19, 70);
-        loudnessAt = { outX + 8, 548, outW - 16, 14 };
-        screen (match, { oc - 46, 570, 92, 22 });
+        screen (inMeter, { mc - 34, 242, 22, 168 });
+        screen (outMeter, { mc + 12, 242, 22, 168 });
+        screen (meterArea, { mc - 40, 242, 80, 168 });
+        knob ("Output/Glue", "GLUE", oc - 36, 280, 19, 70);
+        knob ("Output/Level", "OUTPUT", oc + 36, 280, 19, 70);
+        loudnessAt = { oc - 72, 354, 144, 14 };
+        screen (match, { oc - 46, 376, 92, 22 });
+        // the envelope filter (0.11.0): on FUZZ's row, beside it. Its screen over A D S R, a line, then CUTOFF DEPTH / EMPHASIS TOUCH; FUZZ | ALL and ON in its strip
+        {
+            const float top = laneTop (2), ax = outX + pad, ky = top + gridRowY[1];
+            modules.push_back ({ "FILTER", { outX, top, outW, laneH } });
+            envelope = std::make_unique<EnvelopeView> (link ("Filter/Attack"), link ("Filter/Decay"), link ("Filter/Sustain"), link ("Filter/Release"),
+                                                       link ("Filter/Cutoff"), link ("Filter/Depth"), link ("Filter/Apply to"), link ("Filter/Touch"));
+            screen (*envelope, { ax, top + 30, filterScreenW, 68 });
+            const char* adsr[4][2] { { "Filter/Attack", "A" }, { "Filter/Decay", "D" }, { "Filter/Sustain", "S" }, { "Filter/Release", "R" } };
+            for (int k = 0; k < 4; ++k) smallKnob (adsr[k][0], adsr[k][1], ax + 21.5f + 43.0f * (float) k, ky, 43);
+            const float c1 = filterLineX + 33, c2 = filterLineX + 95;
+            smallKnob ("Filter/Cutoff", "CUTOFF", c1, top + gridRowY[0]);
+            smallKnob ("Filter/Depth", "DEPTH", c2, top + gridRowY[0]);
+            smallKnob ("Filter/Emphasis", "EMPHASIS", c1, ky);
+            smallKnob ("Filter/Touch", "TOUCH", c2, ky);
+            add (std::make_unique<TargetChoice> (link ("Filter/Apply to")), "Filter/Apply to", { outX + 12, top + 4, TargetChoice::width, TargetChoice::height });
+            add (std::make_unique<Toggle> (link ("Filter/On"), "ON", true), "Filter/On", { outX + outW - 44, top + 4, 32, 16 });
+        }
         match.text = "MATCH";
         match.onClick = [this] { pressMatch(); };
         screen (helpKey, { panelW - cheekW - margin - 146, 14, 52, 20 });
@@ -1198,6 +1435,7 @@ struct FuzEditor::Page final : ui::ComponentHost
         addHelp ("Clean wave", cleanWave);
         addHelp ("Synth wave", synthWave);
         addHelp ("Fuzz wave", fuzzWave);
+        addHelp ("Filter envelope", *envelope);
         addHelp ("Mix wave", mixWave);
         addHelp ("Meters", meterArea);
         addHelp ("Match", match);
@@ -1478,6 +1716,8 @@ struct FuzEditor::Page final : ui::ComponentHost
             levelerMeter.show (liftDb, 0.0f, true, link ("String/Leveler").plain() < 0.5f);
         }
         updateWaves (seconds);
+        if (seconds > 0) envelope->push (std::max (live.filterHigh, live.filterEnv));
+        envelope->show (live.filterEnv, live.filterStage, live.filterStageTime, live.filterShape);
         if (seconds > 0)
         {
             inPeak.update (live.inPeak, seconds);
@@ -1572,9 +1812,8 @@ struct FuzEditor::Page final : ui::ComponentHost
         }
         // the lines between things
         g.setColour (colour::moduleEdge);
-        const Rect o = modules.back().bounds;
-        g.fillRect ({ o.x + 14, 424, o.w - 28, 1 });
         for (int i = 0; i < 3; ++i) g.fillRect ({ dividerX, laneTop (i) + titleH + 10, 1, laneH - titleH - 22 });
+        g.fillRect ({ filterLineX, laneTop (2) + titleH + 10, 1, laneH - titleH - 22 });
         // TONE's two ends
         const float tx = gridX + gridStep * 3, ty = laneTop (2) + gridRowY[0] - 33;
         g.setColour (colour::dimCream);

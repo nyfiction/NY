@@ -4,7 +4,7 @@
   Tools/make_guide.sh prints this page to PDF with headless Chrome. It copies the panel pictures the tests write next to it
   (panel-notes.png as images/main.png, panel-presets-guide.png as presets.png, panel-bend.png, panel-two.png), and
   docs/icon/deepfuzz-icon.png as icon.png, and replaces @VERSION@ with the version from CMakeLists.txt.
-  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1010 x 620 frame.
+  Crops are pure CSS: <div class="crop" style="--x;--y;--w;--h"> in the window's 1170 x 620 frame.
   Rules (as Deep's, Ox's, Eeq's and Mug Synth's guides): a Quick start first; no music-app names ("your music app"); presets
   only as groups; nothing told apart by colour alone; at most 10 pages.
   KEEP THIS GUIDE CURRENT: update it with every change to the plug-in's operation or panel.
@@ -15,7 +15,7 @@
 <title>DeepFuzz - Getting Started</title>
 <style>
   @page { size: A4; margin: 15mm 15mm 15mm 15mm; }
-  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 1010; }
+  :root { --ink: #1d1f24; --dim: #5b6270; --accent: #c98a00; --rule: #e3e5ea; --frame-w: 1170; }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink);
          font-size: 10.5pt; line-height: 1.45; margin: 0; }
@@ -58,10 +58,10 @@
 <div class="subtitle">Getting Started &middot; version @VERSION@</div>
 
 <p><b>DeepFuzz</b> turns a bass guitar into a tight, synth-like fuzz bass while you play. It mixes three layers: your own
-clean bass, a synth that plays your notes along, and a fuzz. It adds no delay.</p>
+clean bass, a synth that plays your notes along, and a fuzz, with an envelope filter that each note opens. It adds no delay.</p>
 
 <figure class="shot"><img src="images/main.png" alt="DeepFuzz">
-<figcaption>The sound goes from left to right: the STRING, the three layers, the OUTPUT.</figcaption></figure>
+<figcaption>The sound goes from left to right: the STRING, the three layers, the OUTPUT. The FILTER, under OUTPUT, works on the fuzz or on everything.</figcaption></figure>
 
 <h2>Quick start</h2>
 <ol>
@@ -111,10 +111,13 @@ layers; a lit button is light, an unlit one dark. Mute and solo are kept in your
   <tr><th>CLEAN</th><th>Your bass itself: the weight under the sound</th></tr>
   <tr><td>LOW CUT</td><td>Removes the lowest lows. A bass's low E is 41 Hz.</td></tr>
   <tr><td>TOP</td><td>Keeps this layer under this frequency. Lows sound hollow? Raise it. Boxy? Lower it. This is the knob that
-      differs most from one bass to another.</td></tr>
+      differs most from one bass to another. It reaches 3 kHz: high, it lets the bass's own brightness through, for the FILTER
+      on ALL to work on.</td></tr>
   <tr><td>EVEN</td><td>Makes loud and quiet notes alike in this layer.</td></tr>
   <tr><td>PUNCH</td><td>Lets each pluck through before EVEN evens the note out: more definition. Works with EVEN turned up.</td></tr>
-  <tr><td>WARMTH</td><td>Adds gentle harmonics, for a bass that sounds thin or plain.</td></tr>
+  <tr><td>WARMTH</td><td>Saturates this layer, like an overdriven valve, for a bass that sounds thin or plain. A little is subtle;
+      from about 30 % it is a clear overdrive (soft and hard notes alike). With TOP low most of it is filtered away and it only
+      thickens the lows; with TOP high you hear it as distortion. For a clean bass, keep it low.</td></tr>
 </table>
 <div class="crop page" style="--x:190;--y:242;--w:628;--h:182"><img src="images/main.png" alt=""></div>
 <table>
@@ -143,9 +146,31 @@ layers; a lit button is light, an unlit one dark. Mute and solo are kept in your
   <tr><td>OCTAVE</td><td>Adds a fuzz an octave above the note. Best on notes high on the neck.</td></tr>
 </table>
 
+<h2 class="page">FILTER: an envelope filter</h2>
+<div class="crop" style="--x:826;--y:428;--w:312;--h:182;width:110mm"><img src="images/main.png" alt=""></div>
+<p>A low-pass filter that every note opens and then lets close again, the way a synth's filter envelope or an envelope-filter pedal
+works. It is off until you press <span class="ctl">ON</span> (and off in every preset from before it, so they sound as they did).</p>
+<table>
+  <tr><td>FUZZ, ALL</td><td>Beside the title, what it works on. FUZZ: only the fuzz is filtered; your bass and the synth stay as
+      they are, so the low end holds firm. ALL: the whole sound goes through it, like a pedal after DeepFuzz.</td></tr>
+  <tr><td>CUTOFF</td><td>Where the filter rests between notes. Lower is darker, with more of a sweep.</td></tr>
+  <tr><td>DEPTH</td><td>How far each note opens it, in octaves over CUTOFF. 0: no sweep at all.</td></tr>
+  <tr><td>EMPHASIS</td><td>A peak at the filter's frequency: more gives a vocal, wah-like quack.</td></tr>
+  <tr><td>A, D, S, R</td><td>Attack: how fast a note opens it. Decay: how fast it then falls to Sustain, the share of DEPTH it holds while the
+      note rings. Release: how slowly it closes once the note has ended.</td></tr>
+  <tr><td>TOUCH</td><td>How much your playing sets the sweep. At 0 every note opens it the same. Turned up, a soft note opens it a
+      little and a hard one fully, and it closes as the note dies away. TOUCH all the way up with S all the way up is an envelope
+      follower, like an auto-wah: how hard and how long you play is how far it opens.</td></tr>
+</table>
+<p>The screen draws the envelope from CUTOFF (at its foot) to CUTOFF plus DEPTH (at the top); the dot shows where it is now.
+With TOUCH up, what it does depends on your playing, so the screen also draws that: how far the filter has opened over the last
+three seconds, moving from right to left, with the dot at its newest point. It is a thin line over the envelope (white
+over amber, amber over white), and a second dot shows where A, D, S and R alone have got to: they still shape the sweep (how fast
+it opens and closes), even at 100 %. The envelope is amber while the filter works on the fuzz, white when it works on everything.</p>
+
 <h2>OUTPUT</h2>
 <div class="side">
-  <div class="crop" style="--x:826;--y:56;--w:152;--h:554;width:36mm"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:826;--y:56;--w:312;--h:368;width:62mm"><img src="images/main.png" alt=""></div>
   <div>
     <ul>
       <li>The screen shows the three layers together, and the meters the level in and out.</li>
@@ -171,6 +196,7 @@ layers; a lit button is light, an unlit one dark. Mute and solo are kept in your
       <tr><td>SYNTH</td><td>the synth up front, little fuzz</td></tr>
       <tr><td>HEAVY</td><td>thick, dark or cutting</td></tr>
       <tr><td>LIGHT</td><td>your bass, with a little added</td></tr>
+      <tr><td>FILTER</td><td>the envelope filter on show: wahs that follow your playing, plucks and sweeps</td></tr>
     </table>
     <p>A star after the name means the settings have changed since it was chosen.</p>
     <p><span class="ctl">SAVE</span> keeps the settings you have now under a name of yours. Your presets are at the foot of

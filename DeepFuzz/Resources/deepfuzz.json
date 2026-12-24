@@ -1,3 +1,3 @@
-{ "name": "deepfuzz", "size": [1010, 620], "seed": 21, "side": 22, "header": 52, "title": 18, "radius": 6,
-  "plates": [[190,56,628,182],[190,428,628,182],[826,56,152,554],[32,56,150,554],[190,242,628,182]],
+{ "name": "deepfuzz", "size": [1170, 620], "seed": 21, "side": 22, "header": 52, "title": 18, "radius": 6,
+  "plates": [[190,56,628,182],[190,428,628,182],[826,56,312,368],[32,56,150,554],[190,242,628,182],[826,428,312,182]],
   "mattes": ["deepfuzz-black.png", "deepfuzz-white.png"], "inks": { "cream": "e8e6dc", "amber": "f2a33a", "dim": "989a98" } }

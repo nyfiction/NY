@@ -70,7 +70,10 @@ const std::vector<std::pair<std::string, float Settings::*>>& settingNames()
         { "Resonance", &S::resonance }, { "Sweep", &S::sweep }, { "Sweep rise", &S::sweepRise }, { "Sweep fall", &S::sweepFall },
         { "Follow", &S::follow }, { "Fuzz", &S::fuzzLevel }, { "Source", &S::fuzzSource }, { "Low cut", &S::fuzzLowCut },
         { "Sustain", &S::sustain }, { "Tone", &S::tone }, { "Swell", &S::swell },
-        { "Swell time", &S::swellTime }, { "Glue", &S::glue }, { "Output", &S::output }, { "Gate", &S::gateDb }, { "Wave", &S::wave }, { "Width", &S::width }, { "Mids", &S::mids }, { "Bias", &S::bias }, { "Octave", &S::octave }, { "Punch", &S::punch } };
+        { "Swell time", &S::swellTime }, { "Glue", &S::glue }, { "Output", &S::output }, { "Gate", &S::gateDb }, { "Wave", &S::wave }, { "Width", &S::width }, { "Mids", &S::mids }, { "Bias", &S::bias }, { "Octave", &S::octave }, { "Punch", &S::punch },
+          { "Filter", &S::filterOn }, { "Filter on all", &S::filterAll }, { "Filter cutoff", &S::filterCutoff }, { "Filter depth", &S::filterDepth },
+          { "Filter emphasis", &S::filterEmphasis }, { "Filter attack", &S::filterAttack }, { "Filter decay", &S::filterDecay },
+          { "Filter sustain", &S::filterSustain }, { "Filter release", &S::filterRelease }, { "Filter touch", &S::filterTouch } };
     return list;
 }
 
@@ -331,6 +334,7 @@ void Engine::reset()
     lift = 1;
     peak = gate = cleanGain = glueGain = stringDc = oscIn = 0;
     sinceOnset = 1;
+    swellNow = 1;
     open = false;
     pluckCount = 0;
     preCut.reset(); postCut[0].reset(); postCut[1].reset();
@@ -341,6 +345,9 @@ void Engine::reset()
     between = turn = turn2 = turnSub = octaveDc = 0;
     re[0] = re[1] = im[0] = im[1] = 0;
     oscHz = 55;
+    stage = resting;
+    env = envOpened = envHigh = stageTime = touchLevel = touchRef = filterTouchNow = filterOnNow = filterAllNow = 0;
+    fuzzFilter.reset(); allFilter.reset();
     fresh = true;
 }
 
@@ -353,6 +360,12 @@ void Engine::process (float* out, int count)
     liftNow.store (dbOf (lift), std::memory_order_relaxed);
     hzNow.store ((float) noteHz(), std::memory_order_relaxed);
     lockedNow.store (oscIn > 0.5f, std::memory_order_relaxed);
+    envNow.store (envOpened, std::memory_order_relaxed);
+    shapeNow.store (env, std::memory_order_relaxed);
+    for (float was = envHighNow.load (std::memory_order_relaxed); envHigh > was && ! envHighNow.compare_exchange_weak (was, envHigh, std::memory_order_relaxed);) {}
+    envHigh = 0;
+    stageNow.store ((int) stage, std::memory_order_relaxed);
+    stageTimeNow.store (stageTime, std::memory_order_relaxed);
 }
 
 void Engine::block (float* out, int count)
@@ -399,6 +412,11 @@ void Engine::block (float* out, int count)
         airNow = tone.air;
         warmNow = s.warmth / 100;
         follow = s.follow / 100; even = s.cleanEven / 100; glue = s.glue / 100; swell = s.swell / 100; sweep = s.sweep; levelerNow = s.leveler / 100;
+        filterOnNow = s.filterOn > 0.5f ? 1.0f : 0.0f;
+        filterAllNow = s.filterAll > 0.5f ? 1.0f : 0.0f;
+        filterHzNow = std::clamp (s.filterCutoff, 20.0f, 20000.0f);
+        filterKNow = 0.04f * std::clamp (s.filterEmphasis, 0.0f, 100.0f);
+        filterTouchNow = std::clamp (s.filterTouch, 0.0f, 100.0f) / 100;
     }
     fresh = false;
 
@@ -410,7 +428,7 @@ void Engine::block (float* out, int count)
     const float openAt = gainOf (s.gateDb), closeAt = openAt * 0.5f, dcPole = poleOf (rate, 12);
     const float preG = fx::filters::HighPass12::coefficient (preNow, rate), bodyG = fx::filters::HighPass12::coefficient (bodyNow, rate);
     const double coupling = 1 - std::exp (-2 * pi * 60 / (4 * rate)), apart = std::pow (2.0, s.detune / 1200.0);
-    const float dt = (float) (1 / rate), cutPole = poleOf (rate, 4);
+    const float dt = (float) (1 / rate), cutPole = poleOf (rate, 4), swellFall = poleOf (rate, 1.2);   // (SWELL's fall at a new note: most of the way in 3.5 ms)
     if (const int w = std::clamp ((int) std::lround (s.wave), 0, waveCount - 1); w != waveNow) { waveWas = waveFade < 0.5f ? waveWas : waveNow; waveNow = w; waveFade = 0; }
     const float waveStep = (float) (1 / (0.02 * rate)), hearStep = (float) (1 / (0.01 * rate));   // a new waveform fades in over 20 ms, a muted layer out over 10: no click
     const bool hearing[3] { hear.clean, hear.synth, hear.fuzz };
@@ -418,6 +436,18 @@ void Engine::block (float* out, int count)
     const float biasWanted = std::clamp (s.bias, 0.0f, 100.0f) / 100, octaveWanted = std::clamp (s.octave, 0.0f, 100.0f) / 100;
     const double octavePole = 1 - std::exp (-2 * pi * 15 / (4 * rate));   // (what the rectified string carries as a steady offset, at 4x)
     auto towards = [] (float& now, float wanted) { now += 0.002f * (wanted - now); if (std::abs (now - wanted) < 1e-4f) now = wanted; };
+    // the envelope filter: switched on or off, or between the fuzz and everything, it fades over 10 ms; off, nothing of it runs
+    const float filterOnWanted = s.filterOn > 0.5f ? 1.0f : 0.0f, filterAllWanted = s.filterAll > 0.5f ? 1.0f : 0.0f, filterStep = (float) (1 / (0.01 * rate));
+    const bool filtering = filterOnWanted > 0 || filterOnNow > 0;
+    const float filterHzWanted = std::clamp (s.filterCutoff, 20.0f, 20000.0f), filterKWanted = 0.04f * std::clamp (s.filterEmphasis, 0.0f, 100.0f);
+    const float depth = std::clamp (s.filterDepth, 0.0f, 8.0f), held = std::clamp (s.filterSustain, 0.0f, 100.0f) / 100;
+    const float rise = dt / (std::max (0.5f, s.filterAttack) * 0.001f);
+    const float fall = poleOf (rate, std::max (1.0f, s.filterDecay) / 3), close = poleOf (rate, std::max (1.0f, s.filterRelease) / 3);   // (most of the way in the time set)
+    // TOUCH: the string's level against the loudest of late (which sinks over seconds, so the scale finds the player's own),
+    // in dB: 14 under it opens nothing, as loud opens all the depth (24 moved it too little: a held note hardly closed it)
+    const float touchWanted = std::clamp (s.filterTouch, 0.0f, 100.0f) / 100, touchUp = poleOf (rate, 2), touchDown = poleOf (rate, 40), refDown = poleOf (rate, 6000), touchRange = 14;
+    const float knobPole = poleOf (rate, 15), filterTop = (float) std::min (18000.0, 0.45 * rate);
+    if (! filtering && stage != resting) { stage = resting; env = envOpened = stageTime = 0; }
 
     for (int i = 0; i < count; ++i)
     {
@@ -442,6 +472,7 @@ void Engine::block (float* out, int count)
         {
             sinceOnset = 0;
             ++pluckCount;
+            if (filtering) { stage = attack; stageTime = 0; }   // (from where the envelope is: no jump)
         }
         gate = (open ? 1.0f : 0.0f) + (open ? gateUp : gateDown) * (gate - (open ? 1.0f : 0.0f));
         const bool known = open && follower.known();
@@ -534,12 +565,53 @@ void Engine::block (float* out, int count)
         const float under = postTop[1].process (postTop[0].process (fuzz));
         airNow += 0.002f * (tone.air - airNow);
         fuzz = postMid.process (under + airNow * (airTop.process (fuzz) - under));
-        fuzz *= 0.35f * gate * (1 - swell * std::exp (-ms / std::max (1.0f, s.swellTime)));
+        // SWELL: each note starts the fuzz low and lets it grow. A note starting while the last still sounds used to drop it in one
+        // sample, a click (the owner heard it, 1.19.0): it now falls there over a few ms; out of silence (the gate shut) it starts there at once
+        const float swellWanted = 1 - swell * std::exp (-ms / std::max (1.0f, s.swellTime));
+        swellNow = swellWanted >= swellNow || gate < 0.05f ? swellWanted : swellWanted + swellFall * (swellNow - swellWanted);
+        fuzz *= 0.35f * gate * swellNow;
+
+        // ---- FILTER: the envelope (a note's start opens it, the gate shutting closes it), then the low-pass on the fuzz or on the sum below
+        float filterHz = 0, filterGain = 2;
+        if (filtering)
+        {
+            stageTime += dt;
+            switch (stage)
+            {
+                case attack: env += rise; if (env >= 1) { env = 1; stage = decay; stageTime = 0; } break;
+                case decay: env = held + fall * (env - held); if (env - held < 0.002f) { stage = sustaining; stageTime = 0; } break;
+                case sustaining: env = held + fall * (env - held); break;   // (a sustain turned while a note is held glides there)
+                case releasing: env *= close; if (env < 1e-4f) { env = 0; stage = resting; stageTime = 0; } break;
+                case resting: env *= close; break;
+            }
+            if (! open && (stage == attack || stage == decay || stage == sustaining)) { stage = releasing; stageTime = 0; }
+            filterOnNow = filterOnWanted > filterOnNow ? std::min (filterOnWanted, filterOnNow + filterStep) : std::max (filterOnWanted, filterOnNow - filterStep);
+            filterAllNow = filterAllWanted > filterAllNow ? std::min (filterAllWanted, filterAllNow + filterStep) : std::max (filterAllWanted, filterAllNow - filterStep);
+            filterHzNow = filterHzWanted + knobPole * (filterHzNow - filterHzWanted);
+            filterKNow = filterKWanted + knobPole * (filterKNow - filterKWanted);
+            touchLevel = size + (size > touchLevel ? touchUp : touchDown) * (touchLevel - size);
+            touchRef = std::max ({ touchLevel, refDown * touchRef, openAt });
+            filterTouchNow = touchWanted + knobPole * (filterTouchNow - touchWanted);
+            const float played = std::clamp (1 + dbOf (std::max (touchLevel, 1.0e-6f) / touchRef) / touchRange, 0.0f, 1.0f);
+            const float opened = env * (1 - filterTouchNow + filterTouchNow * played);
+            envOpened = opened;
+            envHigh = std::max (envHigh, opened);
+            filterHz = std::min (filterTop, filterHzNow * std::exp2 (depth * opened));
+            filterGain = 2.0f * (1 + filterKNow) / (1 + 0.35f * filterKNow);   // (in at half, out made up: what lies under the cutoff keeps its level, whatever the emphasis)
+            if (const float w = filterOnNow * (1 - filterAllNow); w > 0) fuzz += w * (filterGain * fuzzFilter.process (0.5f * fuzz, filterHz, filterKNow, rate) - fuzz);
+            else fuzzFilter.reset();
+        }
 
         // ---- the sum
         const float levels[3] { knobs[1].to (target[1]), knobs[2].to (target[2]), knobs[3].to (target[3]) };
         for (int l = 0; l < 3; ++l) heard[l] = hearing[l] ? std::min (1.0f, heard[l] + hearStep) : std::max (0.0f, heard[l] - hearStep);
-        const float sum = levels[0] * clean * heard[0] + levels[1] * synth * heard[1] + levels[2] * fuzz * heard[2];   // (all heard: x 1, the sum as before 1.17.0)
+        float sum = levels[0] * clean * heard[0] + levels[1] * synth * heard[1] + levels[2] * fuzz * heard[2];   // (all heard: x 1, the sum as before 1.17.0)
+        if (filtering)
+        {
+            if (const float w = filterOnNow * filterAllNow; w > 0) sum += w * (filterGain * allFilter.process (0.5f * sum, filterHz, filterKNow, rate) - sum);
+            else allFilter.reset();
+            if (filterOnNow <= 0) { fuzzFilter.reset(); allFilter.reset(); }
+        }
         seen[i] = { x, levels[0] * clean, levels[1] * synth, levels[2] * fuzz, 0 };
         const float overGlue = std::max (0.0f, dbOf (std::abs (sum)) + 20.0f) * 0.5f * glue;
         glueGain = overGlue + (overGlue > glueGain ? glueUp : glueDown) * (glueGain - overGlue);
@@ -602,16 +674,18 @@ private:
     {
         struct Range { const char *name, *unit; float lo, hi; int decimals; };
         static const Range ranges[] {
-            { "Input", "dB", -24, 24, 1 }, { "Leveler", "%", 0, 100, 0 }, { "Release", "ms", 40, 2000, 0 }, { "Clean", "dB", -60, 6, 1 }, { "Clean top", "Hz", 70, 800, 0 },
+            { "Input", "dB", -24, 24, 1 }, { "Leveler", "%", 0, 100, 0 }, { "Release", "ms", 40, 2000, 0 }, { "Clean", "dB", -60, 6, 1 }, { "Clean top", "Hz", 70, 3000, 0 },
             { "Clean low", "Hz", 25, 150, 0 }, { "Even", "%", 0, 100, 0 }, { "Warmth", "%", 0, 100, 0 }, { "Synth", "dB", -60, 6, 1 }, { "Detune", "cents", 0, 20, 1 }, { "Sub", "dB", -60, 0, 1 },
             { "Cutoff", "Hz", 200, 4000, 0 }, { "Resonance", "%", 0, 80, 0 }, { "Sweep", "oct", -2, 4, 1 }, { "Sweep rise", "ms", 1, 300, 0 }, { "Sweep fall", "ms", 20, 1000, 0 },
             { "Follow", "%", 0, 100, 0 }, { "Fuzz", "dB", -60, 6, 1 }, { "Source", "%", 0, 100, 0 }, { "Low cut", "Hz", 60, 400, 0 }, { "Sustain", "%", 0, 100, 0 }, { "Tone", "%", 0, 100, 0 },
-            { "Swell", "%", 0, 100, 0 }, { "Swell time", "ms", 10, 400, 0 }, { "Glue", "%", 0, 100, 0 }, { "Output", "dB", -24, 12, 1 }, { "Gate", "dB", -75, -20, 0 }, { "Wave", "", 0, (float) (bassfuzz::waveCount - 1), 0 }, { "Width", "%", 5, 50, 0 }, { "Mids", "dB", -12, 12, 1 }, { "Bias", "%", 0, 100, 0 }, { "Octave", "%", 0, 100, 0 }, { "Punch", "%", 0, 100, 0 } };
+            { "Swell", "%", 0, 100, 0 }, { "Swell time", "ms", 10, 400, 0 }, { "Glue", "%", 0, 100, 0 }, { "Output", "dB", -24, 12, 1 }, { "Gate", "dB", -75, -20, 0 }, { "Wave", "", 0, (float) (bassfuzz::waveCount - 1), 0 }, { "Width", "%", 5, 50, 0 }, { "Mids", "dB", -12, 12, 1 }, { "Bias", "%", 0, 100, 0 }, { "Octave", "%", 0, 100, 0 }, { "Punch", "%", 0, 100, 0 },
+            { "Filter", "", 0, 1, 0 }, { "Filter on all", "", 0, 1, 0 }, { "Filter cutoff", "Hz", 40, 4000, 0 }, { "Filter depth", "oct", 0, 6, 1 }, { "Filter emphasis", "%", 0, 100, 0 },
+            { "Filter attack", "ms", 0.5f, 500, 1 }, { "Filter decay", "ms", 5, 3000, 0 }, { "Filter sustain", "%", 0, 100, 0 }, { "Filter release", "ms", 5, 3000, 0 }, { "Filter touch", "%", 0, 100, 0 } };
         std::vector<ParamSpec> specs;
         const bassfuzz::Settings start;
         for (const auto& [name, field] : bassfuzz::settingNames())
             for (const auto& r : ranges)
-                if (name == r.name) specs.push_back ({ name, r.unit, r.lo, r.hi, start.*field, 0, name == "Wave" ? bassfuzz::waveNames() : std::vector<std::string> {}, r.decimals });
+                if (name == r.name) specs.push_back ({ name, r.unit, r.lo, r.hi, start.*field, 0, name == "Wave" ? bassfuzz::waveNames() : name == "Filter" ? std::vector<std::string> { "Off", "On" } : name == "Filter on all" ? std::vector<std::string> { "Fuzz", "All" } : std::vector<std::string> {}, r.decimals });
         return specs;
     }
 };

@@ -9,7 +9,7 @@
 
 namespace fuz
 {
-enum class PresetCategory { none = -1, classic, synth, heavy, light };
+enum class PresetCategory { none = -1, classic, synth, heavy, light, filter };
 const std::vector<std::string>& presetCategoryNames();   // "CLASSIC" ...
 
 struct Preset

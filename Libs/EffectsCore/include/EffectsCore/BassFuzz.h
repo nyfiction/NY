@@ -4,7 +4,7 @@
 //         -+-> CLEAN   compressor (punch: its attack) -> warmth -> low-pass: the weight under the sound, the bass itself
 //          +-> SYNTH   two oscillators (saw, pulse of any width, or triangle) and an optional sub -> 24 dB ladder, following the string
 //          +-> FUZZ    bass and / or synth -> low cut -> (octave up) -> two clipping stages at 4x (biased) -> body / top / mids
-//          sum -> glue compressor -> output -> limiter (no delay)
+//          sum -> (FILTER: an envelope low-pass, on the fuzz alone or on the sum) -> glue compressor -> output -> limiter (no delay)
 //
 // No look-ahead anywhere: a low note's pitch takes about two of its periods to know (E1: 50 ms), which nobody can wait
 // for while playing. So at each pluck the synth layer starts from the string's own waveform, squared off, and the
@@ -31,7 +31,7 @@ struct Settings
     float leveler = 0;          // %: soft and hard notes brought together before everything else
     float release = 150;        // ms: how long the gate takes to close (the clean layer; synth and fuzz take half of it)
     float cleanLevel = 0;       // dB (-60 = off)
-    float cleanTop = 200;       // Hz: the clean layer's low-pass, 12 dB an octave
+    float cleanTop = 200;       // Hz: the clean layer's low-pass, 12 dB an octave (DeepFuzz's knob: 70 - 800 until 1.19.0, then up to 3000)
     float cleanLow = 30;        // Hz: and its low cut, 24 dB an octave
     float cleanEven = 50;       // %: compression
     float warmth = 0;           // %: a gentle saturation before its low-pass: harmonics a lean bass does not have
@@ -60,6 +60,18 @@ struct Settings
     float bias = 0;             // % (1.17.0): the fuzz clips one side harder: warmer, then sputtering, choked
     float octave = 0;           // % (1.17.0): the fuzz fed by the string rectified, an octave up (an octave-fuzz pedal's trick)
     float punch = 0;            // % (1.17.0): the clean layer's compressor (Even) waits before it holds a note down: the pluck gets through
+    // the envelope filter (1.19.0): a 24 dB low-pass that each note opens and lets close again, on the fuzz alone or on everything
+    float filterOn = 0;         // 0 off (the sound as before, bit for bit), 1 on
+    float filterAll = 0;        // 0 the fuzz layer only, 1 the whole sound (before glue)
+    float filterCutoff = 200;   // Hz: where it rests, between notes
+    float filterDepth = 3;      // octaves: how far over the cutoff each note opens it
+    float filterEmphasis = 30;  // %: the peak at the cutoff (the ladder's feedback)
+    float filterAttack = 5;     // ms: to fully open
+    float filterDecay = 200;    // ms: down to the sustain
+    float filterSustain = 40;   // %: of the depth, held while the note sounds
+    float filterRelease = 250;  // ms: closing again once the note has ended (the gate shut)
+    float filterTouch = 0;      // %: how much the playing scales the opening (0 every note the same, 100 the depth follows how hard
+                                //    and how loud: a soft note opens it a little, a dying note closes it)
 };
 enum Wave { sawWave, pulseWave, triangleWave, waveCount };
 const std::vector<std::string>& waveNames();   // "Saw", "Pulse", "Triangle"
@@ -141,6 +153,14 @@ public:
     bool shownOpen() const { return openNow.load (std::memory_order_relaxed); }          // the gate
     long shownPlucks() const { return plucksNow.load (std::memory_order_relaxed); }      // note starts heard so far
     float shownLiftDb() const { return liftNow.load (std::memory_order_relaxed); }   // what the leveler does now
+    // the envelope filter now: its envelope 0..1 (TOUCH's scaling in it), its stage (0 resting, 1 attack, 2 decay, 3 sustain, 4 release) and how long it has been in it (s)
+    float shownFilterEnvelope() const { return envNow.load (std::memory_order_relaxed); }
+    // the envelope as A D S R alone shape it (without TOUCH's scaling)
+    float shownFilterShape() const { return shapeNow.load (std::memory_order_relaxed); }
+    // and the highest it reached since the last call (a display drawing its course must not miss a short opening)
+    float takeFilterEnvelopeHigh() { return envHighNow.exchange (0.0f, std::memory_order_relaxed); }
+    int shownFilterStage() const { return stageNow.load (std::memory_order_relaxed); }
+    float shownFilterStageTime() const { return stageTimeNow.load (std::memory_order_relaxed); }
     float takeLowestLimiterGain() { return limiter->takeLowestGain(); }
     LayerTap layers;
     // for tests and displays
@@ -157,6 +177,8 @@ private:
     std::atomic<bool> openNow { false };
     std::atomic<long> plucksNow { 0 };
     std::atomic<bool> lockedNow { false };
+    std::atomic<float> envNow { 0.0f }, shapeNow { 0.0f }, envHighNow { 0.0f }, stageTimeNow { 0.0f };
+    std::atomic<int> stageNow { 0 };
     struct Smooth { float now = 0, pole = 0; float to (float t) { return now = t + pole * (now - t); } };
     // 2x up and down with two chains of all-pass sections (as EffectsCore's Console Drive): almost no delay
     struct Chain { double c[6] {}, x[6] {}, y[6] {}; int n = 0; double run (double v); void clear(); };
@@ -204,6 +226,12 @@ private:
     fx::BiquadFilter postTop[2], postMid, airTop;
     float glueGain = 0;
     std::array<Smooth, 9> knobs;
+    // the envelope filter
+    enum Stage { resting, attack, decay, sustaining, releasing };
+    Stage stage = resting;
+    float swellNow = 1;   // SWELL's gain on the fuzz now (it falls to a new note's start over a few ms, not in one sample)
+    float env = 0, stageTime = 0, touchLevel = 0, touchRef = 0, filterTouchNow = 0, envOpened = 0, envHigh = 0, filterOnNow = 0, filterAllNow = 0, filterHzNow = 200, filterKNow = 0;
+    fx::filters::Ladder24 fuzzFilter, allFilter;
     float topNow = 0, midNow = 0, bodyNow = 0, airNow = 0, warmNow = 0, preNow = 0, follow = 0, even = 0, glue = 0, swell = 0, sweep = 0, cleanTopNow = 0, cleanLowNow = 0;
     bool fresh = true;
 };

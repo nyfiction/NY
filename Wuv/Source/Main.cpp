@@ -16,7 +16,7 @@
 //       --saveas <file>: saves the tab there (by its extension: .wav / .aif / .flac, 24-bit; never into Google Drive),
 //       --chain "<name>": also "<png>-chain.png", the Effect Chain window with that chain (with --apply: applied;
 //       with --analyse: after its Room Tone Analysis' Analyse button, the report printed),
-//       --stretch <0 = time stretch, 1 = change speed> <new length %>, --about: the About card over the window,
+//       --stretch <0 = time stretch, 1 = change speed> <new length %>, --about: the About card over the window (--about-links: and clicks on its links, addresses printed),
 //       --solo L|R (the meters' Solo key, 1.2.0), --two-mic-question ("<png>-twomic.png"), --breath-notice (the first-Apply notice of Breath Reduction), --toolbar-breath (its button: shown? on?),
 //       --progress: also "<png>-progress.png", the progress window shown while an effect or chain applies
 //   Settings in snapshot mode go to a scratch file next to the PNG, never the owner's.
@@ -411,6 +411,30 @@ struct WuvApp
             auto& mc = *main;
             mc.resized();
             if (has ("--about")) mc.showAbout();   // --about: the About card over the window (0.46.0)
+            if (has ("--about-links"))   // clicks on the card's links: the addresses are printed, no browser opens
+            {
+                auto& card = mc.aboutCard();
+                mc.showAbout();
+                std::string got;
+                AboutCard::opener = [&got] (const std::string& a) { got = a; };
+                const auto click = [&] (ui::Point down, ui::Point up)
+                {
+                    got.clear();
+                    ui::Mouse m;
+                    m.position = m.downPosition = down;
+                    card.mouseDown (m);
+                    m.position = up;
+                    card.mouseUp (m);
+                    return (got.empty() ? std::string ("nothing") : got) + (card.isVisible() ? "" : ", closed");
+                };
+                const auto centre = [&card] (AboutCard::Link l) { const auto b = card.linkBox (l); return ui::Point { b.getX() + b.getWidth() / 2, b.getY() + b.getHeight() / 2 }; };
+                const auto site = centre (AboutCard::Link::site), apps = centre (AboutCard::Link::apps);
+                std::cout << "about links: name " << click (site, site) << "; here " << click (apps, apps) << "; pressed here, let go on the name "
+                          << click (apps, site) << "; beside the name " << click ({ site.x + 120, site.y }, { site.x + 120, site.y });
+                std::cout << "; outside " << click ({ 4, 4 }, { 4, 4 }) << std::endl;
+                AboutCard::opener = nullptr;
+                mc.showAbout();
+            }
             if (has ("--min-width")) std::cout << "minimum width " << mc.minimumWidth() << std::endl;   // (1.0.21)
             const bool ok = savePng (ui::renderImage (mc), png);
             if (auto* v = mc.activeView())

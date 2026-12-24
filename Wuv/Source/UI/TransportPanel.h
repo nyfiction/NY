@@ -32,6 +32,7 @@ public:
     void resized() override;
     void paint (ui::Painter&) override;
     void mouseUp (const ui::Mouse&) override;
+    void mouseMove (const ui::Mouse&) override;   // a hand over the mark (1.3.4)
     static constexpr int preferredHeight = 52;
     static constexpr float buttonWidth = 64, buttonHeight = 32, buttonGap = 8;
     // 1.0.21: the toolbar's file and edit buttons (Toolbar::fileButtons) start here, after the mark

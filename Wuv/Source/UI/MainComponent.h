@@ -52,6 +52,7 @@ public:
     void resized() override;
     bool keyPressed (const ui::Key&) override;
     float minimumWidth() const;   // the window's (1.0.21): the toolbar and top bar always fit one row
+    AboutCard& aboutCard() { return about; }   // --about-links
     void showAbout() { about.show(); }   // the Wuv menu's About Wuv (0.46.0)
     bool isAboutShown() const { return about.isVisible(); }   // the plain shortcuts (Space, M, R, L, Delete, arrows...)
     // --- commands ---

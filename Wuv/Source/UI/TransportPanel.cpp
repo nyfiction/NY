@@ -115,6 +115,11 @@ void TransportPanel::mouseUp (const ui::Mouse& m)
     if (markBox().contains (m.position) && onAbout) onAbout();
 }
 
+void TransportPanel::mouseMove (const ui::Mouse& m)
+{
+    setMouseCursor (markBox().contains (m.position) ? eacp::Graphics::MouseCursor::PointingHand : eacp::Graphics::MouseCursor::Default);
+}
+
 void TransportPanel::resized()
 {
     guide.setBounds (fileButtonsX - 34, std::round ((getHeight() - 18) / 2.0f), 18, 18);   // after the version

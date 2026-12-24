@@ -346,6 +346,17 @@ int main()
         h.run (b, 512, [&] (int pos) { if (pos % 1536 == 0) editor.tick (1536.0f / 48000.0f); });
         editor.tick();
         shot ("panel.png");
+        // the credits window: opened, closed and its links tried with clicks; closed, the panel is as before
+        {
+            const auto before = editor.snapshotPNG (2.0f);
+            const auto wrong = editor.creditsProblems();
+            for (const auto& w : wrong) std::printf ("credits window: %s\n", w.c_str());
+            CHECK (wrong.empty());
+            CHECK (editor.snapshotPNG (2.0f) == before);
+            editor.showCredits (true);
+            shot ("credits.png");
+            editor.showCredits (false);
+        }
         // (0.9.0) the metal background: built in, made for this panel's size, and drawn (an empty part of the frame, at
         // the bottom left by the screw, looks as in the picture)
         {

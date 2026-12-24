@@ -39,6 +39,8 @@ public:
     void pressLearnAll();
     void showBand (int band);                             // scrolls the BANDS row to band (0-based), as a handle drag does
     float bandsScrolled() const;                          // how far the BANDS row is scrolled (points)                                 // as a click on LEARN ALL / STOP ALL
+    std::vector<std::string> creditsProblems();           // the credits window tried with real clicks: what went wrong
+    void showCredits (bool show);
     std::string allLabel() const;
     std::string note() const;                             // LEARN's note now
     std::vector<std::string> allRows() const;             // LEARN ALL's list ("Kick (here): 6 s")

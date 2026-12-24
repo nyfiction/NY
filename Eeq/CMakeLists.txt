@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Eeq VERSION 0.9.5 LANGUAGES C CXX)
+project(Eeq VERSION 0.9.6 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound's Mac code
 endif()
@@ -66,13 +66,15 @@ add_subdirectory("${MAKEASOUND_DIR}" "${CMAKE_BINARY_DIR}/makeasound" EXCLUDE_FR
 
 # MeterViews (the EQ graph), ResonanceScan (what Learn hears), HostKeys (keys the panel does not use go to the host),
 # InstanceLink (0.4.0: the bus LEARN ALL meets the other Eeqs on, as Ox's auto polarity), HeardTime (0.9.1: the panel's
-# live displays wait until their sound is heard), GuideButton (0.9.3: the "?" that opens the guide)
-foreach(lib MeterViews ResonanceScan HostKeys InstanceLink HeardTime GuideButton)
+# live displays wait until their sound is heard), GuideButton (0.9.3: the "?" that opens the guide),
+# CreditsCard (0.9.6: a click on NY | Eeq: the credits window)
+foreach(lib MeterViews ResonanceScan HostKeys InstanceLink HeardTime GuideButton CreditsCard)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}/CMakeLists.txt")
         message(FATAL_ERROR "${lib} not found at Libs/${lib}")
     endif()
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Libs/${lib}" "${CMAKE_BINARY_DIR}/${lib}")
 endforeach()
+creditscard_use(METAL steel LICENCES "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses.txt")
 heardtime_accept_host_latency()   # (the AU hears from the host how long the song holds this track back)
 
 add_library(EeqLearn STATIC Source/Learn.cpp Source/LearnAll.cpp)
@@ -93,13 +95,13 @@ makeasound_add_plugin(Eeq
     VERSION "${PROJECT_VERSION}"
     SOURCES Source/EeqPlugin.cpp Source/EeqEditor.cpp)
 target_link_libraries(Eeq PUBLIC EeqLearn MakeASoundPluginUI MeterViews)
-target_link_libraries(Eeq PRIVATE HostKeys GuideButton EeqPanelPicture)   # (its sources compile here, once: never PUBLIC)
+target_link_libraries(Eeq PRIVATE HostKeys GuideButton CreditsCard EeqPanelPicture)   # (its sources compile here, once: never PUBLIC)
 target_compile_definitions(Eeq PUBLIC EEQ_VERSION_STRING="${PROJECT_VERSION}")
 
 # Offline tests (no host) and EeqLab (Learn and render a file, for AudioCompare). Not shipped.
 foreach(tool EeqTests EeqLab)
     add_executable(${tool} Tools/${tool}.cpp Source/EeqPlugin.cpp Source/EeqEditor.cpp)
-    target_link_libraries(${tool} PRIVATE EeqLearn MakeASoundPlugin MakeASoundPluginUI MeterViews HostKeys GuideButton EeqPanelPicture)
+    target_link_libraries(${tool} PRIVATE EeqLearn MakeASoundPlugin MakeASoundPluginUI MeterViews HostKeys GuideButton CreditsCard EeqPanelPicture)
     target_compile_definitions(${tool} PRIVATE EEQ_VERSION_STRING="${PROJECT_VERSION}" EEQ_TEST_OUTPUT="${CMAKE_BINARY_DIR}/test-output")
 endforeach()
 if(WIN32)

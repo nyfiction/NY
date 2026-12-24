@@ -2,6 +2,8 @@
 #include "EeqPlugin.h"
 #include "PanelPicture.h"   // Assets/panel-background.jpg, built in (CMake: eeq_embed_file)
 
+#include <CreditsCard/CreditsCard.h>
+#include <CreditsCard/Testing.h>
 #include <EffectsCore/EffectsCore.h>
 #include <GuideButton/GuideButton.h>
 #include <HostKeys/HostKeys.h>
@@ -476,11 +478,11 @@ struct EeqEditor::Page final : ui::ComponentHost
     float width = panelW, height = panelH;
     Rect learnText;
     // keys: the panel types nothing, so every key is the music app's (its transport on the space bar, its shortcuts;
-    // the owner, 2026-12-16: a panel never blocks the host's keys)
+    // the owner, 2026-12-16: a panel never blocks the host's keys); only Esc closes the credits window while it is open
     MakeASound::Editor* editor = nullptr;
     ny::HostKeys hostKeys { *this };
-    void keyDown (const eacp::Graphics::KeyEvent& key) override { hostKeys.handOn (key, editor, *this); }
-    void keyUp (const eacp::Graphics::KeyEvent& key) override { hostKeys.handOn (key, editor, *this); }
+    void keyDown (const eacp::Graphics::KeyEvent& key) override { if (! credits.keyDown (key)) hostKeys.handOn (key, editor, *this); }
+    void keyUp (const eacp::Graphics::KeyEvent& key) override { if (! credits.keyUp (key)) hostKeys.handOn (key, editor, *this); }
 
     explicit Page (EeqPlugin& p) : plugin (p)
     {
@@ -536,6 +538,29 @@ struct EeqEditor::Page final : ui::ComponentHost
     }
     // the BANDS row: every band's column in a strip that scrolls sideways (a trackpad swipe, shift + wheel, the bar)
     ny::GuideButton guideButton { "Eeq", "eeq-releases" };
+    // the credits window (the owner, 2026-12-24: in every app and plug-in): a click on NY | Eeq opens it
+    ny::CreditsMark creditsMark;
+    ny::CreditsCard credits { creditsText() };
+    static ny::CreditsText creditsText()   // (as docs/licenses.txt, which it shows too)
+    {
+        return { "Eeq", EEQ_VERSION_STRING,
+                 { { "MakeASound", "by Eyal Amir: the plug-in" },
+                   { "eacp", "by Eyal Amir: the window and its graphics (with miniz and {fmt} inside)" },
+                   { "Miro, EADataStructures, ESIMD, ResEmbed", "by Eyal Amir: what MakeASound and eacp build on" },
+#if defined (_WIN32)
+                   { "VST 3 SDK", "by Steinberg Media Technologies GmbH: the VST3 format" },
+#else
+                   { "AudioUnitSDK", "by Apple: the Audio Unit format" },
+#endif
+                   { "Signalsmith Stretch, Signalsmith Linear", "by Geraint Luff / Signalsmith Audio: part of EffectsCore" },
+                   { "EffectsCore, ResonanceScan, MeterViews, InstanceLink, HostKeys", "NY's own: the sound, what LEARN hears, the graph, LEARN ALL, the keys" } },
+#if defined (_WIN32)
+                 "VST is a trademark of Steinberg Media Technologies GmbH, registered in Europe and other countries."
+#else
+                 {}
+#endif
+               };
+    }
     ui::Viewport bandsView;
     ui::Component bandsStrip;
     void showBand (int k)   // scrolls the row so band k shows (a handle dragged in the graph)
@@ -654,6 +679,10 @@ struct EeqEditor::Page final : ui::ComponentHost
         root.addAndMakeVisible (guideButton);
         guideButton.setBounds ({ panelW - cheekW - margin - 18, 14, 18, 18 });
         guideButton.font = [] (float size) { return uiFont (size, true); };
+        root.addAndMakeVisible (creditsMark);
+        creditsMark.setBounds ({ cheekW + margin, 4, 112, 40 });
+        creditsMark.onClick = [this] { credits.open(); };
+        root.addChildComponent (credits);
         setBounds ({ 0, 0, width, height });
         root.setBounds ({ 0, 0, width, height });
     }
@@ -1129,6 +1158,12 @@ const std::vector<float>& EeqEditor::shownSpectrumAfter() const { return ensureP
 void EeqEditor::pressLearn() { ensurePage().pressLearn(); }
 void EeqEditor::pressClear() { ensurePage().pressClear(); }
 void EeqEditor::pressLearnAll() { ensurePage().pressLearnAll(); }
+std::vector<std::string> EeqEditor::creditsProblems()
+{
+    auto& p = ensurePage();
+    return ny::creditsCardProblems (p, p.credits, { 90, 24 }, "Eeq", EEQ_VERSION_STRING);
+}
+void EeqEditor::showCredits (bool show) { if (show) ensurePage().credits.open(); else ensurePage().credits.close(); }
 void EeqEditor::showBand (int band) { ensurePage().showBand (band); }
 float EeqEditor::bandsScrolled() const { return ensurePage().bandsView.getViewPosition().x; }
 std::string EeqEditor::allLabel() const { return ensurePage().allLabel(); }

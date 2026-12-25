@@ -109,7 +109,7 @@ cat > "$README_FILE" <<EOF
 sine. For the Mac (Audio Unit) and Windows (VST3). It has no oscillators of its own, so it follows every slide, bend and wobble of
 the playing, live, and adds no delay. **OCTAVE DOWN** makes two cycles one: a bass guitar, a melody or a sung line becomes a
 **bass synth**. Two shapes can sound together, one an octave below the other. A filter with its own envelope, which can also follow
-the note or the playing, and 34 presets, are inside.
+the note or the playing, an LFO for the shapes, and 43 presets, are inside.
 
 It is for any instrument that plays one note at a time (bass, guitar lines, wind, strings, a synth) and for the voice. Chords and
 full mixes have no single cycle to find.

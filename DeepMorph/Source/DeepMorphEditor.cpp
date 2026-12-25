@@ -59,7 +59,7 @@ namespace colour
     const Color cream = Color::fromARGB (0xffe8e6dc);
     const Color dimCream = Color::fromARGB (0xff989a98);
     const Color amber = Color::fromARGB (0xfff2a33a);
-    const Color blue = Color::fromARGB (0xff3f93e0);       // the second shape (darker than the amber too: told apart without the hue)
+    const Color blue = Color::fromARGB (0xff3f93e0);       // the second voice (darker than the amber too: told apart without the hue)
 }
 
 mv::Theme meterTheme()
@@ -102,6 +102,13 @@ const eacp::Graphics::Image& wornMetal()
     return image;
 }
 
+// a control that does nothing now fades into the metal: the background's own piece over it, so no patch shows
+void fadeOut (ui::Component& c, ui::Graphics& g)
+{
+    if (! wornMetal().isValid() || c.getHost() == nullptr) return;
+    const auto at = c.getBounds();
+    g.drawImage (c.getHost()->getImageCache().get (wornMetal()), { at.x * 2, at.y * 2, at.w * 2, at.h * 2 }, c.getLocalBounds(), 0.68f);
+}
 void vGradient (ui::Graphics& g, const Rect& r, Color top, Color bottom)
 {
     g.setGradient (ui::Gradient::linear ({ r.x, r.y }, top, { r.x, r.bottom() }, bottom));
@@ -262,11 +269,7 @@ public:
         g.setColour (dragging ? colour::cream : colour::amber);
         g.setFont (uiFont (10.5f));
         g.drawText (link.text(), { -8, c.y + radius + 29, w + 16, 14 }, ui::Justification::Centred);
-        if (! wasOn && wornMetal().isValid() && getHost() != nullptr)   // the background's own piece over it, so no patch shows
-        {
-            const auto at = getBounds();
-            g.drawImage (getHost()->getImageCache().get (wornMetal()), { at.x * 2, at.y * 2, at.w * 2, at.h * 2 }, getLocalBounds(), 0.68f);
-        }
+        if (! wasOn) fadeOut (*this, g);
     }
     void mouseDown (const ui::MouseEvent& e) override { if (! enabled()) return; if (onHover) onHover (false); dragStart = link.norm(); downPos = e.position; dragging = true; link.begin(); repaint(); }
     void mouseDrag (const ui::MouseEvent& e) override
@@ -292,54 +295,108 @@ private:
     bool dragging = false, wasOn = true;
 };
 
-// BALANCE: an upright fader, shape 1 at the top, shape 2 at the bottom
+// BALANCE: a fader lying under the two voices, voice 1 at its left end, voice 2 at its right
 class Fader final : public Synced
 {
 public:
     explicit Fader (Link l) : link (l) { setInterceptsMouseClicks (true); }
     Link link;
-    static constexpr float w = 112, h = 226, x = 50, top = 35, bottom = 195;    // (the handle's middle, from only 1 to only 2)
+    static constexpr float w = 884, h = 38, y = 19, left = 126, right = 746;    // (the handle's middle, from only 1 to only 2)
     void sync() override { if (link.norm() != shown) { shown = link.norm(); repaint(); } }
     void paint (ui::Graphics& g) override
     {
         shown = link.norm();
+        const bool one = link.plain() < 99.5f, two = link.plain() >= 0.5f;       // (a voice that is silent: its number is grey)
         g.setFont (uiFont (15.0f, true));
-        g.setColour (colour::amber);
-        g.drawText ("1", { x - 20, 3, 40, 18 }, ui::Justification::Centred);
-        g.setColour (colour::blue);
-        g.drawText ("2", { x - 20, h - 18, 40, 18 }, ui::Justification::Centred);
-        const Rect slot { x - 3, top - 7, 6, bottom - top + 14 };
+        g.setColour (one ? colour::amber : colour::dimCream);
+        g.drawText ("1", { left - 50, y - 9, 30, 18 }, ui::Justification::Centred);
+        g.setColour (two ? colour::blue : colour::dimCream);
+        g.drawText ("2", { right + 20, y - 9, 30, 18 }, ui::Justification::Centred);
+        const Rect slot { left - 7, y - 3, right - left + 14, 6 };
         g.setColour (Color::fromARGB (0xff0c0d0f)); g.fillRoundedRect (slot, 3);
         g.setColour (colour::moduleEdge); g.drawRoundedRect (slot, 3, 1);
         g.setColour (colour::dimCream);
-        for (int i = 0; i <= 10; ++i)
+        for (int i = 0; i <= 20; ++i)
         {
-            const float y = top + (bottom - top) * (float) i / 10, l = i % 5 == 0 ? 8.0f : 4.0f;
-            g.fillRect ({ x - 10 - l, y - 0.5f, l, 1 });
-            g.fillRect ({ x + 10, y - 0.5f, l, 1 });
+            const float x = left + (right - left) * (float) i / 20, l = i % 10 == 0 ? 8.0f : 4.0f;
+            g.fillRect ({ x - 0.5f, y - 9 - l, 1, l });
+            g.fillRect ({ x - 0.5f, y + 9, 1, l });
         }
-        const float y = top + shown * (bottom - top);
-        const Rect cap { x - 19, y - 8, 38, 16 };
+        const float x = left + shown * (right - left);
+        const Rect cap { x - 9, y - 16, 18, 32 };
         g.setColour (Color::black (0.6f)); g.fillRoundedRect ({ cap.x - 1, cap.y + 1, cap.w + 2, cap.h + 2 }, 4);
         fillBeige (g, cap, 3);
-        g.setColour (colour::stripInk); g.fillRect ({ x - 15, y - 1, 30, 2 });
+        g.setColour (colour::stripInk); g.fillRect ({ x - 1, y - 12, 2, 24 });
         g.setColour (dragging ? colour::cream : colour::amber);
         g.setFont (uiFont (10.5f));
-        g.drawText (link.text(), { x + 21, std::clamp (y - 7, 20.0f, h - 34.0f), w - x - 21, 14 }, ui::Justification::Left);
+        g.drawText (link.text(), { right + 56, y - 7, 70, 14 }, ui::Justification::Left);
     }
-    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downY = e.position.y; dragging = true; link.begin(); repaint(); }
+    void mouseDown (const ui::MouseEvent& e) override { if (onHover) onHover (false); dragStart = link.norm(); downX = e.position.x; dragging = true; link.begin(); repaint(); }
     void mouseDrag (const ui::MouseEvent& e) override
     {
         if (! dragging) return;
-        link.set (dragStart + (e.position.y - downY) / ((bottom - top) * (e.modifiers.shift ? 4.0f : 1.0f)));
+        link.set (dragStart + (e.position.x - downX) / ((right - left) * (e.modifiers.shift ? 4.0f : 1.0f)));
         sync();
     }
     void mouseUp (const ui::MouseEvent&) override { if (! dragging) return; dragging = false; link.end(); repaint(); }
-    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (0.5f); sync(); }   // the middle (Init's "only 1" is the top)
-    bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? -0.01f : 0.01f)); sync(); return true; }
+    void mouseDoubleClick (const ui::MouseEvent&) override { link.setOnce (0.5f); sync(); }   // the middle (Init's "only 1" is the left end)
+    bool mouseWheelMove (const ui::MouseEvent& e) override { link.setOnce (link.norm() + (e.wheelDelta.y > 0 ? 0.01f : -0.01f)); sync(); return true; }
 private:
-    float shown = -1, dragStart = 0, downY = 0;
+    float shown = -1, dragStart = 0, downX = 0;
     bool dragging = false;
+};
+
+// How loud one voice is heard (BALANCE counted), in its own colour: -48 dB at the foot, 0 at the top
+class VoiceMeter final : public Synced
+{
+public:
+    explicit VoiceMeter (Color c) : ink (c) { setInterceptsMouseClicks (true); }
+    float level = 0;                                     // 0..1 of its height
+    void show (float db)
+    {
+        const float now = std::clamp ((db + 48) / 48, 0.0f, 1.0f);
+        if (std::abs (now - level) > 0.004f || (now == 0) != (level == 0)) { level = now; repaint(); }
+    }
+    void paint (ui::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        g.setColour (Color::fromARGB (0xff14181a)); g.fillRoundedRect (b, 2);
+        const float h = (b.h - 2) * level;
+        if (h > 0.5f) { g.setColour (ink); g.fillRect ({ 1, b.h - 1 - h, b.w - 2, h }); }
+        g.setColour (colour::moduleEdge); g.drawRoundedRect (b, 2, 1);
+    }
+private:
+    Color ink;
+};
+
+// The key in a voice's title: lit while the voice is heard. It moves BALANCE, nothing else (the panel does that)
+class OnKey final : public Synced
+{
+public:
+    explicit OnKey (Color c) : ink (c) { setInterceptsMouseClicks (true); }
+    std::function<bool()> on;
+    std::function<void()> onClick;
+    void sync() override { if (on() != shown) repaint(); }
+    void paint (ui::Graphics& g) override
+    {
+        shown = on();
+        const auto b = getLocalBounds();
+        const float wide = shown ? 40 : 66;
+        const Rect r { b.w - wide - 1, 1, wide, b.h - 2 };
+        g.setColour (Color::fromARGB (0xff17181b)); g.fillRoundedRect (r, 3);
+        g.setColour (over ? colour::cream : Color::black()); g.drawRoundedRect (r, 3, 1);
+        const Rect lamp = centred ({ r.x + 10, r.y + r.h * 0.5f }, 7, 7);
+        g.setColour (shown ? ink : Color::fromARGB (0xff3a3d41)); fillCircle (g, lamp);
+        g.setColour (shown ? ink : colour::cream);
+        g.setFont (uiFont (9.0f, true));
+        g.drawText (shown ? "ON" : "TURN ON", { r.x + 17, r.y, r.w - 17, r.h }, ui::Justification::Left);
+    }
+    void mouseDown (const ui::MouseEvent&) override { if (onHover) onHover (false); onClick(); }
+    void mouseEnter (const ui::MouseEvent& e) override { over = true; repaint(); Synced::mouseEnter (e); }
+    void mouseExit (const ui::MouseEvent& e) override { over = false; repaint(); Synced::mouseExit (e); }
+private:
+    Color ink;
+    bool shown = true, over = false;
 };
 
 // The filter's envelope (DeepFuzz's screen): A D S R as a shape from CUTOFF (its foot) up by DEPTH (its top), a dot where a note is on it;
@@ -576,12 +633,15 @@ public:
     std::vector<Rect> keys;
     std::function<void (ui::Graphics&, int index, const Rect&, bool on)> face;   // over the key's plate
     ui::PathShape curve0 { *this }, curve1 { *this };   // (SHAPE's two round icons; the results on EVERY 2ND CYCLE's keys)
+    std::function<bool()> usable;                       // none: always (as a knob's)
+    bool enabled() const { return ! usable || usable(); }
     std::function<bool()> renew;                        // draws the curves again if what they show has changed
     int chosen() const { return (int) std::lround (link.plain()); }
-    void sync() override { if (renew && renew()) repaint(); if (chosen() != shown) { shown = chosen(); repaint(); } }
+    void sync() override { if (renew && renew()) repaint(); if (chosen() != shown || enabled() != wasOn) { shown = chosen(); repaint(); } }
     void paint (ui::Graphics& g) override
     {
         shown = chosen();
+        wasOn = enabled();
         for (int i = 0; i < (int) keys.size(); ++i)
         {
             const auto& r = keys[(size_t) i];
@@ -593,17 +653,20 @@ public:
             }
             face (g, i, r, i == shown);
         }
+        if (! wasOn) fadeOut (*this, g);
     }
     void mouseDown (const ui::MouseEvent& e) override
     {
         if (onHover) onHover (false);
+        if (! enabled()) return;
         if (const int k = keyAt (e.position); k >= 0 && k != chosen()) { link.setPlainOnce ((float) k); repaint(); }
     }
-    void mouseMove (const ui::MouseEvent& e) override { if (const int k = keyAt (e.position); k != over) { over = k; repaint(); } }
+    void mouseMove (const ui::MouseEvent& e) override { if (const int k = enabled() ? keyAt (e.position) : -1; k != over) { over = k; repaint(); } }
     void mouseExit (const ui::MouseEvent& e) override { over = -1; repaint(); Synced::mouseExit (e); }
 private:
     int keyAt (Point p) const { for (int i = 0; i < (int) keys.size(); ++i) if (keys[(size_t) i].contains (p)) return i; return -1; }
     int shown = -1, over = -1;
+    bool wasOn = true;
 };
 
 // One key that is on or off by itself: what the LFO moves
@@ -807,9 +870,9 @@ public:
             g.setColour (c); g.drawText (text, { 9, y, wide, 13 }, ui::Justification::Left);
         };
         tag ("IN", 5, 18, colour::cream);
-        if (showOne) tag ("1", 66, 12, colour::amber);
-        if (showTwo) tag ("2", 108, 12, colour::blue);
-        if (showOne && showTwo) tag ("OUT: 1 + 2", b.h - 17, 60, Color::white()); else tag ("OUT", b.h - 17, 28, Color::white());
+        if (showOne) tag ("1", 66, 12, colour::amber); else tag ("1: OFF", 66, 38, colour::dimCream);
+        if (showTwo) tag ("2", 108, 12, colour::blue); else tag ("2: OFF", 108, 38, colour::dimCream);
+        tag (showOne && showTwo ? "OUT: 1 + 2" : showTwo ? "OUT: 2" : "OUT: 1", b.h - 17, showOne && showTwo ? 60 : 40, Color::white());
         g.setColour (colour::moduleEdge);
         g.drawRoundedRect (b, 4, 1);
     }
@@ -870,7 +933,13 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     std::map<std::string, MakeASound::Parameter*> params;
     std::vector<std::unique_ptr<Knob>> knobs;
     std::unique_ptr<Choice> listenFor;
-    std::array<std::unique_ptr<Choice>, 2> shapes, everySecond;   // for shape 1 and shape 2
+    std::array<std::unique_ptr<Choice>, 2> shapes, everySecond;   // for voice 1 and voice 2
+    std::array<std::unique_ptr<OnKey>, 2> onKeys;
+    std::array<std::unique_ptr<VoiceMeter>, 2> voiceMeters;
+    std::array<fx::PeakMeter, 2> voicePeaks;
+    std::uint64_t voicesRead = 0;                               // how much of the voices' taps was measured
+    float bothAt = 50;                                          // where BALANCE last let both be heard: a voice turned on comes back there
+    std::array<bool, 2> captioned { true, true };               // the voices' captions, as drawn: not faded
     std::unique_ptr<Fader> balance;
     std::unique_ptr<Choice> lfoShape;
     std::array<std::unique_ptr<Switch>, 3> lfoMoves;            // WIDTH 1, WIDTH 2, PHASE 2
@@ -888,6 +957,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         Picture picture;
         float cycleMs = 0.0f;                // 0: no cycles now
         float inPeak = 0.0f, outPeak = 0.0f; // the highest since the last tick
+        std::array<float, 2> voicePeak {};   //   and each voice's, as BALANCE lets it through
         float opened = 0, filterShape = 0, filterStageTime = 0;   // the filter: how far it opened (the highest too); A D S R alone
         int filterStage = 0;
         float lfo = 0;                       // -1..1
@@ -896,6 +966,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             inPeak = std::max (inPeak, before.inPeak);
             outPeak = std::max (outPeak, before.outPeak);
             opened = std::max (opened, before.opened);
+            for (size_t i = 0; i < 2; ++i) voicePeak[i] = std::max (voicePeak[i], before.voicePeak[i]);
         }
     };
     ny::HeardDelay<Live> heardDelay;
@@ -1037,9 +1108,8 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         root.addAndMakeVisible (cycles);
         cycles.setBounds ({ 160, 84, 986, 182 });
 
-        layoutShape (0, 282, "Shape/", "Every 2nd cycle/");
-        layoutShape (1, 426, "Shape 2/", "Every 2nd cycle, shape 2/");
-        knob ("Shape 2/Phase", "PHASE", 464, 486, 20, 76);
+        layoutVoice (0, 32, "Shape/", "Every 2nd cycle/");
+        layoutVoice (1, 486, "Shape 2/", "Every 2nd cycle, shape 2/");
         {
             using namespace fx::cycleshaper;
             const std::tuple<const char*, const char*, const char*, float> places[3] { { "LFO/Width 1", "Shape/Width", "WIDTH 1", lfoWidthSwing }, { "LFO/Width 2", "Shape 2/Width", "WIDTH 2", lfoWidthSwing },
@@ -1062,13 +1132,14 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             }
         }
 
-        modules.push_back ({ "BALANCE", { 940, 282, 218, 280 } });
+        modules.push_back ({ "BALANCE", { 32, 498, 900, 64 } });
         balance = std::make_unique<Fader> (link ("Shapes/Balance"));
         root.addAndMakeVisible (*balance);
-        balance->setBounds ({ 942, 312, Fader::w, Fader::h });
+        balance->setBounds ({ 40, 521, Fader::w, Fader::h });
         controlFor["Shapes/Balance"] = balance.get();
-        knob ("Shape/Dynamics", "DYNAMICS", 1110, 370, 20);
-        knob ("Shape/Consonants", "CONSONANTS", 1110, 470, 20);
+        modules.push_back ({ "BOTH VOICES", { 940, 282, 218, 280 } });
+        knob ("Shape/Dynamics", "DYNAMICS", 1049, 354, 20);
+        knob ("Shape/Consonants", "CONSONANTS", 1049, 478, 20);
 
         modules.push_back ({ "FILTER", { 32, 570, 651, 136 } });
         const std::pair<const char*, const char*> filterKnobs[] { { "Filter/Cutoff", "CUTOFF" }, { "Filter/Emphasis", "EMPHASIS" }, { "Filter/Follow", "FOLLOW" },
@@ -1178,6 +1249,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         addHelp ("The cycles", cycles);
         addHelp ("Filter envelope", *envelope);
         addHelp ("Meters", meterArea);
+        for (size_t i = 0; i < 2; ++i) { addHelp (i == 0 ? "Voice 1 on" : "Voice 2 on", *onKeys[i]); addHelp (i == 0 ? "Voice 1 level" : "Voice 2 level", *voiceMeters[i]); }
         addHelp ("Match", match);
         addHelp ("Help", helpKey);
         root.addChildComponent (balloon);
@@ -1186,28 +1258,58 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         root.setBounds ({ 0, 0, width, height });
     }
 
-    // a shape's row: its keys and WIDTH, and its own EVERY 2ND CYCLE. y: the plates' top
-    void layoutShape (int which, float y, const std::string& shapeGroup, const std::string& secondGroup)
+    // which voices are heard: BALANCE says it
+    static bool heardAt (float balance, int which) { return which == 0 ? balance < 99.5f : balance >= 0.5f; }
+    bool voiceOn (int which) { return heardAt (link ("Shapes/Balance").plain(), which); }
+    // Its on key. Off -> on: BALANCE goes where it last let both be heard. On -> off: all the way to the other (one of them is always heard)
+    void pressVoice (int which)
     {
-        modules.push_back ({ which == 0 ? "SHAPE 1" : "SHAPE 2", { 32, y, 480, 136 } });
+        auto b = link ("Shapes/Balance");
+        b.setPlainOnce (! voiceOn (which) ? bothAt : which == 0 ? 100.0f : 0.0f);
+        refresh (0.0f);
+    }
+
+    // a voice's plate, from x on: SHAPE with WIDTH (and PHASE), under it EVERY 2ND CYCLE; its level at the right, its on key in the title.
+    // A voice that isn't heard fades, and the mouse does nothing there: only its on key and BALANCE bring it back
+    static constexpr float voiceY = 282, voiceW = 446;
+    void layoutVoice (int which, float x, const std::string& shapeGroup, const std::string& secondGroup)
+    {
+        constexpr float y = voiceY, r = 17, knob1 = 296, knob2 = 374;
+        modules.push_back ({ which == 0 ? "VOICE 1" : "VOICE 2", { x, y, voiceW, 208 } });
+        const Color ink = which == 0 ? colour::amber : colour::blue;
+        auto on = [b = link ("Shapes/Balance"), which] { return heardAt (b.plain(), which); };
+
+        auto& key = onKeys[(size_t) which] = std::make_unique<OnKey> (ink);
+        root.addAndMakeVisible (*key);
+        key->setBounds ({ x + voiceW - 76, y + 3, 70, 18 });
+        key->on = on;
+        key->onClick = [this, which] { pressVoice (which); };
+        auto& level = voiceMeters[(size_t) which] = std::make_unique<VoiceMeter> (ink);
+        root.addAndMakeVisible (*level);
+        level->setBounds ({ x + 424, y + 30, 10, 166 });
+
         std::vector<Rect> at;
-        for (int i = 0; i < 5; ++i) at.push_back ({ 44.0f + 58.0f * (float) i, y + 38, 52, 44 });
-        auto& keys = shapes[(size_t) which] = choice (shapeGroup + "Shape", at, 18);
-        for (int i = 0; i < 2; ++i) { const auto& k = keys->keys[(size_t) i]; roundIcon (i == 0 ? keys->curve0 : keys->curve1, i == 1, { k.x + k.w * 0.2f, k.y + k.h * 0.26f, k.w * 0.6f, k.h * 0.48f }); }
-        keys->face = [s = keys.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
+        for (int i = 0; i < 5; ++i) at.push_back ({ x + 12 + 48 * (float) i, y + 44, 43, 32 });
+        auto& keys = shapes[(size_t) which] = choice (shapeGroup + "Shape", at, 16);
+        keys->usable = on;
+        auto iconAt = [] (const Rect& k) { return Rect { k.x + 10, k.y + 8, 23, 16 }; };
+        for (int i = 0; i < 2; ++i) roundIcon (i == 0 ? keys->curve0 : keys->curve1, i == 1, iconAt (keys->keys[(size_t) i]), 1.7f);
+        keys->face = [s = keys.get(), iconAt] (ui::Graphics& g, int i, const Rect& k, bool lit)
         {
             static const char* names[] = { "VOICE", "SINE", "TRI", "SAW", "PULSE" };
-            g.setColour (on ? Color::black() : colour::cream);
+            const Color c = lit ? Color::black() : colour::cream;
+            g.setColour (c);
             if (i < 2) g.fillPath (i == 0 ? s->curve0 : s->curve1);
-            else shapeIcon (g, i, { r.x + r.w * 0.2f, r.y + r.h * 0.26f, r.w * 0.6f, r.h * 0.48f }, on ? Color::black() : colour::cream);
-            g.setColour (on ? colour::amber : colour::dimCream);
-            g.setFont (uiFont (9.0f, true));
-            g.drawText (names[i], { r.x - 3, r.bottom() + 4, r.w + 6, 12 }, ui::Justification::Centred);
+            else shapeIcon (g, i, iconAt (k), c);
+            g.setColour (lit ? colour::amber : colour::dimCream);
+            g.setFont (uiFont (8.5f, true));
+            g.drawText (names[i], { k.x - 2, k.bottom() + 3, k.w + 4, 12 }, ui::Justification::Centred);
         };
-        knob (shapeGroup + "Width", "WIDTH", 384, y + 60, 20, 76).usable = [s = keys.get()] { return s->chosen() != fx::cycleshaper::voice; };   // (as BLEND with KEEP)
+        knob (shapeGroup + "Width", "WIDTH", x + knob1, y + 54, r, 76).usable = [on, s = keys.get()] { return on() && s->chosen() != fx::cycleshaper::voice; };   // (as BLEND with KEEP)
+        if (which == 1) knob (shapeGroup + "Phase", "PHASE", x + knob2, y + 54, r, 76).usable = on;
 
-        modules.push_back ({ "EVERY 2ND CYCLE", { 520, y, 412, 136 } });
-        auto& every = everySecond[(size_t) which] = choice (secondGroup + "Octave", { { 532, y + 36, 170, 36 }, { 532, y + 78, 170, 36 } }, 0);
+        auto& every = everySecond[(size_t) which] = choice (secondGroup + "Octave", { { x + 12, y + 137, 115, 32 }, { x + 132, y + 137, 115, 32 } }, 0);
+        every->usable = on;
         // on the keys, what SHAPE and BLEND make: no matter what is played
         every->renew = [this, which, k = every.get(), shape = link (shapeGroup + "Shape"), blend = link (secondGroup + "Blend"), drawnShape = -1, drawnBlend = -1.0f]() mutable
         {
@@ -1215,7 +1317,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             const float b = blend.plain();
             if (s == drawnShape && b == drawnBlend) return false;
             drawnShape = s; drawnBlend = b;
-            auto place = [k] (int i) { const auto& r = k->keys[(size_t) i]; return Rect { r.x + 10, r.y + 9, 46, 18 }; };
+            auto place = [k] (int i) { const auto& q = k->keys[(size_t) i]; return Rect { q.x + 8, q.y + 9, 26, 14 }; };
             ResultShape kept (s, 0);
             kept.keep = true;
             auto& shown = keyShown[(size_t) which];
@@ -1224,21 +1326,33 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
             return true;
         };
         every->renew();
-        every->face = [k = every.get()] (ui::Graphics& g, int i, const Rect& r, bool on)
+        every->face = [k = every.get()] (ui::Graphics& g, int i, const Rect& q, bool lit)
         {
-            static const char* names[][2] = { { "KEEP", "as it is" }, { "OCTAVE DOWN", "two cycles as one" } };
-            g.setColour (on ? Color::black() : colour::cream);
+            g.setColour (lit ? Color::black() : colour::cream);
             g.fillPath (i == 0 ? k->curve0 : k->curve1);
-            g.setFont (uiFont (10.5f, true));
-            g.drawText (names[i][0], { r.x + 70, r.y + 5, 98, 14 }, ui::Justification::Left);
-            g.setColour (on ? Color::black() : colour::dimCream);
-            g.setFont (uiFont (9.0f));
-            g.drawText (names[i][1], { r.x + 70, r.y + 18, 98, 12 }, ui::Justification::Left);
+            g.setFont (uiFont (9.0f, true));
+            g.drawText (i == 0 ? "KEEP" : "OCTAVE DOWN", { q.x + 40, q.y, q.w - 40, q.h }, ui::Justification::Left);
         };
         // (the owner, 2026-12-23: these two do nothing with KEEP, so there they are disabled)
-        auto octaveIsDown = [k = every.get()] { return k->chosen() == fx::cycleshaper::octaveDown; };
-        knob (secondGroup + "Blend", "BLEND", 770, y + 60, 20, 84).usable = octaveIsDown;
-        knob (secondGroup + "How much", "HOW MUCH", 866, y + 60, 20, 84).usable = octaveIsDown;
+        auto octaveIsDown = [on, k = every.get()] { return on() && k->chosen() == fx::cycleshaper::octaveDown; };
+        knob (secondGroup + "Blend", "BLEND", x + knob1, y + 142, r, 76).usable = octaveIsDown;
+        knob (secondGroup + "How much", "HOW MUCH", x + knob2, y + 142, r, 76).usable = octaveIsDown;
+    }
+    // how loud each voice was since the last tick, as BALANCE lets it through (the taps are before it)
+    void readVoices (Live& now)
+    {
+        const auto written = plugin.shape1.written();
+        const int fresh = written >= voicesRead ? (int) std::min<std::uint64_t> (written - voicesRead, (std::uint64_t) DeepMorphPlugin::tapSize / 4) : 0;
+        voicesRead = written;
+        const float b = plugin.settings().balance / 100, all = std::sqrt ((1 - b) * (1 - b) + b * b);
+        for (int i = 0; i < 2 && fresh > 0; ++i)
+        {
+            tapped.assign ((size_t) fresh, 0.0f);
+            const int got = (i == 0 ? plugin.shape1 : plugin.shape2).readLatest (tapped.data(), fresh);
+            float top = 0;
+            for (int k = 0; k < got; ++k) top = std::max (top, std::abs (tapped[(size_t) k]));
+            now.voicePeak[(size_t) i] = heardAt (100 * b, i) ? top * (i == 0 ? 1 - b : b) / all : 0;
+        }
     }
 
     // ---------------------------------------------------------------- the presets
@@ -1303,6 +1417,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
     {
         if (i < 0 || i >= (int) factoryPresets().size()) return;
         const auto& p = factoryPresets()[(size_t) i];
+        bothAt = 50;                      // (where the last preset had it says nothing here)
         plugin.choosePreset (p.settings, { false, p.name });
         refresh (0.0f);
     }
@@ -1312,6 +1427,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         if (values.empty()) { listUserPresets(); browser->rebuild(); return; }   // (gone since it was listed)
         userLoaded = name;
         userSettings = DeepMorphPlugin::settingsOf (values);
+        bothAt = 50;                      // (where the last preset had it says nothing here)
         plugin.choosePreset (*userSettings, { true, name });
         refresh (0.0f);
     }
@@ -1486,6 +1602,7 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         {
             now.inPeak = plugin.takeInputPeak();
             now.outPeak = plugin.takeOutputPeak();
+            readVoices (now);
             now.opened = plugin.shaper().takeOpened();
         }
         return now;
@@ -1518,7 +1635,10 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
 
         // THE CYCLES: stopped, the last picture stays to be looked at
         const auto s = plugin.settings();
-        const bool one = s.balance < 99.5f, two = s.balance >= 0.5f;
+        const bool one = heardAt (s.balance, 0), two = heardAt (s.balance, 1);
+        if (one && two) bothAt = s.balance;
+        for (auto& k : onKeys) k->sync();
+        if (captioned != std::array<bool, 2> { one, two }) { captioned = { one, two }; root.repaint(); }
         const bool removed = ! two && s.every == fx::cycleshaper::octaveDown && s.stretch < 0.5f && s.howMuch > 99.5f;
         if (removed != cycles.removed || one != cycles.showOne || two != cycles.showTwo) { cycles.removed = removed; cycles.showOne = one; cycles.showTwo = two; cycles.repaint(); }
         if (moved || cycles.lines.empty()) cycles.show (live.picture, seconds);
@@ -1550,7 +1670,9 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         {
             inPeak.update (live.inPeak, seconds);
             outPeak.update (live.outPeak, seconds);
+            for (size_t i = 0; i < 2; ++i) voicePeaks[i].update (live.voicePeak[i], seconds);
         }
+        for (size_t i = 0; i < 2; ++i) voiceMeters[i]->show ((i == 0 ? one : two) ? voicePeaks[i].levelDb() : -120.0f);
         inMeter.setLevels (inPeak.levelDb(), inPeak.heldDb(), inPeak.clipped());
         outMeter.setLevels (outPeak.levelDb(), outPeak.heldDb(), outPeak.clipped());
 
@@ -1621,12 +1743,18 @@ struct DeepMorphEditor::Page final : ui::ComponentHost
         }
         g.setColour (colour::moduleEdge);
         g.fillRect ({ 327, 602, 1, 96 });
-        g.fillRect ({ 1062, 316, 1, 232 });
         caption (g, "LISTEN FOR", 94, 85, 9, colour::dimCream);
         caption (g, "CYCLE", 94, 217, 9, colour::dimCream);
         caption (g, cycleText, 94, 229, 16, colour::amber);
         caption (g, cycleNote, 94, 250, 9, colour::cream);
-        caption (g, "FOR BOTH", 1110, 317, 9, colour::dimCream);
+        for (int i = 0; i < 2; ++i)
+        {
+            const float x = i == 0 ? 44.0f : 498.0f;
+            g.setColour (colour::dimCream.withAlpha (captioned[(size_t) i] ? 1.0f : 0.32f));
+            g.setFont (uiFont (9.0f, true));
+            g.drawText ("SHAPE", { x, voiceY + 28, 200, 12 }, ui::Justification::Left);
+            g.drawText ("EVERY 2ND CYCLE", { x, voiceY + 121, 200, 12 }, ui::Justification::Left);
+        }
         caption (g, loudness, 1032, 685, 10, colour::cream);
     }
     // the lockup (NY's rule), measured on the drawn letters (the panel picture at 2x): the D 13.5 .. 34.5, NY 16.5 .. 32; the line
@@ -1723,9 +1851,12 @@ void DeepMorphEditor::doubleClickBalance()   // (as the window sends it: press, 
 {
     auto& f = *ensurePage().balance;
     ui::MouseEvent e;
-    e.position = { Fader::x, Fader::top + f.link.norm() * (Fader::bottom - Fader::top) };
+    e.position = { Fader::left + f.link.norm() * (Fader::right - Fader::left), Fader::y };
     f.mouseDown (e); f.mouseUp (e); f.mouseDown (e); f.mouseDoubleClick (e); f.mouseUp (e);
 }
+void DeepMorphEditor::pressVoice (int which) { ensurePage().onKeys[(size_t) which]->mouseDown ({}); }
+float DeepMorphEditor::voiceLevel (int which) const { return ensurePage().voiceMeters[(size_t) which]->level; }
+bool DeepMorphEditor::keysEnabled (int which) const { auto& p = ensurePage(); return p.shapes[(size_t) which]->enabled() && p.everySecond[(size_t) which]->enabled(); }
 bool DeepMorphEditor::knobEnabled (const std::string& path) const
 {
     for (auto& k : ensurePage().knobs) if (ensurePage().controlFor.at (path) == k.get()) return k->enabled();

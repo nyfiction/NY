@@ -149,6 +149,9 @@ private:
     void cycleStarts (double t, float ago);
     void listenLow();
     bool noteStarts() const;
+    bool pluckedAgain() const;
+    void noteFollows();
+    void startNote();
     double edge (const Drawn& d) const { return d.start + d.length * d.w; }
 
     Settings wanted;
@@ -198,7 +201,22 @@ private:
     float shaped = 0, passed = 0, gateGain = 0, cut = 14 /* octaves over 1 Hz */, k = 0, wet = 1, out = 1, loudness = 0, pitchOct = 0, dcIn = 0, dcOut = 0;
     std::atomic<float> cycleNow { 0 };
     // the filter's envelope
-    int stage = resting, sinceNote = 0;
+    int stage = resting, sinceNote = 0, sinceLfo = 0;
+    // a note that follows another without a break: its pitch settles somewhere else, or the loudness dips and comes back
+    struct Joined
+    {
+        bool known = false;                                // the pitch of the note that sounds: `pitch` (octaves), following it slowly
+        double pitch = 0;
+        struct Flat { double lowest = 0, highest = 0, since = 0; };
+        Flat still, calm, near;                            // for how long (s) the pitch has stayed within 0.1, 0.3 and 0.6 of a semitone
+        float loud = -100, dip = 0, usual = -100;          // dB: now, its lowest of late (it rises slowly), and as it has been for the last 0.1 s
+    } joined;
+    bool follows = false;
+    int touched = 0;                                       // ms since a burst of highs: a new pluck, unless the string is only being stopped
+    float touchedAt = 0;                                   // how loud (dB) the string was then
+    bool shutting = false;                                 // a new note shuts the filter first, in 4 ms: its attack always starts from nothing
+    std::vector<float> highs;                              // the sound over 1.5 kHz, its size at 8 kHz (beside `soft`)
+    float highest8 = 0;
     float envelope = 0, stageTime = 0, byLoudness = 1 /* 1: loudness alone opens it */, touchNow = 0.5f, playedDb = -100, loudestDb = -100;
     bool loudnessAlone() const { return wanted.attack < 0.51f && wanted.sustain > 99.99f && std::abs (wanted.touch - 50) < 0.01f; }
     std::atomic<float> envNow { 0 }, stageTimeNow { 0 }, openedNow { 0 };

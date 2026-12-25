@@ -1,5 +1,11 @@
 # EffectsCore changelog
 
+## 1.21.1 (2026-12-24)
+Cycle Shaper: the filter's envelope also starts again at a note that follows another without a break: its pitch settles about a
+semitone or more away, its loudness dips and comes back, or the same string is plucked again no louder. A note now shuts the
+filter first (4 ms), so its attack always starts from nothing, not from where the envelope was. Vibrato and slow slides stay one note.
+The shapes and the slow wave are 1.21.0's, bit for bit, and so is all of the sound where the envelope isn't used.
+
 ## 1.21.0 (2026-12-24)
 Cycle Shaper only: a slow wave (lfoShape: sine, saw, saw upwards, pulse; lfoRate, lfoDelay, lfoAmount) that moves the first shape's width, the
 second's width and its phase about where they are set, in any combination. Every note starts it afresh; within

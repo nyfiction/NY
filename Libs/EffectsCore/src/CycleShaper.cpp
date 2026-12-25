@@ -110,6 +110,7 @@ void Engine::prepare (double sampleRate)
     const auto longest = (size_t) (rate / every8 / 28 * 2.25 + 16);
     soft.assign (longest, 0.0f);
     line.assign (longest, 0.0f);
+    highs.assign (longest, 0.0f);
     sums.assign (longest + 1, 0.0);
     reset();
 }
@@ -118,6 +119,11 @@ void Engine::reset()
 {
     std::fill (past.begin(), past.end(), 0.0f);
     std::fill (soft.begin(), soft.end(), 0.0f);
+    std::fill (highs.begin(), highs.end(), 0.0f);
+    highest8 = 0;
+    joined = Joined();
+    follows = shutting = false;
+    touched = 0;
     softAt = softCount = sinceLook = 0;
     locked = ready = false;
     candidate = readyAt = period = gap = 0;
@@ -154,7 +160,7 @@ void Engine::reset()
     out = db (wanted.output);
     cycleNow = 0;
     stage = resting;
-    sinceNote = 0;
+    sinceNote = sinceLfo = 0;
     envelope = stageTime = 0;
     byLoudness = loudnessAlone() ? 1.0f : 0.0f;
     touchNow = wanted.touch / 100;
@@ -356,6 +362,67 @@ bool Engine::noteStarts() const
     return newest > 1.6f * before3;
 }
 
+// The same string plucked again, no louder than it still rings: a burst of highs, which were nearly gone
+bool Engine::pluckedAgain() const
+{
+    const int size = (int) highs.size(), fresh = 16;
+    const int back = locked ? std::clamp ((int) (1.2 * period / every8), 100, size - fresh - 1) : 240;
+    float newest = 0, before3 = 0;
+    for (int i = 0; i < fresh + back; ++i)
+    {
+        const float v = highs[(size_t) ((softAt - 1 - i + 2 * size) % size)];
+        if (i < fresh) newest = std::max (newest, v); else before3 = std::max (before3, v);
+    }
+    return newest > 2 * before3 && newest > 0.2f * std::max (topLevel, db (joined.loud));
+}
+
+// At every cycle: is this another note than the one that began last? A new note's pitch settles; vibrato only turns round at its ends, a slow
+// slide takes `pitch` along, and an octave is believed only after a while (a changing vowel can look like one)
+void Engine::noteFollows()
+{
+    const double p = -12 * std::log2 (period), seconds = period / rate;
+    auto stays = [p, seconds] (Joined::Flat& f, double within)
+    {
+        f.lowest = std::min (f.lowest, p);
+        f.highest = std::max (f.highest, p);
+        if (f.highest - f.lowest <= within) f.since += seconds; else f = { p, p, 0 };
+    };
+    stays (joined.still, 0.1);
+    stays (joined.calm, 0.3);
+    stays (joined.near, 0.6);
+    const double off = std::abs (p - joined.pitch);
+    if (! joined.known || sinceNote < 640)      // (80 ms: a plucked note's own pitch is found only after its attack, and is no second note)
+    {
+        if (joined.near.since >= 0.03) { joined.known = true; joined.pitch = p; }
+    }
+    else if (off < 0.8) joined.pitch += (1 - std::exp (-seconds / 0.1)) * (p - joined.pitch);
+    else if (off > 11 && std::abs (off / 12 - std::round (off / 12)) < 0.06)
+    {
+        if (sinceNote < 1600) joined.pitch = p;         // (a note that has only begun was heard an octave off)
+        else follows |= joined.near.since >= 0.045;
+    }
+    else if (joined.loud > joined.usual - 4)            // (a string that is being stopped bends its last cycles)
+        follows |= joined.still.since >= 0.045 || joined.calm.since >= 0.075 || (off > 1.8 && joined.near.since >= 0.012);
+    follows = follows && level > 0.05f * topLevel;      // (not while a sound that has ended dies away)
+    const float loud = 20 * std::log10 (std::max (level, 1e-5f));
+    joined.loud += (1 - (float) std::exp (-seconds / 0.006)) * (loud - joined.loud);
+    joined.usual += (1 - (float) std::exp (-seconds / 0.1)) * (joined.loud - joined.usual);
+    if (sinceNote < 1200) joined.dip = joined.loud;     // (0.15 s: a note that begins gets louder)
+    joined.dip = std::min (joined.dip + 60 * (float) seconds, joined.loud);
+    follows |= joined.loud > joined.dip + 4.5f;
+}
+
+// The filter's envelope begins again. Only the filter's: the slow wave moves the shapes, and keeps to the gate and to new attacks
+void Engine::startNote()
+{
+    sinceNote = 0;
+    follows = false;
+    touched = 0;
+    joined.known = false;
+    joined.near = {};
+    if (! loudnessAlone()) { stage = attacking; stageTime = 0; shutting = envelope > 0; }
+}
+
 // LOW, at 8 kHz. A new attack: what was drawn belongs to the note before, and what came before says nothing about this one. The same when
 // the sound no longer repeats at the drawn length (a new note without an attack). The sound itself is heard until its cycles are known.
 void Engine::listenLow()
@@ -456,6 +523,7 @@ void Engine::cycleStarts (double t, float ago)
     turn ^= 1;
     if (onCycle) onCycle (onCycleData, t, true, turn == 1);
     cycleNow.store ((float) period, std::memory_order_relaxed);
+    noteFollows();
 
     draw (one, look1(), t, ago, length, turn, first, 0);
     if (wanted.balance > 0 || balanceNow > 0) secondStarts (t, ago, first || ! twoLives);
@@ -655,23 +723,34 @@ void Engine::process (float* const* channels, int numChannels, int count)
         const float bright = std::abs (in - body3);
         brightPeak = std::max (bright, brightPeak * fall);
         brightMean += lasting * (bright - brightMean);
-        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; heard = sinceAttack = sinceLost = 0; stage = attacking; stageTime = 0; lfoNoteStarts(); }
+        highest8 = std::max (highest8, bright);
+        if (! gateOpen && topLevel > gateLevel) { gateOpen = true; openedAt = (double) now; heard = sinceAttack = sinceLost = 0; startNote(); stage = attacking; stageTime = 0; lfoNoteStarts(); }
         else if (gateOpen && topLevel < gateLevel * 0.5f) { gateOpen = false; armed = false; }
 
         if (++softCount >= every8)
         {
             softCount = 0;
             soft[(size_t) softAt] = body3;
+            highs[(size_t) softAt] = highest8;
+            highest8 = 0;
             softAt = (softAt + 1) % (int) soft.size();
             if (deep) listenLow();
             else heard = sinceAttack = sinceLost = forever;      // (all of the sound counts)
-            if (sinceNote < 320) ++sinceNote;      // (40 ms: one attack is one note)
-            else if ((! alone || lfoOn) && gateOpen && softAt % 8 == 0 && noteStarts())
+            const bool attacked = (! alone || lfoOn) && gateOpen && softAt % 8 == 0 && noteStarts();
+            if (sinceLfo < 320) ++sinceLfo;
+            else if (attacked) { sinceLfo = 0; lfoNoteStarts(); }
+            sinceNote = std::min (sinceNote + 1, forever);
+            if (sinceNote > 320 && ! alone && gateOpen && softAt % 8 == 0)      // (40 ms: one attack is one note)
             {
-                sinceNote = 0;
-                lfoNoteStarts();
-                if (! alone) { stage = attacking; stageTime = 0; }   // (from where the envelope is: no jump)
+                if (touched > 0 && ++touched > std::clamp (1300 * period / rate, 20.0, 45.0))      // (a good cycle later: a stopped string has become quieter, a plucked one hasn't)
+                {
+                    follows |= joined.loud > touchedAt - 1.0f;
+                    touched = 0;
+                }
+                if (touched == 0 && locked && sinceNote > 640 && pluckedAgain()) { touched = 1; touchedAt = joined.loud; }
+                if (attacked || (sinceNote > 640 && follows)) startNote();
             }
+            if (softAt % 8 == 0) follows = false;
             moveLfo ((float) every8 / r);
             if (! gateOpen) sinceLook = 0;
             else if (! locked && ++sinceLook >= 20)
@@ -753,7 +832,16 @@ void Engine::process (float* const* channels, int numChannels, int count)
         stageTime += dt;
         switch (stage)
         {
-            case attacking: envelope += rises; if (envelope >= 1) { envelope = 1; stage = decaying; stageTime = 0; } break;
+            case attacking:
+                if (shutting)
+                {
+                    stageTime = 0;
+                    envelope -= dt / 0.004f;
+                    if (envelope > 0) break;
+                    envelope = 0;
+                    shutting = false;
+                }
+                envelope += rises; if (envelope >= 1) { envelope = 1; stage = decaying; stageTime = 0; } break;
             case decaying: envelope = held + falls * (envelope - held); if (std::abs (envelope - held) < 0.002f) { stage = sustaining; stageTime = 0; } break;
             case sustaining: envelope = held + falls * (envelope - held); break;   // (SUSTAIN turned while a note is held glides there)
             case releasing: envelope *= lets; if (envelope < 1e-4f) { envelope = 0; stage = resting; stageTime = 0; } break;

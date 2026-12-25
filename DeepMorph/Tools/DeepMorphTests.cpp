@@ -307,12 +307,18 @@ int main (int argc, char** argv)
     {   // clicks on the keys
         Host h;
         deepmorph::DeepMorphEditor e (h.plugin);
-        for (int i = 0; i < 5; ++i) { e.clickAt (70 + 58.0f * (float) i, 340); CHECK (h.plugin.settings().shape == i); }
-        for (int i = 0; i < 5; ++i) { e.clickAt (70 + 58.0f * (float) i, 484); CHECK (h.plugin.settings().shape2 == i && h.plugin.settings().shape == 4); }
-        for (int i = 0; i < 2; ++i) { e.clickAt (600, 480 + 42.0f * (float) i); CHECK (h.plugin.settings().every2 == i && h.plugin.settings().every == keep); }
-        for (int i = 0; i < 2; ++i) { e.clickAt (600, 336 + 42.0f * (float) i); CHECK (h.plugin.settings().every == i); }
+        for (int i = 0; i < 5; ++i) { e.clickAt (65 + 48.0f * (float) i, 342); CHECK (h.plugin.settings().shape == i); }
+        // voice 2 isn't heard (Init): its keys do nothing, until it is on
+        CHECK (e.keysEnabled (0) && ! e.keysEnabled (1));
+        e.clickAt (519 + 48.0f * 1, 342); e.clickAt (675, 435);
+        CHECK (h.plugin.settings().shape2 == deepmorph::Settings {}.shape2 && h.plugin.settings().every2 == keep);
+        e.pressVoice (1);
+        CHECK (h.plugin.settings().balance == 50 && e.keysEnabled (0) && e.keysEnabled (1));
+        for (int i = 0; i < 5; ++i) { e.clickAt (519 + 48.0f * (float) i, 342); CHECK (h.plugin.settings().shape2 == i && h.plugin.settings().shape == 4); }
+        for (int i = 0; i < 2; ++i) { e.clickAt (555 + 120.0f * (float) i, 435); CHECK (h.plugin.settings().every2 == i && h.plugin.settings().every == keep); }
+        for (int i = 0; i < 2; ++i) { e.clickAt (100 + 120.0f * (float) i, 435); CHECK (h.plugin.settings().every == i); }
         for (int i = 0; i < 3; ++i) { e.clickAt (60 + 34.0f * (float) i, 112); CHECK (h.plugin.settings().listen == i); }
-        e.clickAt (600, 357);                                          // (between two keys: nothing)
+        e.clickAt (161.5f, 435);                                       // (between two keys: nothing)
         CHECK (h.plugin.settings().every == octaveDown);
         for (const auto& [name, file] : { std::pair { "Octave - Saw Down", "panel-guide.png" }, { "Lead - Thin Pulse", "panel-pulse.png" }, { "Octave - Own Sound, Long", "panel-voice-long.png" },
                                           { "Octave - Long Saw", "panel-stretch.png" }, { "Bass - Saw over Square", "panel-two.png" }, { "Octave - Own Sound and Saw", "panel-two-voice.png" }, { "Lead - Reed", "panel-reed.png" } })
@@ -321,6 +327,37 @@ int main (int argc, char** argv)
             play (h, e, { vowel (124, 1.5) });
             save (e, dir / file);
         }
+    }
+    {   // the on keys move BALANCE, and nothing else; a voice that isn't heard fades and is left alone by the mouse
+        Host h;
+        deepmorph::DeepMorphEditor e (h.plugin);
+        auto balance = [&] { return h.plugin.settings().balance; };
+        const char* ofTwo[] { "Shape 2/Width", "Shape 2/Phase", "Every 2nd cycle, shape 2/Blend", "Every 2nd cycle, shape 2/How much" };
+        h.set ("Every 2nd cycle, shape 2/Octave", 1); h.set ("Shape 2/Shape", 4);
+        e.tick();
+        CHECK (balance() == 0);
+        for (auto* k : ofTwo) { const float was = h.byPath[k]->getValue(); CHECK (! e.knobEnabled (k)); e.moveKnob (k, -30); CHECK (h.byPath[k]->getValue() == was); }
+        CHECK (e.knobEnabled ("Shape/Dynamics") && e.knobEnabled ("Shape/Consonants"));
+        const auto others = [&] { auto s = h.plugin.settings(); s.balance = 0; return s; };
+        const auto was = others();
+        e.pressVoice (1); CHECK (balance() == 50);
+        for (auto* k : ofTwo) CHECK (e.knobEnabled (k));
+        h.set ("Shapes/Balance", 30); e.tick();
+        e.pressVoice (1); CHECK (balance() == 0);
+        e.pressVoice (1); CHECK (std::abs (balance() - 30) < 0.01f);                     // (where it was)
+        e.pressVoice (0); CHECK (balance() == 100 && ! e.keysEnabled (0) && ! e.knobEnabled ("Shape/Width") && e.keysEnabled (1));
+        e.pressVoice (1); CHECK (balance() == 0);                      // (the only one heard, turned off: the other one)
+        CHECK (h.plugin.equals ([&] { auto s = was; s.balance = 0; return s; }()));
+        // the meters: each voice as loud as BALANCE lets it through
+        auto levels = [&] (float b) { h.set ("Shapes/Balance", b); play (h, e, { vowel (124, 1.0) }); return std::array { e.voiceLevel (0), e.voiceLevel (1) }; };
+        const auto only1 = levels (0), both = levels (50), only2 = levels (100), most1 = levels (20);
+        std::printf ("the voices' meters: only 1 %.2f %.2f, both %.2f %.2f, only 2 %.2f %.2f, 80 : 20 %.2f %.2f\n", only1[0], only1[1], both[0], both[1], only2[0], only2[1], most1[0], most1[1]);
+        CHECK (only1[0] > 0.4f && only1[1] == 0 && only2[0] == 0 && only2[1] > 0.4f);
+        CHECK (both[0] > 0.3f && both[1] > 0.3f && both[0] < only1[0] && most1[0] > both[0] && most1[1] < both[1]);
+        h.set ("Shapes/Balance", 0); play (h, e, { vowel (124, 1.0) });
+        save (e, dir / "panel-voice2-off.png");
+        for (int i = 0; i < 200; ++i) e.tick();
+        CHECK (e.voiceLevel (0) == 0);                                 // (silence)
     }
     {   // the keys' pictures follow SHAPE and BLEND, not the sound, WIDTH or HOW MUCH
         Host h;

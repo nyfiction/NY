@@ -216,6 +216,70 @@ int main()
         check (worst > 0.97, std::string (names[s]) + ": the key's picture against the sound made, likeness", worst, "> 0.97");
     }
 
+    std::puts ("-- notes that follow each other without a break");
+    {
+        // how often the envelope starts, and the latest it comes after a note's beginning (ms; 999: a note without one)
+        struct Heard { int starts = 0; double latest = 0; };
+        auto hear = [] (const Sound& notes, int listen, double each, int count)
+        {
+            Sound x (4800, 0.0f); x.insert (x.end(), notes.begin(), notes.end());
+            Settings s; s.listen = listen; s.shape = saw; s.cutoff = 300; s.open = 3; s.attack = 5; s.decay = 150; s.sustain = 20; s.touch = 0;
+            Engine e; e.set (s); e.prepare (48000);
+            std::vector<double> at; float since = 1e9f;
+            for (size_t i = 0; i + 48 <= x.size(); i += 48)
+            {
+                e.process (x.data() + i, 48);
+                const float t = e.shownStageTime(); const bool rising = e.shownStage() == Engine::attacking;
+                if (rising && t < since && t < 0.0011f) at.push_back ((double) i / 48 - 100);
+                since = rising ? t : 1e9f;
+            }
+            Heard h; h.starts = (int) at.size();
+            for (int n = 0; n < count; ++n)
+            {
+                double first = 999;
+                for (double t : at) if (t >= n * each - 10 && t < n * each + 150) { first = t - n * each; break; }
+                h.latest = std::max (h.latest, first);
+            }
+            return h;
+        };
+        const double steps[] { 0, 2, 4, 5, 7, 5, 3, 2, 0, 7, 12, 0 };        // semitones; a new note every 350 ms, 30 ms from one to the next, as loud
+        for (auto [hz, listen, name] : { std::tuple { 55.0, (int) low, "LOW, 55 Hz" }, { 130.0, (int) mid, "MID, 130 Hz" }, { 440.0, (int) mid, "MID, 440 Hz" }, { 440.0, (int) high, "HIGH, 440 Hz" } })
+        {
+            auto line = [&] (double t)
+            {
+                const int n = std::min (11, (int) (t / 0.35)); const double in = t - 0.35 * n, from = n == 0 ? steps[0] : steps[n - 1];
+                return hz * std::exp2 ((from + (steps[n] - from) * std::min (1.0, in / 0.03)) / 12);
+            };
+            const auto h = hear (vowel (line, 4.2), listen, 350, 12);
+            check (h.starts == 12, std::string (name) + ": twelve joined notes, the envelope starts", h.starts, "12");
+            check (h.latest < 100 + 2000 / hz, "   the latest, ms after the note begins", h.latest, "< 100 and two cycles");      // (a semitone; most come in 20 .. 50)
+            const double wavers = hear (vowel ([hz = hz] (double t) { return hz * std::exp2 (0.7 / 12 * std::sin (tau * 5.5 * t)); }, 4), listen, 0, 1).starts;
+            check (wavers == 1, "   vibrato, 70 cents each way: one note", wavers, "1");
+            const double slides = hear (vowel ([hz = hz] (double t) { return hz * std::exp2 (3 * t / 12); }, 4), listen, 0, 1).starts;
+            check (slides == 1, "   a slow slide over an octave: one note", slides, "1");
+        }
+        auto sung = vowel ([] (double) { return 150.0; }, 4);                 // la la la on one pitch: 8 dB down between them, and back
+        for (size_t i = 0; i < sung.size(); ++i) { const double t = (double) i / 48000, n = std::round (t / 0.4); if (n > 0) sung[i] *= (float) (1 - 0.6 * std::exp (-std::pow ((t - 0.4 * n + 0.03) / 0.02, 2))); }
+        const auto h = hear (sung, mid, 400, 10);
+        check (h.starts == 10 && h.latest < 40, "one pitch, 8 dB down and up again between the notes: starts", h.starts, "10");
+        // however open the filter is held, each note shuts it and opens it again, all of the attack
+        struct Set { const char* name; float attack, decay, sustain, touch; };
+        for (const Set& set : { Set { "S 100", 50, 300, 100, 0 }, { "S 70", 50, 300, 70, 0 }, { "a follower: S 100, TOUCH 100", 20, 200, 100, 100 } })
+        {
+            Settings s; s.shape = saw; s.cutoff = 300; s.open = 3; s.attack = set.attack; s.decay = set.decay; s.sustain = set.sustain; s.touch = set.touch;
+            Engine e; e.set (s); e.prepare (48000);
+            auto x = sung; std::vector<float> shut (10, 1.0f), open (10, 0.0f);
+            for (size_t i = 0; i + 48 <= x.size(); i += 48)
+            {
+                e.process (x.data() + i, 48);
+                const double t = (double) i / 48; const int n = (int) std::round (t / 400);
+                if (n > 0 && n < 10 && std::abs (t - 400 * n) < 60) shut[(size_t) n] = std::min (shut[(size_t) n], e.shownEnvelope());
+                if (const int in = (int) (t / 400); in < 10 && t - 400 * in > 20) open[(size_t) in] = std::max (open[(size_t) in], e.shownEnvelope());
+            }
+            const float least = *std::max_element (shut.begin() + 1, shut.end()), most = *std::min_element (open.begin(), open.end());
+            check (least < 0.06f && most > 0.97f, std::string ("   ") + set.name + ": each note shuts the envelope, to", least, "< 0.06, and opens it all the way");
+        }
+    }
     std::puts ("-- the filter's envelope");
     {
         // notes with a dip between them, never silent: loud, soft, loud, soft

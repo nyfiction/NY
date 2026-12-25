@@ -75,7 +75,7 @@ balloons show every time. A click on <span class="ctl">NY | DeepMorph</span> at 
 
 <h2 class="page">THE CYCLES</h2>
 <div class="crop" style="--x:32;--y:56;--w:1126;--h:218"><img src="images/main.png" alt=""></div>
-<p>The last eight cycles, held still: <b>IN</b> at the top, the shapes in the middle (<b>1</b>, and <b>2</b> if it is heard), <b>OUT</b> at the bottom. A dashed line marks where each cycle begins; every 2nd
+<p>The last eight cycles, held still: <b>IN</b> at the top, the two voices in the middle (<b>1</b> and <b>2</b>; one that isn't heard says OFF), <b>OUT</b> at the bottom. A dashed line marks where each cycle begins; every 2nd
 cycle has a lighter background.</p>
 <table>
 <tr><th>Control</th><th>What it does</th></tr>
@@ -84,30 +84,32 @@ cycle has a lighter background.</p>
 <tr><td>CYCLE</td><td>How long one cycle is now. NONE NOW: an s, a breath or silence, which have no cycles.</td></tr>
 </table>
 
-<h2>SHAPE</h2>
+<h2>VOICE 1 and VOICE 2</h2>
+<div class="crop" style="--x:32;--y:282;--w:900;--h:280"><img src="images/main.png" alt=""></div>
+<p>Two voices are drawn from the same cycles, each with its own shape and its own EVERY 2ND CYCLE, so one can lie an octave below the other.
+In THE CYCLES each is drawn by itself, before the filter, with its number beside it; the line under them is what goes out.</p>
+<table>
+<tr><td>ON, TURN ON</td><td>Whether the voice is heard. A click moves BALANCE and nothing else: a voice that is off comes in, one that is on goes out. One of the two is always on. A voice that is off is faded and its controls can't be moved; its settings are kept.</td></tr>
+<tr><td>The upright meter</td><td>How loud this voice is heard, after BALANCE.</td></tr>
+<tr><td>BALANCE</td><td>How much of each voice is heard. At the left end only voice 1, in the middle both alike, at the right end only voice 2. Double-click it for the middle.</td></tr>
+</table>
+
+<h2>A voice's controls</h2>
 <table>
 <tr><td>VOICE</td><td>The sound's own shape, whatever the instrument: every cycle stays as it was. Useful with EVERY 2ND CYCLE and the filter.</td></tr>
 <tr><td>SINE, TRI, SAW, PULSE</td><td>From soft to bright; PULSE is hollow in the middle of WIDTH, nasal towards its ends.</td></tr>
 <tr><td>WIDTH</td><td>Where the middle of the cycle falls. It changes every shape but VOICE.</td></tr>
-<tr><td>DYNAMICS</td><td>100%: each cycle as loud as it was. 0%: all equally loud.</td></tr>
-<tr><td>CONSONANTS</td><td>The level of sounds without cycles: s, t and breath, bow and pick noise. They pass through as they are. All the way down: off.</td></tr>
-</table>
-
-<h2>SHAPE 2 and BALANCE</h2>
-<p>A second shape, drawn from the same cycles, with its own shape, WIDTH and EVERY 2ND CYCLE. DYNAMICS and CONSONANTS serve both.</p>
-<table>
-<tr><td>BALANCE</td><td>How much of each shape is heard. At the top only shape 1, in the middle both alike, at the bottom only shape 2. Double-click it for the middle.</td></tr>
-<tr><td>PHASE</td><td>How much later (+) or earlier (&minus;) the cycles of shape 2 begin. 90&deg; is a quarter of the sound's own cycle, an octave down too. Two shapes that are much alike can thin each other out; two that differ add up to a new colour.</td></tr>
-</table>
-<p>In THE CYCLES each shape is drawn by itself, before the filter, with its number beside it. The line under them is what goes out.</p>
-
-<h2>EVERY 2ND CYCLE</h2>
-<p>One for each shape, so that shape 2 can lie an octave below shape 1.</p>
-<table>
-<tr><td>KEEP</td><td>All cycles stay.</td></tr>
+<tr><td>PHASE</td><td>Voice 2 only: how much later (+) or earlier (&minus;) its cycles begin. 90&deg; is a quarter of the sound's own cycle, an octave down too. Two shapes that are much alike can thin each other out; two that differ add up to a new colour.</td></tr>
+<tr><td>KEEP</td><td>Every 2nd cycle stays: the note as it is.</td></tr>
 <tr><td>OCTAVE DOWN</td><td>Two cycles become one. BLEND says how, and the line on the button shows the result of SHAPE and BLEND, whatever is playing (for VOICE, an example).</td></tr>
 <tr><td>BLEND</td><td>All the way left (remove): silence in place of every 2nd cycle, gritty. All the way right (stretch): one shape drawn over two cycles, full and low. In between, both sound together: near the right, the low sound with a little grit. Only with OCTAVE DOWN.</td></tr>
 <tr><td>HOW MUCH</td><td>All the way up: only the lower octave. Less: the note itself comes back too. Only with OCTAVE DOWN.</td></tr>
+</table>
+
+<h2>BOTH VOICES</h2>
+<table>
+<tr><td>DYNAMICS</td><td>100%: each cycle as loud as it was. 0%: all equally loud.</td></tr>
+<tr><td>CONSONANTS</td><td>The level of sounds without cycles: s, t and breath, bow and pick noise. They pass through as they are. All the way down: off.</td></tr>
 </table>
 
 <h2>FILTER</h2>
@@ -117,7 +119,7 @@ cycle has a lighter background.</p>
 <tr><td>FOLLOW</td><td>The cutoff moves up and down with the note, so high and low notes are equally bright.</td></tr>
 <tr><td>DEPTH</td><td>How far each note opens the filter, in octaves above CUTOFF. (Called OPEN before version 0.6.) At 0 the filter stays at CUTOFF, and the knobs below do nothing.</td></tr>
 <tr><td>TOUCH</td><td>How much your playing counts. At 0 every note opens the filter the same. At 50 %, louder notes open it further. At 100 % it follows every move of your playing; with S all the way up too, that is an envelope follower, like an auto-wah.</td></tr>
-<tr><td>A, D, S, R</td><td>The filter's envelope. A (attack): how fast a note opens it. D (decay): how fast it then falls to S (sustain), the part of DEPTH it keeps while the note sounds. R (release): how slowly it closes once the note has ended; a new note starts from wherever it is.</td></tr>
+<tr><td>A, D, S, R</td><td>The filter's envelope. A (attack): how fast a note opens it. D (decay): how fast it then falls to S (sustain), the part of DEPTH it keeps while the note sounds. R (release): how slowly it closes once the note has ended; a new note cuts it short: every note closes the filter first, at once, and then opens it anew. Notes that are joined, with no silence between them, each start it too, as soon as their pitch is clear (mostly within 0.05 seconds; a step of a single semitone takes up to about 0.1). Vibrato and slow slides count as one note.</td></tr>
 <tr><td>The screen</td><td>In amber, the envelope you set, from CUTOFF at its foot to CUTOFF plus DEPTH at its top. The thin white line: how far the filter really opened over the last three seconds.</td></tr>
 </table>
 
@@ -125,7 +127,7 @@ cycle has a lighter background.</p>
 <p>A slow wave that moves WIDTH or PHASE by itself. Every note starts it again, always at the wave's beginning.</p>
 <table>
 <tr><td>The four waves</td><td>Sine, saw, inverted saw and pulse.</td></tr>
-<tr><td>WIDTH 1, WIDTH 2, PHASE 2</td><td>What it moves, one or more together. WIDTH does nothing to VOICE; WIDTH 2 and PHASE 2 are heard when BALANCE lets shape 2 in.</td></tr>
+<tr><td>WIDTH 1, WIDTH 2, PHASE 2</td><td>What it moves, one or more together. WIDTH does nothing to VOICE; WIDTH 2 and PHASE 2 are heard while voice 2 is on.</td></tr>
 <tr><td>RATE</td><td>How fast the wave goes round, from one in ten seconds to twenty a second.</td></tr>
 <tr><td>DELAY</td><td>How long the wave takes to reach its full RATE after a note's start: it begins at a standstill and speeds up gently, slowly at first, then faster, then settling. At 0 it goes at full speed at once.</td></tr>
 <tr><td>AMOUNT</td><td>How far it moves the knobs, to both sides of where they are set. At 0 there is no LFO. An amber arc round the knob shows how far, a white dot where it is now.</td></tr>

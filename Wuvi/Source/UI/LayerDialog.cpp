@@ -74,16 +74,17 @@ LayerDialog::LayerDialog (App& a) : app (a)
     hidden.setTooltip ("Leaves this layer out of the picture (its source keeps running)");
     hidden.onClick = [this] { if (auto* s = source()) { s->layer.visible = ! hidden.getToggleState(); edited(); } };
     for (auto* b : { &fit, &fill, &centre, &reset, &forward, &back, &hidden }) addAndMakeVisible (*b);
-    autoArrange.setTooltip ("Lays out all of this shot's video sources; click again for another layout");
+    autoArrange.setTooltip ("Lays out this shot's pictures (not the muted ones); click again for another layout");
     autoArrange.onClick = [this]
     {
         auto* s = shot();
         if (s == nullptr || s->video.size() < 2 || arrange::count (*s) == 0) return;
         const int k = arrange::next (*s);
+        const auto name = arrange::name (*s, k);   // (before: the order may change)
         arrange::apply (*s, k);
         app.changed (true);   // (the drawing order may change)
         app.message ("Layout " + std::to_string (k + 1) + " of " + std::to_string (arrange::count (*s)) + ": "
-                     + arrange::name (*s, k));
+                     + name);
         refresh();
     };
     addAndMakeVisible (autoArrange);

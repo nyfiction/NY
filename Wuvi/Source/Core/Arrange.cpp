@@ -405,11 +405,12 @@ bool isCamera (const VideoSource& v) { return v.kind == VideoKind::camera; }
 
 namespace
 {
-// The shot's pictures alone (texts are placed after them: in front)
+// The pictures Auto Arrange lays out: the shown ones (the owner, 2026-12-26: a muted one takes no part), without the
+// texts (placed after them: in front)
 Shot picturesOf (const Shot& s)
 {
     Shot p = s;
-    std::erase_if (p.video, [] (const VideoSource& v) { return v.kind == VideoKind::text; });
+    std::erase_if (p.video, [] (const VideoSource& v) { return v.kind == VideoKind::text || ! v.layer.visible; });
     return p;
 }
 
@@ -433,7 +434,7 @@ void placeTexts (Shot& s, std::vector<VideoSource> texts)
         if (t.layer.w > maxW) { const double k = maxW / t.layer.w; t.layer.w *= k; t.layer.h *= k; }
         t.layer.x = (W - t.layer.w) / 2;
     };
-    for (auto& t : texts) { sized (t); t.layer.visible = true; }
+    for (auto& t : texts) sized (t);
     // bottom first: each text above the one before it
     bool clear = true;
     double y = H - m;
@@ -471,16 +472,29 @@ int next (const Shot& s)
 
 void apply (Shot& s, int k)
 {
+    // the muted ones aside, pictures and texts: they stay muted, as they are, at their place in the list
+    std::vector<std::pair<size_t, VideoSource>> muted;
+    for (size_t i = 0; i < s.video.size(); ++i) if (! s.video[i].layer.visible) muted.push_back ({ i, s.video[i] });
+    std::erase_if (s.video, [] (const VideoSource& v) { return ! v.layer.visible; });
     // the texts aside: the pictures are laid out, then the texts placed in front of them
     std::vector<VideoSource> texts;
     for (const auto& v : s.video) if (v.kind == VideoKind::text) texts.push_back (v);
     std::erase_if (s.video, [] (const VideoSource& v) { return v.kind == VideoKind::text; });
-    struct Restore { Shot& s; std::vector<VideoSource>& texts; ~Restore() { placeTexts (s, std::move (texts)); } } restore { s, texts };
+    struct Restore
+    {
+        Shot& s;
+        std::vector<VideoSource>& texts;
+        std::vector<std::pair<size_t, VideoSource>>& muted;
+        ~Restore()
+        {
+            placeTexts (s, std::move (texts));
+            for (const auto& [i, v] : muted) s.video.insert (s.video.begin() + (std::ptrdiff_t) i, v);   // (lowest first)
+        }
+    } restore { s, texts, muted };
     const auto list = layouts (s);
     if (list.empty()) return;
     k = ((k % (int) list.size()) + (int) list.size()) % (int) list.size();
     const auto l = list[(size_t) k];
-    for (auto& v : s.video) v.layer.visible = true;
     switch (l.kind)
     {
         case Kind::single: lone (s); break;

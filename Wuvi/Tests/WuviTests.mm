@@ -200,6 +200,64 @@ static void testArrange()
         CHECK (layoutOk (s) && arrange::name (s, 2) == "Grid");
     }
     {
+        // the owner, 2026-12-26: muted pictures (and texts) take no part and stay as they are, at their place in the
+        // list; the shown ones land exactly as without them; every rotation is kept, in every layout
+        for (const bool tall : { false, true })
+            for (const int rotation : { 0, 90, 180, 270 })
+                for (const int cameras : { 1, 2 })
+                {
+                    auto& s = tall ? p.addShot ("Muted tall", 1080, 1920) : p.addShot ("Muted wide", 1920, 1080);
+                    auto d = pattern (p, "2560x1440");
+                    d.kind = VideoKind::display;
+                    s.video = { d };
+                    for (int i = 0; i < cameras; ++i)
+                    {
+                        s.video.push_back (camera (p, 1920, 1080));
+                        geometry::setRotation (s.video.back(), rotation);
+                    }
+                    auto plain = s;
+                    auto hiddenCamera = camera (p, 1280, 720);
+                    geometry::setRotation (hiddenCamera, 270);
+                    hiddenCamera.layer.x = 33;
+                    hiddenCamera.layer.visible = false;
+                    auto hiddenText = camera (p, 400, 100);
+                    hiddenText.kind = VideoKind::text;
+                    hiddenText.layer.visible = false;
+                    s.video.insert (s.video.begin(), hiddenCamera);
+                    s.video.push_back (hiddenText);
+                    CHECK (arrange::count (s) == arrange::count (plain));
+                    for (int k = 0; k < arrange::count (plain); ++k)
+                    {
+                        CHECK (arrange::name (s, k) == arrange::name (plain, k));
+                        arrange::apply (s, k);
+                        arrange::apply (plain, k);
+                        CHECK (s.video.size() == plain.video.size() + 2 && layoutOk (plain));
+                        CHECK (s.video.front().id == hiddenCamera.id && s.video.front().layer == hiddenCamera.layer);
+                        CHECK (s.video.back().id == hiddenText.id && s.video.back().layer == hiddenText.layer);
+                        bool same = true, turned = true;
+                        for (size_t i = 0; i < plain.video.size(); ++i)
+                        {
+                            const auto& v = s.video[i + 1];
+                            same = same && v.id == plain.video[i].id && v.layer == plain.video[i].layer;
+                            turned = turned && v.layer.rotation == (v.kind == VideoKind::camera ? rotation : 0);
+                        }
+                        CHECK (same);
+                        CHECK (turned);
+                    }
+                }
+        // one shown of two: it alone, full; all muted: nothing to lay out, nothing moved
+        auto& s = p.addShot ("One shown", 1920, 1080);
+        s.video = { camera (p, 1920, 1080), camera (p, 1920, 1080) };
+        s.video[1].layer.visible = false;
+        CHECK (arrange::count (s) == 1);
+        arrange::apply (s, arrange::next (s));
+        CHECK (near (s.video[0].layer.w, 1920) && near (s.video[0].layer.h, 1080) && ! s.video[1].layer.visible);
+        s.video[0].layer.visible = false;
+        const auto before = s.video;
+        arrange::apply (s, 0);
+        CHECK (arrange::count (s) == 0 && s.video[0].layer == before[0].layer && s.video[1].layer == before[1].layer);
+    }
+    {
         // a new picture (the owner, 2026-12-15): the first fills the shot; the next small at the bottom right; the next
         // in that one's row (the same top and bottom) on the other side; then in a column with one of them
         auto& s = p.addShot ("New pictures", 1920, 1080);

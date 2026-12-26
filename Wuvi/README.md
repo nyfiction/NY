@@ -24,7 +24,7 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   change the order.
 - **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
   in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
-  or column line up.
+  or column line up. Muted pictures take no part and stay muted; turned ones stay turned.
 - **Titles**: double-click a title to write in it: bold, italic and size per letter, one font, alignment, right to
   left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
 - **Sound**: the whole project's, the same in every shot (the bottom bar, under WHOLE PROJECT). + Audio adds an

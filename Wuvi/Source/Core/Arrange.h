@@ -1,7 +1,8 @@
 #pragma once
 // Auto Arrange (the layer dialog) and shot presets (the New shot dialog).
 //
-// Auto Arrange lays out all of a shot's video sources in one of a few layouts; each click takes the next one. Screens
+// Auto Arrange lays out a shot's shown video sources in one of a few layouts; each click takes the next one. A muted
+// (hidden) one takes no part and stays muted; a turned one stays turned (the owner, 2026-12-26). Screens
 // (displays, apps, windows, test patterns) are never cropped when they're the main picture (text must stay whole);
 // cameras are cropped to fill their space (a face survives a crop). The layouts:
 //   landscape shot: the first screen full with the others small in the corners; the first camera full (filled) with
@@ -20,7 +21,7 @@ namespace wuvi::arrange
 {
 bool isCamera (const VideoSource&);
 
-// The layouts this shot has (0 with no video source; 1 with one)
+// The layouts this shot has (0 with no shown picture; 1 with one)
 int count (const Shot&);
 // What layout k does ("Camera 1 full, the rest in the corners")
 std::string name (const Shot&, int k);

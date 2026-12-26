@@ -93,6 +93,7 @@ std::unique_ptr<SampleData> SampleManager::load (const SampleInfo& info, std::st
     data->roots = info.roots;
     data->articulations = info.articulations;
     data->articulationReach = info.articulationReach;
+    data->strengths = info.strengths;   // 1.8.0
     data->zoneScheme = info.zoneScheme;   // 0.89.0
     data->kinds = info.kinds;
     data->chordNotes = info.chordNotes;

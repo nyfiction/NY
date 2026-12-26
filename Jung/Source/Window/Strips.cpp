@@ -140,6 +140,19 @@ void VoiceStrip::paint (Painter& g)
     }
 }
 
+void VoiceStrip::mouseDown (const kit::Mouse& m)
+{
+    if (nameBox().contains (m.position))
+        context.engine.previewVoice (voice);
+}
+
+void VoiceStrip::mouseMove (const kit::Mouse& m)
+{
+    setMouseCursor (nameBox().contains (m.position) ? eacp::Graphics::MouseCursor::PointingHand : eacp::Graphics::MouseCursor::Default);
+}
+
+void VoiceStrip::mouseExit (const kit::Mouse&) { setMouseCursor (eacp::Graphics::MouseCursor::Default); }
+
 void VoiceStrip::resized()
 {
     auto r = getLocalBox().reduced (10.0f, 0.0f);
@@ -251,6 +264,19 @@ void BassStrip::paint (Painter& g)
     g.setFont (font (12.0f, true));
     g.drawText (tonality, Box { x, k.y, w, k.h }, kit::Align::right);
 }
+
+void BassStrip::mouseDown (const kit::Mouse& m)
+{
+    if (nameBox().contains (m.position))
+        context.engine.previewVoice (SampleManager::bassSlot);
+}
+
+void BassStrip::mouseMove (const kit::Mouse& m)
+{
+    setMouseCursor (nameBox().contains (m.position) ? eacp::Graphics::MouseCursor::PointingHand : eacp::Graphics::MouseCursor::Default);
+}
+
+void BassStrip::mouseExit (const kit::Mouse&) { setMouseCursor (eacp::Graphics::MouseCursor::Default); }
 
 void BassStrip::resized()
 {

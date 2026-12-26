@@ -49,6 +49,7 @@ struct SampleInfo
     std::vector<int> markers; // slice start frames
     std::vector<int> roots;   // 0.29.0: root notes (MIDI) of a pitched sample's zones, one per marker
     std::vector<int> articulations;   // 0.63.0: "articulations": [0, 1, ...] per zone (0 plain, 1 vibrato), optional
+    std::vector<float> strengths;     // 1.8.0: "strengths": how hard each slice was hit, 0..1, one per slice, optional
     float articulationReach = 0.0f;   // 0.72.0: "articulationReach" (semitones), optional
     // 0.89.0, zone scheme 2 (the owner's Sample Cutter, see Engine/ZoneKinds.h), all optional:
     int zoneScheme = 0;                          // "zoneScheme": 2

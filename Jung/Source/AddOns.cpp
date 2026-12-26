@@ -77,7 +77,8 @@ bool parse (const std::string& text, Pack& pack, std::string& error)
     for (const auto& p : root->get ("presets").items())
     {
         PresetDef preset { textOf (p, "name"), textOf (p, "groove"), textOf (p, "kit"), textOf (p, "bassKit"), textOf (p, "showoff"),
-                           numbersOf (p.get ("globals")), numbersOf (p.get ("bassSettings")) };
+                           numbersOf (p.get ("globals")), numbersOf (p.get ("bassSettings")),
+                           numbersOf (p.get ("voiceSettings")) };
         if (! preset.name.empty() && ! preset.groove.empty() && ! preset.kit.empty())
             pack.presets.push_back (std::move (preset));
     }
@@ -128,6 +129,8 @@ std::string toJson (const Pack& pack)
         preset.set ("showoff", p.showoff);
         preset.set ("globals", objectOf (p.globals));
         preset.set ("bassSettings", objectOf (p.bassSettings));
+        if (! p.voiceSettings.empty())
+            preset.set ("voiceSettings", objectOf (p.voiceSettings));
         presets.add (preset);
     }
     root.set ("presets", presets);

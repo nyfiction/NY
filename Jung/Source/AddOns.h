@@ -38,7 +38,7 @@ struct KitDef
 struct PresetDef
 {
     std::string name, groove, kit, bassKit, showoff;
-    std::vector<std::pair<std::string, float>> globals, bassSettings;
+    std::vector<std::pair<std::string, float>> globals, bassSettings, voiceSettings;   // voiceSettings (1.8.0): "v2_push": -20, ...
 };
 
 struct GrooveDef

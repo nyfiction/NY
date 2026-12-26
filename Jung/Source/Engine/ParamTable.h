@@ -35,7 +35,8 @@ enum class TextStyle
     centsOff,        // "off" / "25 c"
     gainOff,         // "off" / "+3.0 dB"
     hzOrKhz,         // "800 Hz" / "1.50 kHz"
-    hz               // "120 Hz"
+    hz,              // "120 Hz"
+    push             // "0" / "+20" / "-35"
 };
 
 struct Range

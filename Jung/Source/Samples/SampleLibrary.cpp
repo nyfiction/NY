@@ -128,6 +128,10 @@ std::vector<SampleInfo> SampleLibrary::scan (const std::filesystem::path& root, 
                 s.roots.push_back (std::clamp (r.asInt(), 0, 127));
             for (const auto& a : item.get ("articulations").items())   // 0.63.0
                 s.articulations.push_back (std::clamp (a.asInt(), 0, 1));
+            for (const auto& a : item.get ("strengths").items())   // 1.8.0
+                s.strengths.push_back (std::clamp ((float) a.number(), 0.0f, 1.0f));
+            if (s.strengths.size() != s.markers.size())
+                s.strengths.clear();
             s.articulationReach = std::clamp ((float) item.get ("articulationReach").number(), 0.0f, 24.0f);   // 0.72.0
             // 0.89.0: zone scheme 2
             s.zoneScheme = std::clamp (item.get ("zoneScheme").asInt(), 0, 99);

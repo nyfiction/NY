@@ -1,4 +1,5 @@
 #include "JungEngine.h"
+#include "Engine/Velocity.h"
 #include "VoiceRoles.h"
 #include "SampleNames.h"
 #include "KitStore.h"
@@ -171,6 +172,12 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
         applyFactoryKit (*presetKit, preset.bassKit == nullptr);
     if (preset.bassKit != nullptr)
         applyBassKit (preset.bassKit);
+    if (! preset.voiceSettings.empty())   // 1.8.0: the preset's own velocities, part of its kit as applied
+    {
+        for (const auto& [paramId, value] : preset.voiceSettings)
+            port.setReal (paramId, value);
+        setKitState (getKitId());
+    }
     if (! preset.bassSettings.empty())   // 0.98.0: the preset's own bass settings, part of its bass kit as applied
     {
         for (const auto& [paramId, value] : preset.bassSettings)
@@ -878,6 +885,12 @@ bool JungEngine::exportBundle (const std::filesystem::path& dest, bool wholePres
         if (! info->markers.empty()) entry.set ("slices", ints (info->markers));
         if (! info->roots.empty()) entry.set ("roots", ints (info->roots));
         if (! info->articulations.empty()) entry.set ("articulations", ints (info->articulations));
+        if (! info->strengths.empty())   // 1.8.0
+        {
+            auto list = json::Value::list();
+            for (float x : info->strengths) list.add ((double) x);
+            entry.set ("strengths", list);
+        }
         if (info->articulationReach > 0.0f) entry.set ("articulationReach", info->articulationReach);
         writeZoneFields (entry, info->zoneScheme, info->kinds, info->chordNotes, info->heldChoice);   // 0.89.0
         if (info->bpm > 0.0) entry.set ("bpm", info->bpm);
@@ -1033,6 +1046,7 @@ void JungEngine::prepare (double sampleRate, int)
     blockStartSample = 0;
     keyDown.fill (false);
     numKeysDown = 0;
+    liveTurn.fill (0);
     keyRouter.reset();
     keysQuietSince = std::numeric_limits<int64_t>::min() / 2;   // "long ago"
     clock.prepare (sampleRate);
@@ -1083,6 +1097,25 @@ Timeline JungEngine::timelineAt (int offset) const
     return t;
 }
 
+JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int turn) const
+{
+    const auto& s = kit.getSettings()[(size_t) (voice & 7)];
+    const float v = velocity::pushed (velocity, s.velPush);
+    const auto* smp = s.mode == VoiceMode::sample && s.sliceCount < 0 ? samples.getForAudio (voice & 7) : nullptr;
+    return { v, smp != nullptr ? velocity::strokeFor (smp->strengths, velocity, v, slice, turn) : slice };
+}
+
+void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck)
+{
+    const auto hit = hitOf (voice, velocity, slice, turn);
+    const auto when = timelineAt (offset);
+    kit.trigger (voice, hit.velocity, hit.slice, when);
+    if (duck && voice == 0)
+        bass.kickAt (when.sample, hit.velocity);   // the bass's kick duck (0.34.0)
+    voiceVelocity[(size_t) (voice & 7)].store (hit.velocity, std::memory_order_relaxed);
+    voiceTriggers[(size_t) (voice & 7)].fetch_add (1, std::memory_order_relaxed);
+}
+
 int JungEngine::auditionZoneOf (int slot, int note, bool held) const
 {
     if (slot == SampleManager::bassSlot)
@@ -1125,7 +1158,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             }
             else
             {
-                kit.trigger (slot, vel, slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
+                kit.trigger (slot, velocity::pushed (vel, kit.getSettings()[(size_t) slot].velPush), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
                 voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
                 auditionWasBass = false;
             }
@@ -1367,11 +1400,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         if (inRange (voice, (int) numVoices))
         {
             kit.setPolyPressure (voice, 0.0f);   // poly pressure starts at 0 for every new note
-            kit.trigger (voice, msg.velocity(), -1, timelineAt (offset));
-            if (voice == 0)
-                bass.kickAt (timelineAt (offset).sample, msg.velocity());   // direct play ducks too
-            voiceVelocity[(size_t) voice].store (msg.velocity(), std::memory_order_relaxed);
-            voiceTriggers[(size_t) voice].fetch_add (1, std::memory_order_relaxed);
+            playDrum (voice, msg.velocity(), -1, liveTurn[(size_t) voice]++, offset, true);   // direct play ducks too
         }
     }
     else if (msg.isChannelPressure())
@@ -1484,19 +1513,21 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
         }
         else if (slot >= 0 && slot < numVoices)
         {
-            kit.trigger (slot, 0.85f, kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
+            kit.trigger (slot, velocity::pushed (0.85f, kit.getSettings()[(size_t) slot].velPush), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
             voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
         }
         auditionZone.store (zone, std::memory_order_relaxed);
     }
     if (const int note = previewBassRequest.exchange (-1); note >= 0)
+    {
         bass.noteOn ((float) note, 0.8f, (int) (0.4 * engineRate), false, timelineAt (0));
+        bassTriggers.fetch_add (1, std::memory_order_relaxed);
+    }
     // A preview hit from the step editor (at the start of the block).
     if (const int request = previewRequest.exchange (-1); request >= 0)
     {
-        kit.trigger (request / 128, (float) (request % 128) / 127.0f, -1, timelineAt (0));
-        voiceVelocity[(size_t) (request / 128)].store ((float) (request % 128) / 127.0f, std::memory_order_relaxed);
-        voiceTriggers[(size_t) (request / 128)].fetch_add (1, std::memory_order_relaxed);
+        const int voice = (request / 128) & 7;
+        playDrum (voice, (float) (request % 128) / 127.0f, -1, liveTurn[(size_t) voice]++, 0, false);
     }
 
     // Sample-accurate: pattern steps and MIDI events are applied in time order. A step and a
@@ -1734,17 +1765,30 @@ void JungEngine::renderUntil (int& pos, int to)
             launcher.getPlayer().markPlayed (e.ppq, e.voice);
             continue;   // 0.76.0: the sample editor is open on this voice
         }
-        kit.trigger (e.voice, e.velocity, e.slice, timelineAt (e.offset));
-        if (e.voice == 0)
-            bass.kickAt (timelineAt (e.offset).sample, e.velocity);   // the bass's kick duck (0.34.0)
-        voiceVelocity[(size_t) (e.voice & 7)].store (e.velocity, std::memory_order_relaxed);
-        voiceTriggers[(size_t) (e.voice & 7)].fetch_add (1, std::memory_order_relaxed);
+        // The turn comes from the song position, so a bounce plays the same takes: 16ths go 0 1 1 0, 8ths 0 1 0 1
+        const int sixteenth = (int) std::floor (e.ppq * 4.0 + 0.5), turn = (sixteenth ^ (sixteenth >> 1)) & 1;
+        playDrum (e.voice, e.velocity, e.slice, turn, e.offset, true);
         launcher.getPlayer().markPlayed (e.ppq, e.voice);
         if (testTriggerLog != nullptr)
-            testTriggerLog->push_back ({ timelineAt (e.offset).sample, e.voice, e.velocity, -1, e.slice });
+            {
+            const auto hit = hitOf (e.voice, e.velocity, e.slice, turn);
+            testTriggerLog->push_back ({ timelineAt (e.offset).sample, e.voice, hit.velocity, -1, hit.slice });
+        }
     }
     renderVoices (pos, to - pos);
     pos = to;
+}
+
+void JungEngine::previewVoice (int slot)
+{
+    if (slot != SampleManager::bassSlot)
+    {
+        previewHit (slot, 0.8f);   // a Groove's normal hit ('x')
+        return;
+    }
+    const int code = bassTonality.load (std::memory_order_relaxed);   // root x 16 + scale, below 0: no key
+    const int root = code >= 0 ? code / 16 : 4;
+    previewBass (28 + (root + 12 - 4) % 12);                          // E1..D#2
 }
 
 //==============================================================================

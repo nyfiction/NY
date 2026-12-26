@@ -286,6 +286,9 @@ public:
     int64_t bassLateUntil = std::numeric_limits<int64_t>::min();   // 0.74.0: a new start right after a pluck
     std::atomic<int> bassTonality { -1 };
     // Plays one bass note at the next block (the editor previews a placed note). Lock-free.
+    // 1.7.6: a voice's name clicked in the window: one hit of a drum voice (0..7), a short note of the bass (8 =
+    // SampleManager::bassSlot): the bass keys' root, E without keys, in the lines' usual register.
+    void previewVoice (int slot);
     void previewBass (int midiNote) { previewBassRequest.store (std::clamp (midiNote, 0, 127)); }
     // The note a bass step would play now: the keys' root and scale, or C and the pattern's scale
     // while the keys are silent (the editor's preview and labels).
@@ -300,6 +303,11 @@ public:
 private:
     void setLoadReport (const std::string&);
     bool handleMidi (const MidiMessage3&, int offset);   // true = the pattern schedule changed
+    // 1.8.0: a hit as VELOCITY makes it: its strength, and the recording that fits it
+    struct Hit { float velocity; int slice; };
+    Hit hitOf (int voice, float velocity, int slice, int turn) const;
+    void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck);
+    std::array<int, 8> liveTurn {};   // keys and clicks take turns through the takes of one strength
     void collectSequencerEvents (int from, bool beatsAfterFrom);
     void renderUntil (int& pos, int to);
     void updateTimeline (const HostInfo& host, int numSamples);

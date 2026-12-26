@@ -170,6 +170,7 @@ namespace variation
                 if (h.voice == closedHat && ! h.accent && gridOf (h.pos) == g)
                 {
                     h.voice = openHat;
+                    h.slice = -1;   // 1.7.6: the closed hat's recording is not one of the open hat's
                     break;
                 }
             }

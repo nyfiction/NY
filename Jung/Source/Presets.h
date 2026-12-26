@@ -32,6 +32,10 @@ struct Preset
     // 0.98.0: bass settings of this preset's own, set after its kit (and its bass kit); the bass counts as that bass kit,
     // not "(edited)". Produce II shares the Produce kit but plays its bass louder.
     std::vector<std::pair<const char*, float>> bassSettings {};
+    // 1.8.0: this preset's own drum settings, set after its kit (still that kit, not "(edited)"): full parameter ids, meant
+    // for VELOCITY, so presets sharing a kit can play a voice harder or softer: { { "v2_push", -20.0f } }. (The bass's own is
+    // "bass_push" in bassSettings.)
+    std::vector<std::pair<const char*, float>> voiceSettings {};
 };
 
 // 1.7.0 (the owner): the downloads have only these presets, Big Apple first (a new Jung's); the owner's own builds have
@@ -130,6 +134,8 @@ inline const std::vector<Preset>& factoryPresets()
                 p.globals.push_back ({ key.c_str(), value });
             for (const auto& [key, value] : d.bassSettings)
                 p.bassSettings.push_back ({ key.c_str(), value });
+            for (const auto& [key, value] : d.voiceSettings)
+                p.voiceSettings.push_back ({ key.c_str(), value });
             list.push_back (p);
         }
     return list;

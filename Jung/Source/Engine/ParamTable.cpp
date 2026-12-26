@@ -161,7 +161,8 @@ namespace
             real   (id::pan,        "Pan",         lin (-1.0f, 1.0f), d.pan, "");
             real   (id::tune,       "Tune",        lin (-24.0f, 24.0f), d.tuneSemis, "st");
             real   (id::decay,      "Decay",       skewed (5.0f, 4000.0f, 300.0f), d.decayMs, "ms");
-            real   (id::velSens,    "Velocity",    lin (0.0f, 1.0f), d.velSens, "");
+            real   (id::velSens,    "Velocity Range", lin (0.0f, 1.0f), d.velSens, "");
+            b.real (voiceParamKey (v, id::velPush), prefix + "Velocity", { -100.0f, 100.0f, 1.0f, 1.0f }, 0.0f, {}, TextStyle::push);   // 1.8.0
             choice (id::choke,      "Choke Group", { "Off", "A", "B", "C", "D" }, d.chokeGroup);
             choice (id::filterType, "Filter Type", { "Low-pass", "Band-pass", "High-pass" }, (int) d.filterType);
             real   (id::cutoff,     "Cutoff",      skewed (20.0f, 20000.0f, 1000.0f), d.cutoffHz, "Hz");
@@ -214,7 +215,8 @@ namespace
             real   (id::bass::pan,      "Pan",         lin (-1.0f, 1.0f), d.pan, "");
             real   (id::bass::tune,     "Tune",        lin (-24.0f, 24.0f), d.tuneSemis, "st");
             real   (id::bass::glide,    "Glide",       skewed (0.0f, 1000.0f, 100.0f), d.glideMs, "ms");
-            real   (id::bass::velSens,  "Velocity",    lin (0.0f, 1.0f), d.velSens, "");
+            real   (id::bass::velSens,  "Velocity Range", lin (0.0f, 1.0f), d.velSens, "");
+            b.real (id::bass::velPush, "Bass Velocity", { -100.0f, 100.0f, 1.0f, 1.0f }, 0.0f, {}, TextStyle::push);   // 1.8.0
             choice (id::bass::wave,     "Wave",        { "Sine", "Triangle", "Saw", "Square" }, (int) d.wave);
             real   (id::bass::detune,   "Detune",      lin (0.0f, 50.0f), d.detuneCents, "ct");
             real   (id::bass::sub,      "Sub",         lin (0.0f, 1.0f), d.subLevel, "");
@@ -327,6 +329,7 @@ std::string Info::textFor (float v) const
         case TextStyle::gainOff:    return std::abs (v) < 0.05f ? std::string ("off") : (v > 0.0f ? "+" : "") + text::fixed ((double) v, 1) + " dB";
         case TextStyle::hzOrKhz:    return v >= 1000.0f ? text::fixed ((double) (v / 1000.0f), 2) + " kHz" : rounded (v) + " Hz";
         case TextStyle::hz:         return rounded (v) + " Hz";
+        case TextStyle::push:       return (roundHalfEven (v) > 0 ? "+" : "") + rounded (v);
     }
     return {};
 }

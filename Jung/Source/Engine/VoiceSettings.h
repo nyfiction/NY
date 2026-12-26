@@ -40,6 +40,7 @@ struct VoiceSettings
     float tuneSemis = 0.0f;      // shifts every pitch of the voice
     float decayMs = 300.0f;      // amp (tone) decay, to -60 dB
     float velSens = 0.7f;        // 0 = velocity ignored, 1 = fully dynamic
+    float velPush = 0.0f;        // 1.8.0: the VELOCITY knob, -100..+100, 0 = hits as played (Velocity.h)
     int chokeGroup = 0;          // 0 = off, 1..4 = A..D
     FilterType filterType = FilterType::lowPass;
     float cutoffHz = 20000.0f;

@@ -63,7 +63,7 @@ struct AddOnsSetupSuite final : Suite
             kit.voices[v] = { std::string ("factory:Classic/Drum ") + types[v] + " Classic", "", { { "level", -10.0f } } };
         }
         test.kits.push_back (kit);
-        test.presets.push_back ({ "Add-on Test", "test-addon", "test-addon-kit", "bass-reese", "Added On!", { { "varAmount", 0.0f } }, {} });
+        test.presets.push_back ({ "Add-on Test", "test-addon", "test-addon-kit", "bass-reese", "Added On!", { { "varAmount", 0.0f } }, {}, { { "v2_push", -20.0f } } });
         check (jung::platform::writeText (folder / "addon-test.json", jung::addons::toJson (test)), "the test pack written");
         // the owner's own pack, where its builder and its source breaks are here (never on GitHub's machines)
         const auto originals = fs::path (JUNG_IMPORTED_DIR).parent_path() / "JungleOG" / "originals";
@@ -109,6 +109,9 @@ struct AddOnsSuite final : Suite
         {
             TestJung p;
             p.engine.selectProgram (jung::presetIndex ("Add-on Test"));
+            near (p.get ("v2_push"), -20.0f, 0.01f, "1.8.0: a preset's own VELOCITY");
+            near (p.get ("v1_push"), 0.0f, 0.01f, "the other voices at 0");
+            check (! p.engine.isKitEdited(), "still its kit, not edited");
             same (p.engine.getGrooves().getId(), std::string ("test-addon"));
             same (p.engine.getSamples().getSampleId (0), std::string ("factory:Classic/Drum Kick Classic"));
             check (p.engine.getSamples().getStatus (0) == jung::SampleManager::Status::ok);

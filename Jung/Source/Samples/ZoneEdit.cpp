@@ -48,6 +48,8 @@ EditState editStateFrom (const SampleData& d, bool pitched, int sliceCount)
     {
         EditZone e;
         d.region (sliceCount, z, e.start, e.end);
+        if (sliceCount < 0 && (size_t) z < d.strengths.size())
+            e.strength = d.strengths[(size_t) z];
         s.zones.push_back (e);
     }
     return s;
@@ -84,6 +86,8 @@ std::unique_ptr<SampleData> renderEdit (const SampleData& src, const EditState& 
         const bool cutOut = zi + 1 == st.zones.size() ? b != src.numFrames : st.zones[zi + 1].start != b;
         const int at = out->numFrames;
         out->markers.push_back (at);
+        if (! st.pitched && z.strength >= 0.0f)
+            out->strengths.push_back (z.strength);
         if (st.pitched)
         {
             out->roots.push_back (std::clamp (z.root, 0, 127));
@@ -129,6 +133,8 @@ std::unique_ptr<SampleData> renderEdit (const SampleData& src, const EditState& 
     // One whole-sample drum zone keeps no markers (as a one-shot); a bass sample always has its roots per zone.
     if (! st.pitched && out->markers.size() <= 1)
         out->markers.clear();
+    if (out->strengths.size() != out->markers.size())
+        out->strengths.clear();
     if (kinded)
         out->articulations = zonekind::heldTags (out->roots, out->kinds, out->heldChoice);
     return out;
@@ -218,6 +224,13 @@ bool writeUserSample (const SampleData& d, const std::filesystem::path& userRoot
         entry.set ("roots", ints (d.roots));
     if (! d.articulations.empty())
         entry.set ("articulations", ints (d.articulations));
+    if (! d.strengths.empty())
+    {
+        auto list = json::Value::list();
+        for (float x : d.strengths)
+            list.add ((double) x);
+        entry.set ("strengths", list);
+    }
     if (d.articulationReach > 0.0f)
         entry.set ("articulationReach", d.articulationReach);
     writeZoneFields (entry, d.zoneScheme, d.kinds, d.chordNotes, d.heldChoice);   // 0.89.0

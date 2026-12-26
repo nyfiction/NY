@@ -313,7 +313,16 @@ struct EngineSplitSuite final : Suite
 
     void run() override
     {
-        const auto& table = jung::params::table();
+        // 1.8.0: the VELOCITY knobs came after JUCE: the frozen facts are compared with the parameters that existed then
+        std::vector<jung::params::Info> table;
+        std::vector<int> storeIndex;
+        for (size_t i = 0; i < jung::params::table().size(); ++i)
+            if (const auto& info = jung::params::table()[i]; ! info.id.ends_with ("_push"))
+            {
+                table.push_back (info);
+                storeIndex.push_back ((int) i);
+            }
+        same ((int) (jung::params::table().size() - table.size()), 9, "parameters since: VELOCITY of the 8 voices and the bass");
         // parameters.tsv: JUCE's facts per parameter, and hashes of its arithmetic for the inputs of FreezeInputs.h
         std::vector<std::vector<std::string>> rows;
         for (const auto& l : fixtureLines ("parameters.tsv"))
@@ -337,7 +346,7 @@ struct EngineSplitSuite final : Suite
                 };
                 if (f.size() < 17) { bad ("fixture line"); continue; }
                 if (f[1] != info.id) bad ("id " + f[1]);
-                if (f[2] != info.name) bad ("name " + f[2]);
+                if (f[2] + (info.id.ends_with ("velSens") || info.id == jung::id::bass::velSens ? " Range" : "") != info.name) bad ("name " + f[2]);
                 if (f[3] != info.unit) bad ("unit " + f[3]);
                 if (std::stoi (f[4]) != info.versionHint) bad ("version hint");
                 if (f[5] != freeze::bitsHex (info.defaultNormalised())) bad ("default");
@@ -390,14 +399,14 @@ struct EngineSplitSuite final : Suite
             for (size_t i = 0; i < rows.size() && i < table.size(); ++i)
             {
                 if (rows[i].size() < 17) continue;
-                if (freeze::bitsHex (store.normalised ((int) i)) != rows[i][15] && ++mismatches < 10)
+                if (freeze::bitsHex (store.normalised (storeIndex[i])) != rows[i][15] && ++mismatches < 10)
                     note ("  default of " + table[i].id);
                 freeze::Hash h;
                 for (int k = 0; k < freeze::storeValuesPerParameter; ++k)
                 {
                     const float n = freeze::storeValue (values);
-                    store.setNormalised ((int) i, n);
-                    const float v[3] { store.normalised ((int) i), store.realValue ((int) i)->load(), store.real ((int) i) };
+                    store.setNormalised (storeIndex[i], n);
+                    const float v[3] { store.normalised (storeIndex[i]), store.realValue (storeIndex[i])->load(), store.real (storeIndex[i]) };
                     if (const auto d = differences.find ({ (int) i, k }); d != differences.end())
                     {
                         // JUCE's values go into the hash; the plain ones must be next to them
@@ -579,6 +588,9 @@ struct EngineSplitSuite final : Suite
                 auto a = *oldTree;
                 blank (a);
                 blank (*newTree);
+                for (auto& node : newTree->children)   // 1.8.0: the VELOCITY knobs came later
+                    for (auto& c : node.children)
+                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && e.get ("id").ends_with ("_push"); });
                 const auto ta = jung::text::replaced (jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), "Amen Jungle (", "Amino Jungle ("), tb = jung::xml::write (*newTree);
                 if (sameMaths)
                     check (ta == tb, "the rest as 1.0.1 wrote it");
@@ -608,13 +620,13 @@ struct EngineSplitSuite final : Suite
                 b.loadState (old);
                 int differ = 0, line = 0, far = 0;
                 for (size_t i = 0; i < table.size() && i < facts.size(); ++i, ++line)
-                    if (freeze::bitsHex (b.params.normalised ((int) i)) != facts[i])
+                    if (freeze::bitsHex (b.params.normalised (storeIndex[i])) != facts[i])
                     {
                         ++differ;
                         const uint32_t u = (uint32_t) std::stoul (facts[i], nullptr, 16);
                         float theirs;
                         std::memcpy (&theirs, &u, 4);
-                        if (std::abs (theirs - b.params.normalised ((int) i)) > 1.0e-5f) ++far;
+                        if (std::abs (theirs - b.params.normalised (storeIndex[i])) > 1.0e-5f) ++far;
                     }
                 exactUnlessMaths (differ, "every parameter");
                 same (far, 0, "every parameter within 0.00001 (of 0..1)");
@@ -639,10 +651,10 @@ struct EngineSplitSuite final : Suite
                 same (b.engine.variationCounts()[0] + b.engine.variationCounts()[4], c.engine.variationCounts()[0] + c.engine.variationCounts()[4], "variations");
                 int differC = 0, farC = 0;
                 for (size_t i = 0; i < table.size(); ++i)
-                    if (! sameBits (c.params.normalised ((int) i), b.params.normalised ((int) i)))
+                    if (! sameBits (c.params.normalised (storeIndex[i]), b.params.normalised (storeIndex[i])))
                     {
                         ++differC;
-                        if (std::abs (c.params.normalised ((int) i) - b.params.normalised ((int) i)) > 1.0e-5f) ++farC;
+                        if (std::abs (c.params.normalised (storeIndex[i]) - b.params.normalised (storeIndex[i])) > 1.0e-5f) ++farC;
                     }
                 exactUnlessMaths (differC, "every parameter, through Jung's own song");
                 same (farC, 0, "every parameter through Jung's own song within 0.00001");

@@ -39,7 +39,8 @@ namespace id
     inline constexpr const char* pan         = "pan";
     inline constexpr const char* tune        = "tune";
     inline constexpr const char* decay       = "decay";
-    inline constexpr const char* velSens     = "velSens";
+    inline constexpr const char* velSens     = "velSens";   // how much quieter soft hits are: part of a kit, no knob since 1.8.0
+    inline constexpr const char* velPush     = "push";      // 1.8.0: the VELOCITY knob, -100..+100 (Engine/Velocity.h)
     inline constexpr const char* choke       = "choke";
     inline constexpr const char* filterType  = "fltType";
     inline constexpr const char* cutoff      = "cutoff";
@@ -85,7 +86,8 @@ namespace id
         inline constexpr const char* pan      = "bass_pan";
         inline constexpr const char* tune     = "bass_tune";
         inline constexpr const char* glide    = "bass_glide";
-        inline constexpr const char* velSens  = "bass_vel";
+        inline constexpr const char* velSens  = "bass_vel";      // as the drums' velSens
+        inline constexpr const char* velPush  = "bass_push";     // 1.8.0: the VELOCITY knob
         inline constexpr const char* wave     = "bass_wave";
         inline constexpr const char* detune   = "bass_detune";
         inline constexpr const char* sub      = "bass_sub";

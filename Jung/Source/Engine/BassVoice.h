@@ -45,6 +45,7 @@
 #pragma once
 
 #include <cmath>
+#include "Velocity.h"
 #include "DSP.h"
 #include "ModMatrix.h"
 #include "SampleData.h"
@@ -64,6 +65,7 @@ struct BassSettings
     float tuneSemis = 0.0f;
     float glideMs = 60.0f;          // slide time constant for legato (glide) notes
     float velSens = 0.4f;
+    float velPush = 0.0f;   // 1.8.0: the VELOCITY knob (Velocity.h)
 
     // Synth mode
     BassWave wave = BassWave::sine;
@@ -230,6 +232,7 @@ public:
             cur.stage = Slot::Stage::decay;
         }
         lastPitch = note;
+        pushGain = velocity::bassGain (velocity, settings->velPush);
         needTick = true;
         return true;
     }
@@ -247,6 +250,7 @@ public:
         const bool isSample = settings->mode == VoiceMode::sample;
         if (isSample && (sample == nullptr || sample->numFrames <= 0))
             return;
+        pushGain = velocity::bassGain (velocity, settings->velPush);   // 1.8.0: heard from this note on (the level ramps there)
         if (! isActive())
         {
             snapGains = true;
@@ -578,7 +582,7 @@ private:
             sampleSvf.setCoeffs (cutoff, st.resonance, sr);
         }
 
-        const float level = dsp::dbToGain (st.levelDb);
+        const float level = dsp::dbToGain (st.levelDb) * pushGain;
         const float angle = (std::clamp (st.pan, -1.0f, 1.0f) + 1.0f) * 0.25f * dsp::pi;
         const float targetL = level * std::cos (angle) * 1.41421356f;
         const float targetR = level * std::sin (angle) * 1.41421356f;
@@ -729,6 +733,7 @@ private:
     int64_t kickSample = noKick;                     // the last kick, for the duck
     float kickVelocity = 0.0f;
     bool needTick = true, snapGains = true, bypass = true;
+    float pushGain = 1.0f;   // 1.8.0: VELOCITY
     float gainL = 1.0f, gainR = 1.0f, stepL = 0.0f, stepR = 0.0f;
 };
 } // namespace jung

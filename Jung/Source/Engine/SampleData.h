@@ -26,6 +26,7 @@ struct SampleData
     std::vector<int> roots;            // 0.29.0, pitched (bass) samples: each zone's root note (MIDI),
                                        // one per marker; or one for a whole sample
     std::vector<int> articulations;    // 0.63.0, optional: each zone's articulation (0 plain, 1 vibrato)
+    std::vector<float> strengths;      // 1.8.0, optional: how hard each slice was hit (0..1): a hit plays the recording that fits
     float articulationReach = 0.0f;    // 0.72.0, optional: how many extra semitones a note may go for its kind (0 = default)
     // 0.89.0, zone scheme 2 (Engine/ZoneKinds.h), optional. With kinds, `articulations` = zonekind::heldTags (computed).
     int zoneScheme = 0;

@@ -31,6 +31,7 @@ struct EditZone
     float gainDb = 0.0f;      // -24..+12
     int tag = -1;             // bass: 0 short notes, 1 held notes, -1 none
     int kind = -1;            // 0.89.0, zone scheme 2: zonekind::longNote.. (-1 none); with kinds the tags follow them
+    float strength = -1.0f;   // 1.8.0: drums: how hard this slice was hit (-1 = not given)
     std::array<int, 2> chord { -1, -1 };   // 0.89.0: a chord zone's [lower, upper] (MIDI)
 
     bool operator== (const EditZone&) const = default;

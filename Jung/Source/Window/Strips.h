@@ -21,6 +21,10 @@ public:
     void refresh();   // the window's timer: name, light, warning
     float getLight() const { return light; }   // tests
     void paint (Painter&) override;
+    void mouseDown (const kit::Mouse&) override;   // 1.7.6: a click on the name plays the voice
+    void mouseMove (const kit::Mouse&) override;
+    void mouseExit (const kit::Mouse&) override;
+    Box nameBox() const { return { 8.0f, 7.0f, getWidth() - 16.0f, 24.0f }; }
     void resized() override;
 
     std::string getSoundName() const { return name; }
@@ -48,6 +52,10 @@ public:
     void refresh();
     float getLight() const { return light; }   // tests
     void paint (Painter&) override;
+    void mouseDown (const kit::Mouse&) override;   // 1.7.6: a click on the name plays the voice
+    void mouseMove (const kit::Mouse&) override;
+    void mouseExit (const kit::Mouse&) override;
+    Box nameBox() const { return { 8.0f, 7.0f, getWidth() - 16.0f, 24.0f }; }
     void resized() override;
 
     std::string getSoundName() const { return name; }

@@ -48,7 +48,7 @@ public:
                                  id::bass::compThreshold, id::bass::duck, id::bass::vibrato,
                                  id::bass::midGain, id::bass::midFreq,
                                  id::bass::lowGain, id::bass::lowFreq, id::bass::lowShape,
-                                 id::bass::hiMidGain, id::bass::hiMidFreq })
+                                 id::bass::hiMidGain, id::bass::hiMidFreq, id::bass::velPush })
             bassParams[(size_t) numBass++] = raw (s, pid);
         for (int v = 0; v < numVoices; ++v)
         {
@@ -60,7 +60,7 @@ public:
                   get (id::pitchDecay), get (id::noiseMix), get (id::noiseDecay), get (id::noiseTone),
                   get (id::click), get (id::sampleStart), get (id::sampleAttack), get (id::sampleHold),
                   get (id::sampleDecay), get (id::slices), get (id::slice), get (id::samplePitch),
-                  get (id::sampleLp), get (id::sampleLpRes) };
+                  get (id::sampleLp), get (id::sampleLpRes), get (id::velPush) };
             auto& m = mods[(size_t) v];
             m.lfoRate = get (id::lfoRate);
             m.lfoShape = get (id::lfoShape);
@@ -132,6 +132,7 @@ public:
         b.lowBell = i (32) == 1;
         b.hiMidGainDb = std::abs (f (33)) < 0.05f ? 0.0f : f (33);   // 0.114.0
         b.hiMidFreqHz = f (34);
+        b.velPush = f (35);   // 1.8.0
     }
 
     void read (KitSettings& kit) const
@@ -149,6 +150,7 @@ public:
             s.tuneSemis     = f (p.tune);
             s.decayMs       = f (p.decay);
             s.velSens       = f (p.velSens);
+            s.velPush       = f (p.velPush);
             s.chokeGroup    = i (p.choke);
             s.filterType    = (FilterType) i (p.filterType);
             s.cutoffHz      = f (p.cutoff);
@@ -190,7 +192,7 @@ private:
         const std::atomic<float> *mode, *output, *level, *pan, *tune, *decay, *velSens, *choke, *filterType,
                            *cutoff, *resonance, *drive, *model, *freq, *pitchEnv, *pitchDecay, *noiseMix,
                            *noiseDecay, *noiseTone, *click, *sampleStart, *sampleAttack, *sampleHold,
-                           *sampleDecay, *slices, *slice, *samplePitch, *sampleLp, *sampleLpRes;
+                           *sampleDecay, *slices, *slice, *samplePitch, *sampleLp, *sampleLpRes, *velPush;
     };
     const std::atomic<float>* master = nullptr;
     const std::atomic<float>* keyMode = nullptr;
@@ -208,7 +210,7 @@ private:
     const std::atomic<float>* presetKeysParam = nullptr;
     const std::atomic<float>* endOnOneParam = nullptr;
     const std::atomic<float>* bassPitchWheelParam = nullptr;
-    std::array<const std::atomic<float>*, 35> bassParams {};   // 0.99.0: + the low band (30 before); 0.114.0: + the high mid band
+    std::array<const std::atomic<float>*, 36> bassParams {};   // 0.99.0: + the low band (30 before); 0.114.0: + the high mid band
     int numBass = 0;
     struct ModPointers
     {

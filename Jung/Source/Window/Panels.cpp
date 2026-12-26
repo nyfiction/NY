@@ -4,6 +4,9 @@
 
 namespace jung::window
 {
+// What the VELOCITY knobs do (Engine/Velocity.h)
+static constexpr const char* velocityTip = "Velocity: how hard this voice is played. 0 = as the pattern is written; up = harder, down = softer";
+
 namespace
 {
     constexpr int noneItem = 1;   // sample menu: id 1 = "(none)", library entry i = i + 2
@@ -117,7 +120,7 @@ VoicePanel::VoicePanel (Context& c, int v)
       sampleLpRes (c, voiceParamKey (v, id::sampleLpRes), "RESO"),
       tune (c, voiceParamKey (v, id::tune), "TUNE", true),
       decay (c, voiceParamKey (v, id::decay), "DECAY"),
-      velocity (c, voiceParamKey (v, id::velSens), "VELOCITY"),
+      velocity (c, voiceParamKey (v, id::velPush), "VELOCITY", true),
       choke (c, voiceParamKey (v, id::choke), "CHOKE"),
       filterType (c, voiceParamKey (v, id::filterType), "TYPE"),
       cutoff (c, voiceParamKey (v, id::cutoff), "CUTOFF"),
@@ -130,6 +133,8 @@ VoicePanel::VoicePanel (Context& c, int v)
       envAttack (c, voiceParamKey (v, id::modEnvAttack), "ENV ATT"),
       envDecay (c, voiceParamKey (v, id::modEnvDecay), "ENV DEC")
 {
+    c.bindings.insert (voiceParamKey (v, id::velSens));   // no control since 1.8.0: part of the kit
+    velocity.setTooltip (velocityTip);
     for (auto* k : std::initializer_list<kit::Component*> {
              &model, &freq, &pitchEnv, &pitchDecay, &noise, &noiseDecay, &noiseTone, &click,
              &start, &attack, &hold, &sampleDecay, &slices, &slice, &samplePitch, &sampleLp, &sampleLpRes, &tune, &decay, &velocity, &choke,
@@ -273,7 +278,7 @@ BassPanel::BassPanel (Context& c)
       drive (c, id::bass::drive, "DRIVE"),
       tune (c, id::bass::tune, "TUNE", true),
       glide (c, id::bass::glide, "GLIDE"),
-      velocity (c, id::bass::velSens, "VELOCITY"),
+      velocity (c, id::bass::velPush, "VELOCITY", true),
       vibrato (c, id::bass::vibrato, "VIB"),
       filterType (c, id::bass::filterType, { "LP", "BP", "HP" }, true),
       cutoff (c, id::bass::cutoff, "CUTOFF"),
@@ -299,6 +304,8 @@ BassPanel::BassPanel (Context& c)
       lfoCutoff (c, id::bass::lfoCutoff, "TO CUTOFF", true),
       lfoPitch (c, id::bass::lfoPitch, "TO PITCH")
 {
+    c.bindings.insert (id::bass::velSens);   // no control since 1.8.0
+    velocity.setTooltip (velocityTip);
     for (auto* k : std::initializer_list<kit::Component*> { &wave, &detune, &sub, &drive, &tune, &glide, &velocity, &vibrato, &filterType,
                                                            &cutoff, &resonance, &filterEnv, &filterDecay, &attack, &decay, &sustain, &release,
                                                            &compThreshold, &duck, &lowGain, &lowFreq, &lowShape, &midGain, &midFreq, &hiMidGain,

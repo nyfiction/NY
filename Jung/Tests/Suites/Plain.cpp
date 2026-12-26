@@ -317,12 +317,12 @@ struct EngineSplitSuite final : Suite
         std::vector<jung::params::Info> table;
         std::vector<int> storeIndex;
         for (size_t i = 0; i < jung::params::table().size(); ++i)
-            if (const auto& info = jung::params::table()[i]; ! info.id.ends_with ("_push"))
+            if (const auto& info = jung::params::table()[i]; info.id.find ("_push") == std::string::npos)
             {
                 table.push_back (info);
                 storeIndex.push_back ((int) i);
             }
-        same ((int) (jung::params::table().size() - table.size()), 9, "parameters since: VELOCITY of the 8 voices and the bass");
+        same ((int) (jung::params::table().size() - table.size()), 11, "parameters since: VELOCITY of the 8 voices and the bass, MASTER VELOCITY and its wheel");
         // parameters.tsv: JUCE's facts per parameter, and hashes of its arithmetic for the inputs of FreezeInputs.h
         std::vector<std::vector<std::string>> rows;
         for (const auto& l : fixtureLines ("parameters.tsv"))
@@ -590,7 +590,7 @@ struct EngineSplitSuite final : Suite
                 blank (*newTree);
                 for (auto& node : newTree->children)   // 1.8.0: the VELOCITY knobs came later
                     for (auto& c : node.children)
-                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && e.get ("id").ends_with ("_push"); });
+                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && e.get ("id").find ("_push") != std::string::npos; });
                 const auto ta = jung::text::replaced (jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), "Amen Jungle (", "Amino Jungle ("), tb = jung::xml::write (*newTree);
                 if (sameMaths)
                     check (ta == tb, "the rest as 1.0.1 wrote it");

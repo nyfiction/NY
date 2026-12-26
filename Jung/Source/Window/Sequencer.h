@@ -1,8 +1,13 @@
 // The sequencer section at the bottom of Jung's window (1.1.0, on eacp):
 //
+// Four sections on one grid (1.9.0): labels right above row1, controls in the rows row1 and row2, every section's content `pad` in
+// from its edges, a label at its control's left edge.
+//
 //   PATTERNS   Groove menu, lowest pattern key (FROM KEY), SWING (0.15.0)
 //   VARIATION  amount, keyed by, cycle, clear all
 //   PRESSURE   aftertouch source, LEVEL 1 / LEVEL 2 (drums and bass), two live meters: DRUMS and BASS (0.36.0)
+//   MASTER VELOCITY + WHEELS   MASTER VELOCITY and which wheel moves it (1.9.0); the pitch wheel's range, the mod wheel
+//              on / off and its meter (in the footer before 1.9.0)
 //   12 pads    1-4 verse, 5-8 chorus, 9-12 break: key name, pattern name, stored variation count; lit amber = playing
 //              (teal: the bass line alone), a cream outline = waiting for its beat; "clear" under each
 
@@ -24,11 +29,24 @@ public:
     void paint (Painter&) override;
     void resized() override;
     Box padBounds (int pattern) const;
+    // A pattern's name as its pad shows it, one line (1.9.0): one too long loses its first part ("Verse 4 - ", "Edit - "),
+    // which the headings over the pads say anyway.
+    static std::string padName (const std::string& name, float width);
+    static constexpr float padInset = 8.0f, smallestName = 0.7f;
     int getShownPattern() const { return playing; }   // tests: the lit pad, -1 = none
     kit::ComboBox& getGrooveBox() { return grooveBox; }
+    // For the tests
+    Knob& getMasterVelocity() { return masterVelocity; }
+    ChoiceButtons& getMovedBy() { return movedBy; }
+    kit::TextButton& getModWheelButton() { return modWheelButton; }
+    Slider& getSwing() { return swing; }
+    Slider& getAmount() { return amount; }
+    Slider& getLevel (int i) { return i == 0 ? threshold : polyThreshold; }
+    Choice& getPitchWheel() { return pitchWheelBox; }
+    Box wheelMeter() const;
 
 private:
-    Box patternsArea() const, variationArea() const, pressureArea() const;
+    Box patternsArea() const, variationArea() const, pressureArea() const, wheelsArea() const;
     Box meterBounds (int row) const;   // 0 drums, 1 bass
     void rebuildGrooveMenu();
     static constexpr int userItemBase = 1000;
@@ -39,12 +57,19 @@ private:
     Caption grooveCaption { "GROOVE", kit::Align::left }, keyLowCaption { "FROM KEY", kit::Align::left };
     kit::ComboBox grooveBox;
     Stepper keyLow;
-    Knob swing;
-    Knob amount;
+    Slider swing;
+    Slider amount;
     Choice varMode, varCycle;
-    kit::TextButton clearAll { "Clear all variations" };
+    kit::TextButton clearAll { "Clear all" };
     Choice pressureSource;
-    Knob threshold, polyThreshold;
+    Slider threshold, polyThreshold;
+    Knob masterVelocity;
+    Caption movedByCaption { "MOVED BY", kit::Align::left };
+    ChoiceButtons movedBy;
+    Choice pitchWheelBox;
+    kit::TextButton modWheelButton;               // 0.46.0
+    int shownWheelOn = -1, shownStyle = 0;
+    float shownWheel = 0.0f;
     std::array<kit::TextButton, numPatterns> clearButtons;
     std::vector<std::string> patternNames;
     std::array<int, numPatterns> counts {};

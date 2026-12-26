@@ -52,5 +52,13 @@ void drawSection (Painter&, const Box& area, std::string_view title, Color title
 
 // The knob: a black knurled skirt, a silver cap, a white pointer, 11 ticks and an amber value ring (from the centre
 // when bipolar). position 0..1 sweeps from 0.8 pi before 12 o'clock to 0.8 pi after it, clockwise.
-void drawKnob (Painter&, const Box& area, float position, bool bipolar, bool enabled);
+// played (0..1, < 0 = none): where a wheel takes the value while the knob stays: a cream arc from the knob to there (1.9.0).
+void drawKnob (Painter&, const Box& area, float position, bool bipolar, bool enabled, float played = -1.0f);
+
+// A meter's bed: the controls' black with their outline, so a meter's edges line up with a menu's above it (1.9.0).
+void drawMeterBed (Painter&, const Box& area);
+
+// A slider: a thin black track, amber up to a cap in the knobs' silver (1.9.0). For values that go from low to high; one
+// with + and - (pan, VELOCITY) stays a knob.
+void drawSlider (Painter&, const Box& area, float position);
 } // namespace jung::window

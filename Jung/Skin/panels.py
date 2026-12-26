@@ -7,7 +7,7 @@ from PIL import Image
 
 work, K = sys.argv[1], 0.875
 strips = [[24 + v * 137, 62, 129, 196] for v in range(8)] + [[1127, 62, 129, 196]]
-sequencer = [[24, 484, 400, 98], [432, 484, 380, 98], [820, 484, 436, 98]]
+sequencer = [[24, 484, 308, 121], [340, 484, 216, 121], [564, 484, 372, 121], [944, 484, 312, 121]]
 def row(widths):
     x, out = 24, []
     for w in widths:

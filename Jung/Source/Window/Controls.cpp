@@ -65,7 +65,7 @@ void Knob::paint (Painter& g)
 {
     const bool bare = caption.empty();   // a knob without caption (the mod slots' AMOUNT): the dial fills it
     const Box dial { 0.0f, 0.0f, getWidth(), getHeight() - (bare ? 0.0f : 16.0f) };
-    drawKnob (g, dial, position, bipolar, isEnabled());
+    drawKnob (g, dialHeight > 0.0f ? Box { 0.0f, 0.0f, getWidth(), dialHeight } : dial, position, bipolar, isEnabled(), played);
     const Box captionArea { -6.0f, getHeight() - 16.0f, getWidth() + 12.0f, 16.0f };
     g.setFont (font (11.5f));
     if (bare)
@@ -73,6 +73,12 @@ void Knob::paint (Painter& g)
     if (valueCaption && index >= 0)   // 1.2.1: the value is the caption; it only brightens while the knob moves
     {
         g.setColour (dragging ? colours::text : isEnabled() ? colours::dimText : colours::dimText.withAlpha (0.5f));
+        g.drawText (captionText(), captionArea, kit::Align::centred, false);
+    }
+    else if (played >= 0.0f && index >= 0 && (dragging || captionText() != caption))
+    {
+        g.setColour (colours::text);
+        g.setFont (font (12.5f, true));
         g.drawText (captionText(), captionArea, kit::Align::centred, false);
     }
     else if (dragging && index >= 0)
@@ -88,8 +94,23 @@ void Knob::paint (Painter& g)
     }
 }
 
+void Knob::setPlayed (float normalised, const std::string& restText)
+{
+    rest = restText;
+    if (std::abs (normalised - played) > 1.0e-4f)
+    {
+        played = normalised;
+        repaint();
+    }
+}
+
 std::string Knob::captionText() const
 {
+    if (played >= 0.0f && index >= 0)
+    {
+        const auto text = Context::shownValue (index, Context::info (index).fromNormalised (played));
+        return text == rest && ! dragging ? caption : text;
+    }
     if (! valueCaption || index < 0)
         return caption;
     const float v = context.real (index);
@@ -155,6 +176,89 @@ void Knob::dragBy (float pixels)
 }
 
 //==============================================================================
+// Slider
+
+Slider::Slider (Context& c, std::string_view paramId, std::string text, float width)
+    : Synced (c), index (Context::indexOf (paramId)), caption (std::move (text)), captionWidth (width)
+{
+    context.bindings.insert (std::string (paramId));
+    if (index >= 0)
+    {
+        setTooltip (Context::info (index).name);
+        position = context.normalised (index);
+    }
+}
+
+void Slider::sync()
+{
+    if (index < 0)
+        return;
+    if (const float n = context.normalised (index); std::abs (n - position) > 1.0e-6f)
+    {
+        position = n;
+        repaint();
+    }
+}
+
+std::string Slider::captionText() const
+{
+    if (! dragging || index < 0)
+        return caption;
+    const float v = context.real (index);
+    return textOf ? textOf (v) : Context::shownValue (index, v);
+}
+
+void Slider::paint (Painter& g)
+{
+    g.setFont (font (11.5f));
+    g.setColour (dragging ? colours::text : colours::dimText);
+    g.drawFittedText (captionText(), Box { 0.0f, 0.0f, captionWidth - 4.0f, getHeight() }, kit::Align::left, 0.8f);
+    drawSlider (g, trackArea(), position);
+}
+
+void Slider::mouseDown (const kit::Mouse& m)
+{
+    if (index < 0)
+        return;
+    dragging = true;
+    context.beginEdit (index);
+    // On the track (not on the cap or the name): the cap goes there, and the drag goes on from there
+    const auto t = trackArea();
+    if (m.position.x >= t.x && std::abs (m.position.x - capCentre()) > capWidth * 0.5f)
+        context.setNormalised (index, std::clamp ((m.position.x - t.x - capWidth * 0.5f) / (t.w - capWidth), 0.0f, 1.0f));
+    dragStart = context.normalised (index);
+    sync();
+    repaint();
+}
+
+void Slider::mouseDrag (const kit::Mouse& m)
+{
+    if (! dragging)
+        return;
+    const float perPoint = (m.mods.shift ? 0.1f : 1.0f) / (trackArea().w - capWidth);   // the cap follows the hand (Shift: finer)
+    context.setNormalised (index, std::clamp (dragStart + m.distanceFromDragStartX() * perPoint, 0.0f, 1.0f));
+    sync();
+    repaint();
+}
+
+void Slider::mouseUp (const kit::Mouse&)
+{
+    if (! dragging)
+        return;
+    dragging = false;
+    context.endEdit (index);
+    repaint();
+}
+
+void Slider::mouseDoubleClick (const kit::Mouse&)
+{
+    if (index < 0)
+        return;
+    context.setNormalisedOnce (index, Context::info (index).defaultNormalised());
+    sync();
+}
+
+//==============================================================================
 // Choice
 
 Choice::Choice (Context& c, std::string_view paramId, std::string text)
@@ -197,7 +301,7 @@ void Choice::paint (Painter& g)
         return;
     g.setFont (font (11.5f));
     g.setColour (colours::dimText);
-    g.drawText (caption, Box { 0.0f, 0.0f, getWidth(), 15.0f }, kit::Align::left, false);
+    g.drawText (caption, Box { captionInset, 0.0f, getWidth() - captionInset, 15.0f }, kit::Align::left, false);
 }
 
 //==============================================================================
@@ -267,8 +371,6 @@ Stepper::Stepper (Context& c, std::string_view paramId) : Synced (c), index (Con
         styleButton (*b);
         addAndMakeVisible (*b);
     }
-    down.setConnectedEdges (kit::TextButton::right);
-    up.setConnectedEdges (kit::TextButton::left);
     down.onClick = [this] { step (-1); };
     up.onClick = [this] { step (1); };
     if (index >= 0)
@@ -296,18 +398,17 @@ void Stepper::sync()
 
 void Stepper::resized()
 {
-    const float boxW = 90.0f, w = std::floor ((getWidth() - boxW) / 2.0f);
-    down.setBounds (Box { boxW, 0.0f, w, getHeight() });
-    up.setBounds (Box { boxW + w, 0.0f, getWidth() - boxW - w, getHeight() });
+    down.setBounds (Box { boxW + gap, 0.0f, buttonW, getHeight() });
+    up.setBounds (Box { boxW + 2.0f * gap + buttonW, 0.0f, buttonW, getHeight() });
 }
 
 void Stepper::paint (Painter& g)
 {
-    const Box r { 0.0f, 0.0f, 90.0f, getHeight() };
+    const Box r { 0.0f, 0.0f, boxW, getHeight() };
     g.setColour (colours::control);
-    g.fillRoundedRect (r.reduced (0.5f), 4.0f);
+    g.fillRoundedRect (r.reduced (0.5f), 5.0f);
     g.setColour (colours::panelEdge);
-    g.drawRoundedRect (r.reduced (0.5f), 4.0f, 1.0f);
+    g.drawRoundedRect (r.reduced (0.5f), 5.0f, 1.0f);
     if (index >= 0)
     {
         g.setColour (colours::text);

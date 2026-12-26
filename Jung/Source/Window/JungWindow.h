@@ -7,7 +7,7 @@
 //   KIT row    the kit menu, SAVE KIT, DELETE, SHARE (the bass selected: BASS KIT, SAVE BASS, DELETE, IMPORT SAMPLES)
 //   panel      the selected voice's (or the bass's) sound
 //   sequencer  Groove, variation, pressure, the 12 pattern pads; EDIT GROOVE swaps the panel and sequencer for the editor
-//   footer     the sample library (or a song-load warning), the pitch and mod wheels
+//   footer     the sample library (or a song-load warning)
 //   overlays   the sample editor, IMPORT SAMPLES, SUGGEST EQ, the preset keys, Showoff, and the dialog card
 //
 // It needs only the engine (JungEngine.h) and somewhere to send the host's edit gestures (Edits): the plug-in shell, a
@@ -136,12 +136,7 @@ private:
     kit::TextButton showoffButton { "SHOWOFF" }; // 0.58.0 / 0.65.0: Off -> 1 -> 2
     void setShowoffMode (int mode);
 
-    Choice pitchWheelBox;
     kit::ComboBox outputsBox;                    // "Stereo Output" / "Multi-Output" (0.26.0)
-    kit::TextButton modWheelButton { "On" };     // 0.46.0
-    int shownStyle = 0;
-    float shownIntensity = 0.0f, shownWheel = 0.0f;
-    bool shownWheelOn = true;
 
     kit::ComboBox kitBox;
     kit::TextButton saveKitButton { "SAVE KIT" }, deleteKitButton { "DELETE" }, shareButton { "SHARE" };
@@ -183,7 +178,6 @@ private:
     Box showoffArea() const { return { versionArea().x + 56, 20, 72, 20 }; }
     Box keyboardsArea() const { return { showoffArea().getRight() + 6, 20, 42, 20 }; }
     Box endOnOneArea() const { return { tempoArea().x - 8 - 44, 16, 44, 28 }; }
-    Box intensityMeter() const { return { width - 24 - 100, height - 25, 100, 12 }; }
     Box kitLabelArea() const;
 };
 } // namespace jung::window

@@ -139,6 +139,8 @@ namespace
         b.choice (id::outputMode, "Outputs", { "Stereo", "Multi" }, 0);
         b.toggle (id::presetKeys, "Preset Switching", true);
         b.toggle (id::endOnOne, "Stop on 1st Beat", true);
+        b.real (id::masterPush, "Master Velocity", { -100.0f, 100.0f, 1.0f, 1.0f }, 0.0f, {}, TextStyle::push);   // 1.9.0
+        b.choice (id::masterPushBy, "Master Velocity Moved By", { "None", "Mod Wheel", "Pitch Wheel" }, 0);
 
         for (int v = 0; v < numVoices; ++v)
         {

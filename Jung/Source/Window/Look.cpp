@@ -27,7 +27,7 @@ void drawSection (Painter& g, const Box& area, std::string_view title, Color tit
         drawSectionTitle (g, area, title, titleColour);
 }
 
-void drawKnob (Painter& g, const Box& area, float position, bool bipolar, bool enabled)
+void drawKnob (Painter& g, const Box& area, float position, bool bipolar, bool enabled, float played)
 {
     constexpr float pi = 3.14159265358979f;
     const float start = -0.8f * pi, end = 0.8f * pi;
@@ -58,6 +58,14 @@ void drawKnob (Painter& g, const Box& area, float position, bool bipolar, bool e
         g.setColour (enabled ? colours::accent : colours::dimText);
         g.strokePath (ring, 2.2f, true);
     }
+    if (played >= 0.0f)
+        if (const float to = start + std::min (played, 1.0f) * (end - start); std::abs (to - angle) > 0.01f)
+        {
+            kit::PathBuilder ring;
+            ring.addCentredArc (cx, cy, radius + 3.0f, radius + 3.0f, 0.0f, std::min (angle, to), std::max (angle, to), true);
+            g.setColour (colours::text);
+            g.strokePath (ring, 2.2f, true);
+        }
 
     // Skirt: a black knurled ring with a soft shadow under it.
     const Box knob { cx - radius, cy - radius, radius * 2.0f, radius * 2.0f };
@@ -88,5 +96,36 @@ void drawKnob (Painter& g, const Box& area, float position, bool bipolar, bool e
     // Pointer on the skirt (thicker on small knobs, so the value reads at a glance).
     g.setColour (enabled ? colours::white : colours::dimText);
     line (at (angle, radius * 0.62f), at (angle, radius * 0.97f), std::max (2.0f, radius * 0.14f));
+}
+
+void drawMeterBed (Painter& g, const Box& area)
+{
+    const auto r = area.reduced (0.5f);
+    g.setColour (colours::control);
+    g.fillRoundedRect (r, 3.0f);
+    g.setColour (colours::panelEdge);
+    g.drawRoundedRect (r, 3.0f, 1.0f);
+}
+
+void drawSlider (Painter& g, const Box& area, float position)
+{
+    constexpr float capW = 12.0f, capH = 16.0f;
+    const float cy = area.y + area.h * 0.5f;
+    const float x = area.x + capW * 0.5f + std::clamp (position, 0.0f, 1.0f) * (area.w - capW);
+    const Box track { area.x, cy - 3.5f, area.w, 7.0f };
+    g.setColour (colours::control);
+    g.fillRoundedRect (track.reduced (0.5f), 3.0f);
+    g.setColour (colours::panelEdge);
+    g.drawRoundedRect (track.reduced (0.5f), 3.0f, 1.0f);
+    g.setColour (colours::accent);
+    g.fillRoundedRect (Box { track.x + 1.0f, cy - 2.5f, x - track.x - 1.0f, 5.0f }, 2.5f);
+    const Box cap { x - capW * 0.5f, cy - capH * 0.5f, capW, capH };
+    g.setColour (colours::black.withAlpha (0.7f));
+    g.fillRoundedRect (Box { cap.x - 0.5f, cap.y, cap.w + 1.0f, cap.h + 1.0f }, 3.0f);
+    g.setGradient ({ cap.x, cap.y }, colours::argb (0xffe0e0e0), { cap.x, cap.getBottom() }, colours::argb (0xff7e7e7e));
+    g.fillRoundedRect (cap, 2.5f);
+    g.setColour (colours::argb (0xff2a2a2a));
+    g.drawRoundedRect (cap, 2.5f, 0.8f);
+    g.fillRect (Box { x - 0.8f, cy - 5.0f, 1.6f, 10.0f });
 }
 } // namespace jung::window

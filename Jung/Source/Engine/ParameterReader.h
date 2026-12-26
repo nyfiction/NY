@@ -38,6 +38,8 @@ public:
         outMode = raw (s, id::outputMode);
         presetKeysParam = raw (s, id::presetKeys);
         endOnOneParam = raw (s, id::endOnOne);
+        masterPushParam = raw (s, id::masterPush);
+        masterPushByParam = raw (s, id::masterPushBy);
         bassPitchWheelParam = raw (s, id::bass::pitchWheel);
         for (const char* pid : { id::bass::mode, id::bass::keys, id::bass::level, id::bass::pan, id::bass::tune,
                                  id::bass::glide, id::bass::velSens, id::bass::wave, id::bass::detune, id::bass::sub,
@@ -90,6 +92,8 @@ public:
     bool multiOutput() const { return outMode->load (std::memory_order_relaxed) > 0.5f; }
     bool presetKeysOn() const { return presetKeysParam->load (std::memory_order_relaxed) > 0.5f; }
     bool endOnOne() const { return endOnOneParam->load (std::memory_order_relaxed) > 0.5f; }
+    float masterPush() const { return masterPushParam->load (std::memory_order_relaxed); }   // 1.9.0
+    int masterPushBy() const { return std::clamp ((int) std::lround (masterPushByParam->load (std::memory_order_relaxed)), 0, 2); }
     int modWheelMode() const { return std::clamp ((int) std::lround (mwMode->load (std::memory_order_relaxed)), 0, 2); }
     bool bassHoldMode() const { return bassParams[1]->load (std::memory_order_relaxed) > 0.5f; }
     bool bassPitchWheel() const { return bassPitchWheelParam->load (std::memory_order_relaxed) > 0.5f; }
@@ -209,6 +213,8 @@ private:
     const std::atomic<float>* outMode = nullptr;
     const std::atomic<float>* presetKeysParam = nullptr;
     const std::atomic<float>* endOnOneParam = nullptr;
+    const std::atomic<float>* masterPushParam = nullptr;
+    const std::atomic<float>* masterPushByParam = nullptr;
     const std::atomic<float>* bassPitchWheelParam = nullptr;
     std::array<const std::atomic<float>*, 36> bassParams {};   // 0.99.0: + the low band (30 before); 0.114.0: + the high mid band
     int numBass = 0;

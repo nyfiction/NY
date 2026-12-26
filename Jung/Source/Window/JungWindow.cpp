@@ -47,8 +47,7 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     : context (engine, edits),
       master (context, id::masterVolume, ""),
       endOnOne (context, id::endOnOne, "1st"),
-      switchPreset (context, id::presetKeys, "SWITCHING"),
-      pitchWheelBox (context, id::pitchBendRange, "")
+      switchPreset (context, id::presetKeys, "SWITCHING")
 {
     context.dialogs = &dialogs;
     setSize (width, height);
@@ -111,19 +110,6 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     keyboardsButton.setToggleState (engine.isSecondKeyboardOn());
     addAndMakeVisible (keyboardsButton);
 
-    pitchWheelBox.box.setTooltip ("Pitch wheel: bends every drum live, up and down by this range");
-    addAndMakeVisible (pitchWheelBox);
-    styleButton (modWheelButton);
-    modWheelButton.setTooltip ("Mod wheel on/off: at the bottom the pattern plays as written, pushing up (from 1 %) adds the "
-                               "busier layers, above 20 % every chorus cycle starts with a ride accent, and near the top the "
-                               "pattern's rolls or double-time (on the next beat)");
-    modWheelButton.onClick = [this]
-    {
-        context.setRealOnce (id::modWheelMode, context.real (id::modWheelMode) > 0.5f ? 0.0f : 1.0f);
-        refreshNow();
-    };
-    context.bindings.insert (id::modWheelMode);
-    addAndMakeVisible (modWheelButton);
     outputsBox.addItem ("Stereo Output", 1);
     outputsBox.addItem ("Multi-Output", 2);
     outputsBox.setTooltip ("Stereo: every voice plays on Jung's main output. Multi: each voice plays on its own output "
@@ -751,26 +737,8 @@ void JungWindow::refreshAll()
         fillPresetBox (preset);
         ticks = 5;   // the tempo display on this tick
     }
-    {
-        const bool on = context.real (id::modWheelMode) > 0.5f;
-        if (modWheelButton.getToggleState() != on || shownWheelOn != on)
-        {
-            modWheelButton.setToggleState (on);
-            modWheelButton.setButtonText (on ? "On" : "Off");
-            shownWheelOn = on;
-            repaint();
-        }
-    }
     if (const int out = (int) std::lround (context.real (id::outputMode)) + 1; outputsBox.getSelectedId() != out)
         outputsBox.setSelectedId (out);
-    if (const float i = live.grooveIntensity; std::abs (i - shownIntensity) > 0.005f || live.styleLevel != shownStyle
-                                                  || std::abs (live.modWheel - shownWheel) > 0.004f)
-    {
-        shownIntensity = i;
-        shownWheel = live.modWheel;
-        shownStyle = live.styleLevel;
-        repaint();
-    }
     for (auto& s : strips)
         s->refresh();
     bassStrip->refresh();
@@ -848,25 +816,8 @@ void JungWindow::paint (Painter& g)
     g.setFont (font (12.0f));
     g.drawText ("MASTER", Box { width - margin - 110, 20, 60, 18 }, kit::Align::right, false);
 
-    {   // Footer, right: the wheels
-        g.setColour (colours::dimText);
-        g.setFont (font (11.5f, true));
-        g.drawText ("PITCH WHEEL", Box { pitchWheelBox.getX() - 84, height - 30, 80, 22 }, kit::Align::right, false);
-        g.drawText ("MOD WHEEL", Box { modWheelButton.getX() - 74, height - 30, 70, 22 }, kit::Align::right, false);
-        const auto m = intensityMeter();
-        g.setColour (colours::control);
-        g.fillRoundedRect (m, 3.0f);
-        g.setColour (! shownWheelOn ? colours::dimText : shownStyle > 0 ? colours::orange : colours::accent);
-        g.fillRect (Box { m.x, m.y + 2.0f, m.w * std::clamp (shownWheel, 0.0f, 1.0f), m.h - 4.0f });
-        g.setColour (colours::text.withAlpha (0.7f));   // above 20 % every chorus cycle starts with a ride accent
-        g.fillRect (Box { m.x + m.w * 0.2f - 0.5f, m.y - 2.0f, 1.0f, m.h + 4.0f });
-        g.setColour (colours::accent);   // where rolls / double-time start (x2, then x4)
-        for (float t : { 0.8f, 0.95f })
-            g.fillRect (Box { m.x + m.w * t - 0.5f, m.y - 2.0f, 1.0f, m.h + 4.0f });
-    }
-
     const auto libraryText = "Samples: " + (shownLibraryPath.empty() ? jung::platform::utf8 (e.getLibrary().getRoot()) : shownLibraryPath);
-    const Box footer { margin + 26, height - 26, pitchWheelBox.getX() - 126 - margin, 18 };   // 1.7.1: after the guide's "?"
+    const Box footer { margin + 26, height - 26, width - 2 * margin - 40, 18 };   // 1.7.1: after the guide's "?"
     if (grooveEditor->isVisible())
     {
         g.setColour (colours::dimText);
@@ -925,8 +876,6 @@ void JungWindow::resized()
     place (guideButton, margin, height - 28, 20, 20);   // 1.7.1: the guide's "?", bottom left (18 points on screen)
     endOnOne.setBounds (endOnOneArea());
     keyboardsButton.setBounds (keyboardsArea());
-    place (modWheelButton, intensityMeter().x - 50, height - 30, 42, 22);
-    place (pitchWheelBox, modWheelButton.getX() - 78 - 98, height - 30, 90, 22);
     place (deleteKitButton, width - margin - 70, panelLabelY, 70, 20);
     place (saveKitButton, deleteKitButton.getX() - 86, panelLabelY, 80, 20);
     place (kitBox, saveKitButton.getX() - 246, panelLabelY, 240, 20);

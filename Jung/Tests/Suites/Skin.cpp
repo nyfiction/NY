@@ -65,8 +65,8 @@ struct SkinSuite final : Suite
         strips (image, 0);
         for (float right : { 404.0f, 558.0f, 770.0f })
             plateBesideGap (image, right, 460.0f, "section ending at " + std::to_string ((int) right));
-        for (float right : { 424.0f, 812.0f })
-            plateBesideGap (image, right, 520.0f, "sequencer section ending at " + std::to_string ((int) right));
+        for (float right : { 332.0f, 556.0f, 936.0f })
+            plateBesideGap (image, right, 556.0f, "sequencer section ending at " + std::to_string ((int) right));
         section ("The bass");
         w.selectVoice (jung::numVoices);
         w.refreshNow();

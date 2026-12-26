@@ -391,6 +391,8 @@ private:
     int64_t internalSample = 0;     // our own running position, used while the host is stopped
 
     float modWheelIntensity() const;   // audio thread
+    float masterVelocity() const;      // 1.9.0: MASTER VELOCITY with its wheel, -100..+100 (audio thread)
+    float pushOf (int voice) const;    // a drum voice's own VELOCITY and the master's together
     float pitchWheel = 0.0f;           // -1..1 (audio thread)
     float swingTarget = 0.5f;          // the Swing parameter this block (applied on beats)
     int modWheel = 0;

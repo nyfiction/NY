@@ -11,6 +11,17 @@
 
 namespace jung::velocity
 {
+// 1.9.0 (the owner): MASTER VELOCITY moves every voice at once: added to each voice's own VELOCITY. Its "moved by" lets a
+// wheel add to it while it plays (the knob stays): the mod wheel 0..+100, the pitch wheel -100..+100.
+enum class MovedBy { none, modWheel, pitchWheel };
+inline float master (float knob, int movedBy, float modWheel, float pitchWheel)   // the wheels: 0..1, -1..1
+{
+    const float add = movedBy == (int) MovedBy::modWheel ? (modWheel <= 0.01f ? 0.0f : 100.0f * modWheel)   // (a wheel resting a hair above 0)
+                    : movedBy == (int) MovedBy::pitchWheel ? 100.0f * pitchWheel : 0.0f;
+    return std::clamp (knob + add, -100.0f, 100.0f);
+}
+inline float together (float voicePush, float masterPush) { return std::clamp (voicePush + masterPush, -100.0f, 100.0f); }
+
 inline float pushed (float v, float push)
 {
     if (push == 0.0f)

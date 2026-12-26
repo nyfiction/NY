@@ -31,6 +31,8 @@ namespace id
     inline constexpr const char* outputMode     = "outMode";   // OUTPUTS: Stereo / Multi (0.23.0)
     inline constexpr const char* presetKeys     = "presetKeys"; // SWITCHING: C2..B2 load presets (0.27.0)
     inline constexpr const char* endOnOne       = "endOnOne";   // "1st": releasing the keys ends on the next bar's beat 1 (0.61.0)
+    inline constexpr const char* masterPush     = "master_push";       // 1.9.0: MASTER VELOCITY, -100..+100 (Engine/Velocity.h)
+    inline constexpr const char* masterPushBy   = "master_push_by";    // what else moves it: nothing / the mod wheel / the pitch wheel
 
     // Per-voice suffixes. Use voiceParamId (voice, suffix) to build the full ID.
     inline constexpr const char* mode        = "mode";

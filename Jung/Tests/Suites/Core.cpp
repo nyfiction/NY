@@ -17,7 +17,7 @@ struct ParameterSuite final : Suite
     {
         const auto& table = jung::params::table();
         section ("8 voices x 48 parameters + the globals and the bass, unique IDs");
-        same ((int) table.size(), 15 + jung::numVoices * 48 + 37, "parameter count");
+        same ((int) table.size(), 17 + jung::numVoices * 48 + 37, "parameter count");
         check (jung::params::indexOf (jung::voiceParamKey (7, jung::id::click)) >= 0, "v8 click");
 
         // What auval does: set the default as a 0..1 value, read it back, compare.

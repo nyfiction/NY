@@ -161,6 +161,7 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
         if (pid != id::outputMode      // OUTPUTS is the host setup, not the preset's
             && pid != id::presetKeys   // nor is SWITCHING
             && pid != id::endOnOne     // nor "1st" (0.61.0)
+            && pid != id::masterPush && pid != id::masterPushBy   // nor MASTER VELOCITY (1.9.0)
             && ! id::bass::isPlayingChoice (pid))  // nor the bass's Latch / Hold, pitch wheel
             port.setDefault (i);
     }
@@ -959,11 +960,14 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         // This instance's own choices stay: OUTPUTS (the host's setup), preset switching and its key table.
         const float outMode = port.realValue (params::indexOf (id::outputMode))->load();
         const float presetKeysOn = port.realValue (params::indexOf (id::presetKeys))->load();
+        const float masterPush = port.real (params::indexOf (id::masterPush)), masterPushBy = port.real (params::indexOf (id::masterPushBy));   // 1.9.0
         std::array<int, numPresetKeys> keys {};
         for (int k = 0; k < numPresetKeys; ++k)
             keys[(size_t) k] = getPresetForKey (k);
         loadState (remapped.data(), remapped.size());
         port.setReal (id::outputMode, outMode);
+        port.setReal (id::masterPush, masterPush);
+        port.setReal (id::masterPushBy, masterPushBy);
         port.setReal (id::presetKeys, presetKeysOn);
         for (int k = 0; k < numPresetKeys; ++k)
             setPresetForKey (k, keys[(size_t) k]);
@@ -1089,6 +1093,16 @@ float JungEngine::modWheelIntensity() const
     return w <= 0.01f ? 0.0f : w;
 }
 
+float JungEngine::masterVelocity() const
+{
+    return velocity::master (reader.masterPush(), reader.masterPushBy(), (float) modWheel / 127.0f, pitchWheel);
+}
+
+float JungEngine::pushOf (int voice) const
+{
+    return velocity::together (kit.getSettings()[(size_t) (voice & 7)].velPush, masterVelocity());
+}
+
 Timeline JungEngine::timelineAt (int offset) const
 {
     auto t = blockTimeline;
@@ -1100,7 +1114,7 @@ Timeline JungEngine::timelineAt (int offset) const
 JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int turn) const
 {
     const auto& s = kit.getSettings()[(size_t) (voice & 7)];
-    const float v = velocity::pushed (velocity, s.velPush);
+    const float v = velocity::pushed (velocity, pushOf (voice));
     const auto* smp = s.mode == VoiceMode::sample && s.sliceCount < 0 ? samples.getForAudio (voice & 7) : nullptr;
     return { v, smp != nullptr ? velocity::strokeFor (smp->strengths, velocity, v, slice, turn) : slice };
 }
@@ -1158,7 +1172,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             }
             else
             {
-                kit.trigger (slot, velocity::pushed (vel, kit.getSettings()[(size_t) slot].velPush), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
+                kit.trigger (slot, velocity::pushed (vel, pushOf (slot)), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
                 voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
                 auditionWasBass = false;
             }
@@ -1374,12 +1388,14 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         pitchWheel = (float) (v - 8192) / (v >= 8192 ? 8191.0f : 8192.0f);
         kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());
         bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);
+        bass.setMasterPush (masterVelocity());
         return false;
     }
     if (msg.isController (1))
     {
         modWheel = msg.controllerValue();
         modWheelTouched = true;
+        bass.setMasterPush (masterVelocity());
         const float intensity = modWheelIntensity();
         if (std::abs (intensity - launcher.getPlayer().getIntensity()) < 1.0e-6f)
             return false;
@@ -1459,6 +1475,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     bassDensity.setThreshold2 (reader.patternPolyThreshold());
     kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());          // the range may have changed
     bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);   // or the switch
+    bass.setMasterPush (masterVelocity());                                // 1.9.0
     launcher.getPlayer().setIntensity (modWheelIntensity());              // so may the mod wheel mode
     swingTarget = reader.swing();
     if (! launcher.getPlayer().isPlaying())
@@ -1513,7 +1530,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
         }
         else if (slot >= 0 && slot < numVoices)
         {
-            kit.trigger (slot, velocity::pushed (0.85f, kit.getSettings()[(size_t) slot].velPush), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
+            kit.trigger (slot, velocity::pushed (0.85f, pushOf (slot)), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
             voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
         }
         auditionZone.store (zone, std::memory_order_relaxed);

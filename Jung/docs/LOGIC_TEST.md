@@ -99,13 +99,13 @@ show. Go through it once per release (about 20 minutes). Note anything odd next 
    pattern keeps playing, only the sound changes. Change a knob: the menu says "(edited)". SAVE KIT,
    then open a new Jung, pick a preset and choose your kit from "User kits".
 10. (0.7.0) Pitch wheel: hold a long sound (ride, a break slice) and bend: it follows live, ±12
-    semitones by default (PITCH WHEEL in the footer). Mod wheel: with a pattern playing, move it up
-    from the middle (busier) and down (thinner, only the backbone at the bottom); the footer meter
+    semitones by default (PITCH WHEEL, in MASTER VELOCITY + WHEELS). Mod wheel: with a pattern playing, move it up
+    from the middle (busier) and down (thinner, only the backbone at the bottom); the mod wheel meter
     shows it. Record wheel moves and bounce: the bounce must match playback.
 11. (0.9.0) Mod wheel at the bottom = the pattern as written; push it up: busier (it defaults to
     "Up = busier" now). Aftertouch: section 4. On Pushy's edit patterns (4, 7, 8, 11 and Kick
     Scatter) the polyrhythm uses quintuplets. In 3/4, every 4th bar at level 2 is a hemiola (2 over 3).
-12. (0.9.1) Push the mod wheel to the top (past the accent marks of the footer meter): on the next
+12. (0.9.1) Push the mod wheel to the top (past the accent marks of the mod wheel meter): on the next
     beat, roll patterns (Two-Step G3, Pushy's edits) roll x2 then x4, and double-time patterns
     (Two-Step F#3) play twice as fast. Busy patterns just get busier.
 13. (0.10.0) A new Jung opens on Pushy. Try the all-synth presets Techstep (Synth) and Neuro Rollers

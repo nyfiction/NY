@@ -105,7 +105,7 @@ open panel uses (a name being typed, the sample editor&rsquo;s arrows and <kbd>C
     <div class="callout" style="left: 1.6%; top: 52%">3</div>
     <div class="callout" style="left: 1.6%; top: 73%">4</div>
     <div class="callout" style="left: 1.6%; top: 87%">5</div>
-    <div class="callout" style="left: 57.4%; top: 97.3%">6</div>
+    <div class="callout" style="left: 73.2%; top: 73%">6</div>
   </div>
   <figcaption>Jung playing a funk preset, pattern 5 held (lit amber pad), with light aftertouch and the mod wheel half way up.</figcaption>
 </figure>
@@ -115,7 +115,7 @@ open panel uses (a name being typed, the sample editor&rsquo;s arrows and <kbd>C
   <li><b>Voice panel</b> and <b>KIT</b> row: the selected voice&rsquo;s sound (or the bass&rsquo;s); kits.</li>
   <li><b>PATTERNS, VARIATION, PRESSURE</b>: the Groove and its SWING, variations and aftertouch.</li>
   <li><b>Pattern pads</b>: the 12 patterns, which key plays each, and which one is playing.</li>
-  <li><b>Wheels</b>: pitch wheel range, mod wheel on/off and its meter.</li>
+  <li><b>MASTER VELOCITY + WHEELS</b>: how hard the whole kit is played, the pitch wheel&rsquo;s range, the mod wheel on/off and its meter.</li>
 </ol>
 <p>Lights, pads and the playhead move with the sound as you hear it, not as the music app calculates it ahead. The small
 <b>?</b> at the bottom left opens this guide.</p>
@@ -201,7 +201,7 @@ its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, between
 
 <h2>2. Play patterns from the keyboard</h2>
 <figure>
-  <div class="crop" style="--x:0; --y:582; --w:1280; --h:108"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:0; --y:606; --w:1280; --h:86"><img src="images/main.png" alt=""></div>
   <figcaption>The 12 pattern pads: key name, pattern name, and the number of stored variations. Amber = playing; teal = only its bass line plays; a cream outline = waiting for its beat.</figcaption>
 </figure>
 <p>The keyboard, in Logic&rsquo;s note names:</p>
@@ -338,8 +338,8 @@ the drums and has its own output.</p>
 
 <h2>4. Swing</h2>
 <figure>
-  <div class="crop" style="--x:16; --y:482; --w:412; --h:104; width: 42%"><img src="images/main.png" alt=""></div>
-  <figcaption>The PATTERNS section: the Groove, FROM KEY and the SWING knob.</figcaption>
+  <div class="crop" style="--x:18; --y:480; --w:320; --h:129; width: 42%"><img src="images/main.png" alt=""></div>
+  <figcaption>The PATTERNS section: the Groove, FROM KEY and the SWING slider.</figcaption>
 </figure>
 <p><span class="ctl">SWING</span> shuffles the whole Groove: every 16th that falls between two 8th notes is played a little
 late, so the beat rolls instead of ticking. The 8th notes themselves, and so the kick and snare backbone, stay where they are.</p>
@@ -365,8 +365,8 @@ late, so the beat rolls instead of ticking. The 8th notes themselves, and so the
 <h2>5. Bend the groove while it plays</h2>
 <h3>Aftertouch: polyrhythm</h3>
 <figure>
-  <div class="crop half" style="--x:818; --y:482; --w:440; --h:104"><img src="images/main.png" alt=""></div>
-  <figcaption>PRESSURE: the source, LEVEL 1 / LEVEL 2 (for drums and bass), and two meters: DRUMS (here at level 1, quintuplets) and BASS.</figcaption>
+  <div class="crop half" style="--x:558; --y:480; --w:384; --h:129"><img src="images/main.png" alt=""></div>
+  <figcaption>PRESSURE: the source, LEVEL 1 / LEVEL 2 (for drums and bass), and two meters: DRUMS (here at level 1, triplets) and BASS.</figcaption>
 </figure>
 <p>Press harder on the held key. Jung switches on the next beat, so the change always lands in time:</p>
 <ul>
@@ -412,8 +412,8 @@ some MPE keyboards send fairly high pressure even on a light touch; set them to 
 </ul>
 <h3>Mod wheel: intensity</h3>
 <figure>
-  <div class="crop half" style="--x:760; --y:692; --w:520; --h:36"><img src="images/main.png" alt=""></div>
-  <figcaption>PITCH WHEEL range, the MOD WHEEL on/off button, and the wheel&rsquo;s position, 0&ndash;100 % from the left (the light mark is 20 %, the two orange marks are where rolls start).</figcaption>
+  <div class="crop half" style="--x:938; --y:480; --w:324; --h:129"><img src="images/main.png" alt=""></div>
+  <figcaption>MASTER VELOCITY and which wheel moves it, the PITCH WHEEL range, the mod wheel&rsquo;s on/off button, and that wheel&rsquo;s position, 0&ndash;100 % from the left (the light mark is 20 %, the two orange marks are where rolls start).</figcaption>
 </figure>
 <ul>
   <li>At the bottom the pattern plays as written. Push up and it gets <b>busier</b>: extra kicks, ghost notes and
@@ -425,17 +425,23 @@ some MPE keyboards send fairly high pressure even on a light touch; set them to 
   <li>A chorus that follows a <b>break</b> gets the same ride accent once, on the first beat 1 of its cycle, wherever the
     wheel is: the band arrives back in the chorus. (No kit has a crash cymbal, so the ride marks it.)</li>
   <li>The first 1 % of the wheel does nothing, so a wheel that rests a hair above the bottom still plays the pattern as written.</li>
-  <li>The <span class="ctl">MOD WHEEL</span> button turns the wheel <i>On</i> (default, lit) or <i>Off</i> (the wheel is ignored).</li>
+  <li>The <span class="ctl">Mod wheel</span> button turns this <i>On</i> (default, lit) or <i>Off</i>.</li>
 </ul>
 <h3>Pitch wheel</h3>
 <p>Bends every drum and the bass up or down, live, including sounds already ringing. <span class="ctl">PITCH WHEEL</span> sets the range
 (12 semitones by default) or turns it Off. The small <span class="ctl">PB</span> button on the bass strip, between
 LEVEL and PAN, decides whether the bass follows: lit (the default) = the wheel bends the drums and the bass; off = only
 the drums, the bass stays in tune. It is a playing choice: presets and kits leave it as you set it.</p>
+<h3>Master velocity: the whole kit softer or harder</h3>
+<p>The <span class="ctl">MASTER VELOCITY</span> knob (&minus;100 to +100, 0 = as the patterns are written) plays every drum and the
+bass softer or harder at once. It adds to each voice&rsquo;s own VELOCITY, and works on the keys you play too. <span class="ctl">MOVED BY</span>
+lets a wheel do it while you play: <i>Mod</i> = the mod wheel adds up to +100; <i>Pitch</i> = the pitch wheel moves it up or down by up to
+100 and springs back. The knob stays where you left it: the light arc and the number show the value being played. The wheel keeps its usual
+job as well; to use it for velocity only, switch the mod wheel off or set PITCH WHEEL to Off. Presets leave all this as you set it.</p>
 
 <h2>6. Variations: never the same bar twice</h2>
 <figure>
-  <div class="crop" style="--x:0; --y:482; --w:820; --h:104"><img src="images/main.png" alt=""></div>
+  <div class="crop" style="--x:18; --y:480; --w:544; --h:129; width: 66%"><img src="images/main.png" alt=""></div>
   <figcaption>PATTERNS (the Groove, the lowest key and SWING) and VARIATION.</figcaption>
 </figure>
 <p>With <span class="ctl">AMOUNT</span> above 0, each bar a pattern plays gets small changes in the style: humanized
@@ -446,7 +452,7 @@ The accented backbone never changes.</p>
     exactly the same bar, and the song saves it.</li>
   <li><span class="ctl">KEYED BY</span>: <i>Pattern + Bar</i> gives every song bar its own variation; <i>Pattern Only</i> repeats
     a cycle (<span class="ctl">CYCLE</span>: 4, 8 or 16 bars) wherever the pattern plays.</li>
-  <li>Changing AMOUNT only affects bars not made yet. Press <b>clear</b> under a pad (or <b>Clear all variations</b>)
+  <li>Changing AMOUNT only affects bars not made yet. Press <b>clear</b> under a pad (or <b>Clear all</b>)
     to make new ones. AMOUNT 0 plays the patterns exactly as written.</li>
 </ul>
 
@@ -454,7 +460,7 @@ The accented backbone never changes.</p>
 <h3>Voice strips</h3>
 <figure>
   <div class="crop" style="--x:0; --y:58; --w:1280; --h:204"><img src="images/main.png" alt=""></div>
-  <figcaption>The 8 drum voices and the bass (B). The light flashes on each hit; voice 8 (selected, orange frame) holds the break.</figcaption>
+  <figcaption>The 8 drum voices and the bass (B). The light flashes on each hit; voice 8 is selected here (the frame in its colour).</figcaption>
 </figure>
 <ul>
   <li><span class="ctl">MODE</span>: <i>Sample</i> plays a recorded sound; <i>Synth</i> plays Jung&rsquo;s built-in kick, snare or hat model.</li>
@@ -694,9 +700,10 @@ The accented backbone never changes.</p>
   <tr><td>KBD 2 on, the preset keyboard</td><td>From C2 one key per preset (its own list, Edit changes it; the main keyboard&rsquo;s C3&ndash;B3 do nothing). Hold KBD 2: swap the keyboards</td></tr>
   <tr><td>Aftertouch past LEVEL 1 / LEVEL 2</td><td>Polyrhythm / extra polyrhythm</td></tr>
   <tr><td>Poly aftertouch on a held bass key</td><td>Bass variations: human / rolling</td></tr>
-  <tr><td>SWING knob</td><td>Shuffle the 16ths (50 % = straight)</td></tr>
+  <tr><td>SWING slider</td><td>Shuffle the 16ths (50 % = straight)</td></tr>
   <tr><td>Mod wheel up</td><td>Busier; near the top, rolls or double-time</td></tr>
   <tr><td>Pitch wheel</td><td>Bend all drums (and the bass, while PB on the bass strip is lit)</td></tr>
+  <tr><td>MASTER VELOCITY</td><td>The whole kit softer or harder; MOVED BY gives it to a wheel</td></tr>
   <tr><td>Outputs menu &rarr; Multi-Output</td><td>One channel per drum, the bass on Out 9 (Logic&rsquo;s Multi-Output version)</td></tr>
   <tr><td>KIT menu</td><td>Change the sounds, keep the patterns</td></tr>
   <tr><td>BASS KIT menu (bass strip selected)</td><td>Change only the bass; <i>Kit&rsquo;s own bass</i> goes back</td></tr>

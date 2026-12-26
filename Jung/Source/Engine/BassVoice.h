@@ -166,6 +166,7 @@ public:
             const_cast<SampleData*> (s)->buildBassView();
         instrument.setSample (s != nullptr ? &s->bassView : nullptr);
     }
+    void setMasterPush (float push) { masterPush = push; }   // 1.9.0: MASTER VELOCITY, for the notes from now on
     void setPitchBend (float semitones)
     {
         bendSemis = semitones;
@@ -232,7 +233,7 @@ public:
             cur.stage = Slot::Stage::decay;
         }
         lastPitch = note;
-        pushGain = velocity::bassGain (velocity, settings->velPush);
+        pushGain = velocity::bassGain (velocity, velocity::together (settings->velPush, masterPush));
         needTick = true;
         return true;
     }
@@ -250,7 +251,7 @@ public:
         const bool isSample = settings->mode == VoiceMode::sample;
         if (isSample && (sample == nullptr || sample->numFrames <= 0))
             return;
-        pushGain = velocity::bassGain (velocity, settings->velPush);   // 1.8.0: heard from this note on (the level ramps there)
+        pushGain = velocity::bassGain (velocity, velocity::together (settings->velPush, masterPush));   // 1.8.0: heard from this note on (the level ramps there)
         if (! isActive())
         {
             snapGains = true;
@@ -733,6 +734,7 @@ private:
     int64_t kickSample = noKick;                     // the last kick, for the duck
     float kickVelocity = 0.0f;
     bool needTick = true, snapGains = true, bypass = true;
+    float masterPush = 0.0f;
     float pushGain = 1.0f;   // 1.8.0: VELOCITY
     float gainL = 1.0f, gainR = 1.0f, stepL = 0.0f, stepR = 0.0f;
 };

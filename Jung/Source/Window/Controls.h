@@ -3,6 +3,8 @@
 //
 //   Knob          a rotary knob with its caption: drag up / right to raise, double-click for the default, the value
 //                 shown in place of the caption while it moves
+//   Slider        a horizontal slider with its name in front (1.9.0): the same gestures, and a press on the track
+//                 moves the cap there
 //   Choice        a choice parameter as a pop-up box with its caption
 //   ChoiceButtons a choice parameter as joined buttons, the chosen one lit amber
 //   ToggleButton  an on / off parameter as a button, lit amber when on
@@ -111,12 +113,44 @@ public:
     // 1.2.1 (the owner): the caption is the knob's value, always (frequency and cutoff knobs); nothing else shows while it moves
     void showValueAsCaption() { valueCaption = true; repaint(); }
     std::string captionText() const;   // what the caption reads now (tests)
+    // 1.9.0 (MASTER VELOCITY): the value a wheel makes of it, 0..1: shown as an arc, and in words in the caption's place
+    // unless that is `restText`. The knob itself stays where it is.
+    void setPlayed (float normalised, const std::string& restText);
+    float shownPlayed() const { return played; }
+    void setDialHeight (float h) { dialHeight = h; repaint(); }   // the dial's own height (the caption stays at the bottom)
 
 private:
     int index;
-    std::string caption;
+    std::string caption, rest;
+    float played = -1.0f, dialHeight = 0.0f;
     bool bipolar, dragging = false, valueCaption = false;
     float position = 0.0f, dragStart = 0.0f;
+};
+
+class Slider final : public Synced
+{
+public:
+    Slider (Context&, std::string_view paramId, std::string caption, float captionWidth);
+
+    void sync() override;
+    void paint (Painter&) override;
+    void mouseDown (const kit::Mouse&) override;
+    void mouseDrag (const kit::Mouse&) override;
+    void mouseUp (const kit::Mouse&) override;
+    void mouseDoubleClick (const kit::Mouse&) override;
+
+    float shownPosition() const { return position; }
+    std::string captionText() const;                       // the name, or the value while it moves
+    std::function<std::string (float real)> textOf;
+    Box trackArea() const { return { captionWidth, 0.0f, getWidth() - captionWidth, getHeight() }; }
+
+private:
+    float capCentre() const { return trackArea().x + capWidth * 0.5f + position * (trackArea().w - capWidth); }
+    static constexpr float capWidth = 12.0f;
+    int index;
+    std::string caption;
+    float captionWidth, position = 0.0f, dragStart = 0.0f;
+    bool dragging = false;
 };
 
 class Choice final : public Synced
@@ -127,6 +161,7 @@ public:
     void resized() override;
     void paint (Painter&) override;
     kit::ComboBox box;
+    float captionInset = 0.0f;   // 1.9.0: 1 = the caption starts where the box's black does
 
 private:
     int index;
@@ -159,6 +194,7 @@ public:
     void step (int by);
 
 private:
+    static constexpr float boxW = 56.0f, buttonW = 24.0f, gap = 4.0f;
     int index;
     float shown = -1.0f;
     kit::TextButton down { "-" }, up { "+" };

@@ -68,6 +68,15 @@ public:
     bool open (const std::string& device, const std::vector<int>& channels, std::string& error);
     // Never change the interface's sample rate (inside a host): open it at the rate it runs at. Off: 48 kHz if it can.
     bool keepDeviceSettings = false;
+    // 1.3.0: the user's own choice, read by open() (0 = none: exactly as before, the device is never switched).
+    // wantedRate: on macOS the device itself is switched to it (all apps share that); one that refuses (locked to an
+    // outside clock, say) is recorded at the rate it runs at - recordingFormat() tells. Elsewhere the system converts.
+    // Ignored with keepDeviceSettings. wantedBits: the file's, 16, 24 or 32 (float).
+    double wantedRate = 0.0;
+    int wantedBits = 0;
+    std::vector<double> ratesToOffer (const std::string& device) const;   // for a menu: the device's own (macOS), else the usual ones
+    static double deviceRate (const std::string& device);                 // the rate it runs at now (0 = unknown)
+    static bool setDeviceRate (const std::string& device, double rate);   // macOS: switches the device; elsewhere nothing
     void close();                                    // stops any recording first
     bool isOpen() const;
 
@@ -127,6 +136,7 @@ private:
 
     std::atomic<bool> writing { false };
     Format format;
+    double openWanted = 0.0;                         // wantedRate as the device was opened
     int channelCount = 0;
     std::atomic<std::int64_t> frames { 0 };
     std::array<std::atomic<float>, 2> peaks {}, maxPeaks {};

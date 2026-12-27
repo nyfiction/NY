@@ -16,6 +16,12 @@ namespace audioinputs::ms
 {
 namespace
 {
+#if defined (__APPLE__)
+    constexpr bool switchesDevices = true;    // a wanted rate switches the device itself
+#else
+    constexpr bool switchesDevices = false;   // the system converts to it
+#endif
+
     MS::DeviceInfo findInput (const MS::DeviceManager& devices, const std::string& name)
     {
         for (const auto& d : devices.getDevices())
@@ -188,12 +194,34 @@ std::string Recorder::defaultInput()
     return id != 0 ? coreaudio::nameOf (id) : std::string();
 }
 
+std::vector<double> Recorder::ratesToOffer (const std::string& device) const
+{
+    if (! switchesDevices) return { 44100.0, 48000.0, 88200.0, 96000.0 };   // the system converts to any of them
+    auto rates = describe (device).rates;
+    std::sort (rates.begin(), rates.end());
+    rates.erase (std::unique (rates.begin(), rates.end()), rates.end());
+    return rates;
+}
+
+double Recorder::deviceRate (const std::string& device) { return coreaudio::rateOf (coreaudio::findInput (device)); }
+
+bool Recorder::setDeviceRate (const std::string& device, double rate)
+{
+    const auto id = coreaudio::findInput (device);
+    return switchesDevices && id != 0 && rate > 0 && std::abs (coreaudio::switchRate (id, rate) - rate) < 0.5;
+}
+
 bool Recorder::isOpen() const { return impl->running; }
 
 bool Recorder::open (const std::string& name, const std::vector<int>& channels, std::string& error)
 {
-    if (impl->running && name == impl->openName && channels == impl->openChannels)
+    const double wanted = keepDeviceSettings ? 0.0 : wantedRate;
+    if (impl->running && name == impl->openName && channels == impl->openChannels && wanted == openWanted
+        && (wanted <= 0 || std::abs (deviceRate (name) - format.rate) < 0.5 || ! switchesDevices))   // (another app may have switched it since)
+    {
+        if (! writing) format.bits = chooseBits (wantedBits, coreaudio::inputBits (coreaudio::find (name)));
         return true;
+    }
     close();
     if (channels.empty() || channels.size() > 2 || (channels.size() == 2 && channels[1] != channels[0] + 1) || channels[0] < 0)
     {
@@ -213,6 +241,14 @@ bool Recorder::open (const std::string& name, const std::vector<int>& channels, 
     if (keepDeviceSettings)
         if (const int current = MS::getCurrentSampleRate (d); current > 0)
             format.rate = current;   // as the device runs now: asking for its own rate changes nothing
+    bool switched = false;
+    if (wanted > 0)
+    {
+        const auto id = coreaudio::findInput (name);
+        const double before = coreaudio::rateOf (id);
+        if (const double now = coreaudio::switchRate (id, wanted); now > 0) format.rate = now;
+        switched = switchesDevices && std::abs (coreaudio::rateOf (id) - before) > 0.5;
+    }
     channelCount = (int) channels.size();
     binSamples = std::max (1, (int) std::lround (format.rate * binSeconds));
     binFill = 0;
@@ -224,8 +260,14 @@ bool Recorder::open (const std::string& name, const std::vector<int>& channels, 
     config.input = MS::StreamParameters { d, true, channelCount, channels[0] };
     config.sampleRate = (int) std::lround (format.rate);
     config.maxBlockSize = 512;
-    const auto result = impl->devices.start (config, [this] (MS::AudioCallbackInfo& info)
-                                                     { process (info.inputChannels, info.numInputs, info.numSamples); });
+    auto start = [&] { return impl->devices.start (config, [this] (MS::AudioCallbackInfo& info)
+                                                           { process (info.inputChannels, info.numInputs, info.numSamples); }); };
+    auto result = start();
+    if (result != MS::Error::NoError && switched)   // (some devices need a moment after a new rate)
+    {
+        std::this_thread::sleep_for (std::chrono::milliseconds (400));
+        result = start();
+    }
     if (result != MS::Error::NoError)
     {
         error = MS::getErrorMessage (result);
@@ -237,7 +279,8 @@ bool Recorder::open (const std::string& name, const std::vector<int>& channels, 
         format.rate = actual;
         binSamples = std::max (1, (int) std::lround (format.rate * binSeconds));
     }
-    format.bits = chooseFormat ({}, coreaudio::inputBits (coreaudio::find (name))).bits;
+    format.bits = chooseBits (wantedBits, coreaudio::inputBits (coreaudio::find (name)));
+    openWanted = wanted;
     impl->openName = name;
     impl->openChannels = channels;
     impl->running = true;
@@ -269,7 +312,7 @@ bool Recorder::startWriting (const std::filesystem::path& file, std::string& err
     options.sampleRate = format.rate;
     options.numChannels = channelCount;
     options.bitDepth = format.bits <= 8 ? MS::Files::BitDepth::pcm8 : format.bits <= 16 ? MS::Files::BitDepth::pcm16
-                                                                                         : MS::Files::BitDepth::pcm24;
+                     : format.bits == 32 ? MS::Files::BitDepth::float32 : MS::Files::BitDepth::pcm24;
     if (! impl->sink->isOpen() || ! impl->wav.open (*impl->sink, options))
     {
         impl->sink.reset();

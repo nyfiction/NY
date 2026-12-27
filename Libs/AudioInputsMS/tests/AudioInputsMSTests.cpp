@@ -26,6 +26,10 @@ int main()
     CHECK (chooseFormat ({ 44100.0, 48000.0, 96000.0 }, 24).rate == 48000.0);
     CHECK (chooseFormat ({ 44100.0, 88200.0 }, 16).rate == 88200.0 && chooseFormat ({}, 16).bits == 16);
     CHECK (formatText ({ 48000.0, 24 }, 2) == "48 kHz, 24-bit, stereo" && formatText ({ 44100.0, 16 }, 1) == "44.1 kHz, 16-bit, mono");
+    // 1.3.0: no choice = the same as ever; a choice is taken as it is
+    CHECK (chooseBits (0, 0) == 24 && chooseBits (0, 24) == 24 && chooseBits (0, 16) == 16 && chooseBits (0, 32) == 24 && chooseBits (7, 0) == 24);
+    CHECK (chooseBits (16, 24) == 16 && chooseBits (24, 16) == 24 && chooseBits (32, 24) == 32);
+    CHECK (formatText ({ 96000.0, 32 }, 1) == "96 kHz, 32-bit float, mono");
     CHECK (recordingName (std::chrono::system_clock::now()).rfind ("Recording 20", 0) == 0);
     CHECK (safeName (" a/b:c.wav ") == "a-b-c" && safeName ("..x") == "x" && safeName ("").rfind ("Recording ", 0) == 0);
     const auto dir = std::filesystem::temp_directory_path() / "AudioInputsMSTests";
@@ -86,6 +90,22 @@ int main()
         const double expected = secs * rec.recordingFormat().rate * rec.numChannels() * 3.0;
         std::printf ("recorded %.2f s, file %.0f bytes (samples need %.0f)\n", secs, size, expected);
         CHECK (size > expected && size < expected + 400.0);
+        // 1.3.0: the file's bits as chosen; a rate the device doesn't have (Zoom's: 48 kHz only) leaves it as it runs
+        CHECK (rec.wantedRate == 0.0 && rec.wantedBits == 0 && rec.recordingFormat().bits == 24);
+        const double runs = Recorder::deviceRate ("ZoomAudioDevice");
+        for (const int bits : { 16, 32, 0 })
+        {
+            rec.wantedBits = bits;
+            rec.wantedRate = bits == 32 ? 96000.0 : 0.0;
+            CHECK (rec.open ("ZoomAudioDevice", chans, error) && rec.recordingFormat().bits == (bits == 0 ? 24 : bits));
+            CHECK (rec.recordingFormat().rate == 48000.0 && Recorder::deviceRate ("ZoomAudioDevice") == runs);
+            CHECK (rec.startWriting (file, error));
+            std::this_thread::sleep_for (std::chrono::milliseconds (300));
+            const double need = [&] { const double s = rec.seconds(); rec.stopWriting(); return std::max (s, rec.seconds()); }()
+                              * 48000.0 * rec.numChannels() * (rec.recordingFormat().bits / 8);
+            const auto got = (double) std::filesystem::file_size (file);
+            CHECK (need > 0 && got > need && got < need + 400.0);
+        }
         rec.close();
         CHECK (! rec.isOpen());
         // Auto Detect's scanner opens it with all its inputs, at the rate it runs at

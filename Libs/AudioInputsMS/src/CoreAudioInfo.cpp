@@ -1,5 +1,8 @@
 #include "CoreAudioInfo.h"
+#include <chrono>
+#include <cmath>
 #include <memory>
+#include <thread>
 
 namespace audioinputs::ms::coreaudio
 {
@@ -113,6 +116,33 @@ int inputBits (AudioObjectID id)
     const auto a = address (kAudioStreamPropertyPhysicalFormat);
     if (AudioObjectGetPropertyData (streams.front(), &a, 0, nullptr, &size, &d) != noErr) return 0;
     return (int) d.mBitsPerChannel;
+}
+
+AudioObjectID findInput (const std::string& name)
+{
+    for (auto id : devices())
+        if (nameOf (id) == name && inputsOf (id) > 0) return id;
+    return 0;
+}
+
+double rateOf (AudioObjectID id)
+{
+    const auto a = address (kAudioDevicePropertyNominalSampleRate);
+    Float64 rate = 0;
+    UInt32 size = sizeof (rate);
+    return AudioObjectGetPropertyData (id, &a, 0, nullptr, &size, &rate) == noErr ? rate : 0.0;
+}
+
+double switchRate (AudioObjectID id, double rate)
+{
+    auto there = [&] { return std::abs (rateOf (id) - rate) < 0.5; };
+    if (there()) return rate;
+    const auto a = address (kAudioDevicePropertyNominalSampleRate);
+    const Float64 wanted = rate;
+    if (AudioObjectSetPropertyData (id, &a, 0, nullptr, sizeof (wanted), &wanted) == noErr)
+        for (int i = 0; i < 200 && ! there(); ++i)   // (the device switches in its own time)
+            std::this_thread::sleep_for (std::chrono::milliseconds (10));
+    return rateOf (id);
 }
 
 std::vector<AudioObjectID> aggregateMembers (AudioObjectID id)

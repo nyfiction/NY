@@ -12,7 +12,7 @@
 # Namespace: audioinputs (inline namespace ms, so its symbols never clash with the JUCE library's).
 
 cmake_minimum_required(VERSION 3.22)
-project(AudioInputsMS VERSION 1.2.0 LANGUAGES C CXX)
+project(AudioInputsMS VERSION 1.3.0 LANGUAGES C CXX)
 
 if(NOT TARGET MakeASound::Devices OR NOT TARGET MakeASound::Files)
     message(FATAL_ERROR "AudioInputsMS needs makeasound (its Devices and Files libraries): add it before AudioInputsMS")

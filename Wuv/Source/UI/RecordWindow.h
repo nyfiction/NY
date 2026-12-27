@@ -29,6 +29,7 @@ public:
 
     // For --snapshot: choose this device (and channels "1" / "1+2"), and record for `seconds` (0: just listen)
     void selectInput (const std::string& device, const std::string& channels);
+    void selectFormat (double rate, int bits);   // --snapshot: as if chosen in the menus (0 = Automatic)
     void startRecording();
     void stopRecording();
     bool isListening() const { return recorder.isOpen(); }
@@ -48,6 +49,14 @@ private:
     Settings& settings;
     audioinputs::Recorder recorder;
     ui::ComboBox device, channels;
+    // 1.4.0 (the owner): the sample rate and bit depth to record at, remembered per device. Automatic (the start) =
+    // nothing chosen: Wuv records exactly as before. A chosen rate switches the device itself (macOS; Windows converts).
+    ui::ComboBox rate, bits;
+    ui::Label rateLabel { "Sample rate" }, bitsLabel { "Bit depth" };
+    static constexpr int automaticId = 1;
+    void fillFormat();
+    void rateChosen();
+    std::string formatKey (const char* what) const { return std::string (what) + ":" + device.getText(); }
     ui::Label deviceLabel { "Input" }, channelsLabel { "Channels" }, formatLine, folderLine, status, hint;
     ui::TextButton mono { "Mono" }, stereo { "Stereo" };   // 0.34.0
     int inputCount = 0;                                       // the device's inputs

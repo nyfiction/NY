@@ -202,7 +202,7 @@ struct WuvApp
         m.setSize (w, h);
         std::vector<fs::path> files;
         static const std::vector<std::string> withValue { "--size", "--cursor", "--tab", "--do", "--effect", "--settings", "--preset", "--chain",
-            "--markers", "--ranges", "--saveas", "--save-choice", "--bar-save", "--record-device", "--record-channels", "--record-seconds",
+            "--markers", "--ranges", "--saveas", "--save-choice", "--bar-save", "--record-device", "--record-channels", "--record-rate", "--record-bits", "--record-seconds",
             "--batch-run", "--setting", "--record-detect", "--record-then", "--record-warning", "--record-room", "--meters", "--save-name", "--play-check" };
         for (size_t i = 3; i < args.size(); ++i)
         {
@@ -343,6 +343,9 @@ struct WuvApp
             if (value ("--record-warning") == "quiet") snapshotRecord->showLevelWarning (LevelWatch::Warning::tooQuiet);
             if (value ("--record-warning") == "room") snapshotRecord->showLevelWarning (LevelWatch::Warning::noisyRoom);
             if (! value ("--record-device").empty()) snapshotRecord->selectInput (value ("--record-device"), value ("--record-channels"));
+            // --record-rate <Hz> / --record-bits <16, 24, 32>: as if chosen in the menus (1.4.0; a rate switches the device)
+            if (! value ("--record-rate").empty() || ! value ("--record-bits").empty())
+                snapshotRecord->selectFormat (number (value ("--record-rate")), (int) number (value ("--record-bits")));
             // --record-room <dB>: the room noise as if measured at that level (0.28.0)
             if (! value ("--record-room").empty()) snapshotRecord->simulateRoom ((float) number (value ("--record-room")));
             // --record-detect <seconds>: Auto Detect on the real interfaces for that long, Cancel, then the input menu

@@ -1809,6 +1809,8 @@ static void testM8 (const fs::path& dir)
         CHECK (audioinputs::findOption (opts, { 0, 1 }) >= 0);
         CHECK (audioinputs::findOption (opts, { 1, 2 }) < 0);   // stereo only as 1+2, 3+4
         CHECK (audioinputs::chooseFormat ({ 44100.0, 48000.0, 96000.0 }, 24).rate == 48000.0);
+        CHECK (audioinputs::chooseBits (0, 24) == 24 && audioinputs::chooseBits (0, 16) == 16 && audioinputs::chooseBits (32, 24) == 32);   // 1.4.0
+        CHECK (audioinputs::Recorder().wantedRate == 0.0 && audioinputs::Recorder().wantedBits == 0);   // nothing chosen: as before
         CHECK (audioinputs::skippedInputs ("GoliathHD") == std::vector<int> ({ 31, 32, 64 }));
         {
             std::tm t {};

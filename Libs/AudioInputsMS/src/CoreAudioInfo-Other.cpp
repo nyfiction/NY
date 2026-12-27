@@ -43,6 +43,19 @@ AudioObjectID find (const std::string& name)
 }
 std::vector<std::string> inputChannelNames (AudioObjectID id) { return std::vector<std::string> ((size_t) std::max (0, inputsOf (id))); }
 int inputBits (AudioObjectID) { return 0; }
+AudioObjectID findInput (const std::string& name)
+{
+    const auto all = list();
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i].name == name && all[i].inputChannels > 0) return (AudioObjectID) (i + 1);
+    return 0;
+}
+double rateOf (AudioObjectID id)
+{
+    const auto d = at (id);
+    return d.isValid() ? (double) MakeASound::getCurrentSampleRate (d) : 0.0;
+}
+double switchRate (AudioObjectID, double rate) { return rate; }
 std::vector<AudioObjectID> aggregateMembers (AudioObjectID) { return {}; }
 bool aggregateHasClock (AudioObjectID) { return true; }
 AudioObjectID defaultInput()

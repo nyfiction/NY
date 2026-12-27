@@ -21,6 +21,11 @@ std::string transportOf (AudioObjectID);
 AudioObjectID find (const std::string& name);         // 0: none
 std::vector<std::string> inputChannelNames (AudioObjectID);   // as many as inputsOf (empty strings where unnamed)
 int inputBits (AudioObjectID);                         // 0: unknown
+AudioObjectID findInput (const std::string& name);    // the one with inputs (an output can have the same name); 0: none
+double rateOf (AudioObjectID);                         // the rate the device runs at; 0: unknown
+// 1.3.0: switches the device itself to `rate` (every app using it hears of it) and waits until it has (2 s at most);
+// returns the rate it runs at then. Not on macOS: nothing is switched, the system converts, so `rate` comes back.
+double switchRate (AudioObjectID, double rate);
 std::vector<AudioObjectID> aggregateMembers (AudioObjectID);
 bool aggregateHasClock (AudioObjectID);
 AudioObjectID defaultInput();

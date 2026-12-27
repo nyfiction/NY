@@ -1,5 +1,11 @@
 # AudioInputsMS changelog
 
+## 1.3.0 (2026-12-26)
+The user's own recording format (for Wuv 1.4.0's Record window): `wantedRate` and `wantedBits` (16, 24, 32 = float),
+read by `open`. On macOS a wanted rate switches the device itself (makeasound never does: it converts); a device that
+refuses is recorded at the rate it runs at. Elsewhere the system converts. Also `ratesToOffer`, `deviceRate`,
+`setDeviceRate`, and `chooseBits` in RecordSetup. Both 0 (the default) = exactly as before: Chop and Wuvi need no change.
+
 ## 1.2.0 (2026-12-12)
 Builds on Windows (for Wuv's Windows version): the Core Audio questions (device names, input counts, the default input)
 are answered from makeasound's own device list there (`src/CoreAudioInfo-Other.cpp`); channel names, transport, bit

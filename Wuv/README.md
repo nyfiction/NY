@@ -103,7 +103,7 @@ loudest clear signal (the mic you sing into, not the room mics that hear it too;
 same rules as Chop, shared with it). While it listens it says which input is loudest and what it makes of it (quiet,
 steady - a hum or playback, which never counts - or sounding). Nothing clear on your interfaces in 4 seconds (longer while
 something is sounding): it tries the Mac's other microphones for 4 more (built-in, the display's, a webcam's; not Bluetooth or virtual ones). Meters with peak hold (aim for about -12 dB for voice, never red), a rolling
-waveform, the time. **Record** / **Stop**: the take is written straight to a WAV (48 kHz / 24-bit unless the device
+waveform, the time. **Record** / **Stop**: the take is written straight to a WAV (48 kHz / 24-bit, or the sample rate and bit depth chosen in the window, unless the device
 can't) in Wuv's own temporary folder and opens in a new tab. It is temporary until you **Save** it: Save asks for its
 file name and shows the folder it goes into (your save folder, or ~/Music until you have one; **Change...** picks
 another, which becomes the save folder), then writes it there in the bar's format - a name already there gets " 2";

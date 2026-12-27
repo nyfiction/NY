@@ -43,6 +43,8 @@ constexpr double defaultRate = 48000.0;
 constexpr int defaultBits = 24;
 // rates: what the device offers (empty = unknown: 48 kHz); deviceBits: its bit depth (0 = unknown: 24).
 Format chooseFormat (const std::vector<double>& rates, int deviceBits);
+// 1.3.0: the file's bits when the user chose them (16, 24 or 32 = float); 0 or anything else: chooseFormat's
+int chooseBits (int wantedBits, int deviceBits);
 std::string formatText (const Format&, int channels);   // "48 kHz, 24-bit, stereo"
 
 std::string recordingName (std::chrono::system_clock::time_point);   // (local time)

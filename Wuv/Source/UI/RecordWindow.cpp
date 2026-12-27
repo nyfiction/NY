@@ -14,7 +14,7 @@ namespace wuv
 {
 namespace
 {
-constexpr int width = 800, height = 620;   // 0.27.0: a taller waveform; 0.34.0: wider for Mono / Stereo
+constexpr int width = 800, height = 654;   // 0.27.0: a taller waveform; 0.34.0: wider for Mono / Stereo; 1.4.0: a row for the format
 float levelDb (float x) { return x > 0.0f ? 20.0f * std::log10 (x) : -120.0f; }
 float fromDbLin (float db) { return std::pow (10.0f, db / 20.0f); }
 bool contains (const std::vector<std::string>& list, const std::string& s) { return std::find (list.begin(), list.end(), s) != list.end(); }
@@ -26,7 +26,7 @@ std::filesystem::path musicFolder() { return platform::musicFolder(); }
 
 RecordWindow::RecordWindow (Settings& s) : settings (s)
 {
-    for (auto* l : { &deviceLabel, &channelsLabel, &formatLine, &folderLine, &status, &hint })
+    for (auto* l : { &deviceLabel, &channelsLabel, &rateLabel, &bitsLabel, &formatLine, &folderLine, &status, &hint })
     {
         l->setFont (uiFont (13.0f));
         l->setColour (colours::textSoft);
@@ -37,7 +37,7 @@ RecordWindow::RecordWindow (Settings& s) : settings (s)
     hint.setText ("For voice: peaks around -12 dB leave room; the red end means too loud. Speak at a steady distance.");
     formatLine.setColour (colours::muted);
     folderLine.setColour (colours::muted);
-    for (auto* c : std::initializer_list<ui::Component*> { &device, &channels, &mono, &stereo, &detect, &changeFolder, &record, &close })
+    for (auto* c : std::initializer_list<ui::Component*> { &device, &channels, &rate, &bits, &mono, &stereo, &detect, &changeFolder, &record, &close })
         addAndMakeVisible (*c);
     // 0.34.0 (the owner): Mono / Stereo on the top row; the channel menu then lists only single inputs or only proper
     // pairs (left odd, right even: 1+2, 3+4 ...)
@@ -67,6 +67,21 @@ RecordWindow::RecordWindow (Settings& s) : settings (s)
         if (i >= 0 && i < (int) options.size()) settings.setValue ("recordChannels", audioinputs::channelsText (options[(size_t) i].channels));
         openInput();
     };
+    rate.onChange = [this] { rateChosen(); };
+    bits.onChange = [this]
+    {
+        const int id = bits.getSelectedId();
+        settings.setValue (formatKey ("recordBits"), id == automaticId ? 0 : id);
+        openInput();
+    };
+   #if defined (__APPLE__)
+    rate.setTooltip ("The rate to record at. Automatic leaves the device as it is. Any other choice switches the device itself, "
+                     "for every app that uses it. Wuv remembers it for this device");
+   #else
+    rate.setTooltip ("The recording's rate. Windows runs the device at its own rate and converts. Wuv remembers it for this device");
+   #endif
+    bits.setTooltip ("The recording's bit depth. 24-bit suits every microphone; 16-bit makes smaller files; 32-bit float "
+                     "helps only with an interface that records in float itself. Wuv remembers it for this device");
     detect.onClick = [this] { if (scanner != nullptr) stopDetect (false); else startDetect(); };
     changeFolder.onClick = [this]
     {
@@ -123,6 +138,61 @@ void RecordWindow::fillDevices (const std::string& select)
     openInput();
 }
 
+// 1.4.0: the two format menus for the chosen device, with what was chosen for it (nothing: Automatic)
+void RecordWindow::fillFormat()
+{
+    const auto info = recorder.describe (device.getText());
+    const auto automatic = audioinputs::chooseFormat (info.rates, info.bits);
+    auto kHz = [] (double r) { char t[32]; std::snprintf (t, sizeof (t), "%g kHz", r / 1000.0); return std::string (t); };
+    rate.clear();
+    rate.addItem ("Automatic (" + kHz (automatic.rate) + ")", automaticId);
+    rate.addSeparator();
+    for (const double r : recorder.ratesToOffer (device.getText()))
+        rate.addItem (kHz (r), (int) std::lround (r));   // (each rate's id is the rate)
+    const int wanted = settings.getIntValue (formatKey ("recordRate"), 0);
+    rate.setSelectedId (automaticId);
+    for (int i = 0; i < rate.getNumItems(); ++i)
+        if (wanted > 0 && rate.getItemId (i) == wanted) rate.setSelectedId (wanted);
+    bits.clear();
+    bits.addItem ("Automatic (" + std::to_string (automatic.bits) + "-bit)", automaticId);
+    bits.addSeparator();
+    bits.addItem ("16-bit", 16);
+    bits.addItem ("24-bit", 24);
+    bits.addItem ("32-bit float", 32);
+    const int depth = settings.getIntValue (formatKey ("recordBits"), 0);
+    bits.setSelectedId (depth == 16 || depth == 24 || depth == 32 ? depth : automaticId);
+}
+
+void RecordWindow::rateChosen()
+{
+    if (recorder.isRecording() || scanner != nullptr) return;
+    const auto name = device.getText();
+    const int id = rate.getSelectedId();
+    const int previous = settings.getIntValue (formatKey ("recordRate"), 0);
+    settings.setValue (formatKey ("recordRate"), id == automaticId ? 0 : id);
+    if (id == automaticId)
+    {
+        // back to Automatic: the device goes back to the rate it had before Wuv switched it - unless something else
+        // has switched it since
+        const int before = settings.getIntValue (formatKey ("recordRateBefore"), 0);
+        settings.setValue (formatKey ("recordRateBefore"), 0);
+        if (before > 0 && previous > 0 && std::lround (audioinputs::Recorder::deviceRate (name)) == previous)
+        {
+            recorder.close();
+            audioinputs::Recorder::setDeviceRate (name, before);
+        }
+    }
+    openInput();
+}
+
+void RecordWindow::selectFormat (double r, int b)
+{
+    settings.setValue (formatKey ("recordBits"), b);
+    fillFormat();
+    rate.setSelectedId (r > 0 ? (int) std::lround (r) : automaticId);
+    rateChosen();
+}
+
 void RecordWindow::setStereo (bool on)
 {
     if (recorder.isRecording() || scanner != nullptr) return;
@@ -140,12 +210,15 @@ void RecordWindow::enableInputs (bool on)
 {
     device.setEnabled (on);
     channels.setEnabled (on);
+    rate.setEnabled (on);
+    bits.setEnabled (on);
     mono.setEnabled (on);
     stereo.setEnabled (on && inputCount >= 2);
 }
 
 void RecordWindow::fillChannels (const std::string& select)
 {
+    fillFormat();
     channels.clear();
     const auto info = recorder.describe (device.getText());
     inputCount = (int) info.channels.size();
@@ -182,8 +255,24 @@ void RecordWindow::openInput()
     const int i = channels.getSelectedId() - 1;
     if (! (i >= 0 && i < (int) options.size())) { formatLine.setText ("This device has no inputs"); return; }
     error = {};
-    if (recorder.open (device.getText(), options[(size_t) i].channels, error))
-        formatLine.setText ("Records " + audioinputs::formatText (recorder.recordingFormat(), recorder.numChannels()) + " WAV");
+    const auto name = device.getText();
+    recorder.wantedRate = rate.getSelectedId() > automaticId ? (double) rate.getSelectedId() : 0.0;   // 1.4.0 (0: nothing chosen)
+    recorder.wantedBits = bits.getSelectedId() > automaticId ? bits.getSelectedId() : 0;
+    const int before = recorder.wantedRate > 0 ? (int) std::lround (audioinputs::Recorder::deviceRate (name)) : 0;
+    const bool opened = recorder.open (name, options[(size_t) i].channels, error);
+    if (before > 0 && std::lround (audioinputs::Recorder::deviceRate (name)) != before
+        && settings.getIntValue (formatKey ("recordRateBefore"), 0) == 0)
+        settings.setValue (formatKey ("recordRateBefore"), before);   // Wuv switched it: Automatic switches it back
+    if (opened)
+    {
+        const auto format = recorder.recordingFormat();
+        auto line = "Records " + audioinputs::formatText (format, recorder.numChannels()) + " WAV";
+        if (recorder.wantedRate > 0 && std::abs (format.rate - recorder.wantedRate) > 0.5)
+            line += " - the device didn't switch (an outside clock, or another app, may be holding it)";
+        else if (const int own = recorder.wantedBits > 16 ? recorder.describe (name).bits : 0; own > 0 && own <= 16)
+            line += " - the device itself gives " + std::to_string (own) + "-bit";
+        formatLine.setText (line);
+    }
     else
         formatLine.setText ("Can't open it: " + error);
     meter = {}; hold = {}; clipped = false;
@@ -208,7 +297,7 @@ void RecordWindow::selectInput (const std::string& dev, const std::string& chans
 
 void RecordWindow::startRecording()
 {
-    if (! recorder.isOpen()) openInput();
+    if (! recorder.isOpen() || recorder.wantedRate > 0) openInput();   // (a chosen rate: another app may have switched the device since)
     if (! recorder.isOpen()) return;
     std::error_code ec;
     std::filesystem::create_directories (folder, ec);
@@ -664,7 +753,14 @@ void RecordWindow::resized()
     row.removeFromRight (10);
     row.removeFromRight (8);
     device.setBounds (row);
-    r.removeFromTop (4);
+    r.removeFromTop (6);
+    auto format = r.removeFromTop (30);   // 1.4.0
+    rateLabel.setBounds (format.removeFromLeft (82));
+    rate.setBounds (format.removeFromLeft (190));
+    format.removeFromLeft (18);
+    bitsLabel.setBounds (format.removeFromLeft (68));
+    bits.setBounds (format.removeFromLeft (180));
+    r.removeFromTop (2);
     formatLine.setBounds (r.removeFromTop (22));
     auto frow = r.removeFromTop (26);
     changeFolder.setBounds (frow.removeFromRight (90).reduced (0, 1));

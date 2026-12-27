@@ -82,13 +82,18 @@ Format chooseFormat (const std::vector<double>& rates, int deviceBits)
     return f;
 }
 
+int chooseBits (int wantedBits, int deviceBits)
+{
+    return wantedBits == 16 || wantedBits == 24 || wantedBits == 32 ? wantedBits : chooseFormat ({}, deviceBits).bits;
+}
+
 std::string formatText (const Format& f, int channels)
 {
     const auto khz = f.rate / 1000.0;
     char rate[32];
     if (std::abs (khz - std::round (khz)) < 1.0e-9) std::snprintf (rate, sizeof (rate), "%d", (int) std::round (khz));
     else std::snprintf (rate, sizeof (rate), "%.1f", khz);
-    return std::string (rate) + " kHz, " + std::to_string (f.bits) + "-bit, "
+    return std::string (rate) + " kHz, " + std::to_string (f.bits) + (f.bits == 32 ? "-bit float, " : "-bit, ")
          + (channels == 1 ? "mono" : channels == 2 ? "stereo" : std::to_string (channels) + " channels");
 }
 

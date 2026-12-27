@@ -159,6 +159,12 @@ press <span class="ctl">Auto Detect</span> and make some noise: Wuv listens to e
 once and picks the one you sing or speak into (a steady hum or playback never counts). If nothing is heard there, it
 tries the computer's other microphones (built-in, the display's, a webcam's). The meters show the level: aim for
 peaks around -12 dB for voice, never red.</p>
+<p><span class="ctl">Sample rate</span> and <span class="ctl">Bit depth</span> can stay on <b>Automatic</b>: 48 kHz, 24-bit is right for
+voice and most music. Choose another when a project needs it (44.1 kHz for a CD, 96 kHz for sound design); Wuv remembers the choice
+for each input, and the line below the menus says what you really get. On a Mac, choosing a rate switches the
+<b>device itself</b>, for every app using it, so don't change it while another app is recording or playing through it; Automatic puts the old
+rate back. On Windows and in the browser the device keeps its own rate and the sound is converted. 32-bit float helps only with an
+interface that records in float itself.</p>
 <p><span class="ctl">Record</span> starts, <span class="ctl">Stop</span> ends the take: it opens in a new tab and the
 Record window closes. When it opens an input (and whenever you change the input or its channels), Wuv first
 measures your <b>room noise</b> in a moment (stay quiet for half a second); the thresholds then stay put. While you record, it warns you

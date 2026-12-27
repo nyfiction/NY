@@ -8,8 +8,8 @@
 //   - ghost-note additions  (ghost snare, voice 5, on off-beat 16ths next to nothing loud)
 //   - kick pushes           (an extra two-step kick on the "a" of 1 or 3, verse/chorus only)
 //   - open-hat swaps        (an off-beat closed hat becomes an open hat)
-//   - fills                 (on the last beat of every 4th bar, longer on every 8th: snare
-//                            rolls, tom runs or kick/snare chops)
+//   - fills                 (FILLS, not Amount, 1.10.0: the last beat of every 4th bar, two beats
+//                            of every 8th: snare rolls, tom runs or kick/snare chops)
 // Voice roles follow the factory kit: 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 ghost snare,
 // 6 tom, 7 ride, 8 sub.
 //
@@ -18,7 +18,8 @@
 //   Pattern only  : (pattern, bar number mod cycle 4/8/16) the pattern repeats a cycle of bars
 // A variation is created only when its bar plays and none exists yet. "Clear" (per pattern or
 // all) discards a pattern's variations; new ones are generated with a new seed. Amount 0 plays
-// the patterns as written (stored variations are kept, and come back when Amount is raised).
+// the patterns as written but for the fills (stored variations are kept, and come back when Amount
+// is raised); FILLS 0 too: exactly as written.
 //
 // Threads: the audio thread is the only writer (generation happens while playing, so a bounce
 // of never-played bars generates exactly what playback would have). Other threads read entries
@@ -52,7 +53,7 @@ struct VarHit
 
 struct VarBar
 {
-    static constexpr int maxHits = 64;
+    static constexpr int maxHits = 144;   // (64 until 1.10.0: busy 7/4 bars lost their last hits)
     int count = 0;
     std::array<VarHit, maxHits> hits {};
 
@@ -88,10 +89,54 @@ namespace variation
         return x ^ (x >> 31);
     }
 
-    // Builds the variation of one bar. `patternBar` = which bar of the pattern (0..bars-1);
-    // `barIndex` = the song bar (phrase position for fills). Pure: same inputs, same output.
-    inline void generate (const Pattern& p, int patternIndex, int patternBar, int64_t barIndex,
-                          float amount, uint64_t seed, VarBar& out)
+    // How many beats of fill a bar gets (1.10.0). `count` = the bar's number counted from the key press, `draw` = the
+    // bar's own random number (0..1): FILLS is the chance in every 4th bar, half as much again in every 8th, whose fill
+    // is two beats long. Every pattern alike. Not in a bar the pattern itself ends its 4 bars with, unless the host's
+    // bar is shorter than the pattern's (hostBar, quarter notes): that cut its ending off.
+    inline int fillBeats (const Pattern& p, int patternBar, int64_t count, double hostBar, float fills, float draw)
+    {
+        if (fills <= 0.0f || ((count % 4) + 4) % 4 != 3)
+            return 0;
+        const double barLen = p.barLength();
+        const int steps = (int) std::lround (std::min (barLen, hostBar) / (p.pulse() / 4.0));
+        if (steps < 6)
+            return 0;
+        const bool big = ((count % 8) + 8) % 8 == 7;
+        if (draw >= fills * (big ? 1.5f : 1.0f))
+            return 0;
+        if (p.bars >= 4 && hostBar > barLen - 1.0e-6)
+        {
+            auto sameAs = [&] (int other)   // the two bars' written hits are the same
+            {
+                const double shift = (other - patternBar) * barLen;
+                auto inBar = [&] (const Step& s, int b) { return s.layer == 0 && s.pos >= b * barLen - 1.0e-9 && s.pos < (b + 1) * barLen - 1.0e-9; };
+                size_t i = 0, j = 0;
+                for (;; ++i, ++j)
+                {
+                    while (i < p.steps.size() && ! inBar (p.steps[i], patternBar)) ++i;
+                    while (j < p.steps.size() && ! inBar (p.steps[j], other)) ++j;
+                    if (i == p.steps.size() || j == p.steps.size())
+                        return i == p.steps.size() && j == p.steps.size();
+                    const auto& a = p.steps[i];
+                    const auto& b = p.steps[j];
+                    if (a.voice != b.voice || a.velocity != b.velocity || a.slice != b.slice || std::abs (a.pos + shift - b.pos) > 1.0e-6)
+                        return false;
+                }
+            };
+            bool own = true;
+            for (int other = 0; other < p.bars && own; ++other)
+                own = other == patternBar || ! sameAs (other);
+            if (own)
+                return 0;
+        }
+        return big && steps >= 12 && hostBar < barLen + 1.0e-6 ? 2 : 1;   // (a longer host bar repeats the last beat)
+    }
+
+    // Builds the variation of one bar. `patternBar` = which bar of the pattern (0..bars-1); `fill` = how many beats
+    // of fill it ends with (fillBeats); `hostBar` = the host's bar: a fill ends there when it is the shorter one.
+    // Pure: same inputs, same output.
+    inline void generate (const Pattern& p, int patternIndex, int patternBar, float amount, uint64_t seed, VarBar& out,
+                          int fill = 0, double hostBar = 1.0e9)
     {
         out.count = 0;
         const double barLen = p.barLength();
@@ -176,14 +221,11 @@ namespace variation
             }
         }
 
-        // 5. Fills at phrase ends: the last beat of every 4th bar, up to 2 beats on every 8th.
-        const bool phraseEnd = ((barIndex % 4) + 4) % 4 == 3;
-        const bool bigEnd = ((barIndex % 8) + 8) % 8 == 7;
-        const float fillChance = a * (role == PatternRole::breakdown ? 0.3f : (bigEnd ? 0.9f : 0.5f));
-        if (phraseEnd && gridSteps >= 8 && rng.chance (fillChance))
+        // 5. The fill, at the end of the bar that is heard.
+        const int fillEnd = std::min (gridSteps, (int) std::lround (std::min (barLen, hostBar) / grid));
+        if (fill > 0 && fillEnd >= 4)
         {
-            const int beats = bigEnd && a > 0.5f && rng.chance (0.5f) && (! eighths || gridSteps >= 14) ? 2 : 1;
-            const int from = gridSteps - beats * 4;
+            const int from = std::max (0, fillEnd - fill * 4);
             // Clear kicks, snares, ghosts, toms and subs in the fill (hats and ride stay).
             int w = 0;
             for (int i = 0; i < out.count; ++i)
@@ -196,10 +238,10 @@ namespace variation
             out.count = w;
 
             const int type = (int) (rng.uniform() * 3.0f);
-            for (int g = from; g < gridSteps; ++g)
+            for (int g = from; g < fillEnd; ++g)
             {
-                const float ramp = (float) (g - from + 1) / (float) (gridSteps - from);   // 0..1 across the fill
-                const bool last = g == gridSteps - 1;
+                const float ramp = (float) (g - from + 1) / (float) (fillEnd - from);   // 0..1 across the fill
+                const bool last = g == fillEnd - 1;
                 switch (type)
                 {
                     case 0:   // snare roll, building up

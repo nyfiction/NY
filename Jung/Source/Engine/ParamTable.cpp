@@ -141,6 +141,10 @@ namespace
         b.toggle (id::endOnOne, "Stop on 1st Beat", true);
         b.real (id::masterPush, "Master Velocity", { -100.0f, 100.0f, 1.0f, 1.0f }, 0.0f, {}, TextStyle::push);   // 1.9.0
         b.choice (id::masterPushBy, "Master Velocity Moved By", { "None", "Mod Wheel", "Pitch Wheel" }, 0);
+        b.toggle (id::pressTriplets, "Pressure Adds Triplets", true);   // 1.10.0
+        b.toggle (id::pressVelocity, "Pressure Adds Velocity", false);
+        b.toggle (id::pressIntensity, "Pressure Adds Intensity", true);
+        b.real (id::varFills, "Variation Fills", lin (0.0f, 1.0f), 0.5f);
 
         for (int v = 0; v < numVoices; ++v)
         {

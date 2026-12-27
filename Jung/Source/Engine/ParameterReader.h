@@ -27,6 +27,7 @@ public:
         keyMode = raw (s, id::keyMode);
         patternKeyLow = raw (s, id::patternKeyLow);
         varAmount = raw (s, id::varAmount);
+        varFills = raw (s, id::varFills);
         varMode = raw (s, id::varMode);
         varCycle = raw (s, id::varCycle);
         patPressure = raw (s, id::patPressure);
@@ -40,6 +41,9 @@ public:
         endOnOneParam = raw (s, id::endOnOne);
         masterPushParam = raw (s, id::masterPush);
         masterPushByParam = raw (s, id::masterPushBy);
+        pressTripletsParam = raw (s, id::pressTriplets);
+        pressVelocityParam = raw (s, id::pressVelocity);
+        pressIntensityParam = raw (s, id::pressIntensity);
         bassPitchWheelParam = raw (s, id::bass::pitchWheel);
         for (const char* pid : { id::bass::mode, id::bass::keys, id::bass::level, id::bass::pan, id::bass::tune,
                                  id::bass::glide, id::bass::velSens, id::bass::wave, id::bass::detune, id::bass::sub,
@@ -82,6 +86,7 @@ public:
     float masterDb() const { return master->load (std::memory_order_relaxed); }
     int lowestPatternKey() const { return (int) std::lround (patternKeyLow->load (std::memory_order_relaxed)); }
     float variationAmount() const { return varAmount->load (std::memory_order_relaxed); }
+    float variationFills() const { return varFills->load (std::memory_order_relaxed); }
     bool variationPatternOnly() const { return varMode->load (std::memory_order_relaxed) > 0.5f; }
     int variationCycleBars() const { return 4 << std::clamp ((int) std::lround (varCycle->load (std::memory_order_relaxed)), 0, 2); }
     int patternPressureSource() const { return (int) std::lround (patPressure->load (std::memory_order_relaxed)); }
@@ -93,6 +98,9 @@ public:
     bool presetKeysOn() const { return presetKeysParam->load (std::memory_order_relaxed) > 0.5f; }
     bool endOnOne() const { return endOnOneParam->load (std::memory_order_relaxed) > 0.5f; }
     float masterPush() const { return masterPushParam->load (std::memory_order_relaxed); }   // 1.9.0
+    bool pressureTriplets() const { return pressTripletsParam->load (std::memory_order_relaxed) > 0.5f; }   // 1.10.0
+    bool pressureVelocity() const { return pressVelocityParam->load (std::memory_order_relaxed) > 0.5f; }
+    bool pressureIntensity() const { return pressIntensityParam->load (std::memory_order_relaxed) > 0.5f; }
     int masterPushBy() const { return std::clamp ((int) std::lround (masterPushByParam->load (std::memory_order_relaxed)), 0, 2); }
     int modWheelMode() const { return std::clamp ((int) std::lround (mwMode->load (std::memory_order_relaxed)), 0, 2); }
     bool bassHoldMode() const { return bassParams[1]->load (std::memory_order_relaxed) > 0.5f; }
@@ -202,6 +210,7 @@ private:
     const std::atomic<float>* keyMode = nullptr;
     const std::atomic<float>* patternKeyLow = nullptr;
     const std::atomic<float>* varAmount = nullptr;
+    const std::atomic<float>* varFills = nullptr;
     const std::atomic<float>* varMode = nullptr;
     const std::atomic<float>* varCycle = nullptr;
     const std::atomic<float>* patPressure = nullptr;
@@ -215,6 +224,9 @@ private:
     const std::atomic<float>* endOnOneParam = nullptr;
     const std::atomic<float>* masterPushParam = nullptr;
     const std::atomic<float>* masterPushByParam = nullptr;
+    const std::atomic<float>* pressTripletsParam = nullptr;
+    const std::atomic<float>* pressVelocityParam = nullptr;
+    const std::atomic<float>* pressIntensityParam = nullptr;
     const std::atomic<float>* bassPitchWheelParam = nullptr;
     std::array<const std::atomic<float>*, 36> bassParams {};   // 0.99.0: + the low band (30 before); 0.114.0: + the high mid band
     int numBass = 0;

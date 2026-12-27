@@ -1611,6 +1611,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
         head.bpm = b.bpm;
         Renderer p;
         setGlobal (p, id::varAmount, 0.0f);
+        setGlobal (p, id::varFills, 0.0f);
         for (int v = 0; v < numVoices; ++v)
             setVoice (p, v, id::mode, 0.0f);   // the synth kit, as in 0.1.0
         if (! p.engine.selectFactoryGroove (b.groove))

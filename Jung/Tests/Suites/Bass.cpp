@@ -605,6 +605,7 @@ struct BassSuite final : Suite
                 p.transport = &head;
                 p.setLayout (true);
                 p.engine.selectFactoryGroove (groove);
+                p.set (jung::id::pressIntensity, 0.0f);   // Triplets alone (1.10.0)
                 p.set (jung::id::varAmount, 0.0f);
                 if (sourceOff)
                     p.set (jung::id::patPressure, 0.0f);
@@ -1086,9 +1087,28 @@ struct BassSuite final : Suite
                     {
                         std::vector<int64_t> drums, bass;
                         split (take ({ { 0.0, e1 }, { 2.1, patternKeyVoice } }, 6.0), drums, bass);
-                        check (bass == refBass, what + ": drums joining don't disturb the bass line");
                         check (! drums.empty() && drums.front() >= join, what + ": the drums start on the next beat");
-                        check (drums == after (refDrums, join), what + ": the drums land where they would have");
+                        // 1.10.0: while Logic plays the pattern key (nearest bar: 2 s) counts the bars anew, drums and bass
+                        // together; on Jung's own clock nothing changes for the bass line.
+                        const int64_t anew = hostPlaying ? 4 * beat : 0;
+                        auto moved = [&] (std::vector<int64_t> v)
+                        {
+                            for (auto& x : v) x += anew;
+                            v = after (v, join);
+                            v.erase (std::remove_if (v.begin(), v.end(), [] (int64_t x) { return x >= (int64_t) (6.0 * sr); }), v.end());
+                            return v;
+                        };
+                        check (drums == moved (refDrums), what + ": the drums land on the count's bars");
+                        if (anew == 0)
+                            check (bass == refBass, what + ": drums joining don't disturb the bass line");
+                        else
+                        {
+                            auto now = after (bass, join);
+                            const auto want = moved (refBass);
+                            if (now.size() == want.size() + 1 && now.front() == join)
+                                now.erase (now.begin());   // the note the line would be holding there
+                            check (now == want, what + ": the bass goes on with the drums' bars");
+                        }
                     }
                     {
                         std::vector<int64_t> drums, bass;

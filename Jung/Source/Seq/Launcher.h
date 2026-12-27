@@ -6,7 +6,10 @@
 //   Launch: a pattern starts on the NEXT BEAT after the note (a beat = one denominator note,
 //   counted from the bar start). A note exactly on a beat starts on that beat; there is no
 //   tolerance for late notes (decision 7). Playback joins the pattern at the bar position, so a
-//   note on beat 3 plays the pattern's beats 3-4, then bar 1 continues from its beat 1.
+//   note on beat 3 plays the pattern's beats 3-4, then its next bar.
+//
+//   Bars (1.10.0): while the host plays, the pattern's bar 1 is the bar whose first beat is closest to
+//   the key press (originFor), so phrases and fills follow the player, not the song's bar numbers.
 //   Until the switch, the previous pattern keeps playing.
 //
 //   Releasing the key of the playing pattern stops it on the next beat, or, if other pattern
@@ -14,7 +17,7 @@
 //   host plays, records or is stopped (0.13.1: the user asked twice that a release while Logic
 //   plays behave as while it is stopped). Latch mode was removed; the old `keyMode` parameter is
 //   kept for saved songs but ignored. Playing the key of the pattern already playing (or
-//   pending) changes nothing.
+//   pending) again, on another octave, only counts its bars anew.
 //
 //   Bass keys (0.30.0) play too: while bass keys are held and no pattern key, the bass line of
 //   the last pattern played (pattern 1 at first) plays without its drums. Pressing a pattern key
@@ -69,6 +72,37 @@ public:
     int playingNumerator() const { return groove != nullptr ? groove->patternSet (meterSet)[0].numerator : hostNumerator; }
     int playingDenominator() const { return groove != nullptr ? groove->patternSet (meterSet)[0].denominator : hostDenominator; }
 
+    // Every block, after the clock (1.10.0): when the song's meter changes, the bars go on being counted from the same
+    // key press (the first bar in the new meter is simply the next one).
+    void followBars (const BlockTime& t)
+    {
+        if (t.running && t.fromHost && lastBarLength > 0.0 && std::abs (t.barLengthPpq - lastBarLength) > 1.0e-9
+            && t.barStartPpq >= lastBarStart - 1.0e-6 && t.barStartPpq <= lastBarStart + lastBarLength + 1.0e-6)
+        {
+            const int64_t step = t.barStartPpq > lastBarStart + 1.0e-6 ? 1 : 0;
+            auto moved = [&] (double origin)
+            {
+                const auto count = PatternPlayer::countFrom (origin, lastBarStart, lastBarLength) + step;
+                return t.barStartPpq - (double) count * t.barLengthPpq;
+            };
+            player.setOrigins (moved (player.getOrigin()), moved (player.getPendingOrigin()));
+            for (int i = 0; i < numHeld; ++i)
+                heldOrigin[(size_t) i] = moved (heldOrigin[(size_t) i]);
+        }
+        lastBarLength = t.running && t.fromHost ? t.barLengthPpq : 0.0;
+        lastBarStart = t.barStartPpq;
+    }
+
+    // Where a key pressed at `ppq` counts its bars from (1.10.0, the owner): while the host plays, the bar's first beat
+    // closest to the press (halfway: the one before); on Jung's own clock its bar 1. A key pressed late in a bar so plays
+    // the pattern's last bar until that downbeat, as a pickup into its bar 1.
+    static double originFor (const BlockTime& t, double ppq)
+    {
+        if (! t.fromHost || t.barLengthPpq <= 0.0)
+            return 0.0;
+        return t.barStartPpq + std::ceil ((ppq - t.barStartPpq) / t.barLengthPpq - 0.5 - 1.0e-6) * t.barLengthPpq;
+    }
+
     void setLowestKey (int note) { lowestKey = note; }
     // "1st" (0.61.0): releasing every key plays to the next bar's beat 1 and ends there (PatternPlayer::stopAt).
     void setEndOnOne (bool on) { endOnOne = on; }
@@ -90,7 +124,10 @@ public:
             return false;
         removeHeld (note);
         if (numHeld < (int) held.size())
+        {
+            heldOrigin[(size_t) numHeld] = originFor (t, ppq);
             held[(size_t) numHeld++] = note;
+        }
         return reschedule (ppq, t);
     }
 
@@ -149,8 +186,12 @@ private:
     {
         int index = -1;
         bool withDrums = false;
+        const int target = targetPattern();
+        // The bass line alone goes on counting as it was; a bass key that starts it counts from its own press.
+        double origin = target >= 0 ? player.getTargetOrigin() : originFor (t, ppq);
         if (numHeld > 0)
         {
+            origin = heldOrigin[(size_t) numHeld - 1];
             index = patternForNote (held[(size_t) numHeld - 1]);
             withDrums = true;
             lastPattern = index;
@@ -158,8 +199,8 @@ private:
         else if (bassHeld > 0)
             index = lastPattern;
 
-        const int target = targetPattern();
-        if (index == target && (index < 0 || withDrums == player.getPendingDrums()))
+        if (index == target && (index < 0 || (withDrums == player.getPendingDrums()
+                                              && std::abs (origin - player.getTargetOrigin()) < 1.0e-6)))
             return false;   // already playing that way, or about to
         // 0.43.0: a stop, or the drums going off, never lands on a bar's first beat: the last pattern plays
         // that downbeat (drums and bass) and the change comes a beat later. So releasing the keys just before
@@ -172,9 +213,9 @@ private:
         else if (index < 0)
             player.stopAt (at);
         else if (const double downbeat = lateDownbeat (t, ppq); downbeat >= 0.0)
-            player.play (patternAt (index), downbeat, withDrums, ppq);   // the late catch on beat 1 (0.44.0)
+            player.play (patternAt (index), downbeat, withDrums, ppq, origin);   // the late catch on beat 1 (0.44.0)
         else
-            player.play (patternAt (index), at, withDrums);
+            player.play (patternAt (index), at, withDrums, -std::numeric_limits<double>::infinity(), origin);
         return true;
     }
 
@@ -220,7 +261,10 @@ private:
         int w = 0;
         for (int r = 0; r < numHeld; ++r)
             if (held[(size_t) r] != note)
+            {
+                heldOrigin[(size_t) w] = heldOrigin[(size_t) r];
                 held[(size_t) w++] = held[(size_t) r];
+            }
         numHeld = w;
     }
 
@@ -230,6 +274,8 @@ private:
     int lowestKey = 60;
     bool endOnOne = false;
     std::array<int, 32> held {};
+    std::array<double, 32> heldOrigin {};   // each held key's own count (originFor)
+    double lastBarLength = 0.0, lastBarStart = 0.0;
     int numHeld = 0;
     int bassHeld = 0;
     int lastPattern = 0;   // the bass keys alone play this pattern's bass line

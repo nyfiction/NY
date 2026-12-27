@@ -227,7 +227,9 @@ struct WheelSuite final : Suite
             note ("  after a break: accented rides at " + str (accentedRides (a)));
             check (accentedRides (a) == std::vector<double> { 8.0 }, "only the first chorus cycle start after the break");
             const auto midCycle = play ({ { 0.0, patternKeyVoice + 8 }, { 3.9, patternKeyVoice + 8, 0.0f }, { 3.9, patternKeyVoice + 4 } });
-            check (accentedRides (midCycle) == std::vector<double> { 8.0 }, "joined mid-cycle: the next cycle start");
+            check (accentedRides (midCycle) == std::vector<double> { 4.0 }, "1.10.0: the cycle starts with the chorus, wherever in the song");
+            const auto late = play ({ { 0.0, patternKeyVoice + 8 }, { 4.3, patternKeyVoice + 8, 0.0f }, { 4.3, patternKeyVoice + 4 } });
+            check (accentedRides (late) == std::vector<double> { 12.0 }, "joined after its beat 1: the next cycle start");
             check (sameHits (play (afterBreak, 0), a) && sameHits (play (afterBreak, 1), a), "identical at any block size");
 
             const auto fromNothing = play ({ { 0.0, patternKeyVoice + 4 } });

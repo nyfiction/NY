@@ -172,6 +172,7 @@ struct PolyrhythmSuite final : Suite
                 head.bpm = 120.0;
                 TestJung p;
                 p.transport = &head;
+                p.set (jung::id::pressIntensity, 0.0f);   // Triplets alone (1.10.0)
                 p.setLayout (false);
                 p.set (jung::id::varAmount, 0.0f);
                 p.engine.selectFactoryGroove ("twostep");

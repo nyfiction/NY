@@ -977,15 +977,16 @@ struct PresetSuite final : Suite
                     }
                 }
                 const double bar = head.numerator * 60.0 / head.bpm;
-                std::vector<Hit> keys { { 0.0, 40 - firstTestNote } };   // each pattern for 3 bars: as written, polyrhythm, extra polyrhythm (and the bass on E, 0.29.0)
+                p.set (jung::id::varFills, 1.0f);   // 1.10.0
+                std::vector<Hit> keys { { 0.0, 40 - firstTestNote } };   // each pattern for 4 bars: as written, polyrhythm, extra polyrhythm, the same with a fill (and the bass on E, 0.29.0)
                 for (int k = 0; k < jung::numPatterns; ++k)
                 {
-                    keys.push_back ({ k * 3 * bar, patternKeyVoice + k });
-                    keys.push_back ({ k * 3 * bar + bar - 0.15, 0, 1.0f, 76 });        // level 1 (0.6, LEVEL 1 at 40 %) by bar 2
-                    keys.push_back ({ k * 3 * bar + 2 * bar - 0.15, 0, 1.0f, 127 });
-                    keys.push_back ({ k * 3 * bar + 2.9 * bar, 0, 1.0f, 0 });
+                    keys.push_back ({ k * 4 * bar, patternKeyVoice + k });
+                    keys.push_back ({ k * 4 * bar + bar - 0.15, 0, 1.0f, 76 });        // level 1 (0.6, LEVEL 1 at 40 %) by bar 2
+                    keys.push_back ({ k * 4 * bar + 2 * bar - 0.15, 0, 1.0f, 127 });
+                    keys.push_back ({ k * 4 * bar + 3.9 * bar, 0, 1.0f, 0 });
                 }
-                const auto out = render (p, keys, jung::numPatterns * 3 * bar + 1.0);
+                const auto out = render (p, keys, jung::numPatterns * 4 * bar + 1.0);
                 const float pk = peak (out, 0, 2);
                 check (allFinite (out) && pk < 1.0f && pk > 0.05f, std::string (pr.name) + " peak " + jung::text::fixed (pk, 3));
                 note ("  " + std::string (pr.name) + ": peak " + jung::text::fixed (pk, 3));

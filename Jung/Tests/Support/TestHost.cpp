@@ -145,6 +145,7 @@ TestJung::TestJung() : engine (params)
     enabled.fill (false);
     enabled[0] = true;
     engine.busUsable = [this] (int bus) { return bus <= 0 || (bus < jung::numOutputBuses && enabled[(size_t) bus]); };
+    set (jung::id::varFills, 0.0f);   // 1.10.0: no fills unless a test asks (a new Jung: 50 %; presets leave it)
 }
 
 TestJung::~TestJung() = default;

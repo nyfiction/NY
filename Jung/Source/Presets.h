@@ -55,26 +55,26 @@ inline const std::vector<Preset>& factoryPresets()
     std::vector<Preset> list {
         // 0: mid-90s drill'n'bass style: fast funk-kit programming, 32nd edits and stutters.
         { "Flats Push",                 "pushy",          "pushy", "bass-fretless-flats-extra",   // 0.105.0: was "Pushy"; 0.109.0: was "Fretless Push"
-             { { "varAmount", 0.45f }, { "masterVol", 4.0f } },   // 0.60.0: +4 dB (4 dB under the others, peak 0.53 -> 0.84)
+             { { "varAmount", 0.45f }, { "masterVol", 3.0f } },   // 0.60.0: +4 dB (4 dB under the others); 1.10.0: 3, room for pressing hard (Triplets + Intensity peaked at 1.04)
           { { "bass_level", -15.8f } } },   // 0.103.0: -1 dB vs its kit (-14.8): bass +1.3 -> +0.3 LU over the drums (Fusion balance)
         { "Amino Jungle (Acoustic Kit)", "jungle",         "acoustic", "bass-fretless-flats-steady", {} },
-        { "Two-Step (Classic Kit)",     "twostep",        "classic", "bass-reese",  {} },
+        { "Two-Step (Classic Kit)",     "twostep",        "classic", "bass-reese",  { { "masterVol", -1.0f } } },   // 1.10.0: room for fills and pressing hard (as Rollers, Wobble, Brand New Bag)
         // Early ragga-jungle style: original patterns, real drums with the '94 sampler sound.
         { "Classic Jungle",             "classic-jungle", "jungle94-acoustic", "bass-sine-sub", { { "varAmount", 0.35f } } },
         { "Halftime (Classic Kit)",     "halftime",       "classic-halftime", "bass-reese",  {} },   // 0.80.0: its own break (was the Two-Step one)
-        { "Rollers (Classic Kit)",      "rollers",        "classic", "bass-reese",  {} },
+        { "Rollers (Classic Kit)",      "rollers",        "classic", "bass-reese",  { { "masterVol", -1.0f } } },
         // Electronic drum&bass, every voice synthesized (0.10.0).
         { "Techstep (Synth)",           "twostep",        "techstep", "bass-techstep-reese", { { "varAmount", 0.25f } } },
-        { "Neuro Rollers (Synth)",      "rollers",        "neuro", "bass-neuro-growl",    { { "varAmount", 0.2f } } },
-        { "Two-Step (Synth Kit)",       "twostep",        "synth", "bass-acid-square",    {} },
+        { "Neuro Rollers (Synth)",      "rollers",        "neuro", "bass-neuro-growl",    { { "varAmount", 0.2f }, { "masterVol", -1.0f } } },
+        { "Two-Step (Synth Kit)",       "twostep",        "synth", "bass-acid-square",    { { "masterVol", -1.0f } } },   // 1.10.0: room for pressing hard (peaked at 1.0)
         { "Amino Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {} },
         // Swung (0.15.0): the SWING knob shuffles the 16ths. Jazzstep: late-90s jazzy drum&bass,
         // rolling acoustic kit; Shuffle Jungle: the '94 sampler kit over the classic jungle-style Groove.
         { "Jazzstep (Acoustic Kit)",    "rollers",        "acoustic-jazzstep", "bass-fretless-flats-steady", { { "swing", 0.62f }, { "varAmount", 0.4f } } },
-        { "Shuffle Jungle",             "jungle",         "jungle94-acoustic-shuffle", "bass-sine-sub", { { "swing", 0.57f }, { "varAmount", 0.35f } },
+        { "Shuffle Jungle",             "jungle",         "jungle94-acoustic-shuffle", "bass-sine-sub", { { "swing", 0.57f }, { "varAmount", 0.35f }, { "masterVol", -1.0f } },
           { { "bass_level", -13.2f } } },   // 0.103.0: +2 dB vs its kit's sub (-15.2): -6.4 -> -4.4 LU under the drums (Jungle balance)
         // Fast dubstep, all synth, each with its own kit and bass (0.33.0): halftime drums at 150 / 160 bpm.
-        { "Wobble Dubstep (Synth)",     "dubstep",        "wobble", "bass-wobble",   { { "varAmount", 0.25f } } },
+        { "Wobble Dubstep (Synth)",     "dubstep",        "wobble", "bass-wobble",   { { "varAmount", 0.25f }, { "masterVol", -1.0f } } },
         { "Riddim Dubstep (Synth)",     "riddim",         "riddim", "bass-riddim",   { { "varAmount", 0.15f }, { "masterVol", -1.0f } } },   // 0.34.0: 1 dB headroom
         // Late-70s British jazz-rock (0.53.0): original patterns, natural kit, fretless.
         { "Fretless Fusion",            "produce",        "produce", "bass-fretless-fodera-bridge",   // 0.105.0: was "Produce"
@@ -92,7 +92,7 @@ inline const std::vector<Preset>& factoryPresets()
             { "bass_lowFreq", 70.0f }, { "bass_midGain", 7.0f }, { "bass_midFreq", 800.0f } } },
         // Funk (0.66.0): Brand New Bag - late-60s funk drums with a melodic fingered bass; Meter Maid - New Orleans funk
         // (early 70s), lightly swung.
-        { "Brand New Bag",              "brandnewbag",    "brandnewbag", "bass-precision-fingers", { { "varAmount", 0.3f } } },
+        { "Brand New Bag",              "brandnewbag",    "brandnewbag", "bass-precision-fingers", { { "varAmount", 0.3f }, { "masterVol", -1.0f } } },
         { "Meter Maid",                 "metermaid",      "metermaid", "bass-jazz-ampsim",   { { "swing", 0.56f }, { "varAmount", 0.3f } } },
         // 0.85.0: Cool Cat: a pushed breakbeat at 153 bpm, straight, a sliding B-flat-minor sub, a drumless breakdown.
         { "Cool Cat",                   "coolcat",        "coolcat", "bass-cool-cat-saw",     { { "varAmount", 0.3f }, { "masterVol", 2.5f } } },   // 0.86.0: +2.5 dB (peak 0.59)
@@ -105,7 +105,7 @@ inline const std::vector<Preset>& factoryPresets()
             // 1.2.1 (the user: more presence): HiMID +4 dB at 1.1 kHz
             { "bass_hiMidGain", 4.0f }, { "bass_hiMidFreq", 1100.0f } } },
         { "Pushy",                      "pushy2",   // 0.105.0: was "Pushy II"
-                  "pushy2", "bass-fretless-fodera-bridge",      { { "varAmount", 0.45f }, { "masterVol", 4.0f } },
+                  "pushy2", "bass-fretless-fodera-bridge",      { { "varAmount", 0.45f }, { "masterVol", 3.0f } },
           { { "bass_level", -16.5f } } },   // 0.100.0: -14.5; 0.103.0: -2 dB, bass +2.4 -> +0.4 LU over the drums (Fusion balance)
 #endif
         // 0.105.0: Specta Funk - the owner's Specta bass (bass kit "Specta") over Tower's tight acoustic drums and a tambourine,

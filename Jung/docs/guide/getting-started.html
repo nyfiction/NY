@@ -84,7 +84,7 @@ open panel uses (a name being typed, the sample editor&rsquo;s arrows and <kbd>C
     keys to change patterns; let go and it ends on the next bar&rsquo;s first beat.</li>
   <li><b>Add the bass</b>: press a key between <kbd>C1</kbd> and <kbd>B2</kbd>. Its note is the bass line&rsquo;s key (hold a
     chord to choose the scale too: <kbd>C</kbd>+<kbd>E&#9837;</kbd>+<kbd>G</kbd> = C minor). The key stays chosen after you let go.</li>
-  <li><b>Play it</b>: press harder on the pattern key (aftertouch) for polyrhythms, push the <b>mod wheel</b> up for a busier
+  <li><b>Play it</b>: press harder on the pattern key (aftertouch) for a busier groove and, near the top, big triplets, push the <b>mod wheel</b> up for a busier
     groove (rolls at the top), use the <b>pitch wheel</b> to bend the drums.</li>
   <li><b>Record</b> it into a MIDI region like any instrument. Playback and bounces repeat it exactly.</li>
 </ol>
@@ -240,7 +240,10 @@ its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, between
     order, and both start on beat 1. The bass is never plucked twice: a note that is already ringing keeps ringing, or
     changes to the new note&rsquo;s pitch without a new pluck. On every other beat a late key waits for the next beat, as
     before.</li>
-  <li>Longer patterns follow Logic&rsquo;s bar numbers, so a 4-bar phrase always ends its fill on bar 4, 8, 12&hellip;</li>
+  <li><b>Bars are counted from your key.</b> While Logic plays, the bar whose first beat is closest to your key press is the
+    pattern&rsquo;s bar 1, so a 4-bar phrase ends with its fill in the 4th bar after you played it, wherever that is in the
+    song. A key pressed near the end of a bar plays the pattern&rsquo;s last beats as a pickup, then its bar 1. Pressing the
+    key again starts the count again.</li>
   <li>Every verse and chorus is at least 2 bars long; 4-bar patterns end their phrase with a fill or a pickup.</li>
   <li><b>With Logic stopped</b>, a key starts the pattern at once on Jung&rsquo;s own clock, at Logic&rsquo;s tempo.
     After more than 0.6 s with no key down, the next key starts again from bar 1, beat 1, on the moment you press it;
@@ -363,12 +366,20 @@ late, so the beat rolls instead of ticking. The 8th notes themselves, and so the
 </ul>
 
 <h2>5. Bend the groove while it plays</h2>
-<h3>Aftertouch: polyrhythm</h3>
+<h3>Aftertouch: triplets, velocity, intensity</h3>
 <figure>
   <div class="crop half" style="--x:558; --y:480; --w:384; --h:129"><img src="images/main.png" alt=""></div>
-  <figcaption>PRESSURE: the source, LEVEL 1 / LEVEL 2 (for drums and bass), and two meters: DRUMS (here at level 1, triplets) and BASS.</figcaption>
+  <figcaption>PRESSURE: the source, what pressing harder adds, LEVEL 1 / LEVEL 2, and two meters: DRUMS (here a pattern key pressed a little over half way) and BASS.</figcaption>
 </figure>
-<p>Press harder on the held key. Jung switches on the next beat, so the change always lands in time:</p>
+<p><span class="ctl">PRESSURE ADDS</span> has three buttons; any of them can be on together. A new Jung has Triplets and Intensity on. Presets leave them as you set them.</p>
+<ul>
+  <li><b>Intensity</b>: pressing works like pushing the mod wheel up (below), smoothly from the first touch: extra hits, then rolls or double-time near the top.
+    With both, the higher of the two counts. A pattern key moves the drums, a bass key the bass line.</li>
+  <li><b>Velocity</b>: pressing adds up to +100 to MASTER VELOCITY (below), so every drum and the bass play harder, whichever key you press.</li>
+  <li><b>Triplets</b>: polyrhythm, in two levels, changing on the beat. On its own it uses both; together with Velocity or Intensity it waits for level 2, and
+    the lighter pressure is left to the others. While big triplets play, they replace the rolls.</li>
+</ul>
+<p>The two levels of Triplets:</p>
 <ul>
   <li><b>Level 1</b> (from <span class="ctl">LEVEL 1</span>, 40 %): <b>polyrhythm</b>. The kick and snare backbone stays
     straight; ghost notes and off-beat hits move to triplets (or quintuplets, depending on the pattern).
@@ -376,7 +387,7 @@ late, so the beat rolls instead of ticking. The 8th notes themselves, and so the
     pulse of 3 or 5 per beat.</li>
   <li><b>Level 2</b> (from <span class="ctl">LEVEL 2</span>, 80 %): <b>extra polyrhythm</b>. The kicks, snares and
     break chops move too, onto <i>big triplets</i>: 3 hits across every 2 beats (triplets at half time).
-    Every 4th bar they stretch 3 across the whole bar, like a fill.</li>
+    Every 4th bar (counted from your key) they stretch 3 across the whole bar, like a fill.</li>
   <li>Ease off and the groove goes straight again. Each level holds until the pressure drops 10 % below its mark,
     so a resting hand doesn&rsquo;t make it flicker.</li>
   <li><span class="ctl">SOURCE</span> chooses which aftertouch counts: Channel, Poly (pressure on the pattern keys), both, or Off.</li>
@@ -388,8 +399,8 @@ Pressure on any other key does nothing here. Both kinds of per-key keyboard work
 and <b>MPE</b> keyboards, which play each key on its own MIDI channel and send its pressure on
 that channel. A plain keyboard with one shared (channel) aftertouch can&rsquo;t tell the keys apart: with one key held its
 pressure goes to that key, with several it stays the drums&rsquo;. The PRESSURE section has a meter for each: <b>DRUMS</b>
-and <b>BASS</b>, both using the same LEVEL 1 / LEVEL 2 marks. Bass pressure switches on the next beat, and adds to whatever
-the mod wheel brings in:</p>
+and <b>BASS</b>, both using the same LEVEL 1 / LEVEL 2 marks (shown when they count). With Triplets on, bass pressure has two levels of its own,
+changing on the beat:</p>
 <p><b>Which per-key pressure works best:</b> <i>poly aftertouch</i> names the key in every message, so it always
 works, whatever Logic does with the MIDI channels. <i>MPE</i> (each key on its own channel) only works if Logic keeps those channels: in the track Inspector (left of the tracks) Jung&rsquo;s track needs
 <span class="ctl">MIDI Out Channel</span> = <b>All</b>. A new track in Logic often starts with <b>1</b>
@@ -442,18 +453,21 @@ job as well; to use it for velocity only, switch the mod wheel off or set PITCH 
 <h2>6. Variations: never the same bar twice</h2>
 <figure>
   <div class="crop" style="--x:18; --y:480; --w:544; --h:129; width: 66%"><img src="images/main.png" alt=""></div>
-  <figcaption>PATTERNS (the Groove, the lowest key and SWING) and VARIATION.</figcaption>
+  <figcaption>PATTERNS (the Groove, the lowest key and SWING) and VARIATION (AMOUNT and FILLS).</figcaption>
 </figure>
 <p>With <span class="ctl">AMOUNT</span> above 0, each bar a pattern plays gets small changes in the style: humanized
-velocities, a dropped hat, extra ghost notes, a kick push, and fills at the ends of 4- and 8-bar phrases.
+velocities, a dropped hat, extra ghost notes and a kick push. <span class="ctl">FILLS</span> adds drum fills, on its own.
 The accented backbone never changes.</p>
 <ul>
   <li>A bar&rsquo;s variation is made the first time it plays and then <b>kept</b>: replaying, looping or bouncing gives
     exactly the same bar, and the song saves it.</li>
-  <li><span class="ctl">KEYED BY</span>: <i>Pattern + Bar</i> gives every song bar its own variation; <i>Pattern Only</i> repeats
-    a cycle (<span class="ctl">CYCLE</span>: 4, 8 or 16 bars) wherever the pattern plays.</li>
+  <li><span class="ctl">FILLS</span>: how often every 4th bar, counted from your key, ends with a fill: 0 = never, 100 % = always (a new
+    Jung: 50 %). Every 8th bar gets one more often, and two beats long instead of one. It works at once, in every pattern and at any
+    AMOUNT. A pattern that ends its 4 bars in its own way keeps that ending. Presets leave FILLS as you set it.</li>
+  <li><span class="ctl">KEYED BY</span>: <i>Pattern + Bar</i> gives every song bar its own variation; <i>Pattern, 4 / 8 / 16 bars</i>
+    repeats a cycle of that length wherever the pattern plays.</li>
   <li>Changing AMOUNT only affects bars not made yet. Press <b>clear</b> under a pad (or <b>Clear all</b>)
-    to make new ones. AMOUNT 0 plays the patterns exactly as written.</li>
+    to make new ones. With AMOUNT and FILLS at 0 the patterns play exactly as written.</li>
 </ul>
 
 <h2>7. Shape the sounds</h2>
@@ -698,8 +712,8 @@ The accented backbone never changes.</p>
   <tr><td>Bass off (Latch)</td><td>With the drums playing, press the latched lowest bass key again and let go; any bass key brings it back</td></tr>
   <tr><td>C3&ndash;B3 with SWITCHING on</td><td>Load a preset (Edit chooses which key loads which)</td></tr>
   <tr><td>KBD 2 on, the preset keyboard</td><td>From C2 one key per preset (its own list, Edit changes it; the main keyboard&rsquo;s C3&ndash;B3 do nothing). Hold KBD 2: swap the keyboards</td></tr>
-  <tr><td>Aftertouch past LEVEL 1 / LEVEL 2</td><td>Polyrhythm / extra polyrhythm</td></tr>
-  <tr><td>Poly aftertouch on a held bass key</td><td>Bass variations: human / rolling</td></tr>
+  <tr><td>Aftertouch</td><td>Any of Triplets (from LEVEL 1; with another option on, from LEVEL 2), Velocity, Intensity: PRESSURE ADDS</td></tr>
+  <tr><td>Aftertouch on a held bass key</td><td>The same for the bass line; its Triplets levels: human / rolling</td></tr>
   <tr><td>SWING slider</td><td>Shuffle the 16ths (50 % = straight)</td></tr>
   <tr><td>Mod wheel up</td><td>Busier; near the top, rolls or double-time</td></tr>
   <tr><td>Pitch wheel</td><td>Bend all drums (and the bass, while PB on the bass strip is lit)</td></tr>

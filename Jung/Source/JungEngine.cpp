@@ -162,6 +162,8 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
             && pid != id::presetKeys   // nor is SWITCHING
             && pid != id::endOnOne     // nor "1st" (0.61.0)
             && pid != id::masterPush && pid != id::masterPushBy   // nor MASTER VELOCITY (1.9.0)
+            && pid != id::pressTriplets && pid != id::pressVelocity && pid != id::pressIntensity   // nor what aftertouch adds (1.10.0)
+            && pid != id::varFills     // nor FILLS (1.10.0)
             && ! id::bass::isPlayingChoice (pid))  // nor the bass's Latch / Hold, pitch wheel
             port.setDefault (i);
     }
@@ -961,6 +963,10 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         const float outMode = port.realValue (params::indexOf (id::outputMode))->load();
         const float presetKeysOn = port.realValue (params::indexOf (id::presetKeys))->load();
         const float masterPush = port.real (params::indexOf (id::masterPush)), masterPushBy = port.real (params::indexOf (id::masterPushBy));   // 1.9.0
+        const char* const adds[] { id::pressTriplets, id::pressVelocity, id::pressIntensity, id::varFills };   // 1.10.0
+        float addsOn[4];
+        for (int i = 0; i < 4; ++i)
+            addsOn[i] = port.real (params::indexOf (adds[i]));
         std::array<int, numPresetKeys> keys {};
         for (int k = 0; k < numPresetKeys; ++k)
             keys[(size_t) k] = getPresetForKey (k);
@@ -968,6 +974,8 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         port.setReal (id::outputMode, outMode);
         port.setReal (id::masterPush, masterPush);
         port.setReal (id::masterPushBy, masterPushBy);
+        for (int i = 0; i < 4; ++i)
+            port.setReal (adds[i], addsOn[i]);
         port.setReal (id::presetKeys, presetKeysOn);
         for (int k = 0; k < numPresetKeys; ++k)
             setPresetForKey (k, keys[(size_t) k]);
@@ -1093,14 +1101,36 @@ float JungEngine::modWheelIntensity() const
     return w <= 0.01f ? 0.0f : w;
 }
 
-float JungEngine::masterVelocity() const
+// Aftertouch's part (1.10.0) follows the song position between the pressure's messages, so it is the same at any block size.
+float JungEngine::masterVelocity (int offset) const
 {
-    return velocity::master (reader.masterPush(), reader.masterPushBy(), (float) modWheel / 127.0f, pitchWheel);
+    const int64_t at = blockTimeline.sample + offset;
+    const float pressure = reader.pressureVelocity() ? std::max (density.smoothedAt (at), bassDensity.smoothedAt (at)) : 0.0f;
+    return velocity::master (reader.masterPush(), reader.masterPushBy(), (float) modWheel / 127.0f, pitchWheel, pressure);
 }
 
-float JungEngine::pushOf (int voice) const
+// How busy the groove is: the mod wheel, or with Intensity on the pressure where that is higher (1.10.0): a pattern key's
+// for the drums, a bass key's for the bass line. At once, as the wheel; rolls / double-time wait for the beat (styleLevelFor).
+bool JungEngine::updateIntensity()
 {
-    return velocity::together (kit.getSettings()[(size_t) (voice & 7)].velPush, masterVelocity());
+    const float wheel = modWheelIntensity();
+    auto with = [&] (const DensityControl& d)
+    {
+        const float p = reader.pressureIntensity() ? d.currentTarget() : 0.0f;
+        return std::max (wheel, p <= 0.01f ? 0.0f : p);
+    };
+    const float drums = with (density), line = with (bassDensity);
+    auto& player = launcher.getPlayer();
+    if (std::abs (drums - player.getIntensity()) < 1.0e-6f && std::abs (line - player.getBassIntensity()) < 1.0e-6f)
+        return false;
+    player.setIntensity (drums);
+    player.setBassIntensity (line);
+    return true;
+}
+
+float JungEngine::pushOf (int voice, int offset) const
+{
+    return velocity::together (kit.getSettings()[(size_t) (voice & 7)].velPush, masterVelocity (offset));
 }
 
 Timeline JungEngine::timelineAt (int offset) const
@@ -1111,17 +1141,17 @@ Timeline JungEngine::timelineAt (int offset) const
     return t;
 }
 
-JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int turn) const
+JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int turn, int offset) const
 {
     const auto& s = kit.getSettings()[(size_t) (voice & 7)];
-    const float v = velocity::pushed (velocity, pushOf (voice));
+    const float v = velocity::pushed (velocity, pushOf (voice, offset));
     const auto* smp = s.mode == VoiceMode::sample && s.sliceCount < 0 ? samples.getForAudio (voice & 7) : nullptr;
     return { v, smp != nullptr ? velocity::strokeFor (smp->strengths, velocity, v, slice, turn) : slice };
 }
 
 void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck)
 {
-    const auto hit = hitOf (voice, velocity, slice, turn);
+    const auto hit = hitOf (voice, velocity, slice, turn, offset);
     const auto when = timelineAt (offset);
     kit.trigger (voice, hit.velocity, hit.slice, when);
     if (duck && voice == 0)
@@ -1172,7 +1202,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             }
             else
             {
-                kit.trigger (slot, velocity::pushed (vel, pushOf (slot)), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
+                kit.trigger (slot, velocity::pushed (vel, pushOf (slot, offset)), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
                 voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
                 auditionWasBass = false;
             }
@@ -1336,7 +1366,8 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             return launcher.noteOn (msg.note(), blockTime.ppqAt (offset), blockTime);
         }
         density.keyReleased (msg.note(), timelineAt (offset).sample);
-        return launcher.noteOff (msg.note(), blockTime.ppqAt (offset), blockTime);
+        const bool calmer = updateIntensity();
+        return launcher.noteOff (msg.note(), blockTime.ppqAt (offset), blockTime) || calmer;
     }
 
     // Bass keys (0.29.0): the root and scale of the bass line, from the next beat (BassKeys.h).
@@ -1348,11 +1379,14 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         {
             // 0.35.0: poly pressure on a bass key -> the bass line's variations (on the next beat).
             bassDensity.keyPressure (msg.note(), (float) msg.keyPressure() / 127.0f, timelineAt (offset).sample);
-            return false;
+            return updateIntensity();
         }
-        if (msg.isNoteOff())
-            bassDensity.keyReleased (msg.note(), timelineAt (offset).sample);
         bool caught = false;
+        if (msg.isNoteOff())
+        {
+            bassDensity.keyReleased (msg.note(), timelineAt (offset).sample);
+            caught = updateIntensity();
+        }
         if (msg.isNoteOn())
         {
             startClock();
@@ -1388,26 +1422,22 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         pitchWheel = (float) (v - 8192) / (v >= 8192 ? 8191.0f : 8192.0f);
         kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());
         bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);
-        bass.setMasterPush (masterVelocity());
+        bass.setMasterPush (masterVelocity (offset));
         return false;
     }
     if (msg.isController (1))
     {
         modWheel = msg.controllerValue();
         modWheelTouched = true;
-        bass.setMasterPush (masterVelocity());
-        const float intensity = modWheelIntensity();
-        if (std::abs (intensity - launcher.getPlayer().getIntensity()) < 1.0e-6f)
-            return false;
-        launcher.getPlayer().setIntensity (intensity);
-        return true;
+        bass.setMasterPush (masterVelocity (offset));
+        return updateIntensity();
     }
 
     // Pressure on a pattern key drives the pattern density (M7); it reaches no voice.
     if (msg.isKeyPressure() && launcher.isPatternKey (msg.note()))
     {
         density.keyPressure (msg.note(), (float) msg.keyPressure() / 127.0f, timelineAt (offset).sample);
-        return false;
+        return updateIntensity();
     }
 
     if (msg.isNoteOn())
@@ -1424,6 +1454,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         const float pressure = (float) msg.channelPressure() / 127.0f;
         kit.setChannelPressure (pressure);                             // voices (mod matrix, M3)
         density.sharedPressure (pressure, timelineAt (offset).sample); // pattern density (M7)
+        return updateIntensity();
     }
     else if (msg.isKeyPressure())
     {
@@ -1461,6 +1492,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
 
     updateTimeline (host, numSamples);
     launcher.setGroove (grooves.getForAudio());   // lock-free; see GrooveHolder
+    launcher.followBars (blockTime);
     launcher.setMeter (blockTime.numerator, blockTime.denominator);   // the set written for the host's meter
     launcher.setLowestKey (reader.lowestPatternKey());
     launcher.setEndOnOne (reader.endOnOne());   // 0.61.0
@@ -1475,8 +1507,8 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     bassDensity.setThreshold2 (reader.patternPolyThreshold());
     kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());          // the range may have changed
     bass.setPitchBend (reader.bassPitchWheel() ? pitchWheel * reader.pitchBendSemitones() : 0.0f);   // or the switch
-    bass.setMasterPush (masterVelocity());                                // 1.9.0
-    launcher.getPlayer().setIntensity (modWheelIntensity());              // so may the mod wheel mode
+    bass.setMasterPush (masterVelocity (0));                               // 1.9.0
+    updateIntensity();                                                    // so may the mod wheel mode
     swingTarget = reader.swing();
     if (! launcher.getPlayer().isPlaying())
         launcher.getPlayer().setSwing (swingTarget);   // while a pattern plays, only on beats
@@ -1486,6 +1518,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     variations.setStore (store);
     variations.setGroove (grooves.getForAudio());
     variations.setAmount (reader.variationAmount());
+    variations.setFills (reader.variationFills());
     variations.setMode (reader.variationPatternOnly() ? Variations::Mode::patternOnly
                                                      : Variations::Mode::patternAndBar);
     variations.setCycle (reader.variationCycleBars());
@@ -1530,7 +1563,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
         }
         else if (slot >= 0 && slot < numVoices)
         {
-            kit.trigger (slot, velocity::pushed (0.85f, pushOf (slot)), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
+            kit.trigger (slot, velocity::pushed (0.85f, pushOf (slot, 0)), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
             voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
         }
         auditionZone.store (zone, std::memory_order_relaxed);
@@ -1594,7 +1627,8 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     if (const auto* playingNow = launcher.getPlayer().getCurrent(); playingNow != nullptr && blockTime.running)
     {
         const int64_t bars = std::max (1, playingNow->bars);
-        const double inPattern = (double) (((blockTime.barIndex % bars) + bars) % bars) * playingNow->barLength()
+        const int64_t barCount = PatternPlayer::countFrom (launcher.getPlayer().getOrigin(), blockTime.barStartPpq, blockTime.barLengthPpq);
+        const double inPattern = (double) (((barCount % bars) + bars) % bars) * playingNow->barLength()
                                + std::max (0.0, blockTime.ppqStart - blockTime.barStartPpq);
         playheadPosition.store ((float) inPattern, std::memory_order_relaxed);
         playheadPattern.store (launcher.currentPattern(), std::memory_order_relaxed);
@@ -1706,9 +1740,10 @@ void JungEngine::renderUntil (int& pos, int to)
             if (bassKeys.update (blockTime.ppqAt (next)))
                 bass.release();   // Hold: the last bass key was released
             auto& player = launcher.getPlayer();
-            const int level = density.evaluate (timelineAt (next).sample);
+            const bool triplets = reader.pressureTriplets(), others = reader.pressureVelocity() || reader.pressureIntensity();   // 1.10.0
+            const int level = velocity::tripletLevel (density.evaluate (timelineAt (next).sample), triplets, others);
             const int style = PatternPlayer::styleLevelFor (player.getIntensity());
-            const int bassLevel = bassDensity.evaluate (timelineAt (next).sample);
+            const int bassLevel = velocity::tripletLevel (bassDensity.evaluate (timelineAt (next).sample), triplets, others);
             const bool swingChanged = swingTarget != player.getSwing();
             if (level != player.getPolyLevel() || style != player.getStyleLevel() || bassLevel != player.getBassLevel()
                 || swingChanged)
@@ -1757,6 +1792,7 @@ void JungEngine::renderUntil (int& pos, int to)
             // 0.73.0: a late-caught note while a note started a moment ago still rings: never a second pluck. The same pitch
             // keeps ringing; another pitch takes the ringing note over (no new attack).
             const int64_t at = timelineAt (e.offset).sample;
+            bass.setMasterPush (masterVelocity (e.offset));   // 1.10.0: aftertouch moves between messages
             if ((e.late || at <= bassLateUntil) && bass.isActive() && at - lastBassStart < (int64_t) (0.1 * engineRate))
             {
                 const bool same = note == bassNoteNow.load (std::memory_order_relaxed);
@@ -1788,7 +1824,7 @@ void JungEngine::renderUntil (int& pos, int to)
         launcher.getPlayer().markPlayed (e.ppq, e.voice);
         if (testTriggerLog != nullptr)
             {
-            const auto hit = hitOf (e.voice, e.velocity, e.slice, turn);
+            const auto hit = hitOf (e.voice, e.velocity, e.slice, turn, e.offset);
             testTriggerLog->push_back ({ timelineAt (e.offset).sample, e.voice, hit.velocity, -1, hit.slice });
         }
     }

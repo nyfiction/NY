@@ -305,7 +305,7 @@ private:
     bool handleMidi (const MidiMessage3&, int offset);   // true = the pattern schedule changed
     // 1.8.0: a hit as VELOCITY makes it: its strength, and the recording that fits it
     struct Hit { float velocity; int slice; };
-    Hit hitOf (int voice, float velocity, int slice, int turn) const;
+    Hit hitOf (int voice, float velocity, int slice, int turn, int offset) const;
     void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck);
     std::array<int, 8> liveTurn {};   // keys and clicks take turns through the takes of one strength
     void collectSequencerEvents (int from, bool beatsAfterFrom);
@@ -391,8 +391,9 @@ private:
     int64_t internalSample = 0;     // our own running position, used while the host is stopped
 
     float modWheelIntensity() const;   // audio thread
-    float masterVelocity() const;      // 1.9.0: MASTER VELOCITY with its wheel, -100..+100 (audio thread)
-    float pushOf (int voice) const;    // a drum voice's own VELOCITY and the master's together
+    float masterVelocity (int offset) const;   // 1.9.0: MASTER VELOCITY with its wheel and aftertouch at this sample, -100..+100 (audio thread)
+    bool updateIntensity();            // 1.10.0: the mod wheel or aftertouch, the higher; true = it changed
+    float pushOf (int voice, int offset) const;    // a drum voice's own VELOCITY and the master's together
     float pitchWheel = 0.0f;           // -1..1 (audio thread)
     float swingTarget = 0.5f;          // the Swing parameter this block (applied on beats)
     int modWheel = 0;

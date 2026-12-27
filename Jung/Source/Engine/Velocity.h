@@ -12,14 +12,18 @@
 namespace jung::velocity
 {
 // 1.9.0 (the owner): MASTER VELOCITY moves every voice at once: added to each voice's own VELOCITY. Its "moved by" lets a
-// wheel add to it while it plays (the knob stays): the mod wheel 0..+100, the pitch wheel -100..+100.
+// wheel add to it while it plays (the knob stays): the mod wheel 0..+100, the pitch wheel -100..+100. 1.10.0: aftertouch
+// can add 0..+100 too (`pressure` 0..1, 0 = its Velocity option is off): the drums and the bass together, whichever key is pressed.
 enum class MovedBy { none, modWheel, pitchWheel };
-inline float master (float knob, int movedBy, float modWheel, float pitchWheel)   // the wheels: 0..1, -1..1
+inline float master (float knob, int movedBy, float modWheel, float pitchWheel, float pressure = 0.0f)   // the wheels: 0..1, -1..1
 {
     const float add = movedBy == (int) MovedBy::modWheel ? (modWheel <= 0.01f ? 0.0f : 100.0f * modWheel)   // (a wheel resting a hair above 0)
                     : movedBy == (int) MovedBy::pitchWheel ? 100.0f * pitchWheel : 0.0f;
-    return std::clamp (knob + add, -100.0f, 100.0f);
+    return std::clamp (knob + add + (pressure <= 0.01f ? 0.0f : 100.0f * std::min (pressure, 1.0f)), -100.0f, 100.0f);
 }
+// The level aftertouch's triplets play at (0, 1, 2) out of the pressure's zone. With Velocity or Intensity on as well they
+// wait for the second zone (the owner, 1.10.0): the first is left to the others.
+inline int tripletLevel (int zone, bool triplets, bool withOthers) { return ! triplets || (withOthers && zone < 2) ? 0 : zone; }
 inline float together (float voicePush, float masterPush) { return std::clamp (voicePush + masterPush, -100.0f, 100.0f); }
 
 inline float pushed (float v, float push)

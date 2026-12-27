@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <numeric>
 #include "Variation.h"
 
 namespace jung
@@ -169,41 +170,76 @@ public:
     void setStore (VariationStore* s) { store = s; }
     void setGroove (const Groove* g) { groove = g; }
     void setAmount (float a) { amount = a; }
+    void setFills (float f) { fills = f; }   // 1.10.0: the chance of a fill in every 4th bar (variation::fillBeats)
     void setMode (Mode m) { mode = m; }
     void setCycle (int bars) { cycle = std::max (1, bars); }
+
+    // The cycle's length: a multiple of the pattern's.
+    static int64_t cycleFor (int cycleBars, int patternBars)
+    {
+        const int64_t bars = std::max (1, patternBars);
+        return ((std::max (1, cycleBars) + bars - 1) / bars) * bars;
+    }
 
     // The storage key for a bar (also used by tests and the UI).
     static int64_t keyFor (Mode mode, int cycleBars, int patternBars, int64_t barIndex)
     {
         if (mode == Mode::patternAndBar)
             return barIndex;
-        const int64_t bars = std::max (1, patternBars);
-        const int64_t cyc = ((std::max (1, cycleBars) + bars - 1) / bars) * bars;   // a multiple of the pattern length
+        const int64_t cyc = cycleFor (cycleBars, patternBars);
         const int64_t k = ((barIndex % cyc) + cyc) % cyc;
         return -(cyc * 1000 + k + 1);   // negative: never equal to a Pattern + Bar key
     }
 
-    // nullptr = play the pattern as written (Amount 0, no store, or an empty pattern).
+    // nullptr = play the pattern as written (Amount 0 and no fill, no store, or an empty pattern).
     // The returned bar is valid until the next call.
-    const VarBar* forBar (const Pattern* p, int64_t barIndex)
+    // songBar: the bar's number in the song; barIndex: counted from the key press (1.10.0, PatternPlayer::play): it says
+    // which bar of the pattern and of the phrase (fills) this is. hostBar: the host's bar length in quarter notes.
+    const VarBar* forBar (const Pattern* p, int64_t songBar) { return forBar (p, songBar, songBar, p != nullptr ? p->barLength() : 4.0); }
+    const VarBar* forBar (const Pattern* p, int64_t songBar, int64_t barIndex, double hostBar)
     {
-        if (amount <= 0.0f || store == nullptr || groove == nullptr || p == nullptr || p->steps.empty())
+        if ((amount <= 0.0f && fills <= 0.0f) || store == nullptr || groove == nullptr || p == nullptr || p->steps.empty())
             return nullptr;
         int set = -1, pattern = -1;
         if (! groove->locate (p, set, pattern))
             return nullptr;
+        const int64_t bars = std::max (1, p->bars);
+        if (mode == Mode::patternOnly)   // the cycle repeats, its fills too
+        {
+            const int64_t cyc = cycleFor (cycle, p->bars);
+            barIndex = ((barIndex % cyc) + cyc) % cyc;
+        }
         // 0.25.0: each meter's version of a pattern has its own variations (set -1 = the main
         // set keeps the old keys, so songs saved before keep theirs).
-        const int64_t key = keyFor (mode, cycle, p->bars, barIndex) + (int64_t) (set + 1) * ((int64_t) 1 << 40);
+        // 1.10.0: a song bar counted another way (its key pressed in another bar) is another variation, or a fill stored
+        // for a phrase's end would come back in its middle. Counted as the song's own bars = the plain key. So is a host
+        // bar of another length than the pattern's (the fill sits elsewhere).
+        const int64_t phrase = std::lcm ((int64_t) 8, bars);
+        const int64_t shift = mode == Mode::patternAndBar ? (((songBar - barIndex) % phrase) + phrase) % phrase : 0;
+        const int64_t fitted = std::abs (hostBar - p->barLength()) > 1.0e-6 ? std::clamp ((int64_t) std::llround (hostBar * 8.0), (int64_t) 1, (int64_t) 1023) : 0;
+        int64_t key = keyFor (mode, cycle, p->bars, mode == Mode::patternAndBar ? songBar : barIndex)
+                      + (int64_t) (set + 1) * ((int64_t) 1 << 40) + shift * ((int64_t) 1 << 44) + fitted * ((int64_t) 1 << 52);
+        const uint64_t seed = variation::mix (variation::mix (store->getSeed(), (uint64_t) pattern + 1),
+                                              variation::mix ((uint64_t) key, store->generation (pattern)));
+        const int patternBar = (int) (((barIndex % bars) + bars) % bars);
+
+        // The fill is drawn anew every time, from the bar's own number, so FILLS works at once, also on bars stored
+        // before; the bar with its fill is stored beside the one without.
+        const float draw = variation::Rng (variation::mix (seed, 0xF111ull)).uniform();
+        const int fill = variation::fillBeats (*p, patternBar, barIndex, hostBar, fills, draw);
+        if (amount <= 0.0f)
+        {
+            if (fill == 0)
+                return nullptr;
+            variation::generate (*p, pattern, patternBar, 0.0f, seed, scratch, fill, hostBar);
+            return &scratch;   // as written but for its fill: nothing to store
+        }
+        if (fill > 0)
+            key += (int64_t) 1 << 62;
 
         if (const auto* stored = store->find (pattern, key))
             return stored;
-
-        const int64_t bars = std::max (1, p->bars);
-        const int patternBar = (int) (((barIndex % bars) + bars) % bars);
-        const uint64_t seed = variation::mix (variation::mix (store->getSeed(), (uint64_t) pattern + 1),
-                                              variation::mix ((uint64_t) key, store->generation (pattern)));
-        variation::generate (*p, pattern, patternBar, barIndex, amount, seed, scratch);
+        variation::generate (*p, pattern, patternBar, amount, seed, scratch, fill, hostBar);
         if (const auto* stored = store->insert (pattern, key, scratch))
             return stored;
         return &scratch;   // table full: play it unstored
@@ -212,7 +248,7 @@ public:
 private:
     VariationStore* store = nullptr;
     const Groove* groove = nullptr;
-    float amount = 0.0f;
+    float amount = 0.0f, fills = 0.0f;
     Mode mode = Mode::patternAndBar;
     int cycle = 8;
     VarBar scratch;

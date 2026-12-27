@@ -3,8 +3,9 @@
 //
 // The pattern position is never accumulated: for every block it is recomputed from the clock's
 // bar position, so the pattern stays locked to the host's bars through loops, jumps, tempo and
-// meter changes. A pattern of N bars plays its bar (barIndex mod N) in each host bar, so phrase
-// endings (fills in bar 4 of a 4-bar pattern) always land on the song's 4-bar grid.
+// meter changes. A pattern of N bars plays its bar (barIndex mod N) in each host bar. Bars are
+// counted from the pattern's origin: while the host plays, the downbeat closest to the key press
+// (1.10.0; before, the song's own bar numbers), so a 4-bar phrase starts where its key was played.
 //
 // Switching: play() and stopAt() take effect at a song position (the launcher passes the next
 // beat). Until then the current pattern keeps playing; from then on the new one, joined at the
@@ -94,8 +95,11 @@ public:
     // `catchUntil`: the pattern's events from the downbeat up to then play at `catchUntil` (a few ms late)
     // instead of being lost; drums the old pattern already hit since the downbeat are not hit again.
     void play (const Pattern* p, double atPpq, bool withDrums = true,
-               double catchUntil = -std::numeric_limits<double>::infinity())
+               double catchUntil = -std::numeric_limits<double>::infinity(), double origin = 0.0)
     {
+        // origin (1.10.0): the downbeat that is the pattern's bar 1 (Launcher: the one closest to the key press while
+        // the host plays; 0 = the song's own bars). Phrases, fills and every "4th bar" count from it.
+        pendingOrigin = origin;
         // 0.51.0: a chorus that follows a break marks its first cycle start with the ride (see chorusDownbeat).
         pendingAfterBreak = current != nullptr && current->role == PatternRole::breakdown
                             && p != nullptr && p->role == PatternRole::chorus;
@@ -157,6 +161,16 @@ public:
     bool getDrums() const { return drums; }
     bool getPendingDrums() const { return hasSwitch ? pendingDrums : drums; }
     double getSwitchPpq() const { return switchPpq; }
+    double getOrigin() const { return currentOrigin; }
+    double getTargetOrigin() const { return hasSwitch ? pendingOrigin : currentOrigin; }
+    void setOrigins (double now, double afterSwitch) { currentOrigin = now; pendingOrigin = afterSwitch; }
+    double getPendingOrigin() const { return pendingOrigin; }
+
+    // A bar's number counted from an origin (0 = the bar that starts there; negative before it).
+    static int64_t countFrom (double origin, double barStart, double barLength)
+    {
+        return (int64_t) std::llround ((barStart - origin) / barLength);
+    }
 
     void setDensityLevel (int level) { densityLevel = level; }
     void setPolyLevel (int level) { polyLevel = std::clamp (level, 0, 2); }
@@ -169,6 +183,9 @@ public:
     int getPolyLevel() const { return polyLevel; }
     void setIntensity (float i) { intensity = std::clamp (i, -1.0f, 1.0f); }
     float getIntensity() const { return intensity; }
+    // The bass line's own (1.10.0): the mod wheel moves both, aftertouch on a pattern key the drums', on a bass key the bass's.
+    void setBassIntensity (float i) { bassIntensity = std::clamp (i, -1.0f, 1.0f); }
+    float getBassIntensity() const { return bassIntensity; }
     int getDensityLevel() const { return densityLevel; }
 
     // Bass pressure (0.35.0): poly aftertouch on the bass keys -> 0, 1 = human, 2 = rolling (set on
@@ -227,7 +244,7 @@ public:
             // (offset < 0), that block already sent the release (at its split); only a switch on this block's
             // first sample (offset == 0) sends it here. (0.45.0: it was sent again here too, cutting the new
             // pattern's first bass note off a few ms after it started: the "skipped" first beat.)
-            if (current != nullptr && ! current->bass.empty() && ! sameBlock && pending != current
+            if (current != nullptr && ! current->bass.empty() && ! sameBlock && newLine (t)
                 && sampleOffset (t, switchPpq) == 0)
                 switchedAt = 0;
             if (pending == nullptr && pendingEnding && sampleOffset (t, switchPpq) == 0 && switchPpq > lastEmittedPpq)
@@ -237,9 +254,10 @@ public:
                 endingDrums = drums;
             }
             pendingEnding = false;
-            currentFresh = pending != current;   // a new pattern (not only the drums on / off)
+            currentFresh = newLine (t);   // a new pattern (not only the drums on / off)
             currentAfterBreak = pendingAfterBreak;
             current = pending;
+            currentOrigin = pendingOrigin;
             drums = pendingDrums;
             joinPpq = switchPpq;
             hasSwitch = false;
@@ -253,15 +271,15 @@ public:
         if (switchedAt >= 0 && count < capacity)
             out[count++] = { switchedAt, 0, 0.0f, -1, p0, SeqEvent::bassRelease, false, nullptr, nullptr };
         switchedAt = -1;
-        if (hasSwitch && split < numSamples && current != nullptr && ! current->bass.empty() && pending != current
+        if (hasSwitch && split < numSamples && current != nullptr && ! current->bass.empty() && newLine (t)
             && count < capacity)
             out[count++] = { split, 0, 0.0f, -1, switchPpq, SeqEvent::bassRelease, false, nullptr, nullptr };
         if (current != nullptr)
             count = emitPattern (*current, t, numSamples, 0, split, joinPpq, drums, currentFresh, out, count, capacity,
-                                 currentAfterBreak);
+                                 currentAfterBreak, currentOrigin);
         if (hasSwitch && pending != nullptr && split < numSamples)
-            count = emitPattern (*pending, t, numSamples, split, numSamples, switchPpq, pendingDrums, pending != current,
-                                 out, count, capacity, pendingAfterBreak);
+            count = emitPattern (*pending, t, numSamples, split, numSamples, switchPpq, pendingDrums, newLine (t),
+                                 out, count, capacity, pendingAfterBreak, pendingOrigin);
         // 0.61.0: the ending of a stop ("1st"), at the stop's sample: here when the stop falls inside this block, or
         // (endingAt == 0) when it fell on this block's first sample and was applied above. Not twice: a block collected
         // again after a launch skips it once the processor has played it (markPlayed).
@@ -293,6 +311,14 @@ public:
     }
 
 private:
+    // Whether the pending switch starts another line: another pattern, or the same one at another of its bars (its key
+    // pressed again, 1.10.0). Only the drums on / off, or the same bar again, lets the bass line go on undisturbed.
+    bool newLine (const BlockTime& t) const
+    {
+        return pending != current
+               || (current != nullptr && countFrom (currentOrigin, pendingOrigin, t.barLengthPpq) % std::max (1, current->bars) != 0);
+    }
+
     int emitEnding (const Pattern* p, bool withDrums, int offset, double ppq, SeqEvent* out, int count, int capacity)
     {
         if (withDrums && count + 1 < capacity)
@@ -325,7 +351,7 @@ private:
     // fresh: the pattern starts at `join` (another pattern or none played before): the bass note it
     // would be holding there starts at `join` (0.42.0), so the bass doesn't wait for its next note.
     int emitPattern (const Pattern& p, const BlockTime& t, int numSamples, int fromOffset, int toOffset, double join,
-                     bool withDrums, bool fresh, SeqEvent* out, int count, int capacity, bool afterBreak = false)
+                     bool withDrums, bool fresh, SeqEvent* out, int count, int capacity, bool afterBreak, double origin)
     {
         const double hi = t.ppqAt (numSamples) + t.ppqPerSample;   // bars to look at end here
         const double hostBar = t.barLengthPpq;
@@ -378,7 +404,9 @@ private:
         const bool swung = ! isStraight (swing);
 
         // From the bar before (its last step may fall on this block's first sample).
-        int64_t barIndex = t.barIndex - 1;
+        // barIndex: the bar's number counted from the pattern's origin; songBar: its number in the song (1.10.0).
+        int64_t barIndex = countFrom (origin, t.barStartPpq, hostBar) - 1;
+        const int64_t songBarOffset = t.barIndex - 1 - barIndex;
         for (double barStart = t.barStartPpq - hostBar; barStart < hi; barStart += hostBar, ++barIndex)
         {
             // Only bars with a sample in this emit range, and not wholly before the launch (so a
@@ -391,7 +419,7 @@ private:
             // This bar's hits: its stored variation, or the pattern bar as written.
             // fn (positionInBar, voice, velocity, slice, layer)
             // (No drums, no variation: none is generated for a bar where only the bass plays.)
-            const VarBar* var = withDrums && variations != nullptr ? variations->forBar (&p, barIndex) : nullptr;
+            const VarBar* var = withDrums && variations != nullptr ? variations->forBar (&p, barIndex + songBarOffset, barIndex, hostBar) : nullptr;
 
             // The chorus downbeat (0.51.0): beat 1 of a chorus cycle (the pattern's first bar) gets an accented
             // ride - the first cycle start after a break, and every cycle start while the mod wheel is above
@@ -621,12 +649,12 @@ private:
                 float vel = b.velocity;
                 if (b.layer > densityLevel)
                 {
-                    const float chance = b.layer == 1 ? intensity * 1.5f : (intensity - 0.4f) / 0.6f;
-                    if (intensity <= 0.0f || hash01 (at, 8) >= chance)
+                    const float chance = b.layer == 1 ? bassIntensity * 1.5f : (bassIntensity - 0.4f) / 0.6f;
+                    if (bassIntensity <= 0.0f || hash01 (at, 8) >= chance)
                         return;
                 }
-                if (intensity > 0.0f && vel < 0.95f)
-                    vel = std::min (1.0f, vel * (1.0f + 0.25f * intensity));
+                if (bassIntensity > 0.0f && vel < 0.95f)
+                    vel = std::min (1.0f, vel * (1.0f + 0.25f * bassIntensity));
                 if (bassLevel >= 1 && vel < 0.95f)   // bass pressure: a player's uneven touch (+-12 %)
                     vel = std::clamp (vel * (1.0f + 0.24f * (hash01 (at, 9) - 0.5f)), 0.05f, 1.0f);
                 const int offset = sampleOffset (t, late ? lateAt : at);
@@ -638,8 +666,8 @@ private:
             {
                 if (b.layer <= densityLevel)
                     return true;
-                const float chance = b.layer == 1 ? intensity * 1.5f : (intensity - 0.4f) / 0.6f;
-                return intensity > 0.0f && hash01 (at, 8) < chance;
+                const float chance = b.layer == 1 ? bassIntensity * 1.5f : (bassIntensity - 0.4f) / 0.6f;
+                return bassIntensity > 0.0f && hash01 (at, 8) < chance;
             };
             for (const auto& b : p.bass)
             {
@@ -877,10 +905,11 @@ private:
     double bassCatchFromPpq = 0.0, bassCatchUntilPpq = -std::numeric_limits<double>::infinity();   // a bass key's (0.73.0)
     std::array<double, 9> voicePlayedPpq { -1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300 };
     double switchPpq = 0.0, joinPpq = 0.0;
+    double currentOrigin = 0.0, pendingOrigin = 0.0;   // see play()
     int densityLevel = 0, polyLevel = 0, styleLevel = 0, bassLevel = 0;
     std::array<BassStep, 256> genPool {};   // bass pressure's notes, rebuilt every process() call (0.35.0)
     int genCount = 0;
-    float intensity = 0.0f;
+    float intensity = 0.0f, bassIntensity = 0.0f;
     float swing = 0.5f;
     Variations* variations = nullptr;
     double lastEmittedPpq = -std::numeric_limits<double>::infinity();

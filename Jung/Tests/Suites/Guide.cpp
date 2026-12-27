@@ -142,6 +142,7 @@ struct GuideScreenshotSuite final : Suite
             Transport h2;
             h2.bpm = 174.0;
             TestJung r;
+            r.set (jung::id::varFills, 0.5f);   // as a new Jung shows it
             r.transport = &h2;
             r.setLayout (false);
             r.engine.selectProgram (jung::presetIndex ("Two-Step (Classic Kit)"));
@@ -167,6 +168,7 @@ struct GuideScreenshotSuite final : Suite
             Transport head;
             head.bpm = 98.0;
             TestJung p;   // 1.7.0: Big Apple (the downloads' first preset; a new Jung's there)
+            p.set (jung::id::varFills, 0.5f);   // as a new Jung shows it
             p.transport = &head;
             p.setLayout (false);
             p.engine.selectProgram (jung::presetIndex ("Big Apple"));

@@ -145,7 +145,7 @@ struct EighthMeterSuite final : Suite
                 for (std::uint64_t seed = 1; seed <= 400; ++seed)
                 {
                     jung::VarBar bar;
-                    jung::variation::generate (pat, 0, 1, 3, 1.0f, seed * 7919, bar);
+                    jung::variation::generate (pat, 0, 1, 1.0f, seed * 7919, bar, seed % 2 == 0 ? 1 : 0);
                     std::map<int, std::set<int>> at;
                     for (int i = 0; i < bar.count; ++i)
                     {

@@ -317,12 +317,12 @@ struct EngineSplitSuite final : Suite
         std::vector<jung::params::Info> table;
         std::vector<int> storeIndex;
         for (size_t i = 0; i < jung::params::table().size(); ++i)
-            if (const auto& info = jung::params::table()[i]; info.id.find ("_push") == std::string::npos)
+            if (const auto& info = jung::params::table()[i]; info.id.find ("_push") == std::string::npos && ! info.id.starts_with ("press_") && info.id != "var_fills")
             {
                 table.push_back (info);
                 storeIndex.push_back ((int) i);
             }
-        same ((int) (jung::params::table().size() - table.size()), 11, "parameters since: VELOCITY of the 8 voices and the bass, MASTER VELOCITY and its wheel");
+        same ((int) (jung::params::table().size() - table.size()), 15, "parameters since: VELOCITY of the 8 voices and the bass, MASTER VELOCITY and its wheel, what aftertouch adds, FILLS");
         // parameters.tsv: JUCE's facts per parameter, and hashes of its arithmetic for the inputs of FreezeInputs.h
         std::vector<std::vector<std::string>> rows;
         for (const auto& l : fixtureLines ("parameters.tsv"))
@@ -535,6 +535,8 @@ struct EngineSplitSuite final : Suite
                 TestJung p;
                 p.setLayout (true);
                 p.engine.selectProgram (presetOf (freeze::savedSongPresets()[s]));
+                if (s == 0)   // (Flats Push: 1 dB quieter since 1.10.0)
+                    p.set (jung::id::masterVolume, 4.0f);
                 if (s == 1)   // (the second frozen song's preset was trimmed 1 dB in 1.3.1: its level when frozen)
                     p.set (jung::id::masterVolume, 0.0f);
                 p.set (jung::id::swing, 0.61f);
@@ -590,7 +592,7 @@ struct EngineSplitSuite final : Suite
                 blank (*newTree);
                 for (auto& node : newTree->children)   // 1.8.0: the VELOCITY knobs came later
                     for (auto& c : node.children)
-                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && e.get ("id").find ("_push") != std::string::npos; });
+                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && (e.get ("id").find ("_push") != std::string::npos || e.get ("id").starts_with ("press_") || e.get ("id") == "var_fills"); });
                 const auto ta = jung::text::replaced (jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), "Amen Jungle (", "Amino Jungle ("), tb = jung::xml::write (*newTree);
                 if (sameMaths)
                     check (ta == tb, "the rest as 1.0.1 wrote it");

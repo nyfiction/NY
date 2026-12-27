@@ -5,7 +5,8 @@
 //
 //   PATTERNS   Groove menu, lowest pattern key (FROM KEY), SWING (0.15.0)
 //   VARIATION  amount, keyed by, cycle, clear all
-//   PRESSURE   aftertouch source, LEVEL 1 / LEVEL 2 (drums and bass), two live meters: DRUMS and BASS (0.36.0)
+//   PRESSURE   aftertouch source, what it adds (Triplets, Velocity, Intensity: any together, 1.10.0), LEVEL 1 / LEVEL 2 (the
+//              triplets' zones, drums and bass), two live meters: DRUMS and BASS (0.36.0), what they play in the title's line
 //   MASTER VELOCITY + WHEELS   MASTER VELOCITY and which wheel moves it (1.9.0); the pitch wheel's range, the mod wheel
 //              on / off and its meter (in the footer before 1.9.0)
 //   12 pads    1-4 verse, 5-8 chorus, 9-12 break: key name, pattern name, stored variation count; lit amber = playing
@@ -41,13 +42,19 @@ public:
     kit::TextButton& getModWheelButton() { return modWheelButton; }
     Slider& getSwing() { return swing; }
     Slider& getAmount() { return amount; }
+    Slider& getFills() { return fills; }
+    kit::ComboBox& getKeyedBy() { return keyedBy; }
+    kit::TextButton& getClearAll() { return clearAll; }
     Slider& getLevel (int i) { return i == 0 ? threshold : polyThreshold; }
     Choice& getPitchWheel() { return pitchWheelBox; }
     Box wheelMeter() const;
+    ToggleButton& getAdds (int i) { return i == 0 ? addTriplets : i == 1 ? addVelocity : addIntensity; }
+    Box meterBounds (int row) const;   // 0 drums, 1 bass
+    std::string pressureText (int row) const;   // what the triplets make of it ("" = Triplets is off)
+    int zoneMarks() const { return (shownAdds & 1) == 0 ? 0 : shownAdds == 1 ? 2 : 1; }   // on the meters: both zones, only the second, none
 
 private:
     Box patternsArea() const, variationArea() const, pressureArea() const, wheelsArea() const;
-    Box meterBounds (int row) const;   // 0 drums, 1 bass
     void rebuildGrooveMenu();
     static constexpr int userItemBase = 1000;
     std::vector<std::string> userGrooveIds;
@@ -59,9 +66,14 @@ private:
     Stepper keyLow;
     Slider swing;
     Slider amount;
-    Choice varMode, varCycle;
+    Slider fills;                                          // 1.10.0
+    Caption keyedByCaption { "KEYED BY", kit::Align::left };
+    kit::ComboBox keyedBy;                                 // varMode and varCycle in one menu (1.10.0)
     kit::TextButton clearAll { "Clear all" };
     Choice pressureSource;
+    Caption addsCaption { "PRESSURE ADDS", kit::Align::left };
+    ToggleButton addTriplets, addVelocity, addIntensity;   // 1.10.0
+    int shownAdds = -1;
     Slider threshold, polyThreshold;
     Knob masterVelocity;
     Caption movedByCaption { "MOVED BY", kit::Align::left };

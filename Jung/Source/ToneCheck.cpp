@@ -48,6 +48,7 @@ Render render (JungEngine& p)
     }
     setParam (p, id::outputMode, 1.0f);
     setParam (p, id::varAmount, 0.0f);
+    setParam (p, id::varFills, 0.0f);
     p.prepare (rate, 512);
 
     // Multi-Output: every bus stereo, bus b on channels 2b, 2b + 1.

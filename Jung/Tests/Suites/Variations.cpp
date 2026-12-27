@@ -32,11 +32,11 @@ struct VariationGeneratorSuite final : Suite
             int differing = 0;
             for (uint64_t seed = 1; seed <= 50; ++seed)
             {
-                var::generate (groove->patterns[1], 1, 0, 2, 0.8f, seed, a);
-                var::generate (groove->patterns[1], 1, 0, 2, 0.8f, seed, b);
+                var::generate (groove->patterns[1], 1, 0, 0.8f, seed, a);
+                var::generate (groove->patterns[1], 1, 0, 0.8f, seed, b);
                 check (sameBar (a, b));
                 jung::VarBar c;
-                var::generate (groove->patterns[1], 1, 0, 2, 0.8f, seed + 1000, c);
+                var::generate (groove->patterns[1], 1, 0, 0.8f, seed + 1000, c);
                 differing += sameBar (a, c) ? 0 : 1;
             }
             check (differing > 40, std::to_string (differing) + " of 50 seeds differ");
@@ -53,7 +53,7 @@ struct VariationGeneratorSuite final : Suite
                 for (uint64_t seed = 1; seed <= 40; ++seed)
                 {
                     jung::VarBar v;
-                    var::generate (p, pi, bar, (int64_t) seed % 8, 1.0f, seed * 7919, v);
+                    var::generate (p, pi, bar, 1.0f, seed * 7919, v, seed % 8 == 7 ? 2 : seed % 8 == 3 ? 1 : 0);
                     bool ok = true;
                     for (int i = 0; i < v.count; ++i)
                     {
@@ -90,7 +90,7 @@ struct VariationGeneratorSuite final : Suite
             for (uint64_t seed = 1; seed <= 100; ++seed)
             {
                 jung::VarBar v;
-                var::generate (p, 0, 0, 0, 1.0f, seed, v);
+                var::generate (p, 0, 0, 1.0f, seed, v);
                 for (int i = 0; i < v.count; ++i)
                 {
                     const auto& h = v.hits[(size_t) i];
@@ -121,7 +121,7 @@ struct VariationGeneratorSuite final : Suite
                 for (int64_t bar : { 0, 1, 2, 3, 5, 6, 7 })
                 {
                     jung::VarBar v;
-                    var::generate (p, 0, 0, bar, 1.0f, seed, v);
+                    var::generate (p, 0, 0, 1.0f, seed, v, var::fillBeats (p, 0, bar, 4.0, 0.66f, var::Rng (var::mix (seed, 9)).uniform()));
                     const bool fill = countVoice (v, var::snare, lastBeat) + countVoice (v, var::tom, lastBeat)
                                       > countVoice (written, var::snare, lastBeat) + 1;
                     (bar == 3 ? fillsAt3 : bar == 7 ? fillsAt7 : fillsElsewhere) += fill ? 1 : 0;
@@ -142,7 +142,7 @@ struct VariationGeneratorSuite final : Suite
                 for (uint64_t seed = 1; seed <= 100; ++seed)
                 {
                     jung::VarBar v;
-                    var::generate (p, 1, 0, 1, amount, seed, v);
+                    var::generate (p, 1, 0, amount, seed, v);
                     total += std::abs (v.count - written.count);
                     for (int i = 0; i < std::min (v.count, written.count); ++i)
                         total += std::abs (v.hits[(size_t) i].velocity - written.hits[(size_t) i].velocity);
@@ -202,7 +202,7 @@ struct VariationStoreSuite final : Suite
             for (int i = 0; i < 40; ++i)
             {
                 jung::VarBar v;
-                jung::variation::generate (groove->patterns[(size_t) (i % 12)], i % 12, 0, i, 0.9f, (uint64_t) i + 1, v);
+                jung::variation::generate (groove->patterns[(size_t) (i % 12)], i % 12, 0, 0.9f, (uint64_t) i + 1, v, i % 4 == 3 ? 1 : 0);
                 store->insert (i % 12, i, v);
             }
             store->requestClear (5);
@@ -532,6 +532,7 @@ struct DensityPluginSuite final : Suite
         p.set (jung::id::varAmount, 0.0f);
         if (setup)
             setup (p);
+        p.set (jung::id::pressIntensity, 0.0f);   // Triplets alone (1.10.0)
         std::vector<jung::JungEngine::TriggerRecord> log;
         p.engine.testTriggerLog = &log;
         render (p, events, seconds, blockSize);

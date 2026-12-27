@@ -20,6 +20,7 @@ namespace id
     inline constexpr const char* keyMode      = "keyMode";     // unused since 0.13.1 (was Latch / Gate); kept for saved songs
     inline constexpr const char* patternKeyLow = "patKeyLow";  // lowest pattern key (MIDI note)
     inline constexpr const char* varAmount    = "varAmount";   // variation amount 0..1 (0 = as written)
+    inline constexpr const char* varFills     = "var_fills";   // 1.10.0, FILLS: the chance of a fill in every 4th bar, 0..1
     inline constexpr const char* varMode      = "varMode";     // Pattern + Bar / Pattern Only
     inline constexpr const char* varCycle     = "varCycle";    // Pattern Only cycle: 4 / 8 / 16 bars
     inline constexpr const char* patPressure  = "patAT";       // pattern density source: Off/Channel/Poly/Both
@@ -32,6 +33,10 @@ namespace id
     inline constexpr const char* presetKeys     = "presetKeys"; // SWITCHING: C2..B2 load presets (0.27.0)
     inline constexpr const char* endOnOne       = "endOnOne";   // "1st": releasing the keys ends on the next bar's beat 1 (0.61.0)
     inline constexpr const char* masterPush     = "master_push";       // 1.9.0: MASTER VELOCITY, -100..+100 (Engine/Velocity.h)
+    // 1.10.0: what aftertouch adds; any of the three together
+    inline constexpr const char* pressTriplets  = "press_triplets";    // the polyrhythm / bass figures, by LEVEL 1 and 2
+    inline constexpr const char* pressVelocity  = "press_velocity";    // up to +100 on MASTER VELOCITY
+    inline constexpr const char* pressIntensity = "press_intensity";   // as the mod wheel: busier, then rolls / double-time
     inline constexpr const char* masterPushBy   = "master_push_by";    // what else moves it: nothing / the mod wheel / the pitch wheel
 
     // Per-voice suffixes. Use voiceParamId (voice, suffix) to build the full ID.

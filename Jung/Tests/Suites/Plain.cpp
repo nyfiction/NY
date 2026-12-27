@@ -567,7 +567,9 @@ struct EngineSplitSuite final : Suite
                 const std::string tail = "\n  ]\n}\n";
                 check (frozenGroove.size() > 1000 && jung::text::endsWith (frozenGroove, tail), "the frozen Groove ends as expected");
                 frozenGroove.resize (frozenGroove.size() - std::min (tail.size(), frozenGroove.size()));
-                check (groove.compare (0, frozenGroove.size(), frozenGroove) == 0, "GROOVE holds the same");
+                // 1.10.1: rows of snares and toms got varied strengths (g o x X): everything but the strengths is the same
+                auto noStrengths = [] (std::string t) { for (auto& c : t) if (c == 'g' || c == 'o' || c == 'x' || c == 'X') c = '#'; return t; };
+                check (noStrengths (groove.substr (0, frozenGroove.size())) == noStrengths (frozenGroove), "GROOVE holds the same");
                 auto stored = [] (const std::optional<std::vector<uint8_t>>& raw)
                 {
                     return raw && raw->size() >= 9 ? (int) ((*raw)[5] | ((*raw)[6] << 8) | ((*raw)[7] << 16) | ((*raw)[8] << 24)) : -1;

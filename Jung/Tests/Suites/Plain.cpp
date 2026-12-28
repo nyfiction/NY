@@ -595,6 +595,20 @@ struct EngineSplitSuite final : Suite
                 for (auto& node : newTree->children)   // 1.8.0: the VELOCITY knobs came later
                     for (auto& c : node.children)
                         std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && (e.get ("id").find ("_push") != std::string::npos || e.get ("id").starts_with ("press_") || e.get ("id") == "var_fills"); });
+                for (auto* tree : { &a, &*newTree })   // 1.10.2: the kits' hi-hats answer velocity with settings of their own
+                    for (auto& node : tree->children)
+                    {
+                            auto hatSetting = [] (const auto& e)
+                            {
+                                const auto id = e.get ("id");
+                                if (e.tag != "PARAM" || ! (id.starts_with ("v3_") || id.starts_with ("v4_") || id.starts_with ("v7_"))) return false;
+                                const auto what = id.substr (3);
+                                return what.starts_with ("m1") || what.starts_with ("m2") || what.starts_with ("m3") || what == "velSens"
+                                       || what == "sLpCut" || what == "sHold" || what == "sDecay";
+                            };
+                            std::erase_if (node.children, hatSetting);
+                            for (auto& c : node.children) std::erase_if (c.children, hatSetting);
+                    }
                 const auto ta = jung::text::replaced (jung::text::replaced (jung::xml::write (a), "Spector Funk", "Specta Funk"), "Amen Jungle (", "Amino Jungle ("), tb = jung::xml::write (*newTree);
                 if (sameMaths)
                     check (ta == tb, "the rest as 1.0.1 wrote it");

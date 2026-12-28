@@ -911,7 +911,8 @@ struct PresetSuite final : Suite
                             std::vector<std::tuple<double, int, float, int, int>> hits;
                             for (const auto& st : p.steps)
                                 if (st.pos >= b * bar - 1.0e-9 && st.pos < (b + 1) * bar - 1.0e-9)
-                                    hits.emplace_back (std::round ((st.pos - b * bar) * 1000.0) / 1000.0, st.voice, st.velocity, st.slice, st.layer);
+                                    hits.emplace_back (std::round ((st.pos - b * bar) * 1000.0) / 1000.0, st.voice,
+                                                       st.voice == 2 || st.voice == 3 || st.voice == 6 ? 0.0f : st.velocity, st.slice, st.layer);   // 1.10.2: the hats' and rides' strengths vary
                             return hits;
                         };
                         check (barHits (1) == barHits (0) && barHits (2) == barHits (0), f.id + " " + p.name + ": bars 1-3 alike");

@@ -70,7 +70,7 @@ inline const std::vector<Preset>& factoryPresets()
         { "Amino Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {} },
         // Swung (0.15.0): the SWING knob shuffles the 16ths. Jazzstep: late-90s jazzy drum&bass,
         // rolling acoustic kit; Shuffle Jungle: the '94 sampler kit over the classic jungle-style Groove.
-        { "Jazzstep (Acoustic Kit)",    "rollers",        "acoustic-jazzstep", "bass-fretless-flats-steady", { { "swing", 0.62f }, { "varAmount", 0.4f } } },
+        { "Jazzstep (Acoustic Kit)",    "rollers",        "acoustic-jazzstep", "bass-fretless-flats-steady", { { "swing", 0.62f }, { "varAmount", 0.4f }, { "masterVol", -1.0f } } },
         { "Shuffle Jungle",             "jungle",         "jungle94-acoustic-shuffle", "bass-sine-sub", { { "swing", 0.57f }, { "varAmount", 0.35f }, { "masterVol", -1.0f } },
           { { "bass_level", -13.2f } } },   // 0.103.0: +2 dB vs its kit's sub (-15.2): -6.4 -> -4.4 LU under the drums (Jungle balance)
         // Fast dubstep, all synth, each with its own kit and bass (0.33.0): halftime drums at 150 / 160 bpm.

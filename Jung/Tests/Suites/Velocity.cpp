@@ -56,6 +56,49 @@ struct VelocitySuite final : Suite
         note ("  " + what + ":" + line);
     }
 
+    // 1.10.2: how a hi-hat answers a g, o, x and X: each clearly louder than the one before, a soft closed hit rings shorter
+    // than an accent, and two hits alike are not the same sound (recorded hats; a synth one answers in level)
+    void checkHats (TestJung& p, const std::string& what)
+    {
+        for (int v : { 2, 3, 6 })   // closed, open, ride
+        {
+            const auto sample = p.engine.getSamples().getSampleId (v);
+            const bool recorded = p.get (jung::voiceParamKey (v, jung::id::mode)) > 0.5f && (sample.find ("/Drum Hihat ") != std::string::npos || sample.find ("/Drum Ride ") != std::string::npos);
+            if (! recorded && p.get (jung::voiceParamKey (v, jung::id::mode)) > 0.5f)
+                continue;   // a recorded break's cymbals
+            const auto a = render (p, { { 0.1, v, 0.35f }, { 1.6, v, 0.6f }, { 3.1, v, 0.8f }, { 4.6, v, 1.0f }, { 6.1, v, 1.0f } }, 7.6);
+            auto power = [&a] (double from, double to) { return energy (a, 0, from, to) + energy (a, 1, from, to); };
+            std::array<double, 4> level {}, ring {};
+            for (int k = 0; k < 4; ++k)
+            {
+                const double at = 0.1 + 1.5 * k, all = std::max (1.0e-15, power (at, at + 1.4));
+                level[(size_t) k] = 10.0 * std::log10 (std::max (1.0e-15, power (at, at + 0.05)));
+                while (ring[(size_t) k] < 1.3 && power (at + ring[(size_t) k], at + 1.4) > 0.003 * all)
+                    ring[(size_t) k] += 0.001;
+            }
+            double diff = 0.0;
+            for (int i = 0; i < (int) (0.05 * sr); ++i)
+                diff += std::pow ((double) a.at (0, (int) (4.6 * sr) + i) - a.at (0, (int) (6.1 * sr) + i), 2.0);
+            diff /= std::max (1.0e-15, energy (a, 0, 4.6, 4.65));
+            const std::string name = what + (v == 2 ? " closed hat" : v == 3 ? " open hat" : " ride");
+            std::string line = "    " + name + (recorded ? "" : " (synth)") + ": g o x under X";
+            for (int k = 0; k < 3; ++k) line += " " + jung::text::fixed (level[3] - level[(size_t) k], 1);
+            note (line + " dB, ring g / X " + jung::text::fixed (ring[0] * 1000.0, 0) + " / " + jung::text::fixed (ring[3] * 1000.0, 0)
+                  + " ms, two hits differ " + jung::text::fixed (diff, 2));
+            check (level[0] < level[3] - 7.0, name + ": a ghost is far softer than an accent");
+            if (! recorded)
+                continue;   // (some synth hats drift on a slow LFO, so single hits differ anyway)
+            check (level[0] < level[1] - 1.5 && level[1] < level[2] - 1.0 && level[2] < level[3] - 1.0, name + ": each strength is clearly louder than the one before");
+            check (level[0] < level[3] - 8.0, name + ": a ghost is far softer than an accent");
+            if (recorded)
+            {
+                check (diff > 0.0005, name + ": no two hits quite alike");
+                if (v == 2 && sample.find ("Strengths") == std::string::npos)   // (else its recordings do it)
+                    check (ring[0] < ring[3] * 0.93, name + ": a soft hit rings shorter");
+            }
+        }
+    }
+
     void rules()
     {
         section ("The rule: 0 changes nothing, soft hits stay softer than loud ones, nothing above full strength");
@@ -160,6 +203,7 @@ struct VelocitySuite final : Suite
         {
             p.engine.applyKit (k.id, true);
             checkVoices (p, std::string ("kit ") + k.name, 0, 9);
+            checkHats (p, std::string ("kit ") + k.name);
         }
         section ("Every bass kit");
         for (const auto& k : jung::factoryBassKits())

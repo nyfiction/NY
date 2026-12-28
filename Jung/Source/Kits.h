@@ -37,6 +37,41 @@ struct Kit
     std::array<VoicePreset, numVoices> voices;
 };
 
+// 1.10.2: a recorded hi-hat answers how hard it is hit in more than its level, as real ones do (measured on closed hats played
+// at three strengths): a soft closed hit rings about a third shorter and is a little duller; an accent rings out. No two hits
+// quite alike: up to 18 cents higher or lower. `ring`: the recording's own length to -60 dB; 0 = an open hat (its ring stays).
+// A ride likewise, its ring as it is, and only up to 7 cents (its tone is clearer).
+inline void answerVelocity (std::vector<std::pair<const char*, float>>& settings, float ring, float pitch = 0.0075f)
+{
+    settings.insert (settings.end(), { { "m1Src", 4.0f }, { "m1Dst", 0.0f }, { "m1Amt", pitch },
+                                       { "sLpCut", 13000.0f }, { "m2Src", 3.0f }, { "m2Dst", 1.0f }, { "m2Amt", 0.157f },   // open from an x up
+                                       { "velSens", 0.7f } });   // with the filter: a ghost about 12 dB under an accent, as measured
+    if (ring > 0.0f)
+        settings.insert (settings.end(), { { "sHold", 1.0f }, { "sDecay", ring * 1.1f }, { "m3Src", 3.0f }, { "m3Dst", 4.0f }, { "m3Amt", 1.0f } });
+}
+
+inline void cymbalsAnswerVelocity (Kit& kit)
+{
+    if (const char* ride = kit.voices[6].sample; ride != nullptr && std::string_view (ride).find ("/Drum Ride ") != std::string_view::npos)
+        answerVelocity (kit.voices[6].settings, 0.0f, 0.003f);
+    for (size_t v : { (size_t) 2, (size_t) 3 })
+    {
+        const std::string_view name (kit.voices[v].sample != nullptr ? kit.voices[v].sample : "");
+        if (name.find ("/Drum Hihat ") == std::string_view::npos)
+            continue;   // a synth hat
+        float ring = 0.0f;
+        if (v == 2)
+        {
+            ring = 190.0f;
+            for (const auto& [character, ms] : { std::pair<const char*, float> { "Bold", 570.0f }, { "Tin", 570.0f }, { "Strut", 440.0f }, { "Tight", 430.0f },
+                                                 { "Sixties", 410.0f }, { "Fusion", 380.0f }, { "Classic", 290.0f }, { "Lo-Fi", 260.0f }, { "Funky", 95.0f } })
+                if (name.ends_with (character))
+                    ring = ms;
+        }
+        answerVelocity (kit.voices[v].settings, ring);
+    }
+}
+
 inline const std::vector<Kit>& factoryKits()
 {
     static const std::vector<Kit> list = [] {
@@ -337,6 +372,8 @@ inline const std::vector<Kit>& factoryKits()
     tin.voices[4].settings = { { "level", -15.0f } };
     tin.voices[5].settings = { { "level", -13.0f }, { "pan", -0.2f } };
     list.push_back (tin);
+    for (auto& kit : list)
+        cymbalsAnswerVelocity (kit);
     if (catalog::publicOnly())   // 1.7.0 (the owner): the downloads have only the kits of their presets (Presets.h, publicPresetNames)
     {
     const std::vector<std::string_view> shipped { "bigapple", "classic", "classic-halftime", "synth", "techstep", "neuro",

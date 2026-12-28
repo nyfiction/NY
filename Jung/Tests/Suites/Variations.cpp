@@ -518,7 +518,7 @@ struct DensityPluginSuite final : Suite
 {
     DensityPluginSuite() : Suite ("Aftertouch polyrhythm in the plugin", "M7") {}
 
-    // Two-Step Break 1 (hats on 8ths), 120 bpm, no variations; returns the hat positions in
+    // Two-Step Break 4 (hats on 8ths), 120 bpm, no variations; returns the hat positions in
     // quarter notes. Pressure turns a break's hats into triplets (3 per beat) at level 1 and 2.
     static std::vector<double> hats (const std::vector<Hit>& events, double seconds, int blockSize = 512,
                                      std::function<void (TestJung&)> setup = {})
@@ -528,7 +528,7 @@ struct DensityPluginSuite final : Suite
         TestJung p;
         p.transport = &head;
         p.setLayout (false);
-        p.engine.selectFactoryGroove ("twostep");   // Two-Step Break 1 (verses and choruses keep their hats)
+        p.engine.selectFactoryGroove ("twostep");   // Two-Step Break 4 (verses and choruses keep their hats)
         p.set (jung::id::varAmount, 0.0f);
         if (setup)
             setup (p);
@@ -542,7 +542,7 @@ struct DensityPluginSuite final : Suite
 
     void run() override
     {
-        const Hit key { 0.0, patternKeyVoice + 8 };   // Break 1: hats on 8ths (breaks pulse in tuplets)
+        const Hit key { 0.0, patternKeyVoice + 11 };   // Break 4 - Halftime: hats on 8ths (breaks pulse in tuplets)
         auto channel = [] (double ppq, int value) { return Hit { ppq * 0.5, 0, 1.0f, value }; };   // 0.5 s per beat
 
         section ("No pressure: 8 straight hats per bar; pressure: 12 triplets, from the first beat after it settles");

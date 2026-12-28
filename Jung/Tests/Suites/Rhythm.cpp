@@ -194,9 +194,9 @@ struct PolyrhythmSuite final : Suite
                 }
                 return off;
             };
-            // Verse 1: kicks and snares; Break 1 (the same 8th hats): the hats pulse in triplets.
+            // Verse 1: kicks and snares; Break 4 (the same 8th hats): the hats pulse in triplets.
             const auto none = run (0, 1), one = run (76, 1), two = run (127, 1);
-            const int breakHats = run (76, 9).first, verseHats = one.first;
+            const int breakHats = run (76, 12).first, verseHats = one.first;
             note ("  off-grid hats / kicks+snares off big triplets: 0 -> " + std::to_string (none.first) + "/" + std::to_string (none.second)
                   + ", 0.6 -> " + std::to_string (one.first) + "/" + std::to_string (one.second)
                   + ", 1.0 -> " + std::to_string (two.first) + "/" + std::to_string (two.second));
@@ -252,8 +252,8 @@ struct PolyrhythmSuite final : Suite
             g5.patterns[4].poly = jung::PolyKind::quintuplets;
             const auto q1 = hats (playOneBar (g5, 0, 1, 1, 4, 64), 2);
             check (std::any_of (q1.begin(), q1.end(), [] (double b) { return std::abs (b - 0.3) < 1.0e-3; }));
-            // Break 1 (8th hats, like Verse 1): a pulse of 3 per beat.
-            same ((int) hats (playOneBar (*g, 0, 1, 1, 4, 68), 2).size(), 12);
+            // Break 4 (8th hats, like Verse 1): a pulse of 3 per beat.
+            same ((int) hats (playOneBar (*g, 0, 1, 1, 4, 71), 2).size(), 12);
             check (g->patterns[0].role == jung::PatternRole::verse && g->patterns[7].role == jung::PatternRole::chorus
                    && g->patterns[8].role == jung::PatternRole::breakdown);
         }

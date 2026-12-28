@@ -569,7 +569,20 @@ struct EngineSplitSuite final : Suite
                 frozenGroove.resize (frozenGroove.size() - std::min (tail.size(), frozenGroove.size()));
                 // 1.10.1: rows of snares and toms got varied strengths (g o x X): everything but the strengths is the same
                 auto noStrengths = [] (std::string t) { for (auto& c : t) if (c == 'g' || c == 'o' || c == 'x' || c == 'X') c = '#'; return t; };
-                check (noStrengths (groove.substr (0, frozenGroove.size())) == noStrengths (frozenGroove), "GROOVE holds the same");
+                // 1.10.3: the four breaks changed places (and the number in "Break 2 - ..."): the same lines in any order
+                auto lines = [&] (const std::string& t)
+                {
+                    std::vector<std::string> out;
+                    for (auto l : jung::text::split (noStrengths (t), '\n'))
+                    {
+                        while (! l.empty() && (l.back() == ',' || l.back() == ' ' || l.back() == '\r')) l.pop_back();
+                        if (const auto at = l.find ("Break "); at != std::string::npos && at + 6 < l.size()) l[at + 6] = '#';
+                        out.push_back (l);
+                    }
+                    std::sort (out.begin(), out.end());
+                    return out;
+                };
+                check (lines (groove.substr (0, frozenGroove.size())) == lines (frozenGroove), "GROOVE holds the same");
                 auto stored = [] (const std::optional<std::vector<uint8_t>>& raw)
                 {
                     return raw && raw->size() >= 9 ? (int) ((*raw)[5] | ((*raw)[6] << 8) | ((*raw)[7] << 16) | ((*raw)[8] << 24)) : -1;

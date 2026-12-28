@@ -89,6 +89,78 @@ struct Release080Suite final : Suite
                         checkVerse (m.patterns[3], m.numerator);
                 }
 
+        section ("1.10.3: Amino Jungle plays only the break slices its kits' breaks share (they differ in the last two: a snare on beat 4 or an 8th later)");
+        {
+            std::string error;
+            const auto parsed = jung::parseGroove (jung::findFactoryGroove ("jungle")->json, error);
+            check (parsed != nullptr, error);
+            if (parsed != nullptr)
+                for (int set = -1; set < (int) parsed->otherMeters.size(); ++set)
+                    for (const auto& p : parsed->patternSet (set))
+                        for (const auto& st : p.steps)
+                            if (st.voice == 7)
+                                check (st.slice < 14, p.name + " " + std::to_string (p.numerator) + "/" + std::to_string (p.denominator) + " at " + jung::text::fixed (st.pos, 2));
+        }
+
+        section ("1.10.3: Classic Jungle's break never plays its late snare (its last slice) just after a kit snare");
+        {
+            std::string error;
+            const auto parsed = jung::parseGroove (jung::findFactoryGroove ("classic-jungle")->json, error);
+            check (parsed != nullptr, error);
+            if (parsed != nullptr)
+                for (int set = -1; set < (int) parsed->otherMeters.size(); ++set)
+                    for (const auto& p : parsed->patternSet (set))
+                        for (const auto& st : p.steps)
+                            if (st.voice == 7 && st.slice == 15)
+                            {
+                                bool before = false, with = false;
+                                for (const auto& k : p.steps)
+                                    if (k.layer == 0 && k.voice == 1 && k.velocity > 0.7f)
+                                    {
+                                        const double gap = st.pos - k.pos;
+                                        with = with || std::abs (gap) < 0.01;
+                                        before = before || (gap > 0.2 && gap < 0.8 && std::floor (st.pos / p.barLength() + 1.0e-6) == std::floor (k.pos / p.barLength() + 1.0e-6));
+                                    }
+                                check (with || ! before, p.name + " " + std::to_string (p.numerator) + "/" + std::to_string (p.denominator) + " at " + jung::text::fixed (st.pos, 2));
+                            }
+        }
+
+        section ("1.10.3: Classic Jungle's first two verses and Amino Jungle's second have a snare, a kick and a bass note in every bar, in every meter");
+        for (const auto& fg : jung::factoryGrooves())
+            if (fg.id == "classic-jungle" || fg.id == "jungle")
+            {
+                std::string error;
+                const auto parsed = jung::parseGroove (fg.json, error);
+                check (parsed != nullptr, error);
+                if (parsed == nullptr)
+                    continue;
+                for (int set = -1; set < (int) parsed->otherMeters.size(); ++set)
+                    for (int i = fg.id == "jungle" ? 1 : 0; i < 2; ++i)
+                    {
+                        const auto& p = parsed->patternSet (set)[(size_t) i];
+                        const auto what = p.name + " " + std::to_string (p.numerator) + "/" + std::to_string (p.denominator);
+                        same (p.bars, 4, what);
+                        bool chops = false;
+                        for (int bar = 0; bar < p.bars; ++bar)
+                        {
+                            const double from = bar * p.barLength(), to = from + p.barLength();
+                            auto in = [&] (double pos) { return pos > from - 1.0e-6 && pos < to - 1.0e-6; };
+                            bool kick = false, snare = false, bass = false;
+                            for (const auto& st : p.steps)
+                                if (st.layer == 0 && in (st.pos))
+                                {
+                                    kick = kick || st.voice == 0;
+                                    snare = snare || (st.voice == 1 && st.velocity > 0.5f);
+                                    chops = chops || st.voice == 7;
+                                }
+                            for (const auto& b : p.bass)
+                                bass = bass || (b.layer == 0 && in (b.pos));
+                            check (kick && snare && bass, what + " bar " + std::to_string (bar + 1));
+                        }
+                        check (chops, what + ": the break is heard");
+                    }
+            }
+
         section ("Preset categories: Funk, Fusion, Jungle, Drum & Bass, Electronic D&B, Dubstep, Jungle OG (0.107.0)");
         {
             std::vector<std::string> names;

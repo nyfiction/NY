@@ -451,7 +451,7 @@ struct PresetSuite final : Suite
             check (g != nullptr, error);
             if (g != nullptr)
             {
-                const auto& p = g->patterns[8];   // "Edit - Machine-Gun Snare" (pattern 9 since 0.50.0)
+                const auto& p = g->patterns[9];   // "Edit - Machine-Gun Snare" (pattern 10 since 1.10.3)
                 std::vector<double> snare;
                 for (const auto& st : p.steps)
                     if (st.voice == 1 && st.layer == 0)
@@ -813,14 +813,14 @@ struct PresetSuite final : Suite
                 { "pushy", { 1, 2, 3, 4, 5, 6, 7, 8, 12 } },   // 0.105.0: open hats closed by the pedal in verses 1, 3, 4 and choruses 6, 7
                 { "classic-jungle", { 8 } }, { "jungle", { 6, 8 } }, { "twostep", { 8 } },   // (0.107.0: these were hidden in the comment above since 0.105.0)
                 { "halftime", { 8 } }, { "dubstep", { 8 } }, { "riddim", { 8 } }, { "rollers", {} },
-                { "produce", { 5, 7, 8, 10, 12 } },   // 0.53.0: pedals on the backbeats under the ride, and the stops
-                { "bigapple", { 5, 7, 8, 10, 12 } }, { "tower", { 5, 7, 8, 9, 12 } },   // 0.55.0: the same idea
-                { "brandnewbag", { 2, 5, 10, 12 } }, { "metermaid", { 1, 5, 7, 12 } },   // 0.66.0
+                { "produce", { 5, 7, 8, 9, 12 } },   // 0.53.0: pedals on the backbeats under the ride, and the stops
+                { "bigapple", { 5, 7, 8, 11, 12 } }, { "tower", { 5, 7, 8, 11, 12 } },   // 0.55.0: the same idea
+                { "brandnewbag", { 2, 5, 11, 12 } }, { "metermaid", { 1, 5, 7, 12 } },   // 0.66.0
                 { "coolcat", { 7, 8, 12 } },   // 0.85.0; 0.88.0: + 8 (Chorus 4)
 #if JUNG_LOCAL_PRESETS
                 { "produce2", { 1, 2, 3, 4, 5, 7, 8 } }, { "pushy2", { 3, 8 } },
 #endif
-                { "spector", { 1, 2, 5, 7, 9, 12 } },   // 0.97.0; 0.105.0: Specta Funk
+                { "spector", { 1, 2, 5, 7, 11, 12 } },   // 0.97.0; 0.105.0: Specta Funk
             };
             for (const auto& [id, pats] : allowed)
             {
@@ -859,7 +859,7 @@ struct PresetSuite final : Suite
             check (g != nullptr, error);
             const char* order[] { "Theme - Break", "Theme - Kit", "Theme - Kit + Break", "Edit - Kick Scatter",
                                   "Theme - Ride", "Phrase - 4 Bars + Fill", "Phrase - Break + Ride", "Ride Fusion",
-                                  "Edit - Machine-Gun Snare", "Edit - Stutter Break", "Edit - Reverse Order", "Double-Time Rush" };
+                                  "Edit - Stutter Break", "Edit - Machine-Gun Snare", "Edit - Reverse Order", "Double-Time Rush" };
             for (int set = -1; g != nullptr && set < (int) g->otherMeters.size(); ++set)
             {
                 const auto& ps = g->patternSet (set);

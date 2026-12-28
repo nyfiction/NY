@@ -148,6 +148,7 @@ struct Release105Suite final : Suite
                 auto copy = jung::state::unpackText (g->get (jung::state::jsonGzAttr));
                 copy = jung::text::replaced (copy, "\"Amino Jungle\"", "\"Jungle (Amen-style)\"");
                 copy = jung::text::replaced (copy, "Amino", "Amen");
+                copy = jung::text::replaced (copy, "Amen Chops", "Amino Chops");   // 1.10.3's new pattern never had an old name
                 check (copy.find ("Verse 1 - Amen") != std::string::npos);
                 g->set (jung::state::jsonGzAttr, jung::state::packText (copy));
             }

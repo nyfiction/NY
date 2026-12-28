@@ -301,12 +301,12 @@ struct SequencerProcessorSuite final : Suite
             TestJung p;
             p.setLayout (false);
             p.setVoice (7, jung::id::level, 6.0f);
-            p.engine.selectFactoryGroove ("classic-jungle");   // pattern 1 has no voice-8 lane
+            p.engine.selectFactoryGroove ("classic-jungle");   // pattern 1 has no voice-8 hit in its first bar
             const auto with = render (p, { { 0.0, patternKeyVoice }, { 0.5, 7 } }, 1.0);
             TestJung q;
             q.setLayout (false);
             q.setVoice (7, jung::id::level, 6.0f);
-            q.engine.selectFactoryGroove ("classic-jungle");   // pattern 1 has no voice-8 lane
+            q.engine.selectFactoryGroove ("classic-jungle");   // pattern 1 has no voice-8 hit in its first bar
             const auto without = render (q, { { 0.0, patternKeyVoice } }, 1.0);
             check (rmsOf (with, 0, 0.5, 0.9) > 1.2 * rmsOf (without, 0, 0.5, 0.9), "the sub kick adds to the pattern");
         }

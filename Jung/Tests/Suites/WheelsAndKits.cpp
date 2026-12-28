@@ -119,7 +119,7 @@ struct WheelSuite final : Suite
 
         section ("The top of the mod wheel plays the pattern's rolls (x2 from 0.8, x4 from 0.95) and double-time, from the next beat");
         {
-            // Two-Step pattern 10 (rolls: snares) or 9 (double-time), mode Up = busier; snare hits
+            // Two-Step pattern 11 (rolls: snares) or 12 (double-time; the places since 1.10.3), mode Up = busier; snare hits
             // (voice 2) per bar off the 16th grid, and all hits, in bars 2-4.
             auto play = [&] (int pattern, std::vector<Hit> events, int blockSize = 512)
             {
@@ -153,22 +153,22 @@ struct WheelSuite final : Suite
                 return (int) std::count_if (log.begin(), log.end(), [&] (const auto& r)
                                             { return r.sample >= fromBeat * 24000.0 && r.sample < toBeat * 24000.0; });
             };
-            const auto below = play (10, { modWheelAt (0.0, 95) }), x2 = play (10, { modWheelAt (0.0, 105) }),
-                       x4 = play (10, { modWheelAt (0.0, 127) });
+            const auto below = play (11, { modWheelAt (0.0, 95) }), x2 = play (11, { modWheelAt (0.0, 105) }),
+                       x4 = play (11, { modWheelAt (0.0, 127) });
             note ("  off-grid snares in bars 2-4: wheel 95 -> " + std::to_string (offGrid (below, 4, 16)) + ", 105 -> "
                   + std::to_string (offGrid (x2, 4, 16)) + ", 127 -> " + std::to_string (offGrid (x4, 4, 16)));
             same (offGrid (below, 4, 16), 0, "below 0.8: layers only, no rolls");
             check (offGrid (x2, 4, 16) > 0);
             check (offGrid (x4, 4, 16) > offGrid (x2, 4, 16), "x4 rolls more than x2");
 
-            const auto late = play (10, { modWheelAt (1.3, 127) });
+            const auto late = play (11, { modWheelAt (1.3, 127) });
             same (offGrid (late, 0, 2), 0, "a move mid-beat waits for the next beat");
             check (offGrid (late, 2, 4) > 0);
 
-            const auto plain = play (9, { modWheelAt (0.0, 95) }), doubled = play (9, { modWheelAt (0.0, 105) });
+            const auto plain = play (12, { modWheelAt (0.0, 95) }), doubled = play (12, { modWheelAt (0.0, 105) });
             check (inRange (doubled, 4, 16) > inRange (plain, 4, 16) + 8, "double-time: about twice the hits");
 
-            const auto withPressure = play (10, { modWheelAt (0.0, 127), Hit { 0.0, 0, 1.0f, 127 } });
+            const auto withPressure = play (11, { modWheelAt (0.0, 127), Hit { 0.0, 0, 1.0f, 127 } });
             int notTriplet = 0;   // polyrhythm (aftertouch) wins: snares on the big-triplet grid, no rolls
             for (const auto& r : withPressure)
             {

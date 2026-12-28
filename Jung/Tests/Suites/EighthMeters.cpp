@@ -94,7 +94,16 @@ struct EighthMeterSuite final : Suite
                         return s;
                     };
                     check (part (a, false) == part (b, false), what + ": beat 1");
-                    check (part (a, true) == part (b, true), what + ": the last beat whole");
+                    auto ending = part (b, true);
+                    if (i == 11 && (f.id == "twostep" || f.id == "jungle"))
+                    {
+                        // 1.10.3: only here the last beat starts with the break's ghost piece (slice 7) where 4/4 has its snare
+                        // (6): the kit's snare is an 8th before it in the shorter bar. Same place, same strength.
+                        const std::tuple<int, int, int, int, int> ghost { 0, 0, 7, 60, 7 };
+                        check (ending.erase (ghost) == 1, what + ": the ghost piece");
+                        ending.insert ({ 0, 0, 7, 60, 6 });
+                    }
+                    check (part (a, true) == ending, what + ": the last beat whole");
                     check (a.bass.empty() || ! b.bass.empty(), what + ": a bass line");
                     for (const auto& n : b.bass)
                         check (n.pos + n.length <= b.bars * b.barLength() + 1.0e-6, what + ": a bass note past the end");

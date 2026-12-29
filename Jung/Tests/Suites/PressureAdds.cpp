@@ -25,7 +25,7 @@ struct PressureAddsSuite final : Suite
     static void choose (TestJung& p, int adds) { for (int i = 0; i < 3; ++i) p.set (names[i], (adds >> i) & 1 ? 1.0f : 0.0f); }
 
     // A verse with a bass line, 4 s at 120, Multi-Output; `adds` = Triplets 1 + Velocity 2 + Intensity 4
-    static Take play (int adds, std::vector<Hit> extra, int blockSize = 512)
+    static Take play (int adds, std::vector<Hit> extra, int blockSize = 512, float level2 = 0.0f)
     {
         Transport head;
         head.bpm = 120.0;
@@ -36,6 +36,7 @@ struct PressureAddsSuite final : Suite
         p.engine.selectFactoryGroove ("twostep");
         p.set (jung::id::varAmount, 0.0f);
         choose (p, adds);
+        if (level2 > 0.0f) p.set (jung::id::patPolyThreshold, level2);
         Log log;
         p.engine.testTriggerLog = &log;
         std::vector<Hit> hits { { 0.0, patternKeyVoice }, { 0.0, a1 } };
@@ -104,6 +105,25 @@ struct PressureAddsSuite final : Suite
             for (const auto& h : plain.drums) if (h.sample > (int64_t) (2.5 * sr)) want.push_back (h);
             check (! want.empty() && equal (after, want), "easing off: as written again");
         }
+
+        section ("With Triplets on too, Intensity and Velocity are complete at LEVEL 2 (1.10.4)");
+        for (int v : { 10, 32, 50, 63 })   // LEVEL 2 at 50 %: a pressure does what twice as much did, the triplets not yet in
+        {
+            const auto wheel = play (0, { modWheelAt (0.3, 2 * v) });
+            const auto onPattern = play (5, { pattern (0.3, v) }, 512, 0.5f), onBass = play (5, { bass (0.3, v) }, 512, 0.5f);
+            same (onPattern.level, 0, "still straight");
+            check (equal (onPattern.drums, wheel.drums), "a pattern key at " + std::to_string (v) + ": the drums as with the wheel at " + std::to_string (2 * v));
+            check (equal (onBass.bass, wheel.bass), "a bass key: the bass line too");
+            check (equal (play (4, { pattern (0.3, v) }, 512, 0.5f).drums, play (0, { modWheelAt (0.3, v) }).drums), "without Triplets: the whole range, as before");
+            const auto both = play (3, { pattern (0.0, v) }, 512, 0.5f), alone = play (2, { pattern (0.0, 2 * v) });
+            bool right = both.drums.size() == alone.drums.size();
+            for (size_t i = 0; right && i < both.drums.size(); ++i)
+                right = both.drums[i].sample < (int64_t) (0.6 * sr) || std::abs (both.drums[i].velocity - alone.drums[i].velocity) < 0.002f;
+            check (right, "Velocity too");
+        }
+        same (jung::velocity::pressureAmount (0.8f, true, 0.8f), 1.0f, "all of it at LEVEL 2");
+        same (jung::velocity::pressureAmount (1.0f, true, 0.8f), 1.0f, "and above");
+        same (jung::velocity::pressureAmount (0.005f, true, 0.2f), 0.0f, "a resting hand: nothing");
 
         section ("Velocity: on MASTER VELOCITY, so the drums and the bass, whichever key is pressed");
         for (const auto& press : { pattern (0.0, 64), bass (0.0, 64) })
@@ -182,9 +202,13 @@ struct PressureAddsSuite final : Suite
         same (s.getMasterVelocity().captionText(), std::string ("VELOCITY"), "the knob untouched");
         s.getAdds (1).button.onClick();
         show();
-        same (s.getMasterVelocity().captionText(), std::string ("+90"), "Velocity: MASTER VELOCITY shows the harder pressed key");
+        same (s.getMasterVelocity().captionText(), std::string ("+100"), "Velocity with Triplets: all of it from LEVEL 2");
+        live.bassPressure = 0.4f; live.patternPressure = 0.2f;
+        show();
+        same (s.getMasterVelocity().captionText(), std::string ("+50"), "half way there, the harder pressed key");
         s.getAdds (0).button.onClick();
         show();
+        same (s.getMasterVelocity().captionText(), std::string ("+40"), "without Triplets: the pressure itself");
         same (s.zoneMarks(), 0, "no Triplets: no zones"); same (s.pressureText (0), std::string());
         for (const char* pid : names)
             check (w.getBindings().count (pid) == 1, std::string (pid) + " has its button");

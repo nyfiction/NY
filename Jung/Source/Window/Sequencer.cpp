@@ -78,12 +78,12 @@ SequencerPanel::SequencerPanel (Context& c)
     polyThreshold.textOf = [] (float v) { return "at " + percent (v); };
     addTriplets.button.setTooltip ("Pressing harder brings in triplets (or quintuplets) from LEVEL 1, big ones from LEVEL 2; on a bass key, "
                                    "a livelier bass line. With Velocity or Intensity on too, only from LEVEL 2");
-    addVelocity.button.setTooltip ("Pressing harder adds to MASTER VELOCITY, up to +100: every drum and the bass");
+    addVelocity.button.setTooltip ("Pressing harder adds to MASTER VELOCITY, up to +100: every drum and the bass. With Triplets on too, all of it by LEVEL 2");
     addIntensity.button.setTooltip ("Pressing harder makes the pattern busier, as the mod wheel does (the higher of the two counts): a pattern "
-                                    "key the drums, a bass key the bass line");
+                                    "key the drums, a bass key the bass line. With Triplets on too, all of it by LEVEL 2");
     threshold.setTooltip ("Pressure where the triplets begin while Triplets is on alone, for both meters. Drums (pattern keys): hats and "
                           "ride in triplets or quintuplets. Bass (bass keys): human, approach and ghost notes");
-    polyThreshold.setTooltip ("Pressure for Triplets' second level, for both meters. Drums: extra polyrhythm, kicks, snares and break chops "
+    polyThreshold.setTooltip ("Pressure for Triplets' second level, for both meters; with Triplets on, Velocity and Intensity are complete here. Drums: extra polyrhythm, kicks, snares and break chops "
                               "on big triplets. Bass: rolling, walking lines, grace notes and runs");
 
     masterVelocity.setDialHeight (48.0f);
@@ -182,7 +182,7 @@ void SequencerPanel::refresh (bool slow)
     {   // The wheels, and what they make of MASTER VELOCITY
         const float knob = context.real (id::masterPush);
         const float played = velocity::master (knob, (int) std::lround (context.real (id::masterPushBy)), live.modWheel, live.pitchWheel,
-                                               (adds & 2) != 0 ? std::max (live.patternPressure, live.bassPressure) : 0.0f);
+                                               (adds & 2) == 0 ? 0.0f : velocity::pressureAmount (std::max (live.patternPressure, live.bassPressure), (adds & 1) != 0, l2));
         masterVelocity.setPlayed ((played + 100.0f) / 200.0f, "0");
         const int on = context.real (id::modWheelMode) > 0.5f ? 1 : 0;
         if (on != shownWheelOn)

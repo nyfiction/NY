@@ -24,6 +24,12 @@ inline float master (float knob, int movedBy, float modWheel, float pitchWheel, 
 // The level aftertouch's triplets play at (0, 1, 2) out of the pressure's zone. With Velocity or Intensity on as well they
 // wait for the second zone (the owner, 1.10.0): the first is left to the others.
 inline int tripletLevel (int zone, bool triplets, bool withOthers) { return ! triplets || (withOthers && zone < 2) ? 0 : zone; }
+// How much of Velocity / Intensity a pressure (0..1) gives, 0..1. With Triplets on they are complete where the triplets begin,
+// at LEVEL 2 (the owner, 1.10.4), and stay so above it; without Triplets the whole range of the key is theirs.
+inline float pressureAmount (float pressure, bool triplets, float level2)
+{
+    return pressure <= 0.01f ? 0.0f : std::min (triplets ? pressure / std::max (level2, 0.05f) : pressure, 1.0f);
+}
 inline float together (float voicePush, float masterPush) { return std::clamp (voicePush + masterPush, -100.0f, 100.0f); }
 
 inline float pushed (float v, float push)

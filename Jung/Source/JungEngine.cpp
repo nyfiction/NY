@@ -1105,7 +1105,8 @@ float JungEngine::modWheelIntensity() const
 float JungEngine::masterVelocity (int offset) const
 {
     const int64_t at = blockTimeline.sample + offset;
-    const float pressure = reader.pressureVelocity() ? std::max (density.smoothedAt (at), bassDensity.smoothedAt (at)) : 0.0f;
+    const float pressure = ! reader.pressureVelocity() ? 0.0f
+        : velocity::pressureAmount (std::max (density.smoothedAt (at), bassDensity.smoothedAt (at)), reader.pressureTriplets(), reader.patternPolyThreshold());
     return velocity::master (reader.masterPush(), reader.masterPushBy(), (float) modWheel / 127.0f, pitchWheel, pressure);
 }
 
@@ -1116,8 +1117,8 @@ bool JungEngine::updateIntensity()
     const float wheel = modWheelIntensity();
     auto with = [&] (const DensityControl& d)
     {
-        const float p = reader.pressureIntensity() ? d.currentTarget() : 0.0f;
-        return std::max (wheel, p <= 0.01f ? 0.0f : p);
+        return ! reader.pressureIntensity() ? wheel
+            : std::max (wheel, velocity::pressureAmount (d.currentTarget(), reader.pressureTriplets(), reader.patternPolyThreshold()));
     };
     const float drums = with (density), line = with (bassDensity);
     auto& player = launcher.getPlayer();

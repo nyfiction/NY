@@ -33,7 +33,7 @@ double now() { return ui::milliseconds() / 1000.0; }
 
 MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile, bool save)
     : commands (c), eng (Engine::create()), file (std::move (projectFile)), autosave (save),
-      top (*this), list (*this), shotView (*this), sources (*this, SourcesPanel::Kind::sounds), pictures (*this, SourcesPanel::Kind::pictures), mixer (*this), galleryView (*this),
+      top (*this), list (*this), shotView (*this), sources (*this, SourcesPanel::Kind::sounds), layouts (*this), pictures (*this, SourcesPanel::Kind::pictures), mixer (*this), galleryView (*this),
       sourceDialog (*this), shotDialogView (*this)
 {
     proj = projectfile::starter();
@@ -93,6 +93,7 @@ MainComponent::MainComponent (ui::Commands& c, std::filesystem::path projectFile
     tabGallery.setTooltip ("Every active shot at once (Cmd-2)");
     addAndMakeVisible (shotView);
     addAndMakeVisible (sources);
+    addAndMakeVisible (layouts);
     addAndMakeVisible (pictures);
     addAndMakeVisible (mixer);
     addAndMakeVisible (leftDivider);
@@ -321,6 +322,7 @@ void MainComponent::showGallery (bool g)
     if (g && shotView.layerDialog().isVisible()) shotView.layerDialog().hide();
     shotView.setVisible (! g);
     sources.setVisible (! g);
+    layouts.setVisible (! g);
     pictures.setVisible (! g);
     mixer.setVisible (! g);
     leftDivider.setVisible (! g);
@@ -343,6 +345,8 @@ void MainComponent::changed (bool structural)
     else
     {
         shotView.repaint();
+        layouts.refresh();   // (a picture moved by hand: no layout is chosen any more)
+        placeLeftColumn();
         mixer.repaint();
         bigMixer.content().repaint();
     }
@@ -497,7 +501,9 @@ void MainComponent::refreshAll()
     list.refresh();
     shotView.refresh();
     sources.refresh();
+    layouts.refresh();
     pictures.refresh();
+    placeLeftColumn();
     mixer.refresh();
     bigMixer.content().repaint();
     lookPanel.refresh();
@@ -512,9 +518,14 @@ void MainComponent::checkFrameSizes()
     // a source's real picture size (once it runs) sets its layer's aspect
     bool any = false;
     for (auto& s : proj.shots)
+    {
+        std::string layout;   // (the one it was in: laid out again at the real shapes; the owner's Layout section, 2026-12-29)
+        bool resizedHere = false;
         for (auto& v : s.video)
             if (const auto size = eng->frameSize (v); v.kind != VideoKind::text && size && (size->first != v.nativeW || size->second != v.nativeH))
             {
+                if (! resizedHere) layout = arrange::currentOption (s);
+                resizedHere = true;
                 geometry::setNativeSize (v, size->first, size->second);
                 // (a source just changed: lined up again at its real shape)
                 if (const auto p = lineUpPending.find (v.id); p != lineUpPending.end())
@@ -524,6 +535,8 @@ void MainComponent::checkFrameSizes()
                 }
                 any = true;
             }
+        if (! layout.empty()) arrange::refit (s, layout);
+    }
     if (any) changed (false);
 }
 
@@ -535,6 +548,7 @@ void MainComponent::pumpPreviews()
         eacp::Graphics::Image img;
         if (eng->takePreview (id, img, seq)) previews[id] = img;
     }
+    layouts.takePictures();
 }
 
 // Live streaming (the owner, 2026-12-18): the shot shown, its size and rate worked out for the platform
@@ -772,6 +786,7 @@ void MainComponent::timerCallback()
         LookSource src;
         if (eng->takeLookSource (current, src, lookSequences[current])) lookPanel.setSource (src);
     }
+    if (! gallery) layouts.takePictures();
     lookPanel.setMatching (eng->matching());
     if (anyNew && gallery) galleryView.repaint();
     if (anyNew && ticks % 6 == 0) list.repaint();
@@ -970,6 +985,7 @@ bool MainComponent::setProject (Project p, std::filesystem::path f)
     lineUpPending.clear();
     windowsSeen.clear();
     lookPanel.forget();
+    layouts.forget();
     proj = std::move (p);
     file = std::move (f);
     current = proj.shots.empty() ? std::string() : proj.shots.front().id;
@@ -1083,7 +1099,7 @@ bool MainComponent::keyPressed (const ui::Key& k)
         if (shot != nullptr && n <= (int) shot->video.size())
         {
             auto& v = shot->video[shot->video.size() - (size_t) n];
-            v.layer.visible = ! v.layer.visible;
+            v.layer.setMuted (v.layer.visible);
             changed (true);
             return true;
         }
@@ -1179,19 +1195,27 @@ void PanelDivider::paint (ui::Painter& g)
     for (int i = -1; i <= 1; ++i) g.fillRoundedRect ({ cx - 1.5f, cy + i * 7 - 1.5f, 3, 3 }, 1.5f);
 }
 
+// The shots, then the shown shot's layouts and pictures (the shots scroll when they need more than their part)
+void MainComponent::placeLeftColumn()
+{
+    const float colH = getHeight() - TopBar::height;
+    if (gallery) { list.setBounds (0, TopBar::height, ShotList::width, colH); return; }
+    const float layoutH = layouts.wantedHeight(), gap = 7;
+    // the pictures' list keeps room for four rows; in a low window the shots give way first, down to two and a half
+    const float listH = std::min (list.contentHeight(), std::max (colH * 0.27f, colH - layoutH - gap - 12 - 214));
+    const float w = ShotList::width - 20, y = TopBar::height + listH;
+    list.setBounds (0, TopBar::height, ShotList::width, listH);
+    layouts.setBounds (10, y, w, layoutH);
+    pictures.setBounds (10, y + layoutH + gap, w, std::max (0.f, colH - listH - layoutH - gap - 12));
+}
+
 void MainComponent::resized()
 {
     // (the picture moves with the window's size: the in-place editor would be left behind)
     if ((getWidth() != lastSize.first || getHeight() != lastSize.second) && ! keepWritingOnResize) endTextEditing();
     lastSize = { getWidth(), getHeight() };
     top.setBounds (0, 0, getWidth(), TopBar::height);
-    // the left column: the shots, then the shot's pictures (the shots scroll when they need more than their part)
-    {
-        const float colH = getHeight() - TopBar::height;
-        const float listH = gallery ? colH : std::min (list.contentHeight(), std::max (colH * 0.45f, colH - 300));
-        list.setBounds (0, TopBar::height, ShotList::width, listH);
-        pictures.setBounds (10, TopBar::height + listH, ShotList::width - 20, std::max (0.f, colH - listH - 12));
-    }
+    placeLeftColumn();
     const auto a = mainArea();
     tabShot.setBounds (a.x, a.y + 10, 70, 28);
     tabGallery.setBounds (a.x + 70, a.y + 10, 76, 28);

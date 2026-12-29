@@ -12,6 +12,7 @@
 #include "MixerPanel.h"
 #include "BigMixer.h"
 #include "ShotList.h"
+#include "LayoutPanel.h"
 #include "ShotView.h"
 #include "SourcesPanel.h"
 #include "ColourPicker.h"
@@ -113,6 +114,8 @@ public:
 
     // ---- for the snapshot mode ----
     void openLayerDialog (const std::string& sourceId) { shotView.openLayer (sourceId); }
+    void pressLayout (const std::string& id) { layouts.press (id); }
+    void setFill (bool f) { layouts.setFill (f); }
     void showToneCurve() { lookPanel.holdCurve(); }
     void openStreamDialog() { streamDialog.setBounds (getLocalBox()); streamDialog.open(); }
     bool streamDialogShown() const { return streamDialog.isVisible(); }
@@ -159,7 +162,8 @@ private:
     ui::Label time, count;
     ShotView shotView;
     SourcesPanel sources;   // the project's sound (the bottom bar)
-    SourcesPanel pictures;  // the shot's pictures (under the shot list)
+    LayoutPanel layouts;    // the shot's layouts (between the shot list and its pictures)
+    SourcesPanel pictures;  // the shot's pictures (under the layouts)
     MixerPanel mixer;
     PanelDivider leftDivider, rightDivider;   // (between sources and mixer, mixer and look)
     double widthAtDrag = 0;
@@ -195,6 +199,7 @@ private:
     std::set<std::string> shownShots() const;
     void syncEngine();
     void refreshAll();
+    void placeLeftColumn();    // the shots, the layouts, the shot's pictures
     void updateRates();
     void updatePreviewSizes();
     void checkFrameSizes();

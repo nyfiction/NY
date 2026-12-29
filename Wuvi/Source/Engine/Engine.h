@@ -33,6 +33,14 @@ struct LookSource
     look::ColourFix light;
 };
 
+// The Layout section's small pictures (the owner, 2026-12-29): one source's WHOLE picture, turned as its layer is (no
+// crop, no zoom: the window shows the part each layout shows), a camera with the shot's look
+struct SourcePicture
+{
+    eacp::Graphics::Image image;
+    int rotation = 0;
+};
+
 // Something a source can capture, for the Add Source menus
 struct Choice
 {
@@ -128,6 +136,8 @@ public:
     virtual bool takePreview (const std::string& shotId, eacp::Graphics::Image& out, std::uint64_t& sequence) = 0;
     // The latest LookSource of a shot on screen with a camera, if newer than `sequence` (which is updated)
     virtual bool takeLookSource (const std::string& shotId, LookSource& out, std::uint64_t& sequence) = 0;
+    // The latest small picture of one picture source, for the Layout section, if newer than `sequence` (which is updated)
+    virtual bool takeSourcePicture (const std::string& sourceId, SourcePicture& out, std::uint64_t& sequence) = 0;
     // A video source's picture size as it really arrives (for its layer's aspect), once known
     virtual std::optional<std::pair<int, int>> frameSize (const VideoSource&) = 0;
     // An audio source's peak (0..1, after its channel and its fader) since the last call

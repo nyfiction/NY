@@ -12,19 +12,23 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
 - **Shots**: the list on the left. + New shot starts from a preset (Desktop, Desktop and Cam, and their vertical
   versions) or empty. The round button on a shot makes it active (it records) or inactive (it doesn't).
 - **Pictures (layers)**: + Video adds a display, an app (its windows only) or one window (a plug-in's window in a
-  music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle, Auto
-  Arrange's margins and the other layers; hold Command to place it freely), drag its corners to resize it (it snaps
+  music app, say; Wuvi's own window too, its picture shown as a still), or a camera; + Text adds a title. Drag a layer to move it (it snaps to the edges, the middle, the
+  layouts' margins and the other layers; hold Command to place it freely), drag its corners to resize it (it snaps
   too). A new picture comes in lined up with the small ones there, and so does a small one
   whose source you change. The small icon on a layer opens
-  its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom, Auto Arrange; a click outside
+  its dialog (at the picture's left; drag it to move it): crop, quarter turns, zoom; a click outside
   it closes it. A picture made smaller is sharpened a little (its Edit dialog's Sharpness: Auto, or your amount).
   A camera opens in a 16:9 size; its Edit dialog's Picture size chooses another.
   The keys 1 .. 9 and 0 turn the shot's pictures on and off (each row shows its number).
   The shot's pictures are listed under the shots, titled with its name: the top one is in front; drag a row to
   change the order.
-- **Auto Arrange** lays the pictures out for you; each click tries the next layout (the screen full with the camera
-  in a corner, the camera full, side by side, a grid; stacked layouts for vertical shots). Small pictures in one row
-  or column line up. Muted pictures take no part and stay muted; turned ones stay turned.
+- **Layouts**: between the shots and the shot's pictures, every layout this shot can have, drawn small with its own
+  cameras and screens: Screen big, Camera big, Side by side (or Grid and Column with three pictures or more), Screen
+  only, Camera only; vertical shots have Stacked. Click one to use it. Click the chosen one again to swap the
+  cameras, or the screens, when there are two or more (two small arrows on it say so). The Only layouts mute the other
+  pictures; the next layout shows them again. Pictures you muted yourself stay muted, and turned ones stay turned. Small
+  pictures in one row or column line up. **Fit** keeps screens whole, with black where nothing is; **Fill** crops the
+  pictures so they cover the whole shot, the small ones all one size. Each shot has its own setting.
 - **Titles**: double-click a title to write in it: bold, italic and size per letter, one font, alignment, right to
   left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
 - **Sound**: the whole project's, the same in every shot (the bottom bar, under WHOLE PROJECT). + Audio adds an

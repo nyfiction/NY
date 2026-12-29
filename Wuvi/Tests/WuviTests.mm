@@ -28,6 +28,8 @@
 #import <AVFoundation/AVFoundation.h>
 #include <array>
 #include <cmath>
+#include <map>
+#include <numeric>
 #include <unistd.h>
 #include <cstdio>
 #include <iostream>
@@ -366,6 +368,325 @@ static void testArrange()
         arrange::applyPreset (p, e, arrange::Preset::empty, dev);
         CHECK (e.video.empty() && p.audio.size() == 2);
     }
+}
+
+// The Layout section (the owner, 2026-12-29): every layout for every mix of cameras and screens, wide, tall and square;
+// a second click swaps cameras, then screens; Only mutes the rest and the next layout shows them again; the user's own
+// mutes stay; moved by hand: none chosen; texts stay where they are in a swap
+static void testLayouts()
+{
+    std::cout << "== layouts ==" << std::endl;
+    Project p;
+    int looked = 0;
+    auto source = [&p] (bool camera, int w, int h, int rotation)
+    {
+        VideoSource v;
+        v.id = p.newId ('v');
+        v.kind = camera ? VideoKind::camera : VideoKind::window;
+        v.nativeW = w; v.nativeH = h;
+        v.layer = { 5, 5, (double) w / 4, (double) h / 4 };
+        geometry::setRotation (v, rotation);
+        return v;
+    };
+    auto ids = [] (const Shot& s) { std::vector<std::string> o; for (const auto& o2 : arrange::options (s)) o.push_back (o2.id); return o; };
+    auto inside = [] (const Shot& s)
+    {
+        for (const auto& v : s.video)
+        {
+            if (! v.layer.visible) continue;
+            const auto& l = v.layer;
+            const double a = geometry::aspect (v);
+            const double t = 1 + 2 * geometry::scaleOf (v);   // (crops are whole source pixels: a small window shown large lands a hair over)
+            if (std::abs (l.w / l.h - a) / a > 0.012 || l.x < -t || l.y < -t || l.x + l.w > s.width + t || l.y + l.h > s.height + t)
+            {
+                std::cerr << "  outside: " << l.x << "," << l.y << " " << l.w << "x" << l.h << " aspect " << a << std::endl;
+                return false;
+            }
+            if (! s.fill && ! arrange::isCamera (v) && v.layer.crop.any() && ! s.portrait()) return false;   // (screens: whole)
+        }
+        return true;
+    };
+    // Fill: no point of the shot without a picture
+    auto covered = [] (const Shot& s)
+    {
+        for (double x = 1.5; x < s.width; x += 13.7)
+            for (double y = 1.5; y < s.height; y += 13.7)
+                if (std::none_of (s.video.begin(), s.video.end(), [&] (const VideoSource& v)
+                    { const auto& l = v.layer; return l.visible && x >= l.x - 1 && x <= l.x + l.w + 1 && y >= l.y - 1 && y <= l.y + l.h + 1; })) return false;
+        return true;
+    };
+    using Ids = std::vector<std::string>;
+    const std::pair<int, int> sizes[] = { { 1920, 1080 }, { 1080, 1920 }, { 1080, 1080 }, { 1080, 1350 } };
+    for (const auto& [W, H] : sizes)
+        for (int cameras = 0; cameras <= 3; ++cameras)
+            for (int screens = 0; screens <= 3; ++screens)
+                for (const int turned : { 0, 90 })
+                for (const bool fill : { false, true })
+                {
+                    Shot s;
+                    s.fill = fill;
+                    s.width = W; s.height = H;
+                    const int n = cameras + screens;
+                    // (cameras of several shapes, one turned; a narrow window among the screens)
+                    for (int i = 0; i < cameras; ++i) s.video.push_back (source (true, i == 1 ? 1280 : 1920, i == 1 ? 960 : 1080, i == 0 ? turned : 0));
+                    for (int i = 0; i < screens; ++i) s.video.push_back (source (false, i == 1 ? 500 : 2560, i == 1 ? 1100 : 1440, 0));
+                    // the user's own muted camera and a title: never touched by the pictures' places
+                    auto mine = source (true, 1280, 720, 270);
+                    mine.layer.setMuted (true);
+                    s.video.insert (s.video.begin(), mine);
+                    Ids want;
+                    if (n == 1) want = { "full" };
+                    else if (n > 1)
+                    {
+                        if (H > W) want.push_back ("stack");
+                        if (screens > 0) want.push_back ("screenBig");
+                        if (cameras > 0) want.push_back ("cameraBig");
+                        if (H <= W) { if (n == 2) want.push_back ("side"); else { want.push_back ("grid"); want.push_back ("column"); } }
+                        if (screens > 0) want.push_back ("screenOnly");
+                        if (cameras > 0) want.push_back ("cameraOnly");
+                    }
+                    CHECK (ids (s) == want);
+                    bool ok = true;
+                    for (const auto& id : want)
+                    {
+                        arrange::use (s, id);
+                        ok = ok && (! fill || covered (s));
+                        ok = ok && inside (s) && arrange::currentOption (s) == id && ids (s) == want;   // (the Only ones keep the list)
+                        ok = ok && s.video.front().id == mine.id && s.video.front().layer == mine.layer;
+                        const bool only = id == "screenOnly" || id == "cameraOnly";
+                        const auto visible = std::count_if (s.video.begin(), s.video.end(), [] (const VideoSource& v) { return v.layer.visible; });
+                        ok = ok && visible == (only ? 1 : n);
+                        const auto rotation = [&] { int t = 0; for (const auto& v : s.video) t += v.layer.rotation; return t; };
+                        ok = ok && rotation() == 270 + (cameras > 0 ? turned : 0);
+                        // which swaps there are, taking turns, and all the way round to where it began
+                        const bool c = cameras > 1 && id != "screenOnly", d = screens > 1 && id != "cameraOnly";
+                        const auto began = s.video;
+                        CHECK (arrange::nextSwap (s, id) == (c ? arrange::Swap::cameras : d ? arrange::Swap::screens : arrange::Swap::none));
+                        if (! c && ! d)
+                        {
+                            CHECK (arrange::swap (s, id) == arrange::Swap::none);
+                            for (size_t i = 0; i < began.size(); ++i) ok = ok && began[i].id == s.video[i].id && began[i].layer == s.video[i].layer;
+                            continue;
+                        }
+                        int round = 1;
+                        if (c) round *= cameras;
+                        if (d) round *= screens;
+                        if (c && d) round = 2 * std::lcm (cameras, screens);
+                        for (int k = 0; k < round; ++k)
+                        {
+                            const auto before = s.video;
+                            const auto which = arrange::swap (s, id);
+                            ok = ok && which == (c && d ? (k % 2 == 0 ? arrange::Swap::cameras : arrange::Swap::screens) : c ? arrange::Swap::cameras : arrange::Swap::screens);
+                            // each place in the list keeps its kind; those of the swapped kind have another picture, the rest the same one
+                            for (size_t i = 1; i < before.size(); ++i)
+                            {
+                                const bool cam = arrange::isCamera (before[i]);
+                                ok = ok && cam == arrange::isCamera (s.video[i]);
+                                ok = ok && (before[i].id != s.video[i].id) == (cam == (which == arrange::Swap::cameras));
+                            }
+                            if (ok && ! (inside (s) && arrange::currentOption (s) == id))
+                                std::cerr << "  swap " << k << " of " << id << ": inside " << inside (s) << ", chosen '" << arrange::currentOption (s) << "'" << std::endl;
+                            ok = ok && inside (s) && arrange::currentOption (s) == id;
+                        }
+                        for (size_t i = 0; i < began.size(); ++i) ok = ok && began[i].id == s.video[i].id && (began[i].layer == s.video[i].layer || began[i].layer.mutedByLayout);   // (one an Only mutes: its box doesn't matter)
+                        ++looked;
+                        if (! ok)
+                        {
+                            std::cerr << "  after " << id << ": inside " << inside (s) << ", chosen '" << arrange::currentOption (s) << "'";
+                            for (const auto& v : s.video) std::cerr << " | " << (arrange::isCamera (v) ? "camera " : "screen ") << v.layer.x << "," << v.layer.y << " " << v.layer.w << "x" << v.layer.h << " aspect " << geometry::aspect (v);
+                            std::cerr << std::endl;
+                            break;
+                        }
+                    }
+                    if (! ok) std::cerr << "  layouts: " << W << "x" << H << ", " << cameras << " cameras, " << screens << " screens, turned " << turned << (fill ? ", Fill" : "") << std::endl;
+                    CHECK (ok);
+                }
+    {
+        // the owner's example: area A shows camera 1 and area B camera 2; the second click puts 2 in A and 1 in B
+        Shot s;
+        s.video = { source (false, 1920, 1080, 0), source (true, 1920, 1080, 0), source (true, 1920, 1080, 0) };
+        const auto c1 = s.video[1].id, c2 = s.video[2].id;
+        for (const char* id : { "screenBig", "cameraBig", "grid", "column" })
+        {
+            arrange::use (s, id);
+            const auto a = s.findVideo (c1)->layer, b = s.findVideo (c2)->layer;
+            CHECK (a.x != b.x || a.y != b.y);
+            arrange::swap (s, id);
+            CHECK (s.findVideo (c1)->layer == b && s.findVideo (c2)->layer == a);
+            arrange::swap (s, id);
+            CHECK (s.findVideo (c1)->layer == a && s.findVideo (c2)->layer == b);
+        }
+        // nothing covered in a column
+        arrange::use (s, "column");
+        CHECK (near (s.video[0].layer.w, 1440) && near (s.video[1].layer.x, 1440) && near (s.video[2].layer.y, s.video[1].layer.y + s.video[1].layer.h, 2));
+        // moved by hand: none chosen; the click puts it back, unswapped
+        arrange::use (s, "grid");
+        const auto was = s.video;
+        geometry::moveTo (s.video[1], 700, 100);
+        CHECK (arrange::currentOption (s).empty());
+        arrange::use (s, "grid");
+        CHECK (arrange::currentOption (s) == "grid" && s.video[1].id == was[1].id && s.video[1].layer == was[1].layer);
+        // a title: placed with a layout, left alone by a swap, and moving it changes no layout
+        VideoSource t = source (true, 400, 100, 0);
+        t.kind = VideoKind::text;
+        s.video.push_back (t);
+        arrange::use (s, "cameraBig");
+        s.findVideo (t.id)->layer.x = 77;
+        CHECK (arrange::currentOption (s) == "cameraBig");
+        const auto title = s.findVideo (t.id)->layer;
+        arrange::swap (s, "cameraBig");
+        CHECK (s.findVideo (t.id)->layer == title && s.video.back().id == t.id);
+        // Only: the rest muted by the layout, kept in the file, shown again by the next one and by Auto Arrange
+        arrange::use (s, "cameraOnly");
+        CHECK (s.findVideo (t.id)->layer.visible && ! s.findVideo (c1)->layer.visible != ! s.findVideo (c2)->layer.visible);
+        Project q;
+        q.addShot ("Only") = s;
+        auto back = projectfile::fromJson (projectfile::toJson (q)).shots[0];
+        CHECK (arrange::currentOption (back) == "cameraOnly" && arrange::count (back) == 3);
+        arrange::use (back, "grid");
+        for (const auto& v : back.video) CHECK (v.layer.visible && ! v.layer.mutedByLayout);
+        arrange::apply (s, 0);
+        for (const auto& v : s.video) CHECK (v.layer.visible && ! v.layer.mutedByLayout);
+        // one the user shows and mutes again during an Only is the user's: it stays muted
+        arrange::use (s, "screenOnly");
+        s.findVideo (c1)->layer.setMuted (false);
+        CHECK (arrange::currentOption (s).empty());
+        s.findVideo (c1)->layer.setMuted (true);
+        arrange::use (s, "side");
+        CHECK (! s.findVideo (c1)->layer.visible && s.findVideo (c2)->layer.visible);
+        // Auto Arrange goes on from the layout chosen here
+        s.findVideo (c1)->layer.setMuted (false);
+        arrange::use (s, "cameraBig");
+        CHECK (arrange::next (s) == 2);
+        // a camera's real size arrives after the layout: the same layout again, the shot filled, nothing swapped back
+        arrange::swap (s, "cameraBig");
+        const auto order = s.video;
+        for (auto& v : s.video) if (arrange::isCamera (v)) geometry::setNativeSize (v, 1600, 1200);
+        CHECK (arrange::currentOption (s).empty());
+        arrange::refit (s, "cameraBig");
+        CHECK (arrange::currentOption (s) == "cameraBig" && near (s.video[0].layer.w, 1920, 1) && near (s.video[0].layer.h, 1080, 1));
+        for (size_t i = 0; i < order.size(); ++i) CHECK (order[i].id == s.video[i].id);
+        // not one of its layouts: nothing happens
+        const auto still = s.video;
+        arrange::use (s, "stack");
+        CHECK (s.video[0].layer == still[0].layer && arrange::nextSwap (s, "stack") == arrange::Swap::none);
+    }
+    {
+        // Fill (the owner's mockup, 2026-12-29): a wide window, a 16:9 and a 4:3 camera
+        Shot s;
+        s.video = { source (false, 2820, 1276, 0), source (true, 1920, 1080, 0), source (true, 1600, 1200, 0) };
+        const auto w = s.video[0].id, c1 = s.video[1].id, c2 = s.video[2].id;
+        auto box = [&] (const std::string& id, double x, double y, double bw, double bh)
+        { const auto& l = s.findVideo (id)->layer; return near (l.x, x, 1.5) && near (l.y, y, 1.5) && near (l.w, bw, 2.5) && near (l.h, bh, 2.5); };
+        auto alike = [&] (const std::string& a, const std::string& b)
+        { const auto& p2 = s.findVideo (a)->layer; const auto& q2 = s.findVideo (b)->layer; return near (p2.w, q2.w, 2) && near (p2.h, q2.h, 2); };
+        arrange::use (s, "screenBig");
+        CHECK (! covered (s) && ! alike (c1, c2));   // Fit: black above and below the window
+        const auto fitted = s.video;
+        arrange::setFill (s, true);
+        CHECK (s.fill && arrange::currentOption (s) == "screenBig" && covered (s) && alike (c1, c2) && box (w, 0, 0, 1920, 1080));
+        arrange::setFill (s, false);   // and back: as it was
+        for (size_t i = 0; i < fitted.size(); ++i) CHECK (s.video[i].id == fitted[i].id && s.video[i].layer == fitted[i].layer);
+        arrange::setFill (s, true);
+        arrange::use (s, "cameraBig");
+        CHECK (box (c1, 0, 0, 1920, 1080) && alike (w, c2));
+        arrange::use (s, "screenBig");
+        arrange::use (s, "grid");
+        CHECK (box (w, 0, 0, 960, 540) && box (c2, 0, 540, 960, 540) && box (c1, 960, 0, 960, 1080));
+        // a swap, then the switch: still swapped
+        arrange::swap (s, "grid");
+        CHECK (box (c1, 0, 540, 960, 540) && box (c2, 960, 0, 960, 1080));
+        arrange::setFill (s, false);
+        CHECK (arrange::currentOption (s) == "grid" && s.findVideo (c1)->layer.y >= 539);
+        arrange::setFill (s, true);
+        arrange::use (s, "column");
+        CHECK (box (w, 0, 0, 1440, 1080) && alike (c1, c2));
+        // Only, switched: still the one picture, and the rest come back
+        arrange::use (s, "screenOnly");
+        arrange::setFill (s, false);
+        CHECK (arrange::currentOption (s) == "screenOnly" && ! covered (s));
+        arrange::setFill (s, true);
+        CHECK (covered (s));
+        arrange::use (s, "grid");
+        CHECK (s.findVideo (c1)->layer.visible && s.findVideo (c2)->layer.visible);
+        // moved by hand: the switch moves nothing
+        geometry::moveTo (*s.findVideo (c1), 300, 200);
+        const auto still = s.video;
+        arrange::setFill (s, false);
+        for (size_t i = 0; i < still.size(); ++i) CHECK (s.video[i].layer == still[i].layer);
+        // kept in the file; a new shot (and an older file's): Fit
+        s.fill = true;
+        Project q;
+        q.addShot ("Fill") = s;
+        CHECK (projectfile::fromJson (projectfile::toJson (q)).shots[0].fill && ! Shot().fill);
+        // vertical: equal bands; the screen above, the cameras sharing the rest; an upright window covers it all
+        s.width = 1080; s.height = 1920;
+        arrange::use (s, "stack");
+        CHECK (box (w, 0, 0, 1080, 640) && alike (c1, c2) && alike (w, c1));
+        arrange::use (s, "screenBig");
+        CHECK (box (w, 0, 0, 1080, 1296) && alike (c1, c2) && near (s.findVideo (c1)->layer.w, 540, 2));
+        geometry::setNativeSize (*s.findVideo (w), 1000, 1700);
+        arrange::use (s, "screenBig");
+        CHECK (box (w, 0, 0, 1080, 1920) && covered (s));
+    }
+    {
+        // the part of a turned picture its box shows
+        VideoSource v = source (true, 1000, 500, 0);
+        v.layer.crop = { 50, 0, 100, 200 };   // top, bottom, left, right
+        auto is = [&] (double x, double y, double w, double h)
+        { const auto r = geometry::shownPart (v); return near (r.x, x, 1e-3) && near (r.y, y, 1e-3) && near (r.w, w, 1e-3) && near (r.h, h, 1e-3); };
+        CHECK (is (0.1, 0.1, 0.7, 0.9));
+        v.layer.rotation = 90;    // (its top now at the right, its left at the top)
+        CHECK (is (0, 0.1, 0.9, 0.7));
+        v.layer.rotation = 180;
+        CHECK (is (0.2, 0, 0.7, 0.9));
+        v.layer.rotation = 270;   // (its top at the left, its right at the top)
+        CHECK (is (0.1, 0.2, 0.9, 0.7));
+        v.layer = { 0, 0, 100, 50 };
+        v.layer.zoom = 2;
+        CHECK (is (0.25, 0.25, 0.5, 0.5));
+    }
+    std::cout << "  " << looked << " layouts swapped all the way round" << std::endl;
+}
+
+// The Layout section's small pictures: each source's whole picture, turned as its layer; muted ones too; a turned one
+// anew at once, also while recording
+static void testSourcePictures (const fs::path& out)
+{
+    std::cout << "== the layouts' small pictures ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Small", 1280, 720);
+    auto a = pattern (p, "1280x720"), b = pattern (p, "640x480");
+    b.layer.setMuted (true);
+    s.video = { a, b };
+    p.settings.folder = out.string();
+    arrange::use (s, "full");
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    std::map<std::string, SourcePicture> got;
+    std::map<std::string, std::uint64_t> seq;
+    auto wait = [&] (const std::string& id)
+    {
+        for (int i = 0; i < 30; ++i) { runFor (0.1); if (engine->takeSourcePicture (id, got[id], seq[id])) return true; }
+        return false;
+    };
+    CHECK (wait (a.id) && got[a.id].image.width() == 320 && got[a.id].image.height() == 180);
+    CHECK (wait (b.id) && got[b.id].image.width() == 320 && got[b.id].image.height() == 240);
+    std::error_code ec;
+    fs::create_directories (out / "small", ec);
+    std::string error;
+    CHECK (engine->startRecording (out / "small", error));
+    geometry::setRotation (s.video[0], 90);
+    engine->sync (p, { s.id });
+    CHECK (wait (a.id) && got[a.id].rotation == 90 && got[a.id].image.width() == 180 && got[a.id].image.height() == 320);
+    bool stopped = false;
+    engine->stopRecording ([&] (auto&&...) { stopped = true; });
+    for (int i = 0; i < 50 && ! stopped; ++i) runFor (0.1);
+    CHECK (stopped);
+    engine->forgetProject();
+    std::uint64_t none = 0;
+    SourcePicture gone;
+    CHECK (! engine->takeSourcePicture (a.id, gone, none));
 }
 
 static void testRates()
@@ -2627,6 +2948,14 @@ int main (int argc, char** argv)
         setenv ("WUVI_LOG_DIR", (out / "logs").c_str(), 1);   // (measurement logs: not the user's)
         testGeometry();
         testArrange();
+        testLayouts();
+        // WuviTests <folder> --layouts: only the layouts (quick, while working on them)
+        if (argc > 2 && std::string (argv[2]) == "--layouts")
+        {
+            testSourcePictures (out);
+            std::cout << checks - failures << " of " << checks << " checks passed (layouts only)" << std::endl;
+            return failures == 0 ? 0 : 1;
+        }
         testRates();
         testIds();
         testWindows();
@@ -2669,6 +2998,7 @@ int main (int argc, char** argv)
         testChannelsInFiles (out);
         testStreaming();
         testScreenshot (out);
+        testSourcePictures (out);
         testMatchHeld();
         testLookCamerasOnly (out);
         testText (out);

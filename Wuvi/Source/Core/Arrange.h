@@ -19,6 +19,7 @@
 
 namespace wuvi::arrange
 {
+// (a sample picture standing in for a camera counts as one: the guide's demo)
 bool isCamera (const VideoSource&);
 
 // The layouts this shot has (0 with no shown picture; 1 with one)
@@ -30,6 +31,29 @@ std::string name (const Shot&, int k);
 void apply (Shot&, int k);
 // The next layout after the last applied one
 int next (const Shot&);
+// ---- the Layout section (the owner, 2026-12-29) ----
+// Every layout a shot can have now, by an id that says what it does whatever the shot holds: "screenBig", "cameraBig",
+// "side" (two pictures) or "grid" and "column" (three or more), "stack" (vertical), "screenOnly", "cameraOnly",
+// "full" (one picture). The Only ones mute the rest (Layer::mutedByLayout), and any other layout shows them again.
+struct Option { std::string id, name; };
+std::vector<Option> options (const Shot&);
+// Lays the shot out so (nothing happens if it isn't one of its options now)
+void use (Shot&, const std::string& id);
+// The layout the shot is in now, seen from where its pictures are (moved by hand, or none: empty). Texts don't count.
+std::string currentOption (const Shot&);
+// The same layout again after a picture's real size arrived (or changed): texts and swaps as they are
+void refit (Shot&, const std::string& id);
+// Fit (screens whole, black where nothing is) or Fill (Shot::fill: pictures cropped, the whole shot covered, small ones
+// all one size). The layout the shot is in is made again so, nothing swapped; moved by hand: the pictures stay, and the
+// next layout chosen follows it.
+void setFill (Shot&, bool fill);
+// What another click on that layout swaps: the shot has two or more cameras, or screens, for it
+enum class Swap { none, cameras, screens };
+Swap nextSwap (const Shot&, const std::string& id);
+// Swaps them: each camera takes the next one's place (then, at the next swap, the screens if there are several too);
+// texts stay where they are. Says which.
+Swap swap (Shot&, const std::string& id);
+
 // The space Auto Arrange keeps between small pictures and the shot's edges (and between them)
 double margin (const Shot&);
 // A new picture's first place (the owner, 2026-12-15): the first picture fills the shot (Fit); a later one is small

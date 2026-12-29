@@ -61,4 +61,6 @@ Corner cornerAt (const Rect& box, Point, double tolerance);
 // another size than nativeW x nativeH: the crop is scaled to it).
 struct FrameCrop { double x = 0, y = 0, w = 0, h = 0; };   // top-left origin, frame pixels
 FrameCrop cropInFrame (const VideoSource&, int frameW, int frameH);
+// The part of the source's whole picture, turned as the layer is, that its box shows (crop and zoom), 0..1 each way
+Rect shownPart (const VideoSource&);
 } // namespace wuvi::geometry

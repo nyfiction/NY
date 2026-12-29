@@ -6,7 +6,7 @@ set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS version")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-project(Wuvi VERSION 0.6.7 LANGUAGES C CXX)
+project(Wuvi VERSION 0.7.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -146,6 +146,7 @@ add_executable(Wuvi MACOSX_BUNDLE
     Source/UI/MainComponent.cpp
     Source/UI/TopBar.cpp
     Source/UI/ShotList.cpp
+    Source/UI/LayoutPanel.cpp
     Source/UI/ShotView.cpp
     Source/UI/LayerDialog.cpp
     Source/UI/SourcesPanel.cpp

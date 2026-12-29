@@ -1,7 +1,7 @@
 // Wuvi (by NY): a video + audio recorder made of shots. Every active shot records its own file at the same time.
 //
 // Besides the app, a snapshot mode for checking the window without a screen or any permission:
-//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer] [--no-sharpen] [--stream-dialog] [--stream-live <rtmp url> [--stream-stop]] [--quit ask|confirm|force]
+//   Wuvi --snapshot <png> [--size WxH] [--gallery] [--layer] [--source-dialog] [--video-dialog] [--shot-dialog] [--recording] [--portrait] [--arrange N] [--two-cameras] [--layout <id>[,<id>...]] [--fill] [--screen-dialog] [--system-dialog] [--input-dialog] [--mix] [--text] [--edit-text] [--text-bg] [--colour-picker] [--look <preset>] [--match] [--beat disco|jazz] [--samples <folder>] [--big-mixer] [--no-sharpen] [--stream-dialog] [--stream-live <rtmp url> [--stream-stop]] [--quit ask|confirm|force]
 // builds a demo project from generated sources (test patterns, test tones), waits for the pictures, saves the window
 // as a PNG and quits. Never into Google Drive.
 #include "Core/Geometry.h"
@@ -435,7 +435,27 @@ struct WuviApp
             }
             if (const auto n = value ("--arrange"); ! n.empty()) arrange::apply (first, std::atoi (n.c_str()) - 1);
             else if (has ("--portrait")) arrange::apply (first, 0);
+            // --two-cameras: a second camera on the first shot (with --samples)
+            if (has ("--two-cameras") && first.video.size() > 2)
+            {
+                auto c = first.video[1];
+                for (const auto& v : first.video) if (arrange::isCamera (v)) c = v;
+                c.id = demo.newId ('v');
+                c.name = "Camera 2";
+                c.device = "picture:camera|" + (fs::path (value ("--samples")) / "Robot Piano.jpg").string();
+                for (auto& v : first.video) if (! arrange::isCamera (v) && v.name != "Window: Synth") v.layer.visible = false;
+                first.video.push_back (c);
+                arrange::use (first, "cameraBig");
+            }
             main->setProject (demo, {});
+            if (has ("--fill")) main->setFill (true);   // (the layouts: Fill)
+            // --layout <id>[,<id>...]: those layouts pressed, one after the other (twice the same: a swap)
+            for (std::stringstream list (value ("--layout")); list.good();)
+            {
+                std::string id;
+                std::getline (list, id, ',');
+                if (! id.empty()) main->pressLayout (id);
+            }
             if (has ("--tones")) main->showToneCurve();
             if (has ("--text") || has ("--edit-text"))
                 if (auto* shot = main->currentShot(); shot != nullptr && ! shot->video.empty() && shot->video.back().kind == VideoKind::text)

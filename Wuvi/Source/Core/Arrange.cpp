@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace wuvi::arrange
 {
@@ -10,7 +11,7 @@ namespace
 {
 using geometry::Rect;
 
-enum class Kind { single, mainFull, sideBySide, grid, stack, cameraWithCards };
+enum class Kind { single, mainFull, sideBySide, grid, stack, cameraWithCards, column, only };
 struct Layout { Kind kind; int main = 0; };   // main: an index into shot.video
 
 int firstOf (const Shot& s, bool camera)
@@ -82,11 +83,43 @@ void fillIn (VideoSource& v, Rect cell)
 // The main picture filling the shot: a camera filled (cropped), a screen fitted whole
 void full (VideoSource& v, const Shot& s)
 {
-    if (isCamera (v)) fillIn (v, { 0, 0, (double) s.width, (double) s.height });
+    if (isCamera (v) || s.fill) fillIn (v, { 0, 0, (double) s.width, (double) s.height });
     else fitIn (v, { 0, 0, (double) s.width, (double) s.height });
 }
 
 double marginOf (const Shot& s) { return std::round (std::min (s.width, s.height) * 0.03); }
+
+// ---- Fill (the owner, 2026-12-29): every picture cropped evenly, the whole shot covered, areas of one kind equal ----
+// The small pictures in the corners, all one size (16:9); more than corners: rows further in
+void equalInCorners (Shot& s, const std::vector<int>& which, const std::vector<int>& corners)
+{
+    if (which.empty()) return;
+    const double m = marginOf (s), W = s.width, H = s.height;
+    double w = s.portrait() ? (W - 3 * m) / 2 : W * 0.27, h = w * 9 / 16;
+    // (the rows at the bottom and at the top share the height)
+    const int perRound = (int) corners.size(), rounds = ((int) which.size() + perRound - 1) / perRound;
+    const int rows = rounds * (perRound > 2 ? 2 : 1);
+    if (const double room = (H - m * (rows + 1)) / rows; h > room) { h = room; w = h * 16 / 9; }
+    for (size_t k = 0; k < which.size(); ++k)
+    {
+        const int corner = corners[k % corners.size()], level = (int) (k / corners.size());
+        const bool right = corner == 0 || corner == 2, bottom = corner == 0 || corner == 1;
+        const double y = bottom ? H - m - h - level * (h + m) : m + level * (h + m);
+        fillIn (s.video[(size_t) which[k]], { right ? W - m - w : m, y, w, h });
+    }
+}
+
+// Equal parts of `area`, in rows of `cols`; a short last row's are wider
+void equalCells (Shot& s, const std::vector<int>& which, Rect area, int cols)
+{
+    const int n = (int) which.size(), rows = (n + cols - 1) / cols;
+    for (int i = 0; i < n; ++i)
+    {
+        const int r = i / cols, inRow = std::min (cols, n - r * cols);
+        const double w = area.w / inRow, h = area.h / rows;
+        fillIn (s.video[(size_t) which[(size_t) i]], { area.x + (i % cols) * w, area.y + r * h, w, h });
+    }
+}
 
 // Small pictures in the corners, in this order of corners (0 bottom right, 1 bottom left, 2 top right, 3 top left);
 // more pictures than corners go on top of the ones there (towards the middle).
@@ -96,6 +129,7 @@ double marginOf (const Shot& s) { return std::round (std::min (s.width, s.height
 // its shape inside the box, on the box's outer edges. A row's height and a column's width follow its screens.
 void inCorners (Shot& s, const std::vector<int>& which, const std::vector<int>& corners)
 {
+    if (s.fill) { equalInCorners (s, which, corners); return; }
     const double m = marginOf (s), W = s.width, H = s.height;
     struct Item { int index, corner, level; bool right, bottom, camera; double a, w, h; };
     std::vector<Item> items;
@@ -233,6 +267,13 @@ void sideBySide (Shot& s, int main)
     auto& a = s.video[0];
     auto& b = s.video[1];
     const double W = s.width, H = s.height;
+    if (s.fill)   // the whole height: halves, or two thirds for the screen
+    {
+        const double wa = isCamera (a) == isCamera (b) ? W / 2 : W * 2 / 3;
+        fillIn (a, { 0, 0, wa, H });
+        fillIn (b, { wa, 0, W - wa, H });
+        return;
+    }
     if (isCamera (a) == isCamera (b))
     {
         // two of a kind: halves
@@ -263,6 +304,21 @@ void grid (Shot& s, int main)
     mainToBottom (s, main);
     const int n = (int) s.video.size();
     const int cols = (int) std::ceil (std::sqrt ((double) n)), rows = (n + cols - 1) / cols;
+    if (s.fill)
+    {
+        const double W = s.width, H = s.height;
+        std::vector<int> all;
+        for (int i = 0; i < n; ++i) all.push_back (i);
+        if (n == 3)   // one (a camera: a face survives the crop, a screen's text may not) in a tall half, two in the other
+        {
+            const int tall = std::max (0, firstOf (s, true));
+            std::erase (all, tall);
+            fillIn (s.video[(size_t) tall], { W / 2, 0, W / 2, H });
+            equalCells (s, all, { 0, 0, W / 2, H }, 1);
+        }
+        else equalCells (s, all, { 0, 0, W, H }, cols);
+        return;
+    }
     const double cw = (double) s.width / cols, ch = (double) s.height / rows;
     auto cellOf = [&] (int i)
     {
@@ -306,6 +362,13 @@ void stack (Shot& s)
 {
     std::stable_partition (s.video.begin(), s.video.end(), [] (const VideoSource& v) { return ! isCamera (v); });
     const double W = s.width, H = s.height;
+    if (s.fill)   // equal bands
+    {
+        std::vector<int> all;
+        for (int i = 0; i < (int) s.video.size(); ++i) all.push_back (i);
+        equalCells (s, all, { 0, 0, W, H }, 1);
+        return;
+    }
     std::vector<int> screens, cameras;
     for (int i = 0; i < (int) s.video.size(); ++i) (isCamera (s.video[(size_t) i]) ? cameras : screens).push_back (i);
     std::vector<double> heights;
@@ -356,23 +419,65 @@ void cameraWithCards (Shot& s, int main)
         if (isCamera (v)) { others.push_back (i); continue; }
         v.layer.crop = {};
         cards.push_back (i);
-        total += W * 0.9 / geometry::aspect (v);
+        total += W * 0.9 / (s.fill ? 16.0 / 9 : geometry::aspect (v));
     }
     const double cw = W * 0.9 * std::min (1.0, s.height * 0.45 / std::max (1.0, total));
     for (int i : cards)
     {
         auto& v = s.video[(size_t) i];
-        fitIn (v, { (W - cw) / 2, y, cw, cw / geometry::aspect (v) }, 0.0);
+        if (s.fill) fillIn (v, { (W - cw) / 2, y, cw, cw * 9 / 16 });   // (alike)
+        else fitIn (v, { (W - cw) / 2, y, cw, cw / geometry::aspect (v) }, 0.0);
         y += v.layer.h + m;
     }
     inCorners (s, others, { 0, 1 });
+}
+
+// Vertical, Fill: a landscape screen covering the whole shot would lose most of its width, so it takes the upper two
+// thirds, and the others share the rest equally (up to three in a row)
+void screenAbove (Shot& s, const std::vector<int>& rest)
+{
+    const double W = s.width, H = s.height, h = std::round (H * 0.675);
+    fillIn (s.video[0], { 0, 0, W, h });
+    const int n = (int) rest.size();
+    equalCells (s, rest, { 0, h, W, H - h }, n <= 3 ? n : (n + 1) / 2);
+}
+
+// The main picture three quarters of the width, the others in a column beside it as tall as it: nothing covered
+void column (Shot& s, int main)
+{
+    const auto rest = mainToBottom (s, main);
+    const double W = s.width, H = s.height;
+    auto& a = s.video[0];
+    if (s.fill)
+    {
+        fillIn (a, { 0, 0, W * 0.75, H });
+        equalCells (s, rest, { W * 0.75, 0, W * 0.25, H }, 1);
+        return;
+    }
+    a.layer.crop = {};
+    double w = W * 0.75, h = H * 0.75;   // (a camera: cropped to the shot's shape)
+    if (! isCamera (a))
+    {
+        const double ra = geometry::aspect (a);
+        h = std::min (H, w / ra);
+        w = h * ra;
+    }
+    const double cw = std::min (W - w, W * 0.35);   // (beside a narrow screen: no wider than this)
+    const double x = (W - w - cw) / 2, y = (H - h) / 2, ch = h / (double) rest.size();
+    if (isCamera (a)) fillIn (a, { x, y, w, h }); else fitIn (a, { x, y, w, h });
+    for (size_t i = 0; i < rest.size(); ++i)
+    {
+        auto& v = s.video[(size_t) rest[i]];
+        const Rect cell { x + w, y + ch * (double) i, cw, ch };
+        if (isCamera (v)) fillIn (v, cell); else fitIn (v, cell);
+    }
 }
 
 void lone (Shot& s)
 {
     auto& v = s.video[0];
     // a landscape screen in a vertical shot: its middle, square, across the shot; otherwise full
-    if (s.portrait() && ! isCamera (v))
+    if (s.portrait() && ! isCamera (v) && ! s.fill)
     {
         v.layer.crop = {};
         if (geometry::aspect (v) > 1.0)
@@ -396,20 +501,26 @@ std::string describe (const Shot& s, const Layout& l)
         case Kind::grid: return "Grid";
         case Kind::stack: return "Stacked";
         case Kind::cameraWithCards: return main + " full, the screens above it";
+        case Kind::column: return main + " large, the rest beside it";
+        case Kind::only: return main + " only";
     }
     return {};
 }
 } // namespace
 
-bool isCamera (const VideoSource& v) { return v.kind == VideoKind::camera; }
+bool isCamera (const VideoSource& v)
+{
+    return v.kind == VideoKind::camera || (v.kind == VideoKind::testPattern && v.device.rfind ("picture:camera|", 0) == 0);
+}
 
 namespace
 {
 // The pictures Auto Arrange lays out: the shown ones (the owner, 2026-12-26: a muted one takes no part), without the
-// texts (placed after them: in front)
+// texts (placed after them: in front). One muted by a layout, not by the user, counts as shown.
 Shot picturesOf (const Shot& s)
 {
     Shot p = s;
+    for (auto& v : p.video) if (v.layer.mutedByLayout) v.layer.setMuted (false);
     std::erase_if (p.video, [] (const VideoSource& v) { return v.kind == VideoKind::text || ! v.layer.visible; });
     return p;
 }
@@ -470,47 +581,200 @@ int next (const Shot& s)
     return n == 0 ? 0 : (s.arrangement + 1 + n) % n;
 }
 
-void apply (Shot& s, int k)
+namespace
 {
-    // the muted ones aside, pictures and texts: they stay muted, as they are, at their place in the list
-    std::vector<std::pair<size_t, VideoSource>> muted;
-    for (size_t i = 0; i < s.video.size(); ++i) if (! s.video[i].layer.visible) muted.push_back ({ i, s.video[i] });
-    std::erase_if (s.video, [] (const VideoSource& v) { return ! v.layer.visible; });
+// Lays the shot out as `choose` says for its shown pictures (it is given only those, and may change their order; none:
+// nothing changes). Texts are placed after them, or left where they are (`keepTexts`).
+template <typename Choose>
+bool layOut (Shot& s, Choose choose, bool keepTexts)
+{
+    for (auto& v : s.video) if (v.layer.mutedByLayout) v.layer.setMuted (false);
+    // aside: the muted ones, pictures and texts: they stay muted, as they are, at their place in the list
+    std::vector<std::pair<size_t, VideoSource>> aside;
+    auto stays = [&] (const VideoSource& v) { return ! v.layer.visible || (keepTexts && v.kind == VideoKind::text); };
+    for (size_t i = 0; i < s.video.size(); ++i) if (stays (s.video[i])) aside.push_back ({ i, s.video[i] });
+    std::erase_if (s.video, stays);
     // the texts aside: the pictures are laid out, then the texts placed in front of them
     std::vector<VideoSource> texts;
     for (const auto& v : s.video) if (v.kind == VideoKind::text) texts.push_back (v);
     std::erase_if (s.video, [] (const VideoSource& v) { return v.kind == VideoKind::text; });
-    struct Restore
-    {
-        Shot& s;
-        std::vector<VideoSource>& texts;
-        std::vector<std::pair<size_t, VideoSource>>& muted;
-        ~Restore()
+    const std::optional<Layout> l = choose (s);
+    if (l)
+        switch (l->kind)
         {
-            placeTexts (s, std::move (texts));
-            for (const auto& [i, v] : muted) s.video.insert (s.video.begin() + (std::ptrdiff_t) i, v);   // (lowest first)
+            case Kind::single: lone (s); break;
+            case Kind::mainFull:
+            {
+                const auto rest = mainToBottom (s, l->main);
+                s.video[0].layer.crop = {};
+                if (s.fill && s.portrait() && ! rest.empty() && ! isCamera (s.video[0]) && geometry::aspect (s.video[0]) > 1)
+                {
+                    screenAbove (s, rest);
+                    break;
+                }
+                full (s.video[0], s);
+                inCorners (s, rest, { 0, 1, 2, 3 });
+                break;
+            }
+            case Kind::sideBySide: sideBySide (s, l->main); break;
+            case Kind::grid: grid (s, l->main); break;
+            case Kind::stack: stack (s); break;
+            case Kind::cameraWithCards: cameraWithCards (s, l->main); break;
+            case Kind::column: column (s, l->main); break;
+            case Kind::only:
+                mainToBottom (s, l->main);
+                lone (s);
+                for (size_t i = 1; i < s.video.size(); ++i)
+                {
+                    s.video[i].layer.visible = false;
+                    s.video[i].layer.mutedByLayout = true;
+                }
+                break;
         }
-    } restore { s, texts, muted };
-    const auto list = layouts (s);
-    if (list.empty()) return;
-    k = ((k % (int) list.size()) + (int) list.size()) % (int) list.size();
-    const auto l = list[(size_t) k];
-    switch (l.kind)
+    placeTexts (s, std::move (texts));
+    for (const auto& [i, v] : aside) s.video.insert (s.video.begin() + (std::ptrdiff_t) i, v);   // (lowest first)
+    return l.has_value();
+}
+
+// The Layout section's list, for a shot of shown pictures only
+struct Entry { const char* id; const char* name; Layout layout; };
+std::vector<Entry> entries (const Shot& s)
+{
+    const int n = (int) s.video.size();
+    if (n == 0) return {};
+    if (n == 1) return { { "full", "Full", { Kind::single, 0 } } };
+    const int screen = firstOf (s, false), camera = firstOf (s, true), main = screen >= 0 ? screen : camera;
+    const bool tall = s.portrait();
+    std::vector<Entry> list;
+    if (tall) list.push_back ({ "stack", "Stacked", { Kind::stack, main } });
+    if (screen >= 0) list.push_back ({ "screenBig", "Screen big", { Kind::mainFull, screen } });
+    if (camera >= 0) list.push_back ({ "cameraBig", "Camera big", { tall && screen >= 0 ? Kind::cameraWithCards : Kind::mainFull, camera } });
+    if (! tall && n == 2) list.push_back ({ "side", "Side by side", { Kind::sideBySide, main } });
+    if (! tall && n > 2)
     {
-        case Kind::single: lone (s); break;
-        case Kind::mainFull:
-        {
-            const auto rest = mainToBottom (s, l.main);
-            full (s.video[0], s);
-            inCorners (s, rest, { 0, 1, 2, 3 });
-            break;
-        }
-        case Kind::sideBySide: sideBySide (s, l.main); break;
-        case Kind::grid: grid (s, l.main); break;
-        case Kind::stack: stack (s); break;
-        case Kind::cameraWithCards: cameraWithCards (s, l.main); break;
+        list.push_back ({ "grid", "Grid", { Kind::grid, main } });
+        list.push_back ({ "column", "Column", { Kind::column, main } });
     }
-    s.arrangement = k;
+    if (screen >= 0) list.push_back ({ "screenOnly", "Screen only", { Kind::only, screen } });
+    if (camera >= 0) list.push_back ({ "cameraOnly", "Camera only", { Kind::only, camera } });
+    return list;
+}
+
+std::optional<Layout> layoutFor (const Shot& shown, const std::string& id)
+{
+    for (const auto& e : entries (shown)) if (id == e.id) return e.layout;
+    return std::nullopt;
+}
+
+bool put (Shot& s, const std::string& id, bool keepTexts)
+{
+    // (Auto Arrange goes on from here: which of its layouts this is, if any)
+    int same = -1;
+    if (! layOut (s, [&] (const Shot& shown)
+                  {
+                      const auto l = layoutFor (shown, id);
+                      const auto list = layouts (shown);
+                      for (size_t i = 0; l && i < list.size(); ++i)
+                          if (list[i].kind == l->kind && list[i].main == l->main) same = (int) i;
+                      return l;
+                  }, keepTexts)) return false;
+    s.arrangement = same;
+    return true;
+}
+} // namespace
+
+void apply (Shot& s, int k)
+{
+    int used = -1;
+    if (layOut (s, [&] (const Shot& shown) -> std::optional<Layout>
+                {
+                    const auto list = layouts (shown);
+                    if (list.empty()) return std::nullopt;
+                    used = ((k % (int) list.size()) + (int) list.size()) % (int) list.size();
+                    return list[(size_t) used];
+                }, false)) s.arrangement = used;
+}
+
+// ------------------------------------------------------------------------------------------ the Layout section
+std::vector<Option> options (const Shot& s)
+{
+    std::vector<Option> out;
+    for (const auto& e : entries (picturesOf (s))) out.push_back ({ e.id, e.name });
+    return out;
+}
+
+void use (Shot& s, const std::string& id)
+{
+    if (! layoutFor (picturesOf (s), id)) return;
+    put (s, id, false);
+    s.swaps = 0;
+}
+
+void refit (Shot& s, const std::string& id) { put (s, id, true); }
+
+void setFill (Shot& s, bool fill)
+{
+    if (s.fill == fill) return;
+    const auto id = currentOption (s);
+    s.fill = fill;
+    if (! id.empty()) refit (s, id);
+}
+
+std::string currentOption (const Shot& s)
+{
+    // the layout that would change nothing: the same pictures in the same order and places
+    auto pictures = [] (Shot p)
+    {
+        std::erase_if (p.video, [] (const VideoSource& v) { return v.kind == VideoKind::text; });
+        return p;
+    };
+    const auto now = pictures (s);
+    auto near = [] (double a, double b) { return std::abs (a - b) < 1.0; };   // (a pixel of the shot)
+    for (const auto& o : options (s))
+    {
+        auto then = now;
+        put (then, o.id, true);
+        bool same = true;
+        for (size_t i = 0; i < now.video.size() && same; ++i)
+        {
+            const auto& a = now.video[i];
+            const auto& b = then.video[i];
+            const auto& p = a.layer;
+            const auto& q = b.layer;
+            same = a.id == b.id && p.visible == q.visible
+                && (! p.visible || (near (p.x, q.x) && near (p.y, q.y) && near (p.w, q.w) && near (p.h, q.h) && p.crop == q.crop));
+        }
+        if (same) return o.id;
+    }
+    return {};
+}
+
+Swap nextSwap (const Shot& s, const std::string& id)
+{
+    const auto shown = picturesOf (s);
+    if (! layoutFor (shown, id)) return Swap::none;
+    const auto cameras = std::count_if (shown.video.begin(), shown.video.end(), [] (const VideoSource& v) { return isCamera (v); });
+    const bool c = cameras > 1 && id != "screenOnly", d = (std::ptrdiff_t) shown.video.size() - cameras > 1 && id != "cameraOnly";
+    if (c && d) return s.swaps % 2 == 0 ? Swap::cameras : Swap::screens;
+    return c ? Swap::cameras : d ? Swap::screens : Swap::none;
+}
+
+Swap swap (Shot& s, const std::string& id)
+{
+    const auto which = nextSwap (s, id);
+    if (which == Swap::none) return which;
+    // each one's place in the list goes to the next of its kind, the first one's to the last (the user's muted ones
+    // and the texts keep theirs); the layout then puts them where their place says
+    std::vector<size_t> places;
+    for (size_t i = 0; i < s.video.size(); ++i)
+    {
+        const auto& v = s.video[i];
+        if (v.kind != VideoKind::text && (v.layer.visible || v.layer.mutedByLayout) && isCamera (v) == (which == Swap::cameras)) places.push_back (i);
+    }
+    for (size_t i = 0; i + 1 < places.size(); ++i) std::swap (s.video[places[i]], s.video[places[i + 1]]);
+    put (s, id, true);
+    ++s.swaps;
+    return which;
 }
 
 // ------------------------------------------------------------------------------------------ presets

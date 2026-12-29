@@ -40,6 +40,11 @@ struct Layer
     // Zoom into the (cropped) picture's middle, 1 to 2 (the layer dialog's Zoom, 100-200 %): the box stays the same,
     // its picture comes from the middle 1/zoom of the crop (the owner, 2026-12-15)
     double zoom = 1;
+    // Muted by a layout that shows one picture only ("Screen only", "Camera only": the owner, 2026-12-29), not by the
+    // user: the next layout shows it again. Means nothing while it's visible.
+    bool mutedByLayout = false;
+    // The user's own mute (an M, a number key, the layer dialog's Hide)
+    void setMuted (bool m) { visible = ! m; mutedByLayout = false; }
     bool operator== (const Layer&) const = default;
 };
 
@@ -172,6 +177,8 @@ struct Shot
     bool active = true;
     std::vector<VideoSource> video;   // bottom first
     int arrangement = -1;             // the Auto Arrange layout last applied (not saved; -1: none)
+    bool fill = false;                // the layouts' Fill (pictures cropped: the whole shot covered), else Fit
+    int swaps = 0;                    // swaps made in the layout chosen now (not saved): cameras and screens take turns
 
     VideoSource* findVideo (const std::string& id);
     bool portrait() const { return height > width; }

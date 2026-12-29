@@ -1,6 +1,5 @@
 #include "LayerDialog.h"
 #include "Metal.h"
-#include "Core/Arrange.h"
 #include "Core/Geometry.h"
 #include <algorithm>
 #include <cmath>
@@ -72,22 +71,8 @@ LayerDialog::LayerDialog (App& a) : app (a)
     back.setTooltip ("Behind the layer below it");
     hidden.setClickingTogglesState (true);
     hidden.setTooltip ("Leaves this layer out of the picture (its source keeps running)");
-    hidden.onClick = [this] { if (auto* s = source()) { s->layer.visible = ! hidden.getToggleState(); edited(); } };
+    hidden.onClick = [this] { if (auto* s = source()) { s->layer.setMuted (hidden.getToggleState()); edited(); } };
     for (auto* b : { &fit, &fill, &centre, &reset, &forward, &back, &hidden }) addAndMakeVisible (*b);
-    autoArrange.setTooltip ("Lays out this shot's pictures (not the muted ones); click again for another layout");
-    autoArrange.onClick = [this]
-    {
-        auto* s = shot();
-        if (s == nullptr || s->video.size() < 2 || arrange::count (*s) == 0) return;
-        const int k = arrange::next (*s);
-        const auto name = arrange::name (*s, k);   // (before: the order may change)
-        arrange::apply (*s, k);
-        app.changed (true);   // (the drawing order may change)
-        app.message ("Layout " + std::to_string (k + 1) + " of " + std::to_string (arrange::count (*s)) + ": "
-                     + name);
-        refresh();
-    };
-    addAndMakeVisible (autoArrange);
     zoom.setRange (100, 200, 1);
     zoom.setDefault (100);
     zoom.setValue (100);
@@ -177,8 +162,6 @@ void LayerDialog::refresh()
     r270.setToggleState (s->layer.rotation == 270);
     hidden.setToggleState (! s->layer.visible);
     zoom.setValue (std::round (s->layer.zoom * 100));
-    // (two or more layers, at least one a picture: texts alone are only placed with pictures)
-    autoArrange.setEnabled (shot() != nullptr && shot()->video.size() > 1 && arrange::count (*shot()) > 0);
     repaint();
 }
 
@@ -280,7 +263,6 @@ void LayerDialog::resized()
         b->setBounds (cx, 414, third, 28);
         cx += third + 6;
     }
-    autoArrange.setBounds (m, 456, inner, 28);
     zoom.setBounds (m, 338, inner, 20);
 }
 } // namespace wuvi

@@ -252,4 +252,19 @@ FrameCrop cropInFrame (const VideoSource& s, int frameW, int frameH)
     }
     return r;
 }
+
+Rect shownPart (const VideoSource& s)
+{
+    const auto n = nativeSize (s);
+    if (n.w < 1 || n.h < 1) return { 0, 0, 1, 1 };
+    const auto c = cropInFrame (s, (int) std::lround (n.w), (int) std::lround (n.h));
+    const double x = c.x / n.w, y = c.y / n.h, w = c.w / n.w, h = c.h / n.h;
+    switch (s.layer.rotation)   // (clockwise)
+    {
+        case 90: return { 1 - y - h, x, h, w };
+        case 180: return { 1 - x - w, 1 - y - h, w, h };
+        case 270: return { y, 1 - x - w, h, w };
+        default: return { x, y, w, h };
+    }
+}
 } // namespace wuvi::geometry

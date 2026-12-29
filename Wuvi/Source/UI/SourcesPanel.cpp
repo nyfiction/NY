@@ -259,7 +259,7 @@ void SourcesPanel::moveVideo (const std::string& id, int place)
 void SourcesPanel::toggleMute (const std::string& id)
 {
     auto* shot = app.currentShot();
-    if (auto* v = shot != nullptr ? shot->findVideo (id) : nullptr) v->layer.visible = ! v->layer.visible;   // (the layer dialog's Hide)
+    if (auto* v = shot != nullptr ? shot->findVideo (id) : nullptr) v->layer.setMuted (v->layer.visible);   // (the layer dialog's Hide)
     else if (auto* a = app.project().findAudio (id)) a->mute = ! a->mute;                                    // (the mixer's M)
     else return;
     app.changed (true);

@@ -13,7 +13,7 @@ constexpr int fileVersion = 1;
 json::Value layerJson (const Layer& l)
 {
     return json::Object { { "x", l.x }, { "y", l.y }, { "w", l.w }, { "h", l.h }, { "rotation", l.rotation },
-                          { "visible", l.visible }, { "zoom", l.zoom },
+                          { "visible", l.visible }, { "mutedByLayout", l.mutedByLayout }, { "zoom", l.zoom },
                           { "crop", json::Object { { "top", l.crop.top }, { "bottom", l.crop.bottom },
                                                    { "left", l.crop.left }, { "right", l.crop.right } } } };
 }
@@ -24,6 +24,7 @@ Layer layerFrom (const json::Value& j)
     l.x = j["x"].num(); l.y = j["y"].num(); l.w = j["w"].num(); l.h = j["h"].num();
     l.rotation = ((j["rotation"].integer() % 360 + 360) % 360) / 90 * 90;
     l.visible = j["visible"].flag (true);
+    l.mutedByLayout = ! l.visible && j["mutedByLayout"].flag (false);
     l.zoom = std::clamp (j["zoom"].num (1.0), 1.0, 2.0);
     const auto& c = j["crop"];
     l.crop = { std::max (0, c["top"].integer()), std::max (0, c["bottom"].integer()),
@@ -110,7 +111,7 @@ json::Value toJson (const Project& p)
                                             { "windowW", v.windowW }, { "windowH", v.windowH },
                                             { "layer", layerJson (v.layer) } });
         shots.push_back (json::Object { { "id", s.id }, { "name", s.name }, { "width", s.width }, { "height", s.height },
-                                        { "active", s.active },
+                                        { "active", s.active }, { "fill", s.fill },
                                         { "video", std::move (video) } });
     }
     json::Array audio;
@@ -232,6 +233,7 @@ Project fromJson (const json::Value& j)
         s.width = std::clamp (sj["width"].integer (1920), 16, 8192);
         s.height = std::clamp (sj["height"].integer (1080), 16, 8192);
         s.active = sj["active"].flag (true);
+        s.fill = sj["fill"].flag (false);
         // (a file from before the Look was global: the first shot with any of it on gives everyone's)
         if (! hasLook && (sj["lookOn"].flag (false) || sj["matchOn"].flag (false) || sj["beat"].str ("off") != "off"))
         {

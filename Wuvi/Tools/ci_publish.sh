@@ -96,7 +96,7 @@ cat > "$README_FILE" <<EOF
 $PRODUCT records video and sound in **shots**. A shot is one picture with its own size (landscape, vertical or any
 other): your screen, one app or one window, your cameras and titles on it, and the sounds that go with it
 (microphones and audio interfaces, the Mac's sound, one app's sound). Every active shot records its own file at the
-same time, with one Record button: a landscape and a vertical version of the same take, say. Auto Arrange lays the
+same time, with one Record button: a landscape and a vertical version of the same take, say. One click lays the
 pictures out; each sound can be its own track in the file; the audio inputs are lined up with each other; a Look
 fixes and matches the cameras' colour.
 

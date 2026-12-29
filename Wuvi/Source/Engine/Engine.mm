@@ -297,6 +297,7 @@ public:
         std::lock_guard l (previewLock);
         previews.clear();
         lookSources.clear();
+        sourcePictures.clear();
     }
 
     void syncNow (const Project& p, const std::set<std::string>& shownShots)
@@ -547,6 +548,16 @@ public:
         std::lock_guard l (previewLock);
         const auto it = lookSources.find (shotId);
         if (it == lookSources.end() || it->second.second == sequence) return false;
+        out = it->second.first;
+        sequence = it->second.second;
+        return true;
+    }
+
+    bool takeSourcePicture (const std::string& sourceId, SourcePicture& out, std::uint64_t& sequence) override
+    {
+        std::lock_guard l (previewLock);
+        const auto it = sourcePictures.find (sourceId);
+        if (it == sourcePictures.end() || it->second.second == sequence) return false;
         out = it->second.first;
         sequence = it->second.second;
         return true;
@@ -1794,6 +1805,9 @@ private:
                     slot.first = std::move (src);
                     ++slot.second;
                 }
+            // the Layout section's small pictures, as the looks': every 5 s and not while recording, but at once for a
+            // source that has none yet (or was just turned); one source a tick
+            if (rs.preview) sourcePicture (rs, frames, look, rec != nullptr);
             // previews: every frame for one or two shots on screen, every other frame for a gallery
             if (rs.preview && (! many || ticks % 2 == 0))
             {
@@ -2037,6 +2051,7 @@ private:
     std::mutex previewLock;
     std::map<std::string, std::pair<eacp::Graphics::Image, std::uint64_t>> previews;
     std::map<std::string, std::pair<LookSource, std::uint64_t>> lookSources;   // (previewLock)
+    std::map<std::string, std::pair<SourcePicture, std::uint64_t>> sourcePictures;   // by source id (previewLock)
     std::mutex sizeLock;
     std::map<std::string, std::pair<int, int>> sizes;
 
@@ -2374,6 +2389,45 @@ private:
         auto mix = [k] (double a, double c) { return a + (c - a) * k; };
         return { mix (b.from.brightness, b.to.brightness), mix (b.from.contrast, b.to.contrast), mix (b.from.hue, b.to.hue),
                  mix (b.from.saturation, b.to.saturation) };
+    }
+
+    // The next source of the shot that is due for a new small picture (SourcePicture)
+    void sourcePicture (const RenderShot& rs, const std::vector<Frame>& frames, const ShotLook& look, bool recordingNow)
+    {
+        for (size_t i = 0; i < rs.shot.video.size() && i < frames.size(); ++i)
+        {
+            const auto& v = rs.shot.video[i];
+            if (v.kind == VideoKind::text || ! frames[i]) continue;
+            bool due = ! recordingNow && (ticks + 7 * (std::uint64_t) i) % 150 == 77;
+            if (! due)
+            {
+                std::lock_guard l (previewLock);
+                const auto it = sourcePictures.find (v.id);
+                due = it == sourcePictures.end() || it->second.first.rotation != v.layer.rotation;
+            }
+            if (! due) continue;
+            // a shot of this picture alone, at its own size
+            Shot whole;
+            whole.width = frames[i].width();
+            whole.height = frames[i].height();
+            if (v.layer.rotation == 90 || v.layer.rotation == 270) std::swap (whole.width, whole.height);
+            whole.video = { v };
+            whole.video[0].layer = {};
+            whole.video[0].layer.w = whole.width;
+            whole.video[0].layer.h = whole.height;
+            whole.video[0].layer.rotation = v.layer.rotation;
+            ShotLook its = look;
+            its.beat = {};   // (Disco / Jazz: not in a still)
+            its.fixes = { i < look.fixes.size() ? look.fixes[i] : std::nullopt };
+            SourcePicture p;
+            p.rotation = v.layer.rotation;
+            compositor.renderPreview (whole, { frames[i] }, 320, p.image, &its);
+            std::lock_guard l (previewLock);
+            auto& slot = sourcePictures[v.id];
+            slot.first = std::move (p);
+            ++slot.second;
+            return;
+        }
     }
 
     // The shot's main camera (the largest shown) as a small picture for the Look panel: after its Match fix, with the

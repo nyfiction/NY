@@ -13,6 +13,19 @@ fs::path defaultFolder()
     return fs::path (home != nullptr ? home : "/tmp") / "Movies" / "Wuvi";
 }
 
+bool cameraAndItsMic (const std::string& camera, const std::string& microphone)
+{
+    if (camera.empty()) return false;
+    if (camera == microphone) return true;
+    const auto without = [] (const std::string& name, const std::string& end)
+    {
+        return name.size() > end.size() && name.compare (name.size() - end.size(), end.size(), end) == 0
+             ? name.substr (0, name.size() - end.size()) : std::string();
+    };
+    const auto one = without (camera, " Camera");
+    return ! one.empty() && one == without (microphone, " Microphone");
+}
+
 std::string safeName (const std::string& in)
 {
     std::string s;

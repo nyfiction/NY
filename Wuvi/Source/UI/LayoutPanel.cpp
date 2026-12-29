@@ -44,9 +44,11 @@ LayoutPanel::LayoutPanel (App& a) : app (a)
     fill.setTooltip ("Pictures are cropped to cover the whole shot; small ones are all one size");
     fit.setConnectedEdges (ui::TextButton::right);
     fill.setConnectedEdges (ui::TextButton::left);
+    // the same colours as Separate / Mix in the top bar (the owner, 2026-12-29)
     for (auto* b : { &fit, &fill })
     {
         b->setFont (uiFont (11.5f, true));
+        b->setColours ({}, colours::record, {}, ui::argb (0xffffffff));
         addAndMakeVisible (*b);
     }
     fit.onClick = [this] { setFill (false); };

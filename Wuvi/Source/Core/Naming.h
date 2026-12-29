@@ -10,6 +10,9 @@ namespace wuvi::naming
 {
 std::filesystem::path defaultFolder();   // ~/Movies/Wuvi
 std::string safeName (const std::string&);   // no / : or control characters, not empty, no leading dot
+// Is this microphone the camera's own? The same name, or names that differ only in their last word ("Desk Screen
+// Camera" and "Desk Screen Microphone")
+bool cameraAndItsMic (const std::string& camera, const std::string& microphone);
 std::string takeFolderName (std::chrono::system_clock::time_point);
 // The take's folder (not yet created): a new name if one already exists
 std::filesystem::path takeFolder (const std::filesystem::path& base, std::chrono::system_clock::time_point);

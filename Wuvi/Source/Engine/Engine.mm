@@ -63,6 +63,10 @@ const AudioSource* ownMicrophone (const std::vector<AudioSource>& audio, const V
         if (v.kind == VideoKind::camera && a.kind == AudioKind::input && ! v.deviceName.empty() && a.device == v.deviceName) return &a;
         if (v.kind == VideoKind::testPattern && a.kind == AudioKind::testTone) return &a;
     }
+    // (some name their two halves "... Camera" and "... Microphone")
+    if (v.kind == VideoKind::camera)
+        for (const auto& a : audio)
+            if (a.kind == AudioKind::input && naming::cameraAndItsMic (v.deviceName, a.device)) return &a;
     return nullptr;
 }
 
@@ -639,11 +643,14 @@ public:
     void measurePictureDelay (const std::string& shotId, const std::string& videoId, double seconds,
                               std::function<void (PictureDelayResult)> done) override
     {
-        auto fail = [&] (std::string why)
+        // (the answer comes after this has returned: its own copy of `done`, never a reference to this call's)
+        auto fail = [&done, here = alive] (std::string why)
         {
             PictureDelayResult r;
             r.why = std::move (why);
-            dispatch_async (dispatch_get_main_queue(), ^{ done (r); });
+            const std::function<void (PictureDelayResult)> answer = done;
+            const auto stillHere = here;
+            dispatch_async (dispatch_get_main_queue(), ^{ if (stillHere->load()) answer (r); });
         };
         const Shot* shot = project.findShot (shotId);
         const VideoSource* v = nullptr;

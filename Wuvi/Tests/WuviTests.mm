@@ -966,6 +966,12 @@ static void testNaming()
     CHECK (naming::safeName ("a/b:c") == "a-b-c");
     CHECK (naming::safeName ("  .hidden ") == "hidden");
     CHECK (naming::safeName ("") == "Shot");
+    CHECK (naming::cameraAndItsMic ("Desk Screen Camera", "Desk Screen Microphone"));
+    CHECK (naming::cameraAndItsMic ("USB Cam", "USB Cam"));
+    CHECK (! naming::cameraAndItsMic ("Desk Screen Camera", "Laptop Microphone"));
+    CHECK (! naming::cameraAndItsMic ("Desk Screen Camera", "Desk Screen Speakers"));
+    CHECK (! naming::cameraAndItsMic ("Camera", "Microphone"));
+    CHECK (! naming::cameraAndItsMic ("", ""));
     Shot a, b;
     a.name = "Same"; b.name = "Same";
     const auto files = naming::shotFiles ("/x", { &a, &b }, Container::mp4);
@@ -1736,6 +1742,47 @@ static void testPictureDelay (int lateMs)
     std::cout << "  " << (result.found ? "measured " + std::to_string (result.ms) + " ms from " + std::to_string (result.claps) + " claps" : "not found: " + result.why) << std::endl;
     CHECK (done && result.found && result.claps >= 3);
     TIMING_CHECK (std::abs (result.ms - lateMs) <= 12);
+}
+
+// Measure refuses (no such source, no microphone of the camera's own, already measuring): the answer comes after the
+// call has returned, so it must not lean on anything of the caller's (0.7.0 and earlier crashed here)
+static void testMeasureRefused()
+{
+    std::cout << "== engine: Measure refuses, and says why ==" << std::endl;
+    Project p;
+    auto& s = p.addShot ("Refused", 320, 180);
+    VideoSource v = pattern (p, "320x180");
+    geometry::fit (v, s.width, s.height);
+    s.video.push_back (v);
+    auto engine = Engine::create();
+    engine->sync (p, { s.id });
+    runFor (0.3);
+    struct Answers { std::vector<std::string> why; };
+    auto answers = std::make_shared<Answers>();
+    const auto ask = [&] (const std::string& id, double seconds)
+    {
+        engine->measurePictureDelay (s.id, id, seconds, [answers, kept = std::string (200, 'x')] (PictureDelayResult r)
+        {
+            answers->why.push_back (kept.size() == 200 && ! r.found ? r.why : "?");
+        });
+        std::vector<std::string> over (64, std::string (300, 'y'));   // (other work before the answer comes)
+        CHECK (over.size() == 64);
+    };
+    ask ("no such source", 1);
+    runFor (0.1);
+    CHECK (answers->why.size() == 1 && answers->why[0] == "That picture source isn't in the shot");
+    ask (v.id, 1);
+    runFor (0.1);
+    CHECK (answers->why.size() == 2 && answers->why.back().find ("no microphone") != std::string::npos);
+    p.audio.push_back (tone (p, "click", "Clap"));
+    engine->sync (p, { s.id });
+    runFor (0.5);
+    ask (v.id, 0.5);
+    ask (v.id, 0.5);
+    runFor (0.1);
+    CHECK (answers->why.size() == 3 && answers->why.back() == "A measurement is already running");
+    for (int i = 0; i < 60 && answers->why.size() < 4; ++i) runFor (0.05);
+    CHECK (answers->why.size() == 4);   // (the first one still ends, too short to find claps)
 }
 
 // A camera like a USB one: 30 frames a second arriving with up to 12 ms of jitter, stamped on arrival, its picture
@@ -2956,6 +3003,15 @@ int main (int argc, char** argv)
             std::cout << checks - failures << " of " << checks << " checks passed (layouts only)" << std::endl;
             return failures == 0 ? 0 : 1;
         }
+        // --measure: only Measure's refusals and measurements
+        if (argc > 2 && std::string (argv[2]) == "--measure")
+        {
+            setenv ("WUVI_LOG_DIR", (out / "logs").c_str(), 1);
+            testMeasureRefused();
+            testPictureDelay (80);
+            std::cout << checks - failures << " of " << checks << " checks passed (Measure only)" << std::endl;
+            return failures == 0 ? 0 : 1;
+        }
         testRates();
         testIds();
         testWindows();
@@ -2984,6 +3040,7 @@ int main (int argc, char** argv)
         testSync (out, 80);
         testSync (out, 0);
         testDiscoTiming (out);
+        testMeasureRefused();
         testPictureDelay (80);
         testPictureDelay (0);
         testJitterCamera (out);

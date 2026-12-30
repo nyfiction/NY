@@ -19,11 +19,6 @@ namespace
     constexpr float panelY = panelLabelY + 22;
     constexpr float sequencerY = panelY + VoicePanel::panelHeight + 8;
 
-    std::string withoutEdited (std::string s)
-    {
-        if (const auto p = s.find (" (edited)"); p != std::string::npos) s = s.substr (0, p);
-        return s;
-    }
 
     std::string joinedLines (const std::string& text, const char* separator)
     {
@@ -43,9 +38,38 @@ namespace
     void place (kit::Component& c, float x, float y, float w, float h) { c.setBounds (Box { x, y, w, h }); }
 }
 
+void StarButton::paint (Painter& g)
+{
+    const auto r = getLocalBox().reduced (0.5f);
+    const auto c = toggled ? colours::accent : colours::control;
+    g.setColour (down ? c.brighter (0.2f) : over ? c.brighter (0.1f) : c);
+    g.fillRoundedRect (r, 5.0f);
+    g.setColour (colours::panelEdge);
+    g.drawRoundedRect (r, 5.0f, 1.0f);
+    const char number = text.empty() ? ' ' : text.back();
+    const bool numbered = toggled && (number == '1' || number == '2');
+    const float cx = numbered ? 9.5f : getWidth() * 0.5f, cy = getHeight() * 0.5f + 0.5f;
+    kit::PathBuilder star;
+    for (int i = 0; i < 10; ++i)
+    {
+        const float radius = i % 2 == 0 ? 6.6f : 2.8f, a = -1.5707963f + (float) i * 0.62831853f;
+        const eacp::Graphics::Point p { (cx + radius * std::cos (a)), (cy + radius * std::sin (a)) };
+        if (i == 0) star.moveTo (p); else star.lineTo (p);
+    }
+    star.close();
+    g.setColour (toggled ? colours::black : colours::text);
+    g.fillPath (star);
+    if (numbered)
+    {
+        g.setFont (window::font (12.0f, true));
+        g.drawText (std::string (1, number), Box { 15.0f, 0.0f, 10.0f, getHeight() }, kit::Align::centred, false);
+    }
+}
+
 JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     : context (engine, edits),
       master (context, id::masterVolume, ""),
+      playMode (context, id::playMode, { "GROOVE", "NOTES" }, false),
       endOnOne (context, id::endOnOne, "1st"),
       switchPreset (context, id::presetKeys, "SWITCHING")
 {
@@ -68,6 +92,18 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     addHidden (*bassPanel);
     sequencer = std::make_unique<SequencerPanel> (context);
     addAndMakeVisible (*sequencer);
+    notesPanel = std::make_unique<NotesPanel> (context);
+    addHidden (*notesPanel);
+    for (int i = 0; i < 2; ++i)
+        playMode.getButton (i).setFont (font (12.0f, true));
+    playMode.getButton (0).setTooltip ("GROOVE: keys start patterns, bass keys the bass line");
+    playMode.getButton (1).setTooltip ("NOTES: every key plays one drum, by the General MIDI drum map with the keys Logic's own kits "
+                                       "add. The bass rests (JungBass plays it by hand), and no key loads a preset");
+    addAndMakeVisible (playMode);
+    styleButton (standardKeysButton);
+    standardKeysButton.setTooltip ("Every key back to its standard drum and tuning (your own choices for keys are forgotten)");
+    standardKeysButton.onClick = [this] { context.engine.clearNoteOverrides(); notesPanel->selectKey (notesPanel->getSelectedKey()); };
+    addHidden (standardKeysButton);
     grooveEditor = std::make_unique<GrooveEditor> (context);
     addHidden (*grooveEditor);
 
@@ -129,7 +165,7 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
         }
     };
     addAndMakeVisible (kitBox);
-    for (auto* b : { &saveKitButton, &deleteKitButton, &shareButton, &saveBassKitButton, &deleteBassKitButton, &importButton })
+    for (auto* b : { &saveKitButton, &deleteKitButton, &shareButton, &importButton })
         styleButton (*b);
     saveKitButton.setTooltip ("Save the 8 voices as a user kit, for any song and Groove");
     saveKitButton.onClick = [this] { askKitName(); };
@@ -155,40 +191,9 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     shareButton.onClick = [this] { showShareMenu(); };
     addAndMakeVisible (shareButton);
 
-    bassKitBox.setTextWhenNothingSelected ("(custom)");
-    bassKitBox.setTooltip ("Bass kits: the bass's sound and settings, for any drum kit. \"Kit's own bass\" goes back to the drum kit's.");
-    bassKitBox.onChange = [this]
-    {
-        if (const int i = bassKitBox.getSelectedId() - 1; i >= 0 && i < (int) bassKitItemIds.size())
-        {
-            context.engine.applyBassKit (bassKitItemIds[(size_t) i]);
-            refreshBassKitBox();
-            bassPanel->refresh();
-        }
-    };
-    addHidden (bassKitBox);
-    saveBassKitButton.setTooltip ("Save the bass as it is now as a user bass kit, for any drum kit");
-    saveBassKitButton.onClick = [this] { askBassKitName(); };
-    addHidden (saveBassKitButton);
-    deleteBassKitButton.setTooltip ("Move this user bass kit to the Trash (its sample stays; songs keep their own bass)");
-    deleteBassKitButton.onClick = [this]
-    {
-        const auto bid = context.engine.getBassKitId();
-        std::string name = bid;
-        for (const auto& k : listUserBassKits())
-            if (k.id == bid)
-                name = k.name;
-        dialogs.ask ("Delete user bass kit",
-                     "Move the bass kit \"" + name + "\" to the Trash? The bass stays as it is, and its sample stays in User Samples.",
-                     { { "Move to Trash", 1 }, { "Cancel", 0 } },
-                     [this, bid] (int result)
-                     {
-                         if (result == 1)
-                             context.engine.deleteBassKit (bid);
-                         refreshBassKitBox();
-                     });
-    };
-    addHidden (deleteBassKitButton);
+    for (auto* c : std::initializer_list<kit::Component*> { &bassKits.box, &bassKits.save, &bassKits.remove })
+        addHidden (*c);
+    bassKits.onChanged = [this] { bassPanel->refresh(); };
     importButton.setTooltip ("Import a bass recording (one WAV of many notes): Jung finds, tunes and sorts the notes, "
                              "you play it from the keyboard, then it becomes a new bass kit");
     importButton.onClick = [this] { openImportPanel(); };
@@ -197,7 +202,7 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     importPanel = std::make_unique<ImportPanel> (context);
     importPanel->onBassChanged = [this]
     {
-        refreshBassKitBox();
+        bassKits.refresh();
         bassPanel->refresh();
         bassStrip->refresh();
         repaint();
@@ -206,7 +211,7 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     tonePanel = std::make_unique<TonePanel> (context);
     tonePanel->onApplied = [this]
     {
-        refreshBassKitBox();
+        bassKits.refresh();
         bassPanel->refresh();
         bassStrip->refresh();
     };
@@ -328,91 +333,18 @@ void JungWindow::askKitName()
                      });
 }
 
-void JungWindow::rebuildBassKitList()
-{
-    auto& e = context.engine;
-    bassKitListRevision = e.userBassKitRevision.load();
-    bassKitListKitPointer = e.getKitBassKitId() + "|" + e.getKitId();
-    bassKitBox.clear();
-    bassKitItemIds.clear();
-    std::string own = "Kit's own bass";
-    if (const auto* fb = findFactoryBassKit (e.getKitBassKitId()))
-        own += "  (" + std::string (fb->name) + ")";
-    bassKitItemIds.push_back ({});
-    bassKitBox.addItem (own, 1);
-    bassKitBox.addSectionHeading ("Factory bass kits");
-    for (const auto& b : factoryBassKits())
-    {
-        bassKitItemIds.push_back (b.id);
-        bassKitBox.addItem (b.name, (int) bassKitItemIds.size());
-    }
-    const auto user = listUserBassKits();
-    if (! user.empty())
-    {
-        bassKitBox.addSeparator();
-        bassKitBox.addSectionHeading ("User bass kits");
-        for (const auto& b : user)
-        {
-            bassKitItemIds.push_back (b.id);
-            bassKitBox.addItem (b.name, (int) bassKitItemIds.size());
-        }
-    }
-}
-
-void JungWindow::refreshBassKitBox()
-{
-    auto& e = context.engine;
-    if (bassKitListRevision != e.userBassKitRevision.load() || bassKitListKitPointer != e.getKitBassKitId() + "|" + e.getKitId())
-        rebuildBassKitList();
-    const auto bid = e.getBassKitId();
-    int item = 0;
-    if (! bid.empty())
-        if (const auto it = std::find (bassKitItemIds.begin() + 1, bassKitItemIds.end(), bid); it != bassKitItemIds.end())
-            item = (int) (it - bassKitItemIds.begin()) + 1;
-    if (bid.empty() && isUserKitId (e.getKitId()))
-        item = 1;   // a user kit's own saved bass
-    if (item > 0 && e.isBassKitEdited())
-    {
-        const auto text = bassKitBox.getItemText (item - 1) + " (edited)";
-        if (bassKitBox.getText() != text)
-            bassKitBox.setText (text);
-    }
-    else if (bassKitBox.getSelectedId() != item || bassKitBox.getText() != (item > 0 ? bassKitBox.getItemText (item - 1) : std::string()))
-        bassKitBox.setSelectedId (item);
-    deleteBassKitButton.setEnabled (isUserBassKitId (bid) && item > 0);
-}
-
-void JungWindow::askBassKitName()
-{
-    auto suggestion = withoutEdited (bassKitBox.getText());
-    if (const auto p = suggestion.find ("  ("); p != std::string::npos)
-        suggestion = suggestion.substr (0, p);
-    if (suggestion.empty() || suggestion == "(custom)" || suggestion == "Kit's own bass")
-        suggestion = "My Bass";
-    dialogs.askText ("Save bass kit", "A name for the bass as it is now:", suggestion, "Save",
-                     [this] (int result, std::string name)
-                     {
-                         if (result != 1)
-                             return;
-                         std::string error;
-                         if (context.engine.saveBassKitAs (name, error).empty())
-                             dialogs.message ("Jung", "Could not save the bass kit: " + error, true);
-                         refreshBassKitBox();
-                     });
-}
-
 void JungWindow::updateKitRow()
 {
     const bool editing = grooveEditor->isVisible();
     const bool bass = selected == numVoices;
     for (auto* c : std::initializer_list<kit::Component*> { &kitBox, &saveKitButton, &deleteKitButton })
         c->setVisible (! editing && ! bass);
-    for (auto* c : std::initializer_list<kit::Component*> { &bassKitBox, &saveBassKitButton, &deleteBassKitButton, &importButton })
+    for (auto* c : std::initializer_list<kit::Component*> { &bassKits.box, &bassKits.save, &bassKits.remove, &importButton })
         c->setVisible (! editing && bass);
     shareButton.setVisible (! editing);
     resized();
     if (bass)
-        refreshBassKitBox();
+        bassKits.refresh();
     repaint();
 }
 
@@ -568,9 +500,33 @@ void JungWindow::showGrooveEditor (bool show)
     if (show)
         grooveEditor->reloadFromProcessor();
     grooveEditor->setVisible (show);
-    sequencer->setVisible (! show);
+    sequencer->setVisible (! show && shownNotes != 1);
+    notesPanel->setVisible (! show && shownNotes == 1);
     updateKitRow();
     showSelectedPanel();
+    repaint();
+}
+
+// GROOVE or NOTES (1.11.0): what only patterns use makes way, and nothing loads a preset by key.
+void JungWindow::showPlayMode()
+{
+    shownNotes = context.engine.isNotesMode() ? 1 : 0;
+    const bool notes = shownNotes == 1;
+    if (notes && grooveEditor->isVisible())
+        showGrooveEditor (false);
+    if (notes && presetKeysPanel->isVisible())
+        presetKeysPanel->close();
+    editGrooveButton.setVisible (! notes);
+    standardKeysButton.setVisible (notes);
+    endOnOne.setVisible (! notes);
+    // Disabled = plain grey, whatever they are set to (they work as set again in GROOVE)
+    for (auto* b : std::initializer_list<kit::TextButton*> { &switchPreset.button, &keyboardsButton })
+        b->setColours (colours::control, notes ? colours::control : colours::accent, colours::text, notes ? colours::text : colours::black);
+    switchPreset.button.setEnabled (! notes);
+    presetKeysEditButton.setEnabled (! notes);
+    keyboardsButton.setEnabled (! notes);
+    sequencer->setVisible (! notes && ! grooveEditor->isVisible());
+    notesPanel->setVisible (notes);
     repaint();
 }
 
@@ -618,6 +574,12 @@ ShowoffStage::Input JungWindow::showoffStageInput() const
     const int pattern = live.playingPattern;
     in.drums = pattern >= 0 && live.drumsPlaying;
     in.bass = pattern >= 0 && live.bassTonality >= 0;
+    if (shownNotes == 1)   // 1.11.0: played by hand
+    {
+        in.drums = kit::milliseconds() - stageDrumMs < 1500.0;
+        in.bass = false;
+        in.title = "Notes";
+    }
     for (int v = 0; v < numVoices; ++v)
     {
         in.voiceHits[(size_t) v] = live.voiceTriggers[(size_t) v];
@@ -625,7 +587,7 @@ ShowoffStage::Input JungWindow::showoffStageInput() const
     }
     in.bassHits = live.bassTriggers;
     in.bassNote = live.bassNote;
-    in.bassKey = BassStrip::tonalityText (live.bassTonality);
+    in.bassKey = shownNotes == 1 ? std::string() : BassStrip::tonalityText (live.bassTonality);
     if (pattern >= 0)
     {
         const auto names = e.getGrooves().getPatternNames();
@@ -638,7 +600,7 @@ ShowoffStage::Input JungWindow::showoffStageInput() const
     std::string tempo = tempoText;
     if (const auto p = tempo.find ("  "); p != std::string::npos) tempo.replace (p, 2, " ");
     in.info = (preset >= 0 && preset < (int) presets.size() ? std::string (presets[(size_t) preset].name) : std::string ("Jung"))
-              + (tempo.empty() ? std::string() : " \xc2\xb7 " + tempo);
+              + (tempo.empty() || shownNotes == 1 ? std::string() : " \xc2\xb7 " + tempo);
     return in;
 }
 
@@ -709,6 +671,15 @@ void JungWindow::refreshAll()
     const Live& live = context.live;
     const bool slow = ++ticks % 6 == 0;
     context.syncAll();
+    if (shownNotes != (e.isNotesMode() ? 1 : 0))
+        showPlayMode();
+    {
+        uint32_t hits = 0;
+        for (const auto n : live.voiceTriggers)
+            hits += n;
+        const double now = kit::milliseconds();
+        if (hits != stageDrumHits) { stageDrumHits = hits; stageDrumMs = now; }
+    }
     if (keyboardsButton.getToggleState() != e.isSecondKeyboardOn())
         keyboardsButton.setToggleState (e.isSecondKeyboardOn());
     for (const auto& c : e.takeKeyboardCards())
@@ -746,7 +717,19 @@ void JungWindow::refreshAll()
         bassPanel->refresh();
     else
         panels[(size_t) selected]->refresh();
-    sequencer->refresh (slow);
+    if (shownNotes == 1)
+    {
+        notesPanel->refresh();
+        if (const auto last = live.lastNoteKey < 0 ? std::string()
+                            : NotesPanel::keyName (live.lastNoteKey) + "  " + notekeys::nameOf (live.lastNoteKey).full;
+            last != lastKeyText)
+        {
+            lastKeyText = last;
+            repaint();
+        }
+    }
+    else
+        sequencer->refresh (slow);
     if (slow || ticks == 1)
     {
         const auto r = e.getLoadReport();
@@ -762,8 +745,8 @@ void JungWindow::refreshAll()
             repaint();
         }
         refreshKitBox();
-        if (bassKitBox.isVisible())
-            refreshBassKitBox();
+        if (bassKits.box.isVisible())
+            bassKits.refresh();
         repaint (/* the selected voice's name may change */);
     }
 }
@@ -793,18 +776,25 @@ void JungWindow::paint (Painter& g)
     g.setColour (colours::dimText);
     g.setFont (font (13.0f));
     g.drawText ("v" JUNG_VERSION, versionArea(), kit::Align::left, false);
-    if (! tempoText.empty())
+    if (shownNotes == 1)
     {
-        const auto r = tempoArea();
-        g.setColour (colours::panel);
-        g.fillRoundedRect (r, 6.0f);
-        const Box inner = r.reduced (10.0f, 0.0f);
+        const Box r { endOnOneArea().x, tempoArea().y, tempoArea().getRight() - endOnOneArea().x, tempoArea().h };
         g.setColour (colours::dimText);
         g.setFont (font (10.0f));
-        g.drawText ("PLAY AT", Box { inner.x, inner.y, 44, inner.h }, kit::Align::left, false);
+        g.drawText ("LAST KEY", Box { r.x, r.y, r.w, 12 }, kit::Align::centred, false);
         g.setColour (colours::accent);
-        g.setFont (font (13.5f, true));
-        g.drawText (tempoText, Box { inner.x + 44, inner.y, inner.w - 44, inner.h }, kit::Align::right, false);
+        g.setFont (font (13.0f, true));
+        g.drawFittedText (lastKeyText.empty() ? "-" : lastKeyText, Box { r.x, r.y + 13, r.w, 17 }, kit::Align::centred, 0.7f);
+    }
+    else if (! tempoText.empty())
+    {
+        const auto r = tempoArea();
+        g.setColour (colours::dimText);   // in two lines since 1.11.0 (GROOVE / NOTES needed the room)
+        g.setFont (font (10.0f));
+        g.drawText ("PLAY AT", Box { r.x, r.y, r.w, 12 }, kit::Align::centred, false);
+        g.setColour (colours::accent);
+        g.setFont (font (13.0f, true));
+        g.drawFittedText (tempoText, Box { r.x, r.y + 13, r.w, 17 }, kit::Align::centred, 0.8f);
     }
     {   // SWITCHING and Edit: joined buttons, a divider on each side (0.28.0)
         g.setColour (colours::dimText.withAlpha (0.45f));
@@ -836,7 +826,14 @@ void JungWindow::paint (Painter& g)
                 Box { margin + 18, panelLabelY, 400, 20 }, kit::Align::left);
     g.setColour (colours::dimText);
     g.setFont (font (12.0f));
-    g.drawText (isBass ? "C1-B2: the bass's root and scale." : "C0-G0 play voices 1-8. Double-click a knob: default.",
+    std::string hint = isBass ? "C1-B2: the bass's root and scale." : "C0-G0 play voices 1-8. Double-click a knob: default.";
+    if (shownNotes == 1)
+    {
+        const auto keys = isBass ? std::string() : NotesPanel::keysOfVoice (e, selected);
+        hint = isBass ? "The bass rests in NOTES."
+             : keys.empty() ? "No key plays this voice." : "Keys for this voice: " + keys;
+    }
+    g.drawText (hint,
                 Box { margin + 330, panelLabelY, shareButton.getX() - margin - 350, 20 }, kit::Align::right);
     g.setColour (colours::accent);
     g.setFont (font (12.0f, true));
@@ -871,6 +868,8 @@ void JungWindow::resized()
             layer->setBounds (all);
     if (showoffStage != nullptr)
         showoffStage->setBounds (Box { 0, topH, width, height - topH });
+    playMode.setBounds (modeArea());
+    standardKeysButton.setBounds (editGrooveButton.getBox());
     showoffButton.setBounds (showoffArea());
     place (logoButton, margin, 10, versionArea().x + 44 - margin, 38);   // NY | JUNG and the version
     place (guideButton, margin, height - 28, 20, 20);   // 1.7.1: the guide's "?", bottom left (18 points on screen)
@@ -879,9 +878,9 @@ void JungWindow::resized()
     place (deleteKitButton, width - margin - 70, panelLabelY, 70, 20);
     place (saveKitButton, deleteKitButton.getX() - 86, panelLabelY, 80, 20);
     place (kitBox, saveKitButton.getX() - 246, panelLabelY, 240, 20);
-    deleteBassKitButton.setBounds (deleteKitButton.getBox());
-    saveBassKitButton.setBounds (saveKitButton.getBox());
-    bassKitBox.setBounds (kitBox.getBox());
+    bassKits.remove.setBounds (deleteKitButton.getBox());
+    bassKits.save.setBounds (saveKitButton.getBox());
+    bassKits.box.setBounds (kitBox.getBox());
     place (importButton, kitBox.getX() - 74 - 8 - 120, panelLabelY, 120, 20);
     place (shareButton, (selected == numVoices ? importButton.getX() : kitBox.getX() - 74) - 8 - 70, panelLabelY, 70, 20);
     if (grooveEditor != nullptr)
@@ -900,5 +899,7 @@ void JungWindow::resized()
         place (*bassPanel, margin, panelY, width - 2 * margin, BassPanel::panelHeight);
     if (sequencer != nullptr)
         place (*sequencer, margin, sequencerY, width - 2 * margin, SequencerPanel::panelHeight);
+    if (notesPanel != nullptr)
+        place (*notesPanel, margin, sequencerY, width - 2 * margin, NotesPanel::panelHeight);
 }
 } // namespace jung::window

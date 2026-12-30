@@ -12,8 +12,8 @@ namespace
     // last window whatever the order things are torn down in.
     const eacp::Graphics::Image& picture (Layout layout)
     {
-        static auto& images = *new std::array<eacp::Graphics::Image, 3>;
-        static constexpr std::string_view names[] { "drums.jpg", "bass.jpg", "groove.jpg" };
+        static auto& images = *new std::array<eacp::Graphics::Image, 4>;
+        static constexpr std::string_view names[] { "drums.jpg", "bass.jpg", "groove.jpg", "jungbass.jpg" };
         auto& image = images[(size_t) layout];
         if (! image.isValid())
             for (const auto& f : skinfiles::all())

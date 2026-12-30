@@ -51,13 +51,21 @@ jung_guard_temp "$WORK" "the installer staging"
 IDENTIFIER="com.ny.jung"
 
 [[ -d "$COMPONENT" ]] || { echo "error: $COMPONENT not found - run Tools/build.sh first" >&2; exit 1; }
+BASS_COMPONENT="$BUILD/AU/JungBass.component"   # 1.11.0: JungBass comes in the same installer
+[[ -d "$BASS_COMPONENT" ]] || { echo "error: $BASS_COMPONENT not found - run Tools/build.sh first" >&2; exit 1; }
 [[ -x "$TOOL" ]] || { echo "error: $TOOL not found - run Tools/build.sh first" >&2; exit 1; }
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$COMPONENT/Contents/Info.plist")"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BASS_COMPONENT/Contents/Info.plist")" == "$VERSION" ]] || { echo "error: JungBass is another version" >&2; exit 1; }
 # 1.5.4: which Jung this is, by the build and by the plug-in itself (its Grooves are readable text inside it)
 HELD=0
 for id in produce2 pushy2; do
-    if LC_ALL=C grep -aqE "\"id\": *\"$id\"" "$COMPONENT/Contents/MacOS/Jung"; then HELD=$((HELD + 1)); fi
+    IN=0
+    for p in Jung JungBass; do   # (both plug-ins, or neither)
+        if LC_ALL=C grep -aqE "\"id\": *\"$id\"" "$BUILD/AU/$p.component/Contents/MacOS/$p"; then IN=$((IN + 1)); fi
+    done
+    [[ "$IN" != 1 ]] || { echo "error: Jung and JungBass are different builds" >&2; exit 1; }
+    [[ "$IN" == 0 ]] || HELD=$((HELD + 1))
 done
 if [[ "$LOCAL" == 1 ]]; then
     [[ "$HELD" == 2 ]] || { echo "error: a local build without the local presets ($HELD of 2)" >&2; exit 1; }
@@ -83,10 +91,12 @@ SAMPLE_COUNT="$(find "$WORK/samples-root" -name '*.wav' | wc -l | tr -d ' ')"
 
 # --- 2a. Plugin package -------------------------------------------------------------------
 ditto "$COMPONENT" "$WORK/plugin-root/Jung.component"
+ditto "$BASS_COMPONENT" "$WORK/plugin-root/JungBass.component"
 xattr -cr "$WORK/plugin-root"          # drop Finder/quarantine metadata from the payload
 # Apple Silicon only loads signed code: signed with the Developer ID (hardened runtime) where this Mac has it, else
 # ad hoc; then verified strictly (.github/apple_sign.sh).
 ny_sign_bundle "$WORK/plugin-root/Jung.component"
+ny_sign_bundle "$WORK/plugin-root/JungBass.component"
 
 {
     cat <<'EOF'
@@ -112,7 +122,7 @@ chmod 755 "$WORK/scripts/postinstall"
 
 # The installer must not "relocate" the bundle to a stray copy elsewhere on disk.
 pkgbuild --analyze --root "$WORK/plugin-root" "$WORK/component.plist" >/dev/null
-plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/component.plist"
+for i in 0 1; do plutil -replace $i.BundleIsRelocatable -bool NO "$WORK/component.plist"; done
 pkgbuild --root "$WORK/plugin-root" \
          --component-plist "$WORK/component.plist" \
          --scripts "$WORK/scripts" \
@@ -151,7 +161,7 @@ INSTALL
 -------
 1. $OPENING
 
-2. It asks for your Mac's password because it installs for all users: the plugin into
+2. It asks for your Mac's password because it installs for all users: the plugins into
    /Library/Audio/Plug-Ins/Components, the factory samples into
    /Library/Application Support/NY/Jung/Samples, and this read-me, the guide and the
    licences into $NY_DOCS_DIR.
@@ -162,6 +172,7 @@ INSTALL
 USE
 ---
 Create a Software Instrument track and choose:  AU Instruments > NY > Jung
+(or JungBass: Jung's bass alone, to play note by note on a track of its own)
 Then open "$GUIDE" (in this folder, or with the small "?" at the bottom left of
 Jung's window): how to play patterns from the keyboard, bend them with aftertouch and the
 wheels, change kits and edit Grooves.
@@ -171,6 +182,7 @@ UNINSTALL
 ---------
 In Finder choose Go > Go to Folder... and move these to the Trash (it asks for your password):
     /Library/Audio/Plug-Ins/Components/Jung.component
+    /Library/Audio/Plug-Ins/Components/JungBass.component
     /Library/Application Support/NY/Jung
 Then move Jung's files in this folder to the Trash.
 Your own Grooves are in ~/Library/Application Support/NY/Jung/User Grooves.
@@ -186,7 +198,7 @@ cat > "$WORK/resources/welcome.html" <<EOF
 (synth or sample), a pattern generator with Grooves, stored variations and aftertouch.</p>
 <p>This installs, for all users:</p>
 <ul>
-<li><b>Jung.component</b> into <code>/Library/Audio/Plug-Ins/Components</code></li>
+<li><b>Jung</b> and <b>JungBass</b> (its bass alone, played note by note) into <code>/Library/Audio/Plug-Ins/Components</code></li>
 <li>the factory samples ($SAMPLE_COUNT sounds) into <code>/Library/Application Support/NY/Jung/Samples</code></li>
 <li>its Getting Started guide, read-me and licences into <code>$NY_DOCS_DIR</code></li>
 </ul>
@@ -199,7 +211,7 @@ cat > "$WORK/resources/conclusion.html" <<'EOF'
 <html><body style="font-family: -apple-system, Helvetica; font-size: 13px;">
 <h2>Jung is installed</h2>
 <p>If Logic Pro or GarageBand is open, quit it completely (Cmd-Q) and open it again.</p>
-<p>Then create a Software Instrument track and choose <b>AU Instruments &rarr; NY &rarr; Jung</b>.</p>
+<p>Then create a Software Instrument track and choose <b>AU Instruments &rarr; NY &rarr; Jung</b> (or <b>JungBass</b>, its bass alone).</p>
 <p>The Getting Started guide is in <b>Applications &gt; NY Plug-ins</b>; the small <b>?</b> at the bottom left of
 Jung's window opens it too.</p>
 </body></html>
@@ -242,7 +254,8 @@ pkgutil --expand-full "$WORK/$OUT_NAME" "$CHECK"
 grep -q 'install-location="/Library/Audio/Plug-Ins/Components"' "$CHECK/JungComponent.pkg/PackageInfo"
 grep -q 'relocatable="false"' "$CHECK/JungComponent.pkg/PackageInfo" || grep -q 'BundleIsRelocatable' "$WORK/component.plist"
 grep -q 'install-location="/Library/Application Support/NY/Jung/Samples"' "$CHECK/JungSamples.pkg/PackageInfo"
-codesign --verify --deep --strict "$CHECK/JungComponent.pkg/Payload/Jung.component"
+for p in Jung JungBass; do codesign --verify --deep --strict "$CHECK/JungComponent.pkg/Payload/$p.component"; done
+[[ "$(grep -c 'relocatable="true"' "$CHECK/JungComponent.pkg/PackageInfo")" == 0 ]]
 [[ -f "$CHECK/JungSamples.pkg/Payload/library.json" ]]
 PAYLOAD_COUNT="$(find "$CHECK/JungSamples.pkg/Payload" -name '*.wav' | wc -l | tr -d ' ')"
 [[ "$PAYLOAD_COUNT" == "$SAMPLE_COUNT" ]] || { echo "error: $PAYLOAD_COUNT of $SAMPLE_COUNT samples in the package" >&2; exit 1; }

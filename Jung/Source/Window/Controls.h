@@ -256,6 +256,9 @@ void fillSampleMenu (kit::ComboBox&, const std::vector<SampleInfo>& library, int
 void fillPresetMenu (kit::ComboBox&, int idOffset, int current, bool withNone);
 int presetGroupOf (int preset);
 
+// What the bass plays, in short ("Fretless Flats Extra", "Synth Saw").
+std::string bassSoundName (const Context&);
+
 // A button in the window's style: lit amber (black text) when its toggle state is on.
 void styleButton (kit::TextButton&);
 } // namespace jung::window

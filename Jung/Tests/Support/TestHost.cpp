@@ -140,7 +140,7 @@ jung::HostInfo Transport::info() const
 //==============================================================================
 // TestJung
 
-TestJung::TestJung() : engine (params)
+TestJung::TestJung (bool bassOnly) : engine (params, bassOnly)
 {
     enabled.fill (false);
     enabled[0] = true;

@@ -82,7 +82,19 @@ public:
     // Aftertouch (0..1). The voice uses max(channel, poly), smoothed over ~15 ms.
     void setChannelPressure (float p) { channelPressure = p; instrument.setChannelPressure (p); }
     // The pitch wheel (semitones, live: playing hits follow it from the next control update).
-    void setPitchBend (float semitones) { bendSemis = semitones; instrument.setPitchBend (semitones); }
+    void setPitchBend (float semitones) { wheelSemis = semitones; bendSemis = wheelSemis + keySemis; instrument.setPitchBend (bendSemis); }
+    // 1.11.0 (NOTES mode), for the hit about to start: its key's tuning, and a length (to -60 dB; 0 = the sound's own). A hit still
+    // sounding is fading out by then (3 ms).
+    void setKey (float semitones, float decayMs)
+    {
+        if (semitones != keySemis)
+        {
+            keySemis = semitones;
+            setPitchBend (wheelSemis);
+        }
+        keyDecayK = decayMs > 0.0f ? std::exp (-6.9077553f / (0.001f * decayMs * sr)) : 1.0f;
+        keyGain = 1.0f;
+    }
     void setPolyPressure (float p)    { polyPressure = p; instrument.setPolyPressure (p); }
 
     // sliceOverride >= 0 plays that slice instead of the voice's Slice setting (used by the
@@ -198,6 +210,12 @@ private:
                     h.process (type, bypass, driveAmount, attackSamples, pitchMul, l, r);
             gainL += stepL;
             gainR += stepR;
+            if (keyDecayK < 1.0f)
+            {
+                keyGain *= keyDecayK;
+                l *= keyGain;
+                r *= keyGain;
+            }
             left[n] += l * gainL;
             right[n] += r * gainR;
 
@@ -246,6 +264,12 @@ private:
                 }
                 sGainL += sStepL;
                 sGainR += sStepR;
+                if (keyDecayK < 1.0f)
+                {
+                    keyGain *= keyDecayK;
+                    l *= keyGain;
+                    r *= keyGain;
+                }
                 left[done + i] += l * sGainL;
                 right[done + i] += r * sGainR;
             }
@@ -482,7 +506,8 @@ private:
     };
 
     float sr = 48000.0f;
-    float bendSemis = 0.0f;
+    float bendSemis = 0.0f, wheelSemis = 0.0f, keySemis = 0.0f;   // the wheel and (NOTES mode) the key's tuning, together
+    float keyDecayK = 1.0f, keyGain = 1.0f;
     int voiceIndex = 0;
     const VoiceSettings* settings = nullptr;
     const SampleData* sample = nullptr;

@@ -74,7 +74,7 @@ class BassPanel final : public kit::Component
 public:
     static constexpr float panelHeight = 190.0f;
 
-    explicit BassPanel (Context&);
+    explicit BassPanel (Context&);   // (JungBass: DUCK listens to the side chain: Kick / All, and a light)
     void refresh();
     void paint (Painter&) override;
     void resized() override;
@@ -84,6 +84,8 @@ public:
     kit::TextButton& getZonesButton() { return zonesButton; }
     kit::TextButton& getSuggestButton() { return suggestButton; }
     kit::ComboBox& getSampleBox() { return sampleBox; }
+    ChoiceButtons* getDuckKey() { return duckKey.get(); }
+    bool isDuckLit() const { return duckLit; }
     Knob& getLowFreq() { return lowFreq; }   // (tests, 1.2.1)
     Knob& getMidFreq() { return midFreq; }
     Knob& getHiMidFreq() { return hiMidFreq; }
@@ -106,6 +108,8 @@ private:
     Knob cutoff, resonance, filterEnv, filterDecay;
     Knob attack, decay, sustain, release;
     Knob compThreshold, duck;
+    std::unique_ptr<ChoiceButtons> duckKey;   // JungBass
+    bool duckLit = false;
     Knob lowGain, lowFreq;
     ChoiceButtons lowShape;
     Knob midGain, midFreq, hiMidGain, hiMidFreq;

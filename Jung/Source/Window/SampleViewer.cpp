@@ -755,13 +755,13 @@ Box SampleViewer::box() const { return getLocalBox().reduced (16.0f); }
 Box SampleViewer::overviewArea() const
 {
     const auto r = box().reduced (20.0f, 0.0f);
-    return { r.x, r.y + headH + 18, r.w, overviewH };
+    return { r.x, r.y + headH + 18, r.w, box().h < 600.0f ? 70.0f : overviewH };   // (JungBass's window is lower)
 }
 
 Box SampleViewer::zoneArea() const
 {
     const auto o = overviewArea();
-    return { o.x, o.getBottom() + gapY + 22, o.w, zoneViewH };
+    return { o.x, o.getBottom() + gapY + 22, o.w, box().h < 600.0f ? 106.0f : zoneViewH };
 }
 
 Box SampleViewer::toolArea() const
@@ -915,7 +915,8 @@ void SampleViewer::paint (Painter& g)
     g.drawText ("THE WHOLE FILE", Box { o.x, o.y - 18, 160, 16 });
     g.setColour (colours::dimText);
     g.setFont (font (12.0f));
-    g.drawText (isBass() ? "Keys play the bass as Logic names them: its E1 key plays E1 here (41 Hz, the lowest string). Click a zone to hear it."
+    g.drawText (isBass() && context.engine.bassOnly ? "Keys play the bass as they do outside this page: E1 is the low E string (41 Hz). Click a zone to hear it."
+                 : isBass() ? "Keys play the bass as Logic names them: its E1 key plays E1 here (41 Hz, the lowest string). Click a zone to hear it."
                          : "Keys play the slices: C1 (MIDI 36) slice 1, C#1 slice 2, ... Click a slice to hear it.",
                 Box { o.x + 160, o.y - 18, o.w - 160, 16 });
     g.setColour (colours::control);

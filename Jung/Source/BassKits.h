@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace jung
 {
@@ -87,4 +88,47 @@ inline const char* factoryBassKitForKit (std::string_view kitId)
 }
 
 inline VoicePreset factoryBassKitPreset (const FactoryBassKit& b) { return factoryKitBass (b.fromKit); }
+
+// JungBass's menu (1.11.0, the owner): Fretted, Fretless, Upright, Synth, told by what the kit plays; each in the order above.
+inline const char* bassCategory (const FactoryBassKit& b)
+{
+    const auto* sample = factoryBassKitPreset (b).sample;
+    if (sample == nullptr)
+        return "Synth";
+    auto has = [name = std::string_view (sample)] (std::string_view word) { return name.find (word) != std::string_view::npos; };
+    return has ("Upright") ? "Upright" : has ("Fretless") ? "Fretless" : "Fretted";
+}
+
+// JungBass only (the owner, 2026-12-30): what evens out the kits' loudness, in dB on top of a kit's own LEVEL, which is set against
+// Jung's drums and stays there. Measured: every kit on the same held and short notes, low and mid, at velocity 100, to -21 LUFS
+// (Tests/Suites/JungBass.cpp checks it: a new kit, or one whose sound changes, needs its number here).
+inline float jungBassTrim (std::string_view id)
+{
+    static constexpr std::pair<std::string_view, float> trims[] {
+        { "bass-precision-fingers", 2.1f },      { "bass-jazz-ampsim", -0.4f },        { "bass-spector", 2.0f },
+        { "bass-fretless-flats-extra", 2.9f },   { "bass-fretless-flats-steady", -2.9f }, { "bass-fretless-fodera-bridge", 3.6f },
+        { "bass-upright-jazz", 3.4f },           { "bass-sine-sub", -1.1f },           { "bass-reese", 2.2f },
+        { "bass-cool-cat-saw", 3.8f },           { "bass-acid-square", 2.8f },         { "bass-techstep-reese", -1.2f },
+        { "bass-neuro-growl", -0.7f },           { "bass-wobble", -1.1f },             { "bass-riddim", 1.1f },
+        { "bass-og-ragga", 1.3f },               { "bass-og-reese", -1.7f },           { "bass-og-dark-square", 0.6f },
+    };
+    for (const auto& [kit, db] : trims)
+        if (kit == id)
+            return db;
+    return 0.0f;
+}
+
+// The factory bass kits by category: JungBass's menu and its host's preset list.
+inline const std::vector<const FactoryBassKit*>& bassKitsByCategory()
+{
+    static const std::vector<const FactoryBassKit*> list = [] {
+        std::vector<const FactoryBassKit*> l;
+        for (const std::string_view category : { "Fretted", "Fretless", "Upright", "Synth" })
+            for (const auto& b : factoryBassKits())
+                if (category == bassCategory (b))
+                    l.push_back (&b);
+        return l;
+    }();
+    return list;
+}
 } // namespace jung

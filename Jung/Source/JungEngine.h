@@ -12,6 +12,8 @@
 //   C1..B2  (36..59)  bass keys: the root and scale of the bass line (Seq/BassKeys.h)
 //   C3..B3  (60..71)  load presets, while SWITCHING is on (C2..B2 until 0.29.0)
 //   C4 and up (72+)   launch the Groove's patterns by pitch class ("Pattern Keys From", C3 until 0.29.0)
+// 1.11.0, NOTES mode (play_mode): no patterns; every key plays one drum by the General MIDI drum map with the keys Logic's kits
+// add (NoteKeys.h), and the keys below the drums play the bass at their own pitch. No key loads a preset.
 // 0.79.0: with KBD 2 on, a second keyboard (told apart by its MIDI channel, KeyboardRoles.h) loads presets (C3 = the
 // first preset in the menu, each key up the next), and the main keyboard's C3..B3 do nothing.
 
@@ -25,6 +27,7 @@
 #include "Samples/SampleManager.h"
 #include "Showoff.h"
 #include "KeyboardRoles.h"
+#include "NoteKeys.h"
 #include "Seq/BassKeys.h"
 #include "Seq/Clock.h"
 #include "Seq/GrooveHolder.h"
@@ -93,7 +96,10 @@ class JungEngine
 public:
     static constexpr int firstTestNote = 24;   // direct drum play: C0..G0 (0.29.0; was 36 = C1)
 
-    explicit JungEngine (ParamPort& params);
+    // bassOnly (1.11.0): JungBass. The same presets, bass kits, samples and bass voice, but only the bass sounds, played note by
+    // note at each key's own pitch: no patterns, no drums, no key that loads a preset. DUCK listens to the side chain.
+    explicit JungEngine (ParamPort& params, bool bassOnly = false);
+    const bool bassOnly;
     virtual ~JungEngine();
 
     // The shell's side ---------------------------------------------------------------------------------------------
@@ -102,6 +108,10 @@ public:
     // Renders one block into `channels` (numChannels of them, all cleared first) with its MIDI (in time order).
     void process (float* const* channels, int numChannels, int numSamples, const MidiEvent* midi, int numMidi,
                   const HostInfo& host, const OutputLayout& layout);
+    // JungBass: this block's side chain (1 or 2 channels; none = nullptr), set before process, forgotten after it.
+    void setSideChain (const float* left, const float* right) { sideLeft = left; sideRight = right; }
+    std::atomic<float> sideChainLevel { 0.0f };   // for the window's light: how far DUCK is pulling now, 0..1
+    std::atomic<float> bassExpression { 0.0f };    // JungBass: the aftertouch as the bass follows it, 0..1
     // Whether the host can play an output bus right now (message thread; choosing a preset routes by it, 0.17.0).
     // A shell whose buses the host may switch off sets this; by default every bus plays.
     std::function<bool (int bus)> busUsable = [] (int) { return true; };
@@ -114,14 +124,15 @@ public:
     std::vector<uint8_t> saveState();
     void loadState (const void* data, size_t size);
 
-    // Factory presets (Presets.h) are the plug-in's programs: Logic lists them in its preset menu.
+    // Factory presets (Presets.h) are the plug-in's programs: Logic lists them in its preset menu. JungBass's are the bass kits.
     int numPrograms() const;
-    int currentProgram() const { return std::max (0, currentPreset.load()); }
+    int currentProgram() const { return bassOnly ? bassKitProgram.load() : std::max (0, currentPreset.load()); }
     void selectProgram (int index);   // a host's choice (the same preset again is ignored: never reset a song)
     std::string programName (int index) const;
 
     void applyPreset (int index, bool clearStoredVariations = true);   // message thread / host
     std::atomic<int> currentPreset { 0 };
+    std::atomic<int> bassKitProgram { 0 };      // the last factory bass kit applied (JungBass's program)
     std::atomic<uint32_t> presetSerial { 0 };   // 0.58.0: counts every preset applied (Showoff)
     uint32_t presetSerialAtKey = 0;   // 0.62.0 (audio thread): the preset serial at the last pattern / bass key
 
@@ -241,6 +252,21 @@ public:
     std::atomic<int> hostMeter { 404 };
     std::atomic<int> playingMeter { 404 };
 
+    // NOTES mode (1.11.0, NoteKeys.h). The map follows the kit and the two key choices; the player's own choices are saved with
+    // the song (NOTEKEYS). Message thread, but for noteKey (any thread).
+    bool isNotesMode() const { return reader.notesMode(); }
+    notekeys::Key noteKey (int note) const { return noteMap[(size_t) (note & 127)].load (std::memory_order_relaxed); }
+    notekeys::Override getNoteOverride (int note) const { return noteOverrides[(size_t) (note & 127)]; }
+    void setNoteOverride (int note, const notekeys::Override&);
+    bool hasNoteOverrides() const;
+    void clearNoteOverrides();                               // "Standard keys"
+    void updateNoteMap();                                    // tick; after anything that changes it
+    std::array<notekeys::Source, numVoices> noteSources() const;
+    void playNoteKey (int note) { noteKeyRequest.store (note & 127); }   // the window: a key clicked. Lock-free.
+    std::atomic<int> lastNoteKey { -1 };                     // for the UI: the last key played, a count, and the keys held
+    std::atomic<uint32_t> noteKeyCount { 0 };
+    std::array<std::atomic<uint64_t>, 2> noteKeysHeld {};
+
     // What the last song load reported (missing samples, an unreadable part, a newer version).
     // Empty = everything loaded. Message thread.
     std::string getLoadReport() const;
@@ -306,7 +332,41 @@ private:
     // 1.8.0: a hit as VELOCITY makes it: its strength, and the recording that fits it
     struct Hit { float velocity; int slice; };
     Hit hitOf (int voice, float velocity, int slice, int turn, int offset) const;
-    void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck);
+    void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune = 0.0f, float keyDecayMs = 0.0f, bool ring = false);
+    // NOTES mode, audio thread
+    void handleNotesMidi (const MidiMessage3&, int offset);
+    void followPlayMode();
+    void playKey (int note, float velocity, int offset);
+    // JungBass, audio thread
+    void processBass (float* const* channels, int numSamples, const MidiEvent* midi, int numMidi, const HostInfo& host);
+    void handleBassMidi (const MidiMessage3&, int offset);
+    void playBassKey (int note, float velocity, int offset, bool slide);
+    void renderBass (int start, int numSamples);
+    void updateExpression (const Timeline&);                 // every mod::controlInterval samples of song position
+    void followSideChain (int numSamples);
+    const float* sideLeft = nullptr;
+    const float* sideRight = nullptr;
+    std::vector<float> duckCurve;                            // this block's gains, sample by sample
+    bool duckCurveOn = false;
+    std::array<float, 3> sideLow {};
+    float sideEnv = 0.0f, sidePull = 0.0f;
+    std::array<float, 128> keyPressureNow {};
+    float sharedPressure = 0.0f, pressureSmooth = 0.0f, wheelSmooth = 0.0f;
+    void shapeBass();
+    float shapedBright = 0.0f, shapedLoud = 0.0f;
+    BassSettings bassShaped {};                              // bassSettings with brightness and loudness on top
+    float hatOpening() const;                                // 0 = closed .. 1 = open
+    void hatMoved();
+    std::array<std::atomic<notekeys::Key>, 128> noteMap {};
+    std::array<notekeys::Override, 128> noteOverrides {};    // message thread
+    std::array<notekeys::Source, numVoices> mappedSources {};
+    int mappedChoices = -1;
+    std::atomic<int> noteKeyRequest { -1 };
+    bool notesNow = false, hatWasOpen = false;
+    int footPedal = -1;                                      // CC 4, -1 = never moved
+    struct HeldBass { int note = 0; float velocity = 0.0f; };
+    std::array<HeldBass, 16> heldBass {};                    // the bass keys held, the last one plays
+    int heldBassCount = 0;
     std::array<int, 8> liveTurn {};   // keys and clicks take turns through the takes of one strength
     void collectSequencerEvents (int from, bool beatsAfterFrom);
     void renderUntil (int& pos, int to);
@@ -408,6 +468,7 @@ private:
     mutable std::recursive_mutex reportLock;
     std::string loadReport;
     void applyFactoryKit (const Kit& kit, bool withBass);
+    void foldMaster();                           // JungBass
     void setKitBassPointer (const std::string& kitPointer);   // the drum kit's own bass kit, the bass left as it is
     void applyBassPreset (const VoicePreset& preset);
     void applyKitVoices (const samplecore::json::Value& voices, bool withBass);

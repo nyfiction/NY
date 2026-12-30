@@ -149,7 +149,7 @@ jobs:
                 -DCMAKE_C_COMPILER="$CL" -DCMAKE_CXX_COMPILER="$CL"
 
       - name: Build
-        run: cmake --build _out/jung-build --target Jung-VST3 JungTests JungLoadTest JungTool -- -k 0   # (every error at once)
+        run: cmake --build _out/jung-build --target Jung-VST3 JungBass-VST3 JungTests JungLoadTest JungTool -- -k 0   # (every error at once)
 
       - name: Test
         run: |
@@ -167,9 +167,11 @@ jobs:
       - name: Loads as a music app loads it
         run: |
           shopt -s nullglob
-          files=(_out/jung-build/VST3/Jung.vst3/Contents/*-win/Jung.vst3)
-          [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built Jung.vst3, found ${#files[@]}"; exit 1; }
-          _out/jung-build/JungLoadTest.exe "$(cygpath -w "${files[0]}")"
+          for p in Jung JungBass; do
+              files=(_out/jung-build/VST3/$p.vst3/Contents/*-win/$p.vst3)
+              [[ ${#files[@]} -eq 1 ]] || { echo "error: expected one built $p.vst3, found ${#files[@]}"; exit 1; }
+              _out/jung-build/JungLoadTest.exe "$(cygpath -w "${files[0]}")"
+          done
 
       - name: Keep the plug-in
         uses: actions/upload-artifact@v4
@@ -291,7 +293,9 @@ jobs:
           code="$(sed -n 's/.*runtime installer exit code: \(-\?[0-9]*\).*/\1/p' "$LOG" | tail -1)"
           [[ "$code" == 0 || "$code" == 1638 || "$code" == 3010 ]] || { echo "error: Microsoft's runtime installer gave '$code'"; exit 1; }
           VST="/c/Program Files/Common Files/VST3/Jung.vst3"
+          BASS="/c/Program Files/Common Files/VST3/JungBass.vst3"   # (1.11.0)
           for f in "$VST/Contents/x86_64-win/Jung.vst3" "$VST/Contents/arm64-win/Jung.vst3" \
+                   "$BASS/Contents/x86_64-win/JungBass.vst3" "$BASS/Contents/arm64-win/JungBass.vst3" \
                    "/c/ProgramData/NY/Jung/Samples/library.json" "/c/Program Files/NY Plug-ins/Jung - Getting Started.pdf"; do
               [[ -s "$f" ]] || { echo "error: not installed: $f"; exit 1; }; echo "installed: $f"
           done
@@ -299,12 +303,14 @@ jobs:
           [[ "$n" -eq 69 ]] || { echo "error: $n samples installed, expected 69"; exit 1; }; echo "samples: $n"
           if [[ "${{ matrix.arch }}" == arm64 ]]; then
               artifacts/jung-tools-arm64/JungLoadTest.exe "$(cygpath -w "$VST/Contents/arm64-win/Jung.vst3")"
+              artifacts/jung-tools-arm64/JungLoadTest.exe "$(cygpath -w "$BASS/Contents/arm64-win/JungBass.vst3")"
           fi
           artifacts/jung-tools-x64/JungLoadTest.exe "$(cygpath -w "$VST/Contents/x86_64-win/Jung.vst3")"
+          artifacts/jung-tools-x64/JungLoadTest.exe "$(cygpath -w "$BASS/Contents/x86_64-win/JungBass.vst3")"
           UNINSTALL="$(ls "$VST"/unins*.exe | head -1)"
           MSYS_NO_PATHCONV=1 "$UNINSTALL" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-          for i in $(seq 30); do [[ -e "$VST/Contents" || -e /c/ProgramData/NY/Jung/Samples ]] || break; sleep 1; done
-          [[ ! -e "$VST/Contents" ]] || { echo "error: the uninstaller left $VST"; exit 1; }
+          for i in $(seq 30); do [[ -e "$VST/Contents" || -e "$BASS/Contents" || -e /c/ProgramData/NY/Jung/Samples ]] || break; sleep 1; done
+          [[ ! -e "$VST/Contents" && ! -e "$BASS/Contents" ]] || { echo "error: the uninstaller left a plug-in"; exit 1; }
           [[ ! -e /c/ProgramData/NY/Jung/Samples ]] || { echo "error: the uninstaller left the samples"; exit 1; }
           echo "OK: installed, loaded and uninstalled"
 

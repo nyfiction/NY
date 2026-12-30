@@ -33,11 +33,11 @@ struct SkinSuite final : Suite
     {
         jung::kit::setDesignScale (1.0f);
         section ("The pictures");
-        check (skinfiles::all().size() == 3, "one per layout");
+        check (skinfiles::all().size() == 4, "one per layout");
         for (const auto& f : skinfiles::all())
         {
             const auto image = eacp::Graphics::Image::decode (reinterpret_cast<const std::uint8_t*> (f.data), f.size);
-            check (image.isValid() && image.width() == 2240 && image.height() == 1274, std::string (f.name) + " at the size shown");
+            check (image.isValid() && image.width() == 2240 && image.height() == (f.name == "jungbass.jpg" ? 924 : 1274), std::string (f.name) + " at the size shown");
         }
 
         TestJung p;

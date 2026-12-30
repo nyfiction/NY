@@ -6,6 +6,7 @@
 #include "../../Source/Content/FactoryLibrary.h"
 #include "../../Source/Presets.h"
 #include "../../Source/Window/JungWindow.h"
+#include "../../Source/Window/BassWindow.h"
 #include "../../Source/Window/Kit/Kit.h"
 #include "../../Source/Window/Kit/Snapshot.h"
 
@@ -97,7 +98,7 @@ struct GuideScreenshotSuite final : Suite
 
     // Draws the window at the current design scale x `scale` into <test output>/<relative> (the image is checked
     // even when nothing is written); returns its size.
-    std::pair<int, int> write (jung::window::JungWindow& w, const std::string& relative, float scale = 2.0f)
+    std::pair<int, int> write (auto& w, const std::string& relative, float scale = 2.0f)
     {
         w.refreshNow();
         auto image = jung::kit::renderImage (w, scale);
@@ -246,6 +247,31 @@ struct GuideScreenshotSuite final : Suite
             p.set (jung::id::presetKeys, 1.0f);
             editor.getPresetKeysPanel().open();
             write (editor, "guide/preset_keys.png");
+
+            // 1.11.0: NOTES mode, two keys held and the hi-hat half open
+            editor.getPresetKeysPanel().close();
+            p.engine.selectProgram (jung::presetIndex ("Big Apple"));
+            p.set (jung::id::playMode, 1.0f);
+            p.engine.updateNoteMap();
+            editor.refreshNow();
+            editor.selectVoice (1);
+            render (p, { modWheelAt (0.0, 64), { 0.05, 42 - firstTestNote }, { 0.05, 38 - firstTestNote } }, 0.1, 512, false);
+            editor.getNotesPanel().selectKey (49);
+            editor.refreshNow();
+            check (editor.isShowingNotes());
+            write (editor, "guide/notes.png");
+
+            // 1.11.0: JungBass, an A held
+            TestJung b (true);
+            b.prepare();
+            b.engine.applyPreset (jung::presetIndex ("Big Apple"));
+            jung::window::Edits bassEdits;
+            jung::window::BassWindow bassWindow (b.engine, bassEdits);
+            bassWindow.setBounds (jung::kit::Box { 0, 0, jung::window::BassWindow::width, jung::window::BassWindow::height });
+            bassWindow.refreshNow();
+            render (b, { { 0.02, 33 - firstTestNote } }, 0.1, 512, false);
+            bassWindow.refreshNow();
+            write (bassWindow, "guide/jungbass.png");
         }
         setenv ("JUNG_SAMPLE_DIR", previous.c_str(), 1);
     }

@@ -80,4 +80,6 @@ float stableDefault (const Info& info, float wanted);
 // "v3_decay" -> the index of every parameter of voice v (0-based), and the bass's.
 bool isVoiceParam (const Info& info, int voice, std::string* suffix = nullptr);
 bool isBassParam (const Info& info, std::string* suffix = nullptr);
+// 1.11.0: the table serves both plug-ins; what each one's host sees. JungBass: the bass's sound and how it is played.
+bool isForHost (const Info& info, bool jungBass);
 } // namespace jung::params

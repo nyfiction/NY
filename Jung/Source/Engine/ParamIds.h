@@ -39,6 +39,32 @@ namespace id
     inline constexpr const char* pressIntensity = "press_intensity";   // as the mod wheel: busier, then rolls / double-time
     inline constexpr const char* masterPushBy   = "master_push_by";    // what else moves it: nothing / the mod wheel / the pitch wheel
 
+    // 1.11.0: NOTES mode (NoteKeys.h). All three are playing choices: presets and kits leave them alone.
+    inline constexpr const char* playMode       = "play_mode";   // GROOVE (keys start patterns) / NOTES (each key plays one drum)
+    inline constexpr const char* noteHat        = "note_hat";    // what opens the hi-hat: nothing / the mod wheel / a foot pedal (CC 4)
+    inline constexpr const char* noteShank      = "note_shank";  // G#1: the hi-hat's pedal (General MIDI) / shank (Logic's kits)
+    inline bool isNotesChoice (std::string_view pid) { return pid == playMode || pid == noteHat || pid == noteShank; }
+
+    // JungBass (1.11.0): how it is played. Only JungBass shows them to the host (params::isForHost); presets and bass kits
+    // leave them alone.
+    namespace jungbass
+    {
+        inline constexpr const char* prefix    = "jb_";
+        inline constexpr const char* overlap   = "jb_overlap";    // a key pressed while another is held: slides / a new note
+        inline constexpr const char* octave    = "jb_octave";     // -3..3
+        // A bass sounds an octave below the key it is written on, in Logic's own basses and its Session Players too: E1 (MIDI 40) is
+        // the low E string, 41 Hz. So OCTAVE 0 is an octave under the key
+        inline constexpr int keyToPitch = -12;
+        inline constexpr const char* takes     = "jb_takes";      // held-note takes / short takes
+        inline constexpr const char* pressVib  = "jb_pressVib";   // what aftertouch adds; any of the three together
+        inline constexpr const char* pressBright = "jb_pressBright";
+        inline constexpr const char* pressLoud = "jb_pressLoud";
+        inline constexpr const char* wheel     = "jb_wheel";      // the mod wheel: nothing / vibrato / brightness / loudness
+        inline constexpr const char* bend      = "jb_bend";       // the pitch wheel's range (Jung's pbRange is the drums')
+        inline constexpr const char* duckKey   = "jb_duckKey";    // DUCK listens to the side chain's kick (its lows) / all of it
+        inline bool isOne (std::string_view pid) { return pid.substr (0, 3) == prefix; }
+    }
+
     // Per-voice suffixes. Use voiceParamId (voice, suffix) to build the full ID.
     inline constexpr const char* mode        = "mode";
     inline constexpr const char* output      = "out";

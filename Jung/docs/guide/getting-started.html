@@ -61,7 +61,8 @@
 
 <p>Jung is an instrument plug-in with two halves: an <b>8-voice drum kit</b> (each voice a sample or a
 synthesized drum) and a <b>pattern player</b>. You hold a key and Jung plays a whole drum pattern, locked
-to Logic&rsquo;s bars and tempo. Aftertouch, the mod wheel and the pitch wheel bend the groove while it plays.</p>
+to Logic&rsquo;s bars and tempo. Aftertouch, the mod wheel and the pitch wheel bend the groove while it plays. Or play the
+kit yourself, one drum per key: that is <b>NOTES mode</b> (section 11); the rest of this guide is about <b>GROOVE mode</b>.</p>
 <p>The <b>Quick start</b> below gets you playing in a few minutes; the sections after it explain every part in detail.</p>
 <p><b>Mac and Windows.</b> Jung is an <b>Audio Unit</b> on the Mac and a <b>VST3</b> on Windows (10 or 11, Intel / AMD or
 Arm). This guide is written for Logic on the Mac; on Windows load <b>NY &rarr; Jung</b> as a VST3 instrument in your music
@@ -110,7 +111,7 @@ open panel uses (a name being typed, the sample editor&rsquo;s arrows and <kbd>C
   <figcaption>Jung playing a funk preset, pattern 5 held (lit amber pad), with light aftertouch and the mod wheel half way up.</figcaption>
 </figure>
 <ol class="legend">
-  <li><b>Top bar</b>: the JUNG name (click it for <b>About Jung</b>: the version, who made it and the libraries it is built with; the name there opens the maker&rsquo;s website, and the <b>here</b> button at the bottom his other apps and plug-ins), KBD 2 (a second keyboard for presets), 1st, the preset menu, the tempo and meter to play at, SWITCHING and its Edit button (one group, between two dividers), EDIT GROOVE, the outputs menu (Stereo Output or Multi-Output) and MASTER volume.</li>
+  <li><b>Top bar</b>: the JUNG name (click it for <b>About Jung</b>: the version, who made it and the libraries it is built with; the name there opens the maker&rsquo;s website, and the <b>here</b> button at the bottom his other apps and plug-ins), GROOVE / NOTES (section 11), KBD 2 (a second keyboard for presets), 1st, the preset menu, the tempo and meter to play at, SWITCHING and its Edit button (one group, between two dividers), EDIT GROOVE, the outputs menu (Stereo Output or Multi-Output) and MASTER volume.</li>
   <li><b>Voice strips</b>: the 8 drums and the bass (<b>B</b>, the last one). Click a strip to edit that voice; click its <b>name</b> to hear it too.</li>
   <li><b>Voice panel</b> and <b>KIT</b> row: the selected voice&rsquo;s sound (or the bass&rsquo;s); kits.</li>
   <li><b>PATTERNS, VARIATION, PRESSURE</b>: the Groove and its SWING, variations and aftertouch.</li>
@@ -178,7 +179,7 @@ with the other. Pressing the key of the preset already loaded does nothing, so y
 </ul>
 <h3>A second keyboard for presets</h3>
 <p>A small keyboard or pad controller next to your main keyboard can load the presets, so the main keyboard keeps all
-its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, between SHOWOFF and 1st; lit when on).</p>
+its keys for playing. Switch on <span class="ctl">KBD 2</span> (top bar, left of 1st; lit when on).</p>
 <ul>
   <li><b>Which keyboard is which</b>: with KBD 2 on, play a key on your main keyboard first, then one on the preset
     keyboard. A card names each keyboard as Jung recognises it. If Jung can&rsquo;t see your main keyboard by name (it then
@@ -702,6 +703,52 @@ The accented backbone never changes.</p>
   <li>The snare, ghost and roll snare share Out 2, so one mute silences every snare.</li>
 </ul>
 
+<h2>11. NOTES mode: play the drums yourself</h2>
+<p>Click <span class="ctl">NOTES</span> in the top bar. Every key now plays one drum of the kit, by the
+<b>General MIDI</b> drum map with the keys Logic&rsquo;s own drum kits add, so drum parts and pads made for other drum
+instruments work here. No key starts a pattern or loads a preset (SWITCHING and KBD 2 are switched off meanwhile; the preset
+and kit menus work as usual). <span class="ctl">GROOVE</span> goes back.</p>
+<figure>
+  <div class="crop" style="--x:0; --y:480; --w:1280; --h:220"><img src="images/notes.png" alt=""></div>
+  <figcaption>The keys and what each plays. A filled mark: the kit&rsquo;s own drum, in its voice&rsquo;s colour. A hollow one: a stand-in. No mark: silent.</figcaption>
+</figure>
+<ul>
+  <li><b>The bass rests</b> here: every key is a drum, from <kbd>E0</kbd> up (keys below do nothing). To play the bass by
+    hand, add <b>JungBass</b> on a track of its own (section 12).</li>
+  <li><b>The hi-hat</b>: the mod wheel opens it. The closed hi-hat&rsquo;s keys ring longer the higher the wheel, up to fully
+    open; pulling the wheel down silences it. <span class="ctl">OPENED BY</span> can give this to a hi-hat foot pedal
+    (controller 4), or to nothing. <kbd>G#1</kbd> is the foot-closed hi-hat (<i>Pedal</i>) or, as in Logic&rsquo;s kits, the
+    side of the stick (<i>Shank</i>).</li>
+  <li><b>Drums the kit doesn&rsquo;t have</b> are played by its nearest one, tuned or softened (the ride for a crash, the
+    snare for a clap). Percussion with nothing like it stays silent until you choose a sound.</li>
+  <li><b>Choose a key&rsquo;s sound</b>: click it. You hear it, and SELECTED KEY shows what it <span class="ctl">PLAYS</span>
+    (any of the kit&rsquo;s sounds, or nothing) and its <span class="ctl">TUNE</span>. Your choices are saved with the song and
+    stay when you change presets; <span class="ctl">Standard keys</span> (top bar) puts them all back.</li>
+  <li>Cymbals, toms and snares ring on under the next hit; a new hit stops the kick and the hi-hat. Aftertouch reaches the voice of the
+    key you press, for its own modulation.</li>
+</ul>
+
+<h2>12. JungBass: play the bass yourself</h2>
+<p><b>JungBass</b> is a second plug-in, installed with Jung: <b>AU Instruments &rarr; NY &rarr; JungBass</b>. It holds only
+Jung&rsquo;s bass. It has no patterns: every key plays the bass where a bass is written, as in Logic&rsquo;s own basses and Session Players (<kbd>E1</kbd> is the low E string),
+one note at a time, for as long as you hold it. <span class="ctl">BASS KIT</span> lists every bass of
+Jung&rsquo;s, sorted into Fretted, Fretless, Upright and Synth, then those you saved; choose the same one again to undo your changes. The samples and controls are Jung&rsquo;s own (section 7), and what you save in one is there in the other.</p>
+<figure>
+  <div class="shot"><img src="images/jungbass.png" alt="JungBass's window"></div>
+  <figcaption>On the keys, a filled mark is a note that was recorded; a hollow one is tuned from the nearest recording.</figcaption>
+</figure>
+<ul>
+  <li><b>PLAYING</b>: a key pressed while another is held <i>slides</i> there (<span class="ctl">GLIDE</span> sets how fast) or
+    <i>starts a new note</i>; let it go and the bass returns to the key still held. <span class="ctl">OCTAVE</span> moves the whole keyboard.</li>
+  <li><b>RECORDINGS</b>: a recorded bass has takes for held notes and short, damped ones; choose which your keys play.</li>
+  <li><b>PRESSURE</b>: aftertouch adds vibrato, brightness, loudness, or any of them together. <b>WHEELS</b>: the mod wheel
+    can do one of the same; the pitch wheel bends by the range you choose.</li>
+  <li><b>DUCK</b> pulls the bass down when something else sounds, like a compressor with a side chain. Choose what it
+    listens to in the <b>Side Chain</b> menu at the top right of the plug-in window in Logic: Jung&rsquo;s track, a kick, a
+    bus. <i>Kick</i> hears only its low end, <i>All</i> hears everything; the small light shows when it is pulling. With no
+    side chain DUCK does nothing.</li>
+</ul>
+
 <h2>Quick reference</h2>
 <table>
   <tr><th>Do this</th><th>To</th></tr>
@@ -727,8 +774,10 @@ The accented backbone never changes.</p>
   <tr><td>BASS KIT menu (bass strip selected)</td><td>Change only the bass; <i>Kit&rsquo;s own bass</i> goes back</td></tr>
   <tr><td><span class="ctl">IMPORT SAMPLES</span></td><td>Your own bass recording as a new bass kit: drag, play, Import</td></tr>
   <tr><td>EDIT GROOVE</td><td>Edit the patterns</td></tr>
+  <tr><td>GROOVE / NOTES</td><td>Keys play patterns, or one drum each</td></tr>
   <tr><td>Time signature in Logic</td><td>4/4, 3/4, 5/4, 7/4, 7/8, 5/8: the patterns written for it</td></tr>
   <tr><td>Double-click a knob</td><td>Reset it</td></tr>
+  <tr><td>JungBass, on its own track</td><td>Play the bass by hand; DUCK follows Logic&rsquo;s Side Chain menu</td></tr>
 </table>
 
 </body>

@@ -54,11 +54,14 @@ struct EditorSuite final : Suite
             TestWindow t (p);
             std::vector<std::string> missing;
             const auto& table = jung::params::table();
+            int own = 0;   // (JungBass's own parameters are in its window: Suites/JungBass.cpp)
             for (const auto& param : table)
-                if (t.w.getBindings().count (param.id) == 0)
+                own += jung::params::isForHost (param, false) ? 1 : 0;
+            for (const auto& param : table)
+                if (jung::params::isForHost (param, false) && t.w.getBindings().count (param.id) == 0)
                     missing.push_back (param.id);
             check (missing.empty(), "not in the window: " + jung::text::join (missing, ", "));
-            same ((int) t.w.getBindings().size(), (int) table.size(), "bindings");
+            same ((int) t.w.getBindings().size(), own, "bindings");
         }
 
         section ("Strips name the sounds; the panel follows the selected voice's mode; missing samples show");

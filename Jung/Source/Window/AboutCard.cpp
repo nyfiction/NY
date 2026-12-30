@@ -97,6 +97,12 @@ void AboutCard::paint (Painter& g)
     g.setColour (colours::accent);
     g.setFont (font (44.0f, true));
     g.drawText ("JUNG", Box { x + nyW + 25, y - 2, 200, 50 }, kit::Align::left, false);
+    if (bassPlugin)
+    {
+        const float jungW = g.textWidth ("JUNG");
+        g.setColour (colours::bass);
+        g.drawText ("BASS", Box { x + nyW + 25 + jungW, y - 2, 200, 50 }, kit::Align::left, false);
+    }
 
     g.setColour (colours::dimText);
     g.setFont (font (18.0f));
@@ -109,7 +115,7 @@ void AboutCard::paint (Painter& g)
     y += 22;
     g.setColour (colours::text);
     g.setFont (font (14.0f));
-    g.drawText ("A drum machine and bass for jungle and drum & bass, played from the keyboard.", Box { x, y, w, 18 },
+    g.drawText (bassPlugin ? "Jung's bass by itself, played note by note from the keyboard." : "A drum machine and bass for jungle and drum & bass, played from the keyboard.", Box { x, y, w, 18 },
                 kit::Align::left);
     y += 24;
     g.setFont (font (15.0f, true));

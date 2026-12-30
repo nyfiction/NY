@@ -109,7 +109,7 @@ bool readAndInstall (const std::filesystem::path& src, const std::filesystem::pa
     }
     out.kind = out.manifest.get ("kind").text();
     out.name = out.manifest.get ("name").text();
-    if (out.kind != "kit" && out.kind != "preset")
+    if (out.kind != "kit" && out.kind != "preset" && out.kind != "bass")   // (bass: from JungBass, 1.11.0)
     {
         error = "unknown kind of bundle: " + out.kind;
         return false;

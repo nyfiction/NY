@@ -87,7 +87,7 @@ struct Transport
 class TestJung
 {
 public:
-    TestJung();
+    explicit TestJung (bool bassOnly = false);   // true = JungBass (1.11.0)
     ~TestJung();
 
     jung::ParamStore params;

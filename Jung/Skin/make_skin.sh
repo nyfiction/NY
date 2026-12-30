@@ -9,7 +9,7 @@ TOOL="$JUNG_ROOT/../Libs/WornMetal/make_face.py"
 WORK="$JUNG_BUILD/skin"; mkdir -p "$WORK"
 "$JUNG_BUILD/JungShot_artefacts/Release/JungShot" "$WORK" 0 --mattes
 "$PY" -I "$JUNG_ROOT/Skin/panels.py" "$WORK"
-for layout in drums bass groove; do
+for layout in ${1:-drums bass groove jungbass}; do   # (one layout: name it)
     "$PY" -I "$TOOL" face "$WORK/$layout.json" steel "$WORK/out"
     cp "$WORK/out/$layout-background.jpg" "$JUNG_ROOT/Skin/$layout.jpg"
 done

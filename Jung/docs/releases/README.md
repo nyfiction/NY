@@ -4,6 +4,8 @@
 
 Jung is a drum machine and bass player for jungle, drum & bass and their relatives (funk, dubstep), as an Audio Unit instrument for Logic Pro on the Mac and a VST3 instrument on Windows. Hold a key and a whole pattern plays, locked to your song's tempo and bar: four verses, four choruses and four breaks per groove, in 4/4, 3/4, 5/4 and 7/4. Press harder on the key for polyrhythms, push the mod wheel for busier rolls and fills, bend the whole kit with the pitch wheel, and choose the bass line's key and scale with your left hand. Every drum can be a real sample or a synthesized sound, with its own output for mixing; the presets come with acoustic and synth kits, and you can edit grooves, kits and samples, or import your own recordings.
 
+To play by hand, switch Jung to NOTES (one drum per key), and add **JungBass**, installed with it: Jung's bass alone, played note by note, with a side chain input to duck under your kick.
+
 Jung is open source (MIT licence): its code is in https://github.com/nyfiction/NY, with the libraries it shares with the other NY audio apps.
 
 ## Requirements
@@ -19,7 +21,7 @@ Jung is open source (MIT licence): its code is in https://github.com/nyfiction/N
 
 1. Double-click `Jung-<version>-macOS-AppleSilicon.pkg`. It is signed and checked by Apple, so it opens like any other installer.
 2. Follow the installer. It asks for your Mac's password because it installs for all users: the plug-in, its factory samples, and the Getting Started guide, a read-me and the licences into **Applications > NY Plug-ins**.
-3. If Logic or GarageBand was open, quit it completely (Cmd-Q) and reopen it. Jung is under **AU Instruments > NY > Jung** on a Software Instrument track.
+3. If Logic or GarageBand was open, quit it completely (Cmd-Q) and reopen it. Jung is under **AU Instruments > NY > Jung** on a Software Instrument track, and JungBass beside it.
 
 The guide, **Jung - Getting Started.pdf**, is a short illustrated guide: how to play patterns from the keyboard, shape them with aftertouch and the wheels, and change kits and grooves. The small **?** at the bottom left of Jung's window opens it.
 

@@ -26,6 +26,10 @@ struct Live
     std::array<float, numVoices> voiceVelocity {};
     uint32_t bassTriggers = 0, bassKeyPresses = 0;
     int bassNote = -1, bassTonality = -1;
+    int lastNoteKey = -1;   // NOTES mode (1.11.0)
+    uint32_t noteKeyCount = 0;
+    float bassExpression = 0.0f, sideChain = 0.0f;   // JungBass
+    std::array<uint64_t, 2> noteKeysHeld {};
 
     // The window got to this reading late and passes over the one before it: nothing is lost (hits are counted, the rest
     // are states).
@@ -59,6 +63,12 @@ struct Live
         l.bassKeyPresses = e.bassKeyPresses.load();
         l.bassNote = e.bassNoteNow.load (std::memory_order_relaxed);
         l.bassTonality = e.bassTonality.load (std::memory_order_relaxed);
+        l.lastNoteKey = e.lastNoteKey.load (std::memory_order_relaxed);
+        l.noteKeyCount = e.noteKeyCount.load (std::memory_order_relaxed);
+        l.bassExpression = e.bassExpression.load (std::memory_order_relaxed);
+        l.sideChain = e.sideChainLevel.load (std::memory_order_relaxed);
+        for (size_t i = 0; i < 2; ++i)
+            l.noteKeysHeld[i] = e.noteKeysHeld[i].load (std::memory_order_relaxed);
         return l;
     }
 };

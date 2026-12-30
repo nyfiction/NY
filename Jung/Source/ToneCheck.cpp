@@ -49,6 +49,7 @@ Render render (JungEngine& p)
     setParam (p, id::outputMode, 1.0f);
     setParam (p, id::varAmount, 0.0f);
     setParam (p, id::varFills, 0.0f);
+    setParam (p, id::playMode, 0.0f);   // it listens to patterns, also while Jung is in NOTES mode
     p.prepare (rate, 512);
 
     // Multi-Output: every bus stereo, bus b on channels 2b, 2b + 1.

@@ -1,7 +1,7 @@
 // Bundles (0.77.0): a kit or a whole preset as ONE file, to take to another Mac.
 //
 // A bundle "<name>.jung" is a zip:
-//   manifest.json   { "format": "jung-bundle", "version": 1, "kind": "kit" | "preset", "name": "...", "savedBy": "0.77.0",
+//   manifest.json   { "format": "jung-bundle", "version": 1, "kind": "kit" | "preset" | "bass", "name": "...", "savedBy": "0.77.0",
 //                     "kit": <the jung-kit voices array, KitStore.h>,
 //                     "state": <preset only: the whole saved state, base64 of the song's binary state>,
 //                     "samples": [ { "id": "user:Bass/My Bass", "file": "samples/Bass/My Bass.wav",

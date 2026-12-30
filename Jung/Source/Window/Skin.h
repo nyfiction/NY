@@ -9,7 +9,7 @@
 
 namespace jung::window::skin
 {
-enum class Layout { drums, bass, groove };   // what is under the voice strips: a drum voice, the bass, the Groove editor
+enum class Layout { drums, bass, groove, jungbass };   // what is under the voice strips: a drum voice, the bass, the Groove editor; JungBass's window
 
 void draw (Painter&, const Box& window, Layout);
 

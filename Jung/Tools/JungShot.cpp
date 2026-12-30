@@ -9,6 +9,7 @@
 // (1120 x 637 points, 2x = 2240 x 1274 pixels). The output folder must not be inside Google Drive.
 
 #include "../Source/Window/JungWindow.h"
+#include "../Source/Window/BassWindow.h"
 #include "../Source/Window/Skin.h"
 #include "../Source/Window/Kit/Snapshot.h"
 #include "../Source/BuildPaths.h"
@@ -53,6 +54,19 @@ int main (int argc, char** argv)
         if (! kit::snapshot (w, out / name, 2.0f)) { std::fprintf (stderr, "could not draw %s\n", name); ++failed; }
         else std::printf ("%s\n", jung::platform::utf8 (out / name).c_str());
     };
+    // JungBass (1.11.0): its own engine and window
+    ParamStore bassParams;
+    JungEngine bassEngine (bassParams, true);
+    bassEngine.prepare (48000.0, 512);
+    bassEngine.selectProgram (argc > 2 ? std::atoi (argv[2]) : 0);
+    window::BassWindow bw (bassEngine, edits);
+    bw.setBounds (kit::Box { 0, 0, window::BassWindow::width, window::BassWindow::height });
+    auto bassShot = [&] (const std::string& name)
+    {
+        bw.refreshNow();
+        if (! kit::snapshot (bw, out / name, 2.0f)) { std::fprintf (stderr, "could not draw %s\n", name.c_str()); ++failed; }
+        else std::printf ("%s\n", jung::platform::utf8 (out / name).c_str());
+    };
     if (argc > 3 && std::string (argv[3]) == "--mattes")
     {
         // Every state whose letters and knobs the metal must stay calm under.
@@ -74,6 +88,8 @@ int main (int argc, char** argv)
                 w.showGrooveEditor (true);
                 shot (("groove" + n + tail).c_str());
                 w.showGrooveEditor (false);
+                bassParams.setReal (id::bass::mode, second ? 0.0f : 1.0f);
+                bassShot ("jungbass" + n + tail);
             }
         }
         return failed == 0 ? 0 : 1;
@@ -88,7 +104,24 @@ int main (int argc, char** argv)
     w.showGrooveEditor (true);
     shot ("groove_editor.png");
     w.showGrooveEditor (false);
+    params.setReal (id::playMode, 1.0f);   // 1.11.0
+    engine.updateNoteMap();
+    shot ("notes.png");
+    params.setReal (id::playMode, 0.0f);
+    w.selectVoice (0);
     w.getDialogs().askText ("Save kit", "A name for the 8 voices as they are now:", "My Kit", "Save", {});
     shot ("dialog.png");
+    bassShot ("jungbass.png");
+    bw.getSampleViewer().open (SampleManager::bassSlot);
+    bassShot ("jungbass_zones.png");
+    bw.getSampleViewer().close();
+    bw.getImportPanel().open();
+    bassShot ("jungbass_import.png");
+    bw.getImportPanel().setVisible (false);
+    bw.getAboutCard().show();
+    bassShot ("jungbass_about.png");
+    bw.getAboutCard().hide();
+    bassParams.setReal (id::bass::mode, 0.0f);
+    bassShot ("jungbass_synth.png");
     return failed == 0 ? 0 : 1;
 }

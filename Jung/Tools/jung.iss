@@ -6,7 +6,8 @@
 ; 1.7.3: it also carries Microsoft's own Visual C++ runtime installer (vc_redist.x64.exe, signed by Microsoft, unchanged; the
 ; x64 package holds the Arm64 files too) and runs it, quietly, when the PC lacks a runtime at least as new: the plug-in uses it
 ; (as DeepFuzz 0.10.3).
-; Defines passed in: Version, BundleDir (the merged "Jung.vst3" folder), SamplesDir (the factory library), GuideFile,
+; 1.11.0: JungBass (Jung's bass alone) comes with it: a second bundle beside Jung's.
+; Defines passed in: Version, BundleDir (the merged "Jung.vst3" folder), BassBundleDir (JungBass.vst3), SamplesDir (the factory library), GuideFile,
 ; LicenceFile, OutDir, Redist (the vc_redist.x64.exe file) and RedistVersion (its version, major.minor.build). ScanOnly=1
 ; leaves out the sounds, the guide and the runtime installer and names the file "... Setup (scan copy)": a small copy for
 ; virus scanners, never published.
@@ -45,6 +46,7 @@ Type: filesandordirs; Name: "{commonappdata}\NY\Jung\Samples"
 
 [Files]
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BassBundleDir}\*"; DestDir: "{commoncf64}\VST3\JungBass.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 #ifndef ScanOnly
 Source: "{#SamplesDir}\*"; DestDir: "{commonappdata}\NY\Jung\Samples"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 1.7.1: the guide, where the window's "?" looks for it (Libs/GuideButton)
@@ -55,10 +57,11 @@ Source: "{#Redist}"; DestDir: "{tmp}"; DestName: "vc_redist.x64.exe"; Flags: del
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{commoncf64}\VST3\JungBass.vst3"
 Type: filesandordirs; Name: "{commonappdata}\NY\Jung\Samples"
 
 [Messages]
-FinishedLabel=Setup has installed [name] as a VST3 instrument plug-in in C:\Program Files\Common Files\VST3, where music apps look for it, with its factory sounds (the "NY Plug-ins" folder holds only the guide). Close your music app and open it again; Jung is listed with the instruments, under NY. If it is not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan". If this PC needed it, Setup also installed Microsoft's Visual C++ runtime.
+FinishedLabel=Setup has installed [name] as a VST3 instrument plug-in in C:\Program Files\Common Files\VST3, where music apps look for it, with its factory sounds (the "NY Plug-ins" folder holds only the guide). Close your music app and open it again; Jung and JungBass are listed with the instruments, under NY. If it is not listed, rescan the plug-ins. In Ableton Live: Preferences > Plug-ins, turn on "Use VST3 Plug-in System Folders", then hold Alt and click "Rescan". If this PC needed it, Setup also installed Microsoft's Visual C++ runtime.
 
 #ifndef ScanOnly
 [Code]

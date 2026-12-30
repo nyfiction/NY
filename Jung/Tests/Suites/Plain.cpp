@@ -317,12 +317,12 @@ struct EngineSplitSuite final : Suite
         std::vector<jung::params::Info> table;
         std::vector<int> storeIndex;
         for (size_t i = 0; i < jung::params::table().size(); ++i)
-            if (const auto& info = jung::params::table()[i]; info.id.find ("_push") == std::string::npos && ! info.id.starts_with ("press_") && info.id != "var_fills")
+            if (const auto& info = jung::params::table()[i]; info.id.find ("_push") == std::string::npos && ! info.id.starts_with ("press_") && info.id != "var_fills" && ! jung::id::isNotesChoice (info.id) && ! jung::id::jungbass::isOne (info.id))
             {
                 table.push_back (info);
                 storeIndex.push_back ((int) i);
             }
-        same ((int) (jung::params::table().size() - table.size()), 15, "parameters since: VELOCITY of the 8 voices and the bass, MASTER VELOCITY and its wheel, what aftertouch adds, FILLS");
+        same ((int) (jung::params::table().size() - table.size()), 27, "parameters since: VELOCITY of the 8 voices and the bass, MASTER VELOCITY and its wheel, what aftertouch adds, FILLS, NOTES mode, JungBass's");
         // parameters.tsv: JUCE's facts per parameter, and hashes of its arithmetic for the inputs of FreezeInputs.h
         std::vector<std::vector<std::string>> rows;
         for (const auto& l : fixtureLines ("parameters.tsv"))
@@ -607,7 +607,7 @@ struct EngineSplitSuite final : Suite
                 blank (*newTree);
                 for (auto& node : newTree->children)   // 1.8.0: the VELOCITY knobs came later
                     for (auto& c : node.children)
-                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && (e.get ("id").find ("_push") != std::string::npos || e.get ("id").starts_with ("press_") || e.get ("id") == "var_fills"); });
+                        std::erase_if (c.children, [] (const auto& e) { return e.tag == "PARAM" && (e.get ("id").find ("_push") != std::string::npos || e.get ("id").starts_with ("press_") || jung::id::isNotesChoice (e.get ("id")) || jung::id::jungbass::isOne (e.get ("id")) || e.get ("id") == "var_fills"); });
                 for (auto* tree : { &a, &*newTree })   // 1.10.2: the kits' hi-hats answer velocity with settings of their own
                     for (auto& node : tree->children)
                     {

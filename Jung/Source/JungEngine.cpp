@@ -111,8 +111,8 @@ float JungEngine::GainGlide::skip (int n)
 
 //==============================================================================
 
-JungEngine::JungEngine (ParamPort& params)
-    : port (params)
+JungEngine::JungEngine (ParamPort& params, bool onlyBass)
+    : bassOnly (onlyBass), port (params)
 {
     for (const auto& g : presetGroups())   // 0.79.0: the preset keyboard's order = the window's menu
         for (const auto* name : g.presets)
@@ -125,8 +125,11 @@ JungEngine::JungEngine (ParamPort& params)
     // A new Jung is preset 0, "Flats Push" (0.109.0; "Fretless Push" 0.105.0-0.108.0, "Pushy" before). A song restore
     // replaces it with what the song saved.
     applyPreset (0, false);   // (a new store has nothing to clear)
+    if (bassOnly)   // JungBass knows bass kits, not presets (the owner, 2026-12-30)
+        applyBassKit (bassKitsByCategory().front()->id);
     resetPresetKeys();
     resetPresetKeys2();   // 0.79.1 (the menu order is built above)
+    updateNoteMap();
 }
 
 JungEngine::~JungEngine()
@@ -164,6 +167,8 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
             && pid != id::masterPush && pid != id::masterPushBy   // nor MASTER VELOCITY (1.9.0)
             && pid != id::pressTriplets && pid != id::pressVelocity && pid != id::pressIntensity   // nor what aftertouch adds (1.10.0)
             && pid != id::varFills     // nor FILLS (1.10.0)
+            && ! id::isNotesChoice (pid)   // nor GROOVE / NOTES and its keys (1.11.0)
+            && ! id::jungbass::isOne (pid) // nor how JungBass is played
             && ! id::bass::isPlayingChoice (pid))  // nor the bass's Latch / Hold, pitch wheel
             port.setDefault (i);
     }
@@ -181,10 +186,11 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
             port.setReal (paramId, value);
         setKitState (getKitId());
     }
-    if (! preset.bassSettings.empty())   // 0.98.0: the preset's own bass settings, part of its bass kit as applied
+    if (! preset.bassSettings.empty() || bassOnly)   // 0.98.0: the preset's own bass settings, part of its bass kit as applied
     {
         for (const auto& [paramId, value] : preset.bassSettings)
             port.setReal (paramId, value);
+        foldMaster();
         setBassKitState (getBassKitId(), getKitBassKitId());
     }
 
@@ -195,13 +201,32 @@ void JungEngine::applyPreset (int index, bool clearStoredVariations)
     ++presetSerial;
 }
 
+// JungBass has no MASTER: the preset's goes into the bass's LEVEL, so the bass is as loud as in Jung (1.11.0).
+void JungEngine::foldMaster()
+{
+    if (! bassOnly)
+        return;
+    const int level = params::indexOf (id::bass::level), master = params::indexOf (id::masterVolume);
+    port.setReal (level, port.real (level) + port.real (master));
+    port.setReal (master, 0.0f);
+}
+
 int JungEngine::numPrograms() const
 {
-    return (int) factoryPresets().size();
+    return bassOnly ? (int) bassKitsByCategory().size() : (int) factoryPresets().size();
 }
 
 void JungEngine::selectProgram (int index)
 {
+    if (bassOnly)   // JungBass: the host's preset menu lists the bass kits
+    {
+        if (index == currentProgram() || ! inRange (index, numPrograms()))
+            return;
+        applyBassKit (bassKitsByCategory()[(size_t) index]->id);
+        if (onPresetChanged)
+            onPresetChanged();
+        return;
+    }
     if (index == currentPreset.load())
         return;   // hosts may re-select the current preset when restoring: never reset a song
     applyPreset (index);
@@ -211,6 +236,8 @@ void JungEngine::selectProgram (int index)
 
 std::string JungEngine::programName (int index) const
 {
+    if (bassOnly)
+        return inRange (index, numPrograms()) ? std::string (bassKitsByCategory()[(size_t) index]->name) : std::string();
     const auto& list = factoryPresets();
     return inRange (index, (int) list.size()) ? std::string (list[(size_t) index].name) : std::string();
 }
@@ -245,7 +272,7 @@ namespace
 
 void JungEngine::applyFactoryKit (const Kit& factoryKit, bool withBass)
 {
-    for (int v = 0; v < numVoices; ++v)
+    for (int v = 0; v < (bassOnly ? 0 : numVoices); ++v)   // (JungBass loads no drums)
     {
         forEachVoiceParam (v, [this] (const std::string&, int i) { port.setDefault (i); });
         const auto& voice = factoryKit.voices[(size_t) v];
@@ -340,8 +367,10 @@ void JungEngine::applyAutoOutputs()
 void JungEngine::tick()
 {
     followOutputMode();
-    updateKeyboards();
+    if (! bassOnly)
+        updateKeyboards();
     applyPendingPresetKey();
+    updateNoteMap();
 }
 
 // The host changed the outputs, or (tick) the OUTPUTS switch moved.
@@ -719,6 +748,10 @@ void JungEngine::setBassKitState (const std::string& id, const std::string& kitP
     bassKitId = id;
     bassSnapshot = snapshot;
     kitBassKitId = kitPointer;
+    const auto& list = bassKitsByCategory();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (id == list[i]->id)
+            bassKitProgram = (int) i;
 }
 
 std::string JungEngine::getBassKitId() const
@@ -764,6 +797,11 @@ bool JungEngine::applyBassKit (const std::string& requested)
     if (const auto* fb = findFactoryBassKit (id))
     {
         applyBassPreset (factoryBassKitPreset (*fb));
+        if (bassOnly)   // JungBass: every kit about as loud (Jung's own levels stay)
+        {
+            const int level = params::indexOf (id::bass::level);
+            port.setReal (level, port.real (level) + jungBassTrim (fb->id));
+        }
         setBassKitState (id, pointer);
         return true;
     }
@@ -858,15 +896,21 @@ std::string JungEngine::saveKitAs (const std::string& name, std::string& error)
 
 bool JungEngine::exportBundle (const std::filesystem::path& dest, bool wholePreset, std::string& error)
 {
-    const auto voices = captureKit (false);   // outputs belong to the host's setup
+    auto voices = captureKit (false);   // outputs belong to the host's setup
+    if (bassOnly)   // 1.11.0: JungBass shares its bass
+    {
+        const auto bassEntry = captureBass();
+        voices = json::Value::list();
+        voices.add (bassEntry);
+    }
     auto manifest = json::Value::object();
     manifest.set ("format", "jung-bundle");
     manifest.set ("version", 1);
-    manifest.set ("kind", wholePreset ? "preset" : "kit");
+    manifest.set ("kind", bassOnly ? "bass" : wholePreset ? "preset" : "kit");
     manifest.set ("name", jung::platform::utf8 (dest.stem()));
     manifest.set ("savedBy", JUNG_VERSION);
     manifest.set ("kit", voices);
-    if (wholePreset)
+    if (wholePreset && ! bassOnly)
         manifest.set ("state", xml::packedText (saveState()));
     std::vector<bundle::SampleToShip> ship;
     auto factory = json::Value::list();
@@ -904,6 +948,18 @@ bool JungEngine::exportBundle (const std::filesystem::path& dest, bool wholePres
     return bundle::write (dest, manifest, ship, error);
 }
 
+static void reportBundled (const bundle::Contents& c, std::string& report)
+{
+    if (! c.installed.empty())
+        report += " " + std::to_string (c.installed.size()) + (c.installed.size() == 1 ? " user sample" : " user samples") + " installed.";
+    if (! c.reused.empty())
+        report += " " + std::to_string (c.reused.size()) + " already here.";
+    if (! c.remap.empty())
+        report += " " + std::to_string (c.remap.size()) + " renamed (another sample had the name).";
+    if (! c.missingFactory.empty())
+        report += " Not on this Mac (update Jung): " + text::join (c.missingFactory, ", ") + ".";
+}
+
 bool JungEngine::importBundle (const std::filesystem::path& src, std::string& report, std::string& error)
 {
     bundle::Contents c;
@@ -914,6 +970,20 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
     const auto name = ! c.name.empty() ? c.name : jung::platform::utf8 (src.stem());
     const auto voices = bundle::remapVoices (c.manifest.get ("kit"), c.remap);
     std::string kitError;
+    if (c.kind == "bass" || bassOnly)   // 1.11.0: a bass from JungBass; and JungBass takes only the bass of a kit or preset
+    {
+        const size_t at = c.kind == "bass" ? 0 : (size_t) numVoices;
+        const auto id = voices.isList() && voices.size() > at ? saveUserBassKit (name, voices.at (at), kitError) : std::string();
+        ++userBassKitRevision;
+        if (id.empty() || ! applyBassKit (id))
+        {
+            error = "the bass could not be loaded" + (! kitError.empty() ? ": " + kitError : std::string());
+            return false;
+        }
+        report = "Bass \"" + name + "\" loaded and saved as a user bass kit.";
+        reportBundled (c, report);
+        return true;
+    }
     const auto kitIdSaved = saveUserKit (name, voices, kitError);
     ++userKitRevision;
 
@@ -967,6 +1037,11 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         float addsOn[4];
         for (int i = 0; i < 4; ++i)
             addsOn[i] = port.real (params::indexOf (adds[i]));
+        const char* const notes[] { id::playMode, id::noteHat, id::noteShank };   // 1.11.0
+        float notesWere[3];
+        for (int i = 0; i < 3; ++i)
+            notesWere[i] = port.real (params::indexOf (notes[i]));
+        const auto keysWere = noteOverrides;
         std::array<int, numPresetKeys> keys {};
         for (int k = 0; k < numPresetKeys; ++k)
             keys[(size_t) k] = getPresetForKey (k);
@@ -976,6 +1051,10 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         port.setReal (id::masterPushBy, masterPushBy);
         for (int i = 0; i < 4; ++i)
             port.setReal (adds[i], addsOn[i]);
+        for (int i = 0; i < 3; ++i)
+            port.setReal (notes[i], notesWere[i]);
+        noteOverrides = keysWere;
+        updateNoteMap();
         port.setReal (id::presetKeys, presetKeysOn);
         for (int k = 0; k < numPresetKeys; ++k)
             setPresetForKey (k, keys[(size_t) k]);
@@ -1007,14 +1086,7 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         }
         report += ".";
     }
-    if (! c.installed.empty())
-        report += " " + std::to_string (c.installed.size()) + (c.installed.size() == 1 ? " user sample" : " user samples") + " installed.";
-    if (! c.reused.empty())
-        report += " " + std::to_string (c.reused.size()) + " already here.";
-    if (! c.remap.empty())
-        report += " " + std::to_string (c.remap.size()) + " renamed (another sample had the name).";
-    if (! c.missingFactory.empty())
-        report += " Not on this Mac (update Jung): " + text::join (c.missingFactory, ", ") + ".";
+    reportBundled (c, report);
     return true;
 }
 
@@ -1051,7 +1123,7 @@ bool JungEngine::applyGrooveEdit (const std::string& json, int changedPattern, s
 //==============================================================================
 // Audio
 
-void JungEngine::prepare (double sampleRate, int)
+void JungEngine::prepare (double sampleRate, int maxBlock)
 {
     engineRate = sampleRate;
     internalSample = 0;
@@ -1073,6 +1145,18 @@ void JungEngine::prepare (double sampleRate, int)
     pitchWheel = 0.0f;                 // wheels start centred / untouched
     modWheel = 0;
     modWheelTouched = false;
+    footPedal = -1;                    // 1.11.0
+    hatWasOpen = false;
+    heldBassCount = 0;
+    for (auto& held : noteKeysHeld)
+        held.store (0);
+    notesNow = reader.notesMode();
+    updateNoteMap();
+    duckCurve.assign (bassOnly ? (size_t) std::max (1, maxBlock) : 0, 1.0f);   // JungBass
+    sideLow.fill (0.0f);
+    sideEnv = sidePull = 0.0f;
+    keyPressureNow.fill (0.0f);
+    sharedPressure = pressureSmooth = wheelSmooth = shapedBright = shapedLoud = 0.0f;
     reader.read (kitSettings);
     kit.setSettings (kitSettings);
     reader.read (bassSettings);
@@ -1150,11 +1234,11 @@ JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int tur
     return { v, smp != nullptr ? velocity::strokeFor (smp->strengths, velocity, v, slice, turn) : slice };
 }
 
-void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck)
+void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune, float keyDecayMs, bool ring)
 {
     const auto hit = hitOf (voice, velocity, slice, turn, offset);
     const auto when = timelineAt (offset);
-    kit.trigger (voice, hit.velocity, hit.slice, when);
+    kit.trigger (voice, hit.velocity, hit.slice, when, keyTune, keyDecayMs, ring);
     if (duck && voice == 0)
         bass.kickAt (when.sample, hit.velocity);   // the bass's kick duck (0.34.0)
     voiceVelocity[(size_t) (voice & 7)].store (hit.velocity, std::memory_order_relaxed);
@@ -1193,7 +1277,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             // 0.78.1: the bass an octave below the key (the user's request), so Logic's key names match the editor's:
             // Logic's C1 (MIDI 36) plays C1 (MIDI 24, 33 Hz), its E1 the bass's low E (41 Hz).
             const bool isBass = slot == SampleManager::bassSlot;
-            const int pitch = isBass ? std::max (0, note - 12) : note;
+            const int pitch = ! isBass ? note : bassOnly ? reader.bassPitch (note) : std::max (0, note - 12);   // (JungBass: as it plays)
             const int zone = auditionZoneOf (slot, pitch, held);
             if (isBass)
             {
@@ -1249,7 +1333,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
     // 0.79.0: two keyboards. While a role is unknown, every note Logic hands over is reported for matching to its device
     // (updateKeyboards). With KBD 2 on, the preset keyboard's channel loads presets, and the main keyboard's preset keys
     // (C3..B3) do nothing. Neither counts as "a key down" (the 0.19.0 fresh start).
-    if (msg.isNoteOn() && identifyingKeyboards.load (std::memory_order_relaxed))
+    if (msg.isNoteOn() && ! notesNow && ! bassOnly && identifyingKeyboards.load (std::memory_order_relaxed))
     {
         const uint32_t w = hostNoteWrite.load (std::memory_order_relaxed);
         if (w - hostNoteRead.load (std::memory_order_acquire) < hostNotes.size())
@@ -1268,7 +1352,7 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         if (msg.isNoteOn())
         {
             kbdSwallowed[(size_t) note] &= (uint16_t) ~b;
-            if (secondKeyboardOn.load (std::memory_order_relaxed))
+            if (secondKeyboardOn.load (std::memory_order_relaxed) && ! notesNow && ! bassOnly)   // (NOTES: no key loads a preset)
             {
                 if ((presetChannelMask.load (std::memory_order_relaxed) & b) != 0)
                 {
@@ -1316,6 +1400,17 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             if (--numKeysDown == 0)
                 keysQuietSince = now;
         }
+    }
+
+    if (bassOnly)
+    {
+        handleBassMidi (msg, offset);
+        return false;
+    }
+    if (notesNow)
+    {
+        handleNotesMidi (msg, offset);
+        return false;
     }
 
     // Preset keys (0.27.0): with SWITCHING on, C3..B3 load a preset (tick applies it, on the message thread: loading
@@ -1466,6 +1561,174 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
     return false;
 }
 
+//==============================================================================
+// NOTES mode (1.11.0, NoteKeys.h)
+
+std::array<notekeys::Source, numVoices> JungEngine::noteSources() const
+{
+    std::array<notekeys::Source, numVoices> out;
+    for (int v = 0; v < numVoices; ++v)
+    {
+        auto& s = out[(size_t) v];
+        if (port.real (params::indexOf (voiceParamKey (v, id::mode))) > 0.5f)
+            s.sample = samples.getSampleId (v);
+        s.synthModel = roundHalfEven (port.real (params::indexOf (voiceParamKey (v, id::model))));
+    }
+    return out;
+}
+
+void JungEngine::updateNoteMap()
+{
+    const auto sources = noteSources();
+    const int choices = reader.shankKey() ? 1 : 0;
+    if (sources == mappedSources && choices == mappedChoices)
+        return;
+    mappedSources = sources;
+    mappedChoices = choices;
+    const auto drums = notekeys::drumsOf (sources);
+    for (int n = 0; n < 128; ++n)
+    {
+        auto k = notekeys::withOverride (notekeys::standardKey (n, drums, reader.shankKey()), noteOverrides[(size_t) n]);
+        if (notekeys::ringsOn (k.voice, drums))
+            k.flags |= notekeys::Key::rings;
+        noteMap[(size_t) n].store (k, std::memory_order_relaxed);
+    }
+}
+
+void JungEngine::setNoteOverride (int note, const notekeys::Override& o)
+{
+    if (! inRange (note, 128))
+        return;
+    noteOverrides[(size_t) note] = o;
+    mappedChoices = -1;
+    updateNoteMap();
+}
+
+bool JungEngine::hasNoteOverrides() const
+{
+    return std::any_of (noteOverrides.begin(), noteOverrides.end(), [] (const auto& o) { return o.isSet(); });
+}
+
+void JungEngine::clearNoteOverrides()
+{
+    noteOverrides.fill ({});
+    mappedChoices = -1;
+    updateNoteMap();
+}
+
+// GROOVE / NOTES moved: whatever the other mode was playing or waiting for ends here; ringing drums ring out.
+void JungEngine::followPlayMode()
+{
+    if (const bool notes = reader.notesMode(); notes != notesNow)
+    {
+        notesNow = notes;
+        launcher.stopNow();
+        clock.stopInternal();
+        if (! blockTime.fromHost)
+            blockTime.running = false;
+        bass.release();
+        bassKeys.reset();
+        density.reset();
+        bassDensity.reset();
+        auto& player = launcher.getPlayer();
+        player.setPolyLevel (0);
+        player.setStyleLevel (0);
+        player.setBassLevel (0);
+        heldBassCount = 0;
+        hatWasOpen = false;
+        for (auto& held : noteKeysHeld)
+            held.store (0, std::memory_order_relaxed);
+    }
+}
+
+float JungEngine::hatOpening() const
+{
+    const int by = reader.hatOpenedBy();
+    const float open = by == 1 ? (modWheelTouched ? (float) modWheel / 127.0f : 0.0f)
+                     : by == 2 ? (footPedal >= 0 ? 1.0f - (float) footPedal / 127.0f : 0.0f) : 0.0f;   // a pedal down = closed
+    return open <= 0.02f ? 0.0f : open;
+}
+
+// The hi-hat pushed closed while it rings: silent, as on a real one.
+void JungEngine::hatMoved()
+{
+    const bool open = hatOpening() > 0.0f;
+    if (hatWasOpen && ! open)
+        kit.choke (noteKey (46).voice);
+    hatWasOpen = open;
+}
+
+void JungEngine::playKey (int note, float velocity, int offset)
+{
+    auto k = noteKey (note);
+    if (! inRange ((int) k.voice, (int) numVoices) || k.voice == auditionSlot.load (std::memory_order_relaxed))
+        return;
+    if (k.has (notekeys::Key::stopsVoice))
+    {
+        kit.choke (k.voice);
+        return;
+    }
+    if (k.has (notekeys::Key::closedHat))
+        if (const float open = hatOpening(); open > 0.0f)
+            if (const auto o = noteKey (46); inRange ((int) o.voice, (int) numVoices))
+            {   // more and more open: the open hat, let ring longer and longer
+                const int tune = k.tune;
+                k = o;
+                k.tune = (int8_t) tune;
+                k.decayMs = open >= 0.95f ? (uint16_t) 0 : (uint16_t) std::lround (90.0f * std::pow (30.0f, open));
+            }
+    kit.setPolyPressure (k.voice, 0.0f);
+    playDrum (k.voice, velocity * (float) k.level * 0.01f, k.slice, liveTurn[(size_t) k.voice]++, offset, true, (float) k.tune, (float) k.decayMs, k.has (notekeys::Key::rings));
+}
+
+void JungEngine::handleNotesMidi (const MidiMessage3& msg, int offset)
+{
+    const int note = msg.note();
+    if (msg.isNoteOn() || msg.isNoteOff())
+    {
+        auto& held = noteKeysHeld[(size_t) (note >> 6)];
+        const uint64_t bit = uint64_t { 1 } << (note & 63);
+        if (msg.isNoteOn())
+        {
+            held.fetch_or (bit, std::memory_order_relaxed);
+            lastNoteKey.store (note, std::memory_order_relaxed);
+            noteKeyCount.fetch_add (1, std::memory_order_relaxed);
+        }
+        else
+            held.fetch_and (~bit, std::memory_order_relaxed);
+    }
+    if (msg.isNoteOn())
+    {
+        playKey (note, msg.velocity(), offset);
+        return;
+    }
+    if (msg.isKeyPressure())
+    {
+        if (const auto k = noteKey (note); inRange ((int) k.voice, (int) numVoices))
+            kit.setPolyPressure (k.voice, (float) msg.keyPressure() / 127.0f);   // that voice's MODULATION
+        return;
+    }
+    if (msg.isChannelPressure())
+        kit.setChannelPressure ((float) msg.channelPressure() / 127.0f);
+    else if (msg.isPitchWheel())
+    {
+        const int v = msg.pitchWheel();
+        pitchWheel = (float) (v - 8192) / (v >= 8192 ? 8191.0f : 8192.0f);
+        kit.setPitchBend (pitchWheel * reader.pitchBendSemitones());
+    }
+    else if (msg.isController (1))
+    {
+        modWheel = msg.controllerValue();
+        modWheelTouched = true;
+        hatMoved();
+    }
+    else if (msg.isController (4))
+    {
+        footPedal = msg.controllerValue();
+        hatMoved();
+    }
+}
+
 void JungEngine::renderVoices (int start, int numSamples)
 {
     if (numSamples <= 0)
@@ -1491,7 +1754,13 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     outChannels = channels;
     outChannelCount = numChannels;
 
+    if (bassOnly)   // 1.11.0: JungBass
+    {
+        processBass (channels, numSamples, midi, numMidi, host);
+        return;
+    }
     updateTimeline (host, numSamples);
+    followPlayMode();   // 1.11.0
     launcher.setGroove (grooves.getForAudio());   // lock-free; see GrooveHolder
     launcher.followBars (blockTime);
     launcher.setMeter (blockTime.numerator, blockTime.denominator);   // the set written for the host's meter
@@ -1579,6 +1848,13 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     {
         const int voice = (request / 128) & 7;
         playDrum (voice, (float) (request % 128) / 127.0f, -1, liveTurn[(size_t) voice]++, 0, false);
+    }
+
+    if (const int note = noteKeyRequest.exchange (-1); note >= 0 && notesNow)   // 1.11.0: a key clicked in the window
+    {
+        playKey (note, 0.8f, 0);
+        lastNoteKey.store (note, std::memory_order_relaxed);
+        noteKeyCount.fetch_add (1, std::memory_order_relaxed);
     }
 
     // Sample-accurate: pattern steps and MIDI events are applied in time order. A step and a
@@ -1672,6 +1948,7 @@ void JungEngine::updateTimeline (const HostInfo& host, int numSamples)
     if (clock.didTransportStop())
     {
         bass.stopNow();
+        heldBassCount = 0;
         bassKeys.reset();     // Hold: nothing held any more; Latch keeps its keys
         launcher.stopNow();   // silence now (releasing the keys stops on the next beat)
         density.reset();
@@ -1884,6 +2161,21 @@ std::vector<uint8_t> JungEngine::saveState()
             keys2.add (std::move (key));
         }
     tree.add (std::move (keys2));
+    if (hasNoteOverrides())   // 1.11.0: the player's own NOTES keys
+    {
+        xml::Element own ("NOTEKEYS");
+        for (int n = 0; n < 128; ++n)
+            if (const auto& o = noteOverrides[(size_t) n]; o.isSet())
+            {
+                xml::Element key ("KEY");
+                key.set ("note", n);
+                key.set ("voice", o.voice);
+                key.set ("slice", o.slice);
+                key.set ("tune", o.tune);
+                own.add (std::move (key));
+            }
+        tree.add (std::move (own));
+    }
     return xml::toBinary (tree);
 }
 
@@ -1924,7 +2216,7 @@ void JungEngine::loadState (const void* data, size_t size)
     currentPreset = ! content.presetName.empty() ? presetIndexSavedBy (content.presetName, content.savedBy)
                                                  : content.preset;   // 0.105.0: old names translated
 
-    for (int v = 0; v < numVoices; ++v)
+    for (int v = 0; v < (bassOnly ? 0 : numVoices); ++v)
     {
         if (content.samples[(size_t) v] != samples.getSampleId (v) || samples.getStatus (v) != SampleManager::Status::ok)
             samples.setSampleSync (v, content.samples[(size_t) v]);
@@ -2046,6 +2338,20 @@ void JungEngine::loadState (const void* data, size_t size)
     }
     else
         resetPresetKeys2();
+
+    noteOverrides.fill ({});   // 1.11.0: the player's own NOTES keys (a song without them: the standard ones)
+    if (const auto* own = saved->child ("NOTEKEYS"))
+        for (const auto& key : own->children)
+            if (const int n = key.getInt ("note", -1); inRange (n, 128))
+            {
+                auto& o = noteOverrides[(size_t) n];
+                o.voice = key.getInt ("voice", notekeys::standardVoice);
+                if (o.voice != notekeys::silent && ! inRange (o.voice, (int) numVoices))
+                    o.voice = notekeys::standardVoice;
+                o.slice = std::clamp (key.getInt ("slice", -1), -1, 63);
+                o.tune = std::clamp (key.getInt ("tune", 0), -24, 24);
+            }
+    updateNoteMap();
 
     setKitState (content.kit);   // the song's voices are "as applied" for that kit
     {   // 0.93.0: a song from before has no bass kit: a factory kit's own, as it was applied with it

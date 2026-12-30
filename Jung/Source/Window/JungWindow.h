@@ -1,12 +1,13 @@
 // Jung's window on eacp (1.1.0, the makeasound plan's step 4), laid out in 1280 x 728 design units and shown at 87.5 %
 // (1120 x 637 points), as the window has been since 0.28.0:
 //
-//   top bar    NY, JUNG, version, SHOWOFF, KBD 2, 1st, PLAY AT, the preset menu, SWITCHING + Edit, EDIT GROOVE, outputs,
+//   top bar    NY, JUNG, version, GROOVE / NOTES, SHOWOFF (the star), KBD 2, 1st, PLAY AT, the preset menu, SWITCHING + Edit, EDIT GROOVE, outputs,
 //              MASTER
 //   strips     8 voices and the bass: click one to edit it
 //   KIT row    the kit menu, SAVE KIT, DELETE, SHARE (the bass selected: BASS KIT, SAVE BASS, DELETE, IMPORT SAMPLES)
 //   panel      the selected voice's (or the bass's) sound
 //   sequencer  Groove, variation, pressure, the 12 pattern pads; EDIT GROOVE swaps the panel and sequencer for the editor
+//   notes      NOTES mode (1.11.0): the drum keys and their settings, in the sequencer's place (NotesPanel.h)
 //   footer     the sample library (or a song-load warning)
 //   overlays   the sample editor, IMPORT SAMPLES, SUGGEST EQ, the preset keys, Showoff, and the dialog card
 //
@@ -28,6 +29,8 @@
 #include "ShowoffStage.h"
 #include "Strips.h"
 #include "TonePanel.h"
+#include "NotesPanel.h"
+#include "BassKitRow.h"
 #include "Kit/Tooltip.h"
 
 #include <array>
@@ -36,6 +39,14 @@
 
 namespace jung::window
 {
+// SHOWOFF as a small star (1.11.0): cream = off, on amber with the mode's number beside it
+class StarButton final : public kit::TextButton
+{
+public:
+    using kit::TextButton::TextButton;
+    void paint (Painter&) override;
+};
+
 class JungWindow final : public kit::Component, private kit::Timer
 {
 public:
@@ -70,11 +81,15 @@ public:
     VoicePanel& getVoicePanel (int v) { return *panels[(size_t) v]; }
     BassPanel& getBassPanel() { return *bassPanel; }
     SequencerPanel& getSequencer() { return *sequencer; }
+    NotesPanel& getNotesPanel() { return *notesPanel; }           // 1.11.0
+    ChoiceButtons& getModeButtons() { return playMode; }
+    kit::TextButton& getStandardKeysButton() { return standardKeysButton; }
+    bool isShowingNotes() const { return notesPanel->isVisible(); }
     void showGrooveEditor (bool show);
     bool isShowingGrooveEditor() const { return grooveEditor->isVisible(); }
     GrooveEditor& getGrooveEditor() { return *grooveEditor; }
     kit::ComboBox& getKitBox() { return kitBox; }
-    kit::ComboBox& getBassKitBox() { return bassKitBox; }
+    kit::ComboBox& getBassKitBox() { return bassKits.box; }
     kit::ComboBox& getPresetBox() { return presetBox; }
     kit::TextButton& getSwitchPresetButton() { return switchPreset.button; }
     kit::TextButton& getPresetKeysEditButton() { return presetKeysEditButton; }
@@ -115,7 +130,7 @@ private:
     // Edits forwarded to the host, and the window's own (the master knob and buttons) through the same Context.
     Context context;
     int selected = 0, ticks = 0;
-    std::string report, tempoText;
+    std::string report, tempoText, lastKeyText;
 
     Knob master;
     std::array<std::unique_ptr<VoiceStrip>, numVoices> strips;
@@ -123,8 +138,15 @@ private:
     std::unique_ptr<BassStrip> bassStrip;
     std::unique_ptr<BassPanel> bassPanel;
     std::unique_ptr<SequencerPanel> sequencer;
+    std::unique_ptr<NotesPanel> notesPanel;       // 1.11.0: in the sequencer's place in NOTES mode
     std::unique_ptr<GrooveEditor> grooveEditor;
     kit::TextButton editGrooveButton { "EDIT GROOVE" };
+    ChoiceButtons playMode;                      // GROOVE / NOTES (1.11.0)
+    kit::TextButton standardKeysButton { "Standard keys" };
+    int shownNotes = -1;
+    void showPlayMode();
+    uint32_t stageDrumHits = 0;   // SHOWOFF 2 in NOTES mode: it plays along while keys are played
+    double stageDrumMs = -1.0e9;
     kit::ComboBox presetBox;
     int shownPreset = -2;   // 0.104.0: the preset the menu was last filled for (its genre ticked)
     void fillPresetBox (int preset);
@@ -133,7 +155,7 @@ private:
     LongPressButton keyboardsButton { "KBD 2" };  // 0.79.0
     ToggleButton switchPreset;                   // SWITCHING (0.27.0 / 0.28.0)
     kit::TextButton presetKeysEditButton { "Edit" };
-    kit::TextButton showoffButton { "SHOWOFF" }; // 0.58.0 / 0.65.0: Off -> 1 -> 2
+    StarButton showoffButton { "SHOWOFF" }; // 0.58.0 / 0.65.0: Off -> 1 -> 2
     void setShowoffMode (int mode);
 
     kit::ComboBox outputsBox;                    // "Stereo Output" / "Multi-Output" (0.26.0)
@@ -149,14 +171,8 @@ private:
     void exportBundleTo (const std::filesystem::path&, bool wholePreset);
     void importAudio (int slot);
 
-    kit::ComboBox bassKitBox;
-    kit::TextButton saveBassKitButton { "SAVE BASS" }, deleteBassKitButton { "DELETE" }, importButton { "IMPORT SAMPLES" };
-    std::vector<std::string> bassKitItemIds;   // item id - 1 -> bass kit id ("" = the kit's own)
-    int bassKitListRevision = -1;
-    std::string bassKitListKitPointer;
-    void rebuildBassKitList();
-    void refreshBassKitBox();
-    void askBassKitName();
+    BassKitRow bassKits { context };
+    kit::TextButton importButton { "IMPORT SAMPLES" };
     void updateKitRow();
     void showSelectedPanel();
 
@@ -173,11 +189,12 @@ private:
     kit::TooltipLayer tips;
     std::shared_ptr<bool> aliveToken = std::make_shared<bool> (true);   // callbacks from the file panels check it
 
-    Box tempoArea() const { return { presetBox.getX() - 8 - 150, 16, 150, 28 }; }
+    Box tempoArea() const { return { presetBox.getX() - 8 - 82, 14, 82, 32 }; }
     Box versionArea() const { return { 24 + 128, 20, 70, 20 }; }
-    Box showoffArea() const { return { versionArea().x + 56, 20, 72, 20 }; }
+    Box modeArea() const { return { versionArea().x + 52, 16, 124, 28 }; }
+    Box showoffArea() const { return { modeArea().getRight() + 7, 20, 26, 20 }; }
     Box keyboardsArea() const { return { showoffArea().getRight() + 6, 20, 42, 20 }; }
-    Box endOnOneArea() const { return { tempoArea().x - 8 - 44, 16, 44, 28 }; }
+    Box endOnOneArea() const { return { tempoArea().x - 5 - 34, 16, 34, 28 }; }
     Box kitLabelArea() const;
 };
 } // namespace jung::window

@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.10.4 LANGUAGES C CXX)
+project(Jung VERSION 1.11.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
 endif()
@@ -183,11 +183,13 @@ endif()
 
 # The window's metal: one baked picture per layout (Source/Window/Skin.h; made by Skin/make_skin.sh).
 jung_embed_files(JungSkin skinfiles SkinFiles.h "${CMAKE_CURRENT_SOURCE_DIR}/Skin/drums.jpg"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Skin/bass.jpg" "${CMAKE_CURRENT_SOURCE_DIR}/Skin/groove.jpg")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Skin/bass.jpg" "${CMAKE_CURRENT_SOURCE_DIR}/Skin/groove.jpg"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Skin/jungbass.jpg")
 
 # The engine and everything it reads and writes (plain C++).
 set(JUNG_CORE_SOURCES
     Source/JungEngine.cpp
+    Source/JungBass.cpp
     Source/AddOns.cpp
     Source/Engine/ParamTable.cpp
     Source/StateXml.cpp
@@ -224,7 +226,7 @@ endif()
 set(JUNG_WINDOW_SOURCES
     Source/Window/Kit/Kit.cpp Source/Window/Kit/Tooltip.cpp Source/Window/Kit/Widgets.cpp Source/Window/Kit/Snapshot.cpp
     Source/Window/Look.cpp Source/Window/Skin.cpp Source/Window/AboutCard.cpp Source/Window/Controls.cpp Source/Window/Dialogs.cpp Source/Window/Strips.cpp
-    Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
+    Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/NotesPanel.cpp Source/Window/BassKitRow.cpp Source/Window/BassNotesPanel.cpp Source/Window/BassWindow.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
     Source/Window/SampleViewer.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
     Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp Source/Window/KeyRoute.cpp)
 if(APPLE)
@@ -256,6 +258,20 @@ makeasound_add_plugin(Jung
 target_compile_definitions(Jung PUBLIC JUNG_VERSION="${PROJECT_VERSION}")
 target_include_directories(Jung PUBLIC "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
 target_link_libraries(Jung PUBLIC ${JUNG_SHIPPED_GROOVES} ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
+
+# JungBass (1.11.0): Jung's bass alone, played note by note, with a side chain for DUCK: "NY: JungBass", aumu JnBs NYsy, bundle
+# com.ny.jungbass. The same shell, engine, presets and samples; JUNG_BASS_PLUGIN=1 makes it JungBass (Source/MS/JungPlugin.h).
+makeasound_add_plugin(JungBass
+    FORMATS ${JUNG_FORMATS}
+    OUTPUT_NAME "JungBass"
+    AU_BUNDLE_ID com.ny.jungbass
+    VST3_BUNDLE_ID com.ny.jungbass.vst3
+    COMPANY "NY"
+    VERSION "${PROJECT_VERSION}"
+    SOURCES Source/MS/JungPlugin.cpp ${JUNG_HOSTKEYS_SOURCES} ${JUNG_CORE_SOURCES} ${JUNG_WINDOW_SOURCES})
+target_compile_definitions(JungBass PUBLIC JUNG_VERSION="${PROJECT_VERSION}" JUNG_BASS_PLUGIN=1)
+target_include_directories(JungBass PUBLIC "${PERKEY_DIR}/include" ${JUNG_TONECORE_INCLUDES})
+target_link_libraries(JungBass PUBLIC ${JUNG_SHIPPED_GROOVES} ${JUNG_LIBRARIES} ${JUNG_WINDOW_LIBRARIES})
 
 #==============================================================================
 # Not shipped: the tests, the tool, the window drawn without a host.

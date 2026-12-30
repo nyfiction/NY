@@ -145,6 +145,9 @@ namespace
         b.toggle (id::pressVelocity, "Pressure Adds Velocity", false);
         b.toggle (id::pressIntensity, "Pressure Adds Intensity", true);
         b.real (id::varFills, "Variation Fills", lin (0.0f, 1.0f), 0.5f);
+        b.choice (id::playMode, "Play Mode", { "Groove", "Notes" }, 0);   // 1.11.0
+        b.choice (id::noteHat, "Notes: Hi-hat Opened By", { "Nothing", "Mod Wheel", "Foot Pedal" }, 1);
+        b.choice (id::noteShank, "Notes: Key G#1", { "Pedal", "Shank" }, 0);
 
         for (int v = 0; v < numVoices; ++v)
         {
@@ -253,6 +256,17 @@ namespace
             b.choice (id::bass::lowShape, "Bass Low Shape", { "Shelf", "Bell" }, 0);
             b.toggle (id::bass::pitchWheel, "Bass Pitch Wheel", true);
         }
+        b.group = {};
+        // JungBass (1.11.0): only its host sees them
+        b.choice (id::jungbass::overlap, "Overlapping Keys", { "Slide", "New Note" }, 0);
+        b.integer (id::jungbass::octave, "Octave", -3, 3, 0);
+        b.choice (id::jungbass::takes, "Notes Play", { "Held Takes", "Short Takes" }, 0);
+        b.toggle (id::jungbass::pressVib, "Pressure: Vibrato", true);
+        b.toggle (id::jungbass::pressBright, "Pressure: Brightness", false);
+        b.toggle (id::jungbass::pressLoud, "Pressure: Loudness", false);
+        b.choice (id::jungbass::wheel, "Mod Wheel", { "Nothing", "Vibrato", "Brightness", "Loudness" }, 1);
+        b.choice (id::jungbass::bend, "Pitch Wheel", pitchBendRangeNames(), 2);
+        b.choice (id::jungbass::duckKey, "Duck Listens To", { "Kick", "All" }, 0);
         return std::move (b.list);
     }
 } // namespace
@@ -387,6 +401,13 @@ bool isVoiceParam (const Info& info, int voice, std::string* suffix)
     if (suffix != nullptr)
         *suffix = info.id.substr (prefix.size());
     return true;
+}
+
+bool isForHost (const Info& info, bool jungBass)
+{
+    if (! jungBass)
+        return ! id::jungbass::isOne (info.id);
+    return id::jungbass::isOne (info.id) || (isBassParam (info) && ! id::bass::isPlayingChoice (info.id));
 }
 
 bool isBassParam (const Info& info, std::string* suffix)

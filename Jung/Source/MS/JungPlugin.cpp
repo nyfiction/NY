@@ -1,7 +1,11 @@
 #include "JungPlugin.h"
 #include "../AddOns.h"
 #include "../StateXml.h"
-#include "../Window/JungWindow.h"
+#if JUNG_BASS_PLUGIN
+ #include "../Window/BassWindow.h"
+#else
+ #include "../Window/JungWindow.h"
+#endif
 #include "../Window/KeyRoute.h"
 #include "HostKeys.h"
 #include <MakeASound/Plugin/Core/Editor.h>
@@ -102,6 +106,17 @@ Params::Params()
     for (size_t i = 0; i < table.size(); ++i)
     {
         const auto& info = table[i];
+        if (! params::isForHost (info, isJungBass))
+        {
+            all.push_back (std::make_unique<TableParam> ((int) i, info, info.name));   // the engine's own, not the host's
+            continue;
+        }
+        if (isJungBass)   // one flat list: "Cutoff", not "Bass Cutoff"
+        {
+            all.push_back (std::make_unique<TableParam> ((int) i, info, info.name.rfind ("Bass ", 0) == 0 ? info.name.substr (5) : info.name));
+            add (*all.back());
+            continue;
+        }
         if (info.groupId.empty())
         {
             all.push_back (std::make_unique<TableParam> ((int) i, info, info.name));
@@ -154,11 +169,27 @@ MS::BusLayout JungPlugin::getBusLayout() const
 {
     // Main and Out 2..Out 9, stereo each, fixed (songs' channel strips are bound to them); one MIDI input.
     MS::BusLayout layout;
+    if (isJungBass)
+    {
+        layout.inputs.add ({ .name = "Side Chain", .numChannels = 2, .isMain = false, .activeByDefault = false });
+        layout.outputs.add ({ "Main", 2, true, true });
+        layout.midiInputs.add ({ "MIDI" });
+        return layout;
+    }
     layout.outputs.add ({ "Main", 2, true, true });
     for (int b = 2; b <= numOutputBuses; ++b)
         layout.outputs.add ({ "Out " + std::to_string (b), 2, false, false });
     layout.midiInputs.add ({ "MIDI" });
     return layout;
+}
+
+bool JungPlugin::acceptsLayout (const MS::BusLayout& proposed) const
+{
+    if (! isJungBass)
+        return getBusLayout().acceptsExactly (proposed);
+    // stereo out; the side chain mono, stereo or not there
+    return proposed.outputs.size() == 1 && proposed.outputs[0].numChannels == 2 && proposed.inputs.size() <= 1
+           && (proposed.inputs.empty() || proposed.inputs[0].numChannels <= 2) && proposed.midiOutputs.empty();
 }
 
 void JungPlugin::prepare (const MS::ProcessSpec& spec)
@@ -190,6 +221,10 @@ void JungPlugin::process (MS::ProcessContext& context) noexcept
     }
     if (numSamples > maxFrames && ! (context.outputs.size() >= numOutputBuses))
         return;   // a block longer than prepared, with a missing bus: nothing safe to write to
+
+    if (isJungBass && ! context.inputs.empty() && context.inputs[0].getNumChannels() > 0 && context.inputs[0].getNumSamples() >= numSamples)
+        engine.setSideChain (context.inputs[0].getChannelPointer (0),
+                             context.inputs[0].getNumChannels() > 1 ? context.inputs[0].getChannelPointer (1) : nullptr);
 
     blockMidi.clear();
     for (const auto& event : context.mainMidiIn())
@@ -267,13 +302,13 @@ ModuleDescription describeModule()
     module.vendor = "NY";
     module.manufacturerCode = "NYsy";
     module.version = JUNG_VERSION;
-    module.plugins.add ({ .name = "Jung",
+    module.plugins.add ({ .name = jung::ms::productName,
                           .version = JUNG_VERSION,
                           .category = Category::Instrument,
-                          .pluginCode = "Jung",   // aumu Jung NYsy: the identity every song names
+                          .pluginCode = jung::ms::isJungBass ? "JnBs" : "Jung",   // aumu Jung NYsy: the identity every song names
                           .create = [] { return EA::makeOwned<jung::ms::JungPlugin>(); },
                           .idScheme = IdScheme::JUCE,
-                          .juce = { .pluginName = "Jung" },
+                          .juce = { .pluginName = jung::ms::productName },
                           .auType = FourCC ("aumu") });
     return module;
 }
@@ -287,11 +322,16 @@ namespace jung::ms
 namespace
 {
     namespace kit = jung::kit;
+#if JUNG_BASS_PLUGIN
+    using PluginWindow = window::BassWindow;
+#else
+    using PluginWindow = window::JungWindow;
+#endif
 
     // The window is laid out in design units and shown at 87.5 %: the kit's scale is set before it is built.
     JungEngine& withShownScale (JungEngine& e)
     {
-        kit::setDesignScale (window::JungWindow::shownScale);
+        kit::setDesignScale (PluginWindow::shownScale);
         return e;
     }
 
@@ -312,11 +352,11 @@ namespace
             setFontFamily (eacp::UI::defaultUIFontFamily());
             setRootComponent (window);
             const float k = kit::designScale();
-            setBounds ({ 0.0f, 0.0f, window::JungWindow::width * k, window::JungWindow::height * k });
-            window.setBounds (kit::Box { 0.0f, 0.0f, window::JungWindow::width, window::JungWindow::height });
+            setBounds ({ 0.0f, 0.0f, PluginWindow::width * k, PluginWindow::height * k });
+            window.setBounds (kit::Box { 0.0f, 0.0f, PluginWindow::width, PluginWindow::height });
         }
         HostEdits edits;
-        window::JungWindow window;
+        PluginWindow window;
 
         // Keys the window does not use (the space bar: the transport) go on to the music app (1.3.2, the owner): the
         // focused panel, a text field or the window keeps what it uses, the host gets the rest
@@ -339,8 +379,8 @@ namespace
         eacp::Graphics::View& view() override { return page(); }
         MS::EditorSize initialSize() const override
         {
-            return MS::roundedEditorSize (window::JungWindow::width * window::JungWindow::shownScale,
-                                          window::JungWindow::height * window::JungWindow::shownScale);
+            return MS::roundedEditorSize (PluginWindow::width * PluginWindow::shownScale,
+                                          PluginWindow::height * PluginWindow::shownScale);
         }
         void onAttached() override { page().window.refreshNow(); page().window.startRefreshing(); }
         void onRemoved() override { if (view_ != nullptr) view_->window.stopRefreshing(); }
@@ -365,16 +405,16 @@ MS::OwningPointer<MS::Editor> JungPlugin::createEditor() { return EA::makeOwned<
 
 void JungPlugin::beginEdit (int index)
 {
-    if (auto* l = hostEditListener()) l->beginParameterEdit (params.at (index).index());
+    if (auto* l = hostEditListener(); l != nullptr && jung::params::isForHost (jung::params::table()[(size_t) index], isJungBass)) l->beginParameterEdit (params.at (index).index());
 }
 
 void JungPlugin::edited (int index, float normalised)
 {
-    if (auto* l = hostEditListener()) l->performParameterEdit (params.at (index).index(), normalised);
+    if (auto* l = hostEditListener(); l != nullptr && jung::params::isForHost (jung::params::table()[(size_t) index], isJungBass)) l->performParameterEdit (params.at (index).index(), normalised);
 }
 
 void JungPlugin::endEdit (int index)
 {
-    if (auto* l = hostEditListener()) l->endParameterEdit (params.at (index).index());
+    if (auto* l = hostEditListener(); l != nullptr && jung::params::isForHost (jung::params::table()[(size_t) index], isJungBass)) l->endParameterEdit (params.at (index).index());
 }
 } // namespace jung::ms

@@ -167,6 +167,9 @@ public:
         instrument.setSample (s != nullptr ? &s->bassView : nullptr);
     }
     void setMasterPush (float push) { masterPush = push; }   // 1.9.0: MASTER VELOCITY, for the notes from now on
+    // 1.11.0 (JungBass): DUCK's gain for each sample of the next render (from its first one), instead of Jung's own kicks;
+    // nullptr = the kicks.
+    void setDuckCurve (const float* gains) { duckCurve = gains; }
     void setPitchBend (float semitones)
     {
         bendSemis = semitones;
@@ -350,7 +353,7 @@ public:
                 part.sample += done;
                 part.ppq += done * tl.bpm / (60.0 * sr);
             }
-            if (! renderPart (left + done, right + done, n, part))
+            if (! renderPart (left + done, right + done, n, part, duckCurve != nullptr ? duckCurve + done : nullptr))
                 return;   // the bass fell silent
             done += n;
         }
@@ -358,7 +361,7 @@ public:
 
 private:
     // One stretch of up to scratchSize frames; false when the bass fell silent inside it (nothing more to do).
-    bool renderPart (float* left, float* right, int numSamples, const Timeline& tl)
+    bool renderPart (float* left, float* right, int numSamples, const Timeline& tl, const float* curve)
     {
         const auto& st = *settings;
         const float attack = std::max (1.0f, st.attackMs * 0.001f * sr);
@@ -480,7 +483,7 @@ private:
             if (compOn)
                 l = compress (l, st.compThresholdDb, makeupDb, compAttack, compRelease);
             if (duckOn)
-                l *= duckGain (t);
+                l *= curve != nullptr ? curve[n] : duckGain (t);
             gainL += stepL;
             gainR += stepR;
             left[n] += l * gainL;
@@ -510,6 +513,7 @@ private:
     }
     static sampleplay::Timeline toPlay (const Timeline& t) { return { t.sample, t.ppq, t.bpm, t.sampleRate }; }
 
+    const float* duckCurve = nullptr;
     static constexpr float compRatio = 4.0f, compKneeDb = 6.0f, compAttackMs = 2.0f, compReleaseMs = 100.0f;
     static constexpr float maxDuckDb = 20.0f, duckFall = 0.003f, duckTau = 0.045f;
     static constexpr int64_t noKick = INT64_MIN;

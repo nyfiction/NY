@@ -14,8 +14,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 X64="$1"; ARM="$2"; SAMPLES="$3"; GUIDE="$4"; OUT="$5"; shift 5; TOOLSETS=("$@")
-for d in "$X64" "$ARM"; do
-    compgen -G "$d/Contents/*-win/Jung.vst3" >/dev/null || { echo "error: no Windows VST3 build in $d" >&2; exit 1; }
+for d in "$X64" "$ARM"; do   # (1.11.0: JungBass.vst3 beside each)
+    for p in Jung JungBass; do
+        compgen -G "$(dirname "$d")/$p.vst3/Contents/*-win/$p.vst3" >/dev/null || { echo "error: no Windows build of $p beside $d" >&2; exit 1; }
+    done
 done
 VERSION="$(sed -n 's/^project(Jung VERSION \([0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt")"
 [[ -n "$VERSION" ]] || { echo "error: no version in CMakeLists.txt" >&2; exit 1; }
@@ -29,16 +31,20 @@ ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
 
 WORK="$(mktemp -d)"
 BUNDLE="$WORK/bundle/Jung.vst3"
+BASS_BUNDLE="$WORK/bundle/JungBass.vst3"
 FOLDER="$WORK/Jung $VERSION"
-mkdir -p "$BUNDLE" "$FOLDER" "$OUT"
+mkdir -p "$BUNDLE" "$BASS_BUNDLE" "$FOLDER" "$OUT"
 OUT="$(cd "$OUT" && pwd)"   # (absolute: the zip is made from inside the work folder)
 
 # One bundle, both architectures: Contents/x86_64-win and Contents/arm64-win side by side (the VST3 bundle format).
-cp -R "$X64/." "$BUNDLE/"
-cp -R "$ARM/Contents/." "$BUNDLE/Contents/"
-ls "$BUNDLE/Contents"
-for a in x86_64-win arm64; do
-    compgen -G "$BUNDLE/Contents/$a*/Jung.vst3" >/dev/null || { echo "error: the merged bundle lacks $a" >&2; exit 1; }
+for p in Jung JungBass; do
+    B="$WORK/bundle/$p.vst3"
+    cp -R "$(dirname "$X64")/$p.vst3/." "$B/"
+    cp -R "$(dirname "$ARM")/$p.vst3/Contents/." "$B/Contents/"
+    ls "$B/Contents"
+    for a in x86_64-win arm64; do
+        compgen -G "$B/Contents/$a*/$p.vst3" >/dev/null || { echo "error: the merged $p bundle lacks $a" >&2; exit 1; }
+    done
 done
 
 # Microsoft's runtime installer: this machine's Visual Studio's own, signed by Microsoft, never changed
@@ -80,12 +86,12 @@ Copyright (c) Microsoft Corporation. All rights reserved.
 TXT
 cat "$ROOT/docs/licenses.txt" >> "$WORK/Licenses.txt"
 # (MSYS_NO_PATHCONV: Git's bash would otherwise turn the "/D..." switches into paths)
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DBundleDir=$(cygpath -w "$BUNDLE")" \
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" "/DBundleDir=$(cygpath -w "$BUNDLE")" "/DBassBundleDir=$(cygpath -w "$BASS_BUNDLE")" \
     "/DSamplesDir=$(cygpath -w "$SAMPLES")" "/DGuideFile=$(cygpath -w "$GUIDE")" "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" \
     "/DRedist=$REDIST_W" "/DRedistVersion=$REDIST_VERSION" \
     "/DOutDir=$(cygpath -w "$FOLDER")" "$(cygpath -w "$ROOT/Tools/jung.iss")"
 mkdir -p "$OUT/scan"
-MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" /DScanOnly=1 "/DBundleDir=$(cygpath -w "$BUNDLE")" \
+MSYS_NO_PATHCONV=1 "$ISCC" /Q "/DVersion=$VERSION" /DScanOnly=1 "/DBundleDir=$(cygpath -w "$BUNDLE")" "/DBassBundleDir=$(cygpath -w "$BASS_BUNDLE")" \
     "/DLicenceFile=$(cygpath -w "$WORK/Licenses.txt")" "/DOutDir=$(cygpath -w "$OUT/scan")" "$(cygpath -w "$ROOT/Tools/jung.iss")"
 SCAN="$OUT/scan/Jung $VERSION Setup (scan copy).exe"
 [[ -f "$SCAN" ]] || { echo "error: Inno Setup made no scan copy" >&2; exit 1; }
@@ -112,7 +118,7 @@ INSTALL
 
 WHERE IT GOES
 -------------
-The plug-in:  C:\\Program Files\\Common Files\\VST3\\Jung.vst3
+The plug-ins: C:\\Program Files\\Common Files\\VST3\\Jung.vst3 and JungBass.vst3 (Jung's bass alone, played note by note)
    That is the folder every VST3 music app looks in. Jung is an instrument: your music app lists it with its
    instruments, under NY.
 The sounds:   C:\\ProgramData\\NY\\Jung\\Samples (Jung's factory kits)

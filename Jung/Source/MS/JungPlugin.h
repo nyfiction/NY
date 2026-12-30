@@ -20,11 +20,19 @@
 #include <memory>
 #include <vector>
 
+// 1.11.0: the same shell makes both plug-ins: Jung, and JungBass (aumu JnBs NYsy, com.ny.jungbass), its bass alone, played
+// note by note, with a side chain for DUCK. The build says which.
+#ifndef JUNG_BASS_PLUGIN
+ #define JUNG_BASS_PLUGIN 0
+#endif
+
 namespace eacp::Threads { class Timer; }
 
 namespace jung::ms
 {
 namespace MS = MakeASound;
+inline constexpr bool isJungBass = JUNG_BASS_PLUGIN != 0;
+inline constexpr const char* productName = isJungBass ? "JungBass" : "Jung";
 
 // One parameter of the table, as the host sees it. Its values follow the table's arithmetic exactly (the JUCE build's).
 class TableParam final : public MS::Parameter
@@ -71,9 +79,9 @@ public:
     JungPlugin();
     ~JungPlugin() override;
 
-    std::string_view name() const override { return "Jung"; }
+    std::string_view name() const override { return productName; }
     MS::BusLayout getBusLayout() const override;
-    bool acceptsLayout (const MS::BusLayout& proposed) const override { return getBusLayout().acceptsExactly (proposed); }
+    bool acceptsLayout (const MS::BusLayout& proposed) const override;
 
     void prepare (const MS::ProcessSpec& spec) override;
     void reset() noexcept override {}
@@ -113,7 +121,7 @@ private:
 
     Params params;
     Port port { *this };
-    JungEngine engine { port };
+    JungEngine engine { port, isJungBass };
     std::unique_ptr<eacp::Threads::Timer> timer;
     std::atomic<bool> parametersMoved { false };   // the engine set parameters: tell the host (tick)
     std::vector<MidiEvent> blockMidi;

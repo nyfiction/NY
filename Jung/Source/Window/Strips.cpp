@@ -199,6 +199,17 @@ std::string BassStrip::tonalityText (int code)
     return scale == 15 ? root : root + " " + scaleName ((Scale) scale);
 }
 
+std::string bassSoundName (const Context& context)
+{
+    if ((int) std::lround (context.real (id::bass::mode)) == (int) VoiceMode::sample)
+    {
+        const auto sid = context.engine.getSamples().getSampleId (SampleManager::bassSlot);
+        return sid.empty() ? "no sample" : sampleName (sid);
+    }
+    const int w = Context::indexOf (id::bass::wave);
+    return "Synth " + Context::info (w).textFor (context.real (w));
+}
+
 void BassStrip::setSelected (bool s)
 {
     if (s != selected)
@@ -211,23 +222,23 @@ void BassStrip::setSelected (bool s)
 void BassStrip::refresh()
 {
     auto& engine = context.engine;
-    std::string newName;
+    const auto newName = bassSoundName (context);
     bool newWarn = false;
     if ((int) std::lround (context.real (id::bass::mode)) == (int) VoiceMode::sample)
     {
-        const auto sid = engine.getSamples().getSampleId (SampleManager::bassSlot);
         const auto status = engine.getSamples().getStatus (SampleManager::bassSlot);
-        newName = sid.empty() ? "no sample" : sampleName (sid);
         newWarn = status == SampleManager::Status::missing || status == SampleManager::Status::error;
     }
-    else
-    {
-        const int w = Context::indexOf (id::bass::wave);
-        newName = "Synth " + Context::info (w).textFor (context.real (w));
-    }
 
-    auto newTonality = tonalityText (context.live.bassTonality);
-    if (const int lv = context.live.bassPressureLevel; lv > 0 && newTonality != "no key" && newTonality != "off")
+    const bool notes = engine.isNotesMode();   // 1.11.0: played note by note, no root and scale to keep
+    if (keys.isVisible() == notes)
+    {
+        keys.setVisible (! notes);
+        repaint();
+    }
+    auto newTonality = notes ? std::string()
+                             : tonalityText (context.live.bassTonality);
+    if (const int lv = notes ? 0 : context.live.bassPressureLevel; lv > 0 && newTonality != "no key" && newTonality != "off")
         newTonality += lv == 1 ? " +" : " ++";
     keys.button.setButtonText (keys.button.getToggleState() ? "Hold" : "Latch");
 
@@ -257,6 +268,8 @@ void BassStrip::paint (Painter& g)
     g.setColour (colours::dimText);
     g.setFont (font (12.0f));
     g.drawText ("KEYS", Box { k.x, k.y - 16.0f, k.w, 15.0f }, kit::Align::left, false);
+    if (! keys.isVisible())
+        g.drawText ("Off in NOTES", Box { k.x, k.y, 100.0f, k.h }, kit::Align::left, false);
     const float x = k.getRight() + 6.0f, w = getWidth() - 10.0f - x;
     g.drawText (context.engine.isMultiOutput() ? "Out 9" : "Main", Box { x, k.y - 16.0f, w, 15.0f }, kit::Align::right, false);
     const bool quiet = tonality == "no key" || tonality == "off";

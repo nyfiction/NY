@@ -127,7 +127,8 @@ std::string ImportPanel::getSummaryText() const { return detailText->text; }
 
 Box ImportPanel::box() const
 {
-    return { std::floor ((getWidth() - boxW) / 2.0f), std::floor ((getHeight() - boxH) / 2.0f), boxW, boxH };
+    const float h = std::min (boxH, getHeight() - 16.0f);   // (JungBass's window is lower)
+    return { std::floor ((getWidth() - boxW) / 2.0f), std::floor ((getHeight() - h) / 2.0f), boxW, h };
 }
 
 Box ImportPanel::dropArea() const { return box().reduced (20.0f).withTrimmedTop (44.0f).withHeight (90.0f); }

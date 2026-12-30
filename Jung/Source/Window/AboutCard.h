@@ -20,6 +20,7 @@ public:
     void mouseExit (const kit::Mouse&) override;
     bool keyPressed (const kit::Key&) override;
 
+    bool bassPlugin = false;   // JungBass's card (1.11.0)
     Box card() const;
     Box closeBox() const;
     // The credits' links (the owner, 2026-12-24, every NY app): the name opens niryaniv.com, "here" the apps page

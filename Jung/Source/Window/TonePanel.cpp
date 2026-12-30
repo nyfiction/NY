@@ -114,7 +114,8 @@ std::string TonePanel::getDetailText() const { return detailText->text; }
 
 Box TonePanel::box() const
 {
-    return { std::floor ((getWidth() - boxW) / 2.0f), std::floor ((getHeight() - boxH) / 2.0f), boxW, boxH };
+    const float h = std::min (boxH, getHeight() - 16.0f);   // (JungBass's window is lower)
+    return { std::floor ((getWidth() - boxW) / 2.0f), std::floor ((getHeight() - h) / 2.0f), boxW, h };
 }
 
 // 0.117.0: the layout of Jung's window: a title row, then sections (drawSection) holding the content.
@@ -399,7 +400,8 @@ void TonePanel::show (std::unique_ptr<tone::Report> rep)
             if (! report->synth)
                 lines.push_back (bullet + s);
         lines.push_back ({});
-        lines.push_back ("The bass against the drums: " + text::fixed (report->bassVsDrumsLu, 1) + " LU (loudness).");
+        if (! context.engine.bassOnly)
+            lines.push_back ("The bass against the drums: " + text::fixed (report->bassVsDrumsLu, 1) + " LU (loudness).");
         lines.push_back (report->synth ? "Its sound, region by region (against an electric bass's, for information):"
                                        : "Its sound, region by region (now  ->  with the proposal):");
         for (size_t i = 0; i < sg.checkBefore.size(); ++i)

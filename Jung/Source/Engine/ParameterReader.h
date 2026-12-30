@@ -39,6 +39,16 @@ public:
         outMode = raw (s, id::outputMode);
         presetKeysParam = raw (s, id::presetKeys);
         endOnOneParam = raw (s, id::endOnOne);
+        playModeParam = raw (s, id::playMode);   // 1.11.0
+        noteHatParam = raw (s, id::noteHat);
+        noteShankParam = raw (s, id::noteShank);
+        jbOverlap = raw (s, id::jungbass::overlap);
+        jbOctave = raw (s, id::jungbass::octave);
+        jbTakes = raw (s, id::jungbass::takes);
+        jbPress = { raw (s, id::jungbass::pressVib), raw (s, id::jungbass::pressBright), raw (s, id::jungbass::pressLoud) };
+        jbWheel = raw (s, id::jungbass::wheel);
+        jbBend = raw (s, id::jungbass::bend);
+        jbDuckKey = raw (s, id::jungbass::duckKey);
         masterPushParam = raw (s, id::masterPush);
         masterPushByParam = raw (s, id::masterPushBy);
         pressTripletsParam = raw (s, id::pressTriplets);
@@ -97,6 +107,18 @@ public:
     bool multiOutput() const { return outMode->load (std::memory_order_relaxed) > 0.5f; }
     bool presetKeysOn() const { return presetKeysParam->load (std::memory_order_relaxed) > 0.5f; }
     bool endOnOne() const { return endOnOneParam->load (std::memory_order_relaxed) > 0.5f; }
+    bool notesMode() const { return playModeParam->load (std::memory_order_relaxed) > 0.5f; }   // 1.11.0
+    int hatOpenedBy() const { return std::clamp ((int) std::lround (noteHatParam->load (std::memory_order_relaxed)), 0, 2); }
+    bool shankKey() const { return noteShankParam->load (std::memory_order_relaxed) > 0.5f; }
+    // JungBass (1.11.0)
+    bool overlapSlides() const { return jbOverlap->load (std::memory_order_relaxed) < 0.5f; }
+    int octave() const { return (int) std::lround (jbOctave->load (std::memory_order_relaxed)); }
+    int bassPitch (int key) const { return std::clamp (key + id::jungbass::keyToPitch + 12 * octave(), 0, 127); }   // what a key of JungBass plays
+    bool heldTakes() const { return jbTakes->load (std::memory_order_relaxed) < 0.5f; }
+    bool pressureAdds (int which) const { return jbPress[(size_t) which]->load (std::memory_order_relaxed) > 0.5f; }   // 0 vibrato, 1 brightness, 2 loudness
+    int wheelAdds() const { return (int) std::lround (jbWheel->load (std::memory_order_relaxed)) - 1; }                 // the same, -1 = nothing
+    float bassBendSemitones() const { return pitchBendRangeValue (std::clamp ((int) std::lround (jbBend->load (std::memory_order_relaxed)), 0, 7)); }
+    bool duckByKick() const { return jbDuckKey->load (std::memory_order_relaxed) < 0.5f; }
     float masterPush() const { return masterPushParam->load (std::memory_order_relaxed); }   // 1.9.0
     bool pressureTriplets() const { return pressTripletsParam->load (std::memory_order_relaxed) > 0.5f; }   // 1.10.0
     bool pressureVelocity() const { return pressVelocityParam->load (std::memory_order_relaxed) > 0.5f; }
@@ -222,6 +244,11 @@ private:
     const std::atomic<float>* outMode = nullptr;
     const std::atomic<float>* presetKeysParam = nullptr;
     const std::atomic<float>* endOnOneParam = nullptr;
+    const std::atomic<float>* playModeParam = nullptr;
+    const std::atomic<float>* noteHatParam = nullptr;
+    const std::atomic<float>* noteShankParam = nullptr;
+    const std::atomic<float>*jbOverlap = nullptr, *jbOctave = nullptr, *jbTakes = nullptr, *jbWheel = nullptr, *jbBend = nullptr, *jbDuckKey = nullptr;
+    std::array<const std::atomic<float>*, 3> jbPress {};
     const std::atomic<float>* masterPushParam = nullptr;
     const std::atomic<float>* masterPushByParam = nullptr;
     const std::atomic<float>* pressTripletsParam = nullptr;

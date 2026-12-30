@@ -330,6 +330,15 @@ BassPanel::BassPanel (Context& c)
     midGain.setTooltip ("Low mid band: cut or boost around FREQ (about 1.5 octaves wide); 0 dB = off");
     hiMidGain.setTooltip ("High mid band: cut or boost around FREQ (about 1.5 octaves wide); 0 dB = off");
     duck.setTooltip ("Duck by the kick: every kick pulls the bass down (up to 20 dB at full amount), back within about 150 ms");
+    if (c.engine.bassOnly)
+    {
+        duck.setTooltip ("Duck by the side chain: choose its source in your music app's Side Chain menu (Jung's track, a kick, a bus); "
+                         "whenever it sounds the bass goes down, by up to 20 dB at full amount. The light: it is pulling now");
+        duckKey = std::make_unique<ChoiceButtons> (c, id::jungbass::duckKey, std::vector<std::string> { "Kick", "All" }, false);
+        duckKey->getButton (0).setTooltip ("Only the side chain's low end ducks the bass: the kick of a whole drum track");
+        duckKey->getButton (1).setTooltip ("Everything in the side chain ducks the bass");
+        addAndMakeVisible (*duckKey);
+    }
     sampleStatus.setTextSize (12.0f);
     addHidden (sampleStatus);
     styleButton (zonesButton);
@@ -357,6 +366,11 @@ void BassPanel::refresh()
             k->setVisible (sampleMode);
         repaint();
     }
+    if (const bool lit = duckKey != nullptr && context.live.sideChain > 0.05f; lit != duckLit)
+    {
+        duckLit = lit;
+        repaint();
+    }
     if (sampleMode)
         showSampleIn (context, SampleManager::bassSlot, sampleBox, sampleStatus, zonesButton, menuRevision, true);
 }
@@ -378,6 +392,14 @@ void BassPanel::paint (Painter& g)
     drawSectionTitle (g, area (4), "DYNAMICS", colours::bass);
     drawSectionTitle (g, area (5), "EQ", colours::bass);
     drawSectionTitle (g, area (6), "LFO", colours::bass);
+    if (duckKey != nullptr)
+    {
+        const Box light { area (4).getRight() - 17.0f, row2 + kh - 13.0f, 9.0f, 9.0f };
+        g.setColour (duckLit ? colours::bass : colours::black);
+        g.fillRoundedRect (light, 4.5f);
+        g.setColour (colours::panelEdge);
+        g.drawRoundedRect (light.reduced (0.5f), 4.0f, 1.0f);
+    }
 }
 
 void BassPanel::resized()
@@ -420,6 +442,8 @@ void BassPanel::resized()
         const float x = area (4).x + pad;
         place (compThreshold, x, row1, kw, kh);
         place (duck, x, row2, kw, kh);
+        if (duckKey != nullptr)
+            place (*duckKey, area (4).x + 4, row2 + kh + 4, area (4).w - 8, 20);
     }
     {
         const float x = area (5).x + knobPad;

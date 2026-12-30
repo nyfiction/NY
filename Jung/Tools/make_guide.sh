@@ -20,7 +20,7 @@ jung_guard_temp "$OUT" "the guide PDF"   # the installer puts its copy in the zi
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 [[ -x "$CHROME" ]] || { echo "error: Google Chrome is needed to print the guide to PDF" >&2; exit 1; }
-for f in main.png groove_editor.png preset_keys.png bass.png sample_zones_bass.png sample_zones_drum.png import_samples.png; do
+for f in main.png groove_editor.png preset_keys.png bass.png sample_zones_bass.png sample_zones_drum.png import_samples.png notes.png jungbass.png; do
     [[ -f "$SHOTS/$f" ]] || { echo "error: $SHOTS/$f not found - run Tools/build.sh first" >&2; exit 1; }
 done
 

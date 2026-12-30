@@ -21,6 +21,20 @@ void drawPart (ui::Painter& g, const eacp::Graphics::Image& img, const geometry:
     g.restore();
 }
 
+// A picture's frame, so the layout's structure is seen (the owner, 2026-12-29): a light line on the edge of what shows
+// of it, a dark one inside, so it stands out on bright and dark pictures alike
+void drawFrame (ui::Painter& g, ui::Box b, ui::Box shot)
+{
+    const auto part = b.getIntersection (shot);
+    const float l = std::round (part.x), t = std::round (part.y);
+    const ui::Box seen { l, t, std::round (part.getRight()) - l, std::round (part.getBottom()) - t };
+    if (seen.w < 4 || seen.h < 4) return;
+    g.setColour (ui::argb (0xb0000000));
+    g.drawRect (seen.reduced (1), 1);
+    g.setColour (ui::argb (0xfff2f4f6));
+    g.drawRect (seen, 1);
+}
+
 // Two arrows, one each way, on a dark tag
 void drawSwap (ui::Painter& g, ui::Box b)
 {
@@ -177,9 +191,8 @@ void LayoutPanel::paint (ui::Painter& g)
                 // (no picture yet: its place)
                 g.setColour (colours::button);
                 g.fillRect (b);
-                g.setColour (colours::border);
-                g.drawRect (b, 1);
             }
+            drawFrame (g, b, c);
         }
         g.restore();
         if (on)

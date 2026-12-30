@@ -343,7 +343,7 @@ void BigMixer::paintStrip (ui::Painter& g, const Ch& c, ui::Box box, int track)
         auto setStereo = [this, id] (bool two)
         {
             if (id == "master") { app.project().master.mono = ! two; changed (true); return; }
-            if (app.recording()) { app.message ("Mono / Stereo can't change while recording (the file's tracks are set)"); return; }
+            if (app.recording()) { app.message ("Mono / Stereo can't change while recording"); return; }
             std::string refused;
             for (auto& ch : isChosen (id) ? chosenChannels() : std::vector<Ch> { *find (id) })
             {

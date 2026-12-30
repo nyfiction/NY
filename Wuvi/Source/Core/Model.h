@@ -103,8 +103,9 @@ std::string defaultTitleRtf();
 inline const char* defaultTitleFont() { return "Helvetica Neue"; }
 
 // A mixer channel's processing (the big mixer; the owner, 2026-12-15), in the order the sound goes through it:
-// the plug-ins, the EQ, the compressor, the limiter, then the pan (where the channel goes into a stereo mix: the Mix
-// track and monitoring). The fader and mute stay on the source (gainDb, mute).
+// the plug-ins, the EQ, the compressor, the limiter, then the pan (the Mix track, the source's own
+// track and monitoring; a mono source in the centre is on both sides alike). The fader and mute stay on the source
+// (gainDb, mute).
 // One plug-in in a channel: an Audio Unit effect (instruments are never listed)
 struct PluginSlot
 {

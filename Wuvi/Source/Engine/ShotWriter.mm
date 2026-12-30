@@ -83,6 +83,8 @@ bool ShotWriter::open (const std::filesystem::path& file, int width, int height,
     for (const auto& t : tracks)
     {
         AudioChannelLayout layout {};
+        // (mono in an uncompressed track: AVFoundation writes no label, its way of saying mono, and it plays on both sides
+        // at full level. Don't label it "centre" instead: that is written, but played 3 dB down)
         layout.mChannelLayoutTag = t.channels == 2 ? kAudioChannelLayoutTag_Stereo : kAudioChannelLayoutTag_Mono;
         NSData* layoutData = [NSData dataWithBytes: &layout length: sizeof layout];
         NSDictionary* audioSettings;

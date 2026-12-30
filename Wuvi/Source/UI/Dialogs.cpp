@@ -162,7 +162,7 @@ SourceDialog::SourceDialog (App& a) : app (a)
     for (auto* c : std::initializer_list<ui::Component*> { &sharpLabel, &sharp, &sharpAuto }) addAndMakeVisible (*c);
     stereo.addItem ("Mono", 1);
     stereo.addItem ("Stereo", 2);
-    stereo.setTooltip ("Mono records one channel; stereo records a pair, always an odd channel and the next (1 + 2, 3 + 4 ...)");
+    stereo.setTooltip ("Mono records one channel, heard on both sides; stereo records a pair, always an odd channel and the next (1 + 2, 3 + 4 ...)");
     stereo.onChange = [this]
     {
         // keep the place in the list: a pair starts on its odd channel
@@ -665,7 +665,7 @@ void SourceDialog::confirm()
             else if (d->kind == AudioKind::testTone) { count = a->channels; }
             const bool changes = d->kind != a->kind || d->device != a->device || count != a->channels || first != a->firstChannel;
             if (changes && app.recording() && count != a->channels)
-                app.message ("Mono / stereo can't change while recording (the file's tracks are set)");
+                app.message ("Mono / stereo can't change while recording");
             else if (changes)
             {
                 // a name Wuvi gave (not one typed) follows the new sound

@@ -84,7 +84,7 @@ struct TrackFeed
     int channels = 1;
     std::atomic<double> gain { 1.0 };   // (changed while recording, read by the drain)
     std::atomic<bool> mute { false };
-    std::atomic<float> left { 1.0f }, right { 1.0f };   // the pan (the Mix track)
+    std::atomic<float> left { 1.0f }, right { 1.0f };   // the pan (the Mix track and the separate ones)
     std::shared_ptr<AudioRing> out;     // its channel's output (0.3.0): what's written; null: the source as it is
     int latency = 0;                    // its channel's latency when the take began (samples): read that much later
     TrackFeed() = default;
@@ -413,6 +413,8 @@ public:
                 {
                     f.ring = deviceRings[a.device];
                     why = deviceErrors[a.device];
+                    // (a pair on a device that has no second channel: its one channel, on both sides)
+                    if (f.count == 2 && f.ring != nullptr && f.first + 1 >= f.ring->channels()) f.count = 1;
                 }
                 else if (a.kind == AudioKind::testTone)
                 {
@@ -876,7 +878,7 @@ public:
                     t.latency = st->chain.latency();
                 }
                 TrackSpec spec;
-                spec.channels = a.channels;
+                spec.channels = 2;   // (always both sides, a mono source too: see drainInto)
                 spec.sampleRate = t.feed.ring != nullptr ? t.feed.ring->rate() : project.settings.sampleRate;
                 spec.name = a.name;
                 specs.push_back (spec);
@@ -1971,6 +1973,9 @@ private:
         }
     }
 
+    // Separate: each source its own stereo track, after its channel, at its fader and pan. A mono source fills both
+    // sides alike, never one side only, unless its pan says so (the owner, 2026-12-29). Not a mono track: tried, and an
+    // editing app put it on the left side
     void drainInto (Recording& rec, double upTo)
     {
         if (rec.mix) { drainMix (rec, upTo); return; }
@@ -1988,9 +1993,9 @@ private:
                 available = std::min<std::int64_t> (available, (std::int64_t) rate * 2);
                 if (available <= 0) continue;
                 const int n = (int) available;
-                scratch.resize ((size_t) t.channels);
-                std::vector<const float*> ptrs;
-                for (int c = 0; c < t.channels; ++c)
+                scratch.resize (2);
+                const float* ptrs[2] = { nullptr, nullptr };
+                for (int c = 0; c < 2; ++c)
                 {
                     auto& buf = scratch[(size_t) c];
                     buf.assign ((size_t) n, 0.0f);
@@ -2009,12 +2014,12 @@ private:
                         }
                         else
                             ring->read (t.feed.first + std::min (c, t.feed.count - 1), from, n, buf.data());
-                        if (const double gain = t.gain.load(); gain != 1.0)
+                        if (const double gain = t.gain.load() * (c == 0 ? t.left.load() : t.right.load()); gain != 1.0)
                             for (auto& s : buf) s = (float) (s * gain);
                     }
-                    ptrs.push_back (buf.data());
+                    ptrs[c] = buf.data();
                 }
-                rec.writers[w]->appendAudio ((int) k, ptrs.data(), t.channels, n, t.written);
+                rec.writers[w]->appendAudio ((int) k, ptrs, 2, n, t.written);
                 t.written += n;
             }
     }

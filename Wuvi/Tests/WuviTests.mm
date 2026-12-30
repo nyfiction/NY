@@ -2388,6 +2388,99 @@ static void testChannelsInFiles (const fs::path& out)
     }
 }
 
+// A mono source is never on one side only (the owner, 2026-12-29): in the Mix and in its own track, always stereo, it's on
+// both sides, the same samples with its pan in the centre; a pan makes the sides differ, by just that much
+static int trackChannels (const fs::path& f, int index)
+{
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    NSArray<AVAssetTrack*>* tracks = [asset tracksWithMediaType: AVMediaTypeAudio];
+    if (index >= (int) tracks.count || tracks[(NSUInteger) index].formatDescriptions.count == 0) return 0;
+    const auto* d = CMAudioFormatDescriptionGetStreamBasicDescription ((__bridge CMAudioFormatDescriptionRef) tracks[(NSUInteger) index].formatDescriptions[0]);
+    return d != nullptr ? (int) d->mChannelsPerFrame : 0;
+}
+
+// A file's track as the Mac plays it on two speakers: left and right
+static std::array<std::vector<float>, 2> playedTrack (const fs::path& f, int index)
+{
+    std::array<std::vector<float>, 2> out;
+    AVURLAsset* asset = [AVURLAsset URLAssetWithURL: [NSURL fileURLWithPath: [NSString stringWithUTF8String: f.c_str()]] options: nil];
+    NSArray<AVAssetTrack*>* tracks = [asset tracksWithMediaType: AVMediaTypeAudio];
+    if (index >= (int) tracks.count) return out;
+    AVAssetReader* reader = [AVAssetReader assetReaderWithAsset: asset error: nil];
+    NSDictionary* settings = @{ AVFormatIDKey: @(kAudioFormatLinearPCM), AVLinearPCMBitDepthKey: @32, AVNumberOfChannelsKey: @2,
+                                AVLinearPCMIsFloatKey: @YES, AVLinearPCMIsNonInterleaved: @NO, AVLinearPCMIsBigEndianKey: @NO };
+    AVAssetReaderAudioMixOutput* o = [AVAssetReaderAudioMixOutput assetReaderAudioMixOutputWithAudioTracks: @[ tracks[(NSUInteger) index] ] audioSettings: settings];
+    [reader addOutput: o];
+    [reader startReading];
+    while (CMSampleBufferRef sb = [o copyNextSampleBuffer])
+    {
+        size_t len = 0;
+        char* data = nullptr;
+        CMBlockBufferGetDataPointer (CMSampleBufferGetDataBuffer (sb), 0, nullptr, &len, &data);
+        const auto* p = (const float*) data;
+        for (size_t i = 0; i + 1 < len / sizeof (float); i += 2) { out[0].push_back (p[i]); out[1].push_back (p[i + 1]); }
+        CFRelease (sb);
+    }
+    return out;
+}
+
+static void testMonoOnBothSides (const fs::path& out)
+{
+    struct Case { const char* hz; double pan; int channels; double left, right; };
+    // (a tone is 0.251; the last: a "stereo" source whose device has one channel)
+    const std::vector<Case> cases { { "440", 0, 1, 0.251, 0.251 }, { "700", 0.5, 1, 0.1256, 0.251 }, { "1100", -1, 1, 0.251, 0 }, { "1700", 0, 2, 0.251, 0.251 } };
+    for (const bool mix : { false, true })
+        for (const auto codec : { wuvi::AudioCodec::pcm24, wuvi::AudioCodec::aac })
+        {
+            std::cout << "== engine: mono on both sides (" << (mix ? "Mix" : "separate tracks") << (codec == wuvi::AudioCodec::aac ? ", AAC" : ", PCM") << ") ==" << std::endl;
+            Project p;
+            p.settings.mixdown = mix;
+            p.settings.container = Container::mov;
+            p.settings.audio = codec;
+            auto& s = p.addShot ("Mono", 320, 180);
+            auto v = pattern (p, "320x180");
+            geometry::fit (v, s.width, s.height);
+            s.video.push_back (v);
+            for (const auto& c : cases)
+            {
+                auto a = tone (p, c.hz, c.hz);
+                a.channels = c.channels;
+                a.strip.pan = c.pan;
+                p.audio.push_back (a);
+            }
+            auto engine = Engine::create();
+            engine->sync (p, {});
+            runFor (0.4);
+            std::string error;
+            const auto take = out / (std::string ("take-mono-") + (mix ? "mix" : "separate") + (codec == wuvi::AudioCodec::aac ? "-aac" : "-pcm"));
+            std::error_code ec;
+            fs::remove_all (take, ec);
+            CHECK (engine->startRecording (take, error));
+            runFor (1.6);
+            bool done = false;
+            RecordResult result;
+            engine->stopRecording ([&] (RecordResult r) { result = std::move (r); done = true; });
+            for (int i = 0; i < 100 && ! done; ++i) runFor (0.05);
+            CHECK (done && result.error.empty() && result.files.size() == 1);
+            if (result.files.size() != 1) continue;
+            for (size_t k = 0; k < cases.size(); ++k)
+            {
+                const auto& c = cases[k];
+                const int track = mix ? 0 : (int) k;
+                const auto l = readTrack (result.files[0], track, 0), r = readTrack (result.files[0], track, 1);
+                const double hz = std::atof (c.hz), left = toneLevel (l, hz), right = toneLevel (r, hz);
+                std::cout << "  " << c.hz << " Hz, pan " << c.pan << (c.channels == 2 ? " (stereo, one channel)" : "") << ": left " << left << ", right " << right << std::endl;
+                CHECK (trackChannels (result.files[0], track) == 2);
+                const auto played = playedTrack (result.files[0], track);
+                const double pl = toneLevel (played[0], hz), pr = toneLevel (played[1], hz);
+                std::cout << "     " << "played on two speakers: " << pl << " / " << pr << std::endl;
+                if (c.pan == 0) CHECK (near (pl, 0.251, 0.01) && near (pl, pr, 0.002));   // (at full level)
+                CHECK (near (left, c.left, 0.02) && near (right, c.right, 0.02));
+                if (! mix && c.pan == 0 && codec == wuvi::AudioCodec::pcm24) CHECK (! l.empty() && l == r);   // (the same samples)
+            }
+        }
+}
+
 // Live streaming (2026-12-18): the presets and what Wuvi works out, then a whole stream from the engine to a small
 // RTMP server here (the handshake, connect, publish with the key, the metadata, then every picture decoded by the
 // Mac's H.264 decoder at the stream's size and the sound decoded from AAC, the test tone at its level)
@@ -3012,6 +3105,13 @@ int main (int argc, char** argv)
             std::cout << checks - failures << " of " << checks << " checks passed (Measure only)" << std::endl;
             return failures == 0 ? 0 : 1;
         }
+        // --mono: only the mono sources in the files
+        if (argc > 2 && std::string (argv[2]) == "--mono")
+        {
+            testMonoOnBothSides (out);
+            std::cout << checks - failures << " of " << checks << " checks passed (mono only)" << std::endl;
+            return failures == 0 ? 0 : 1;
+        }
         testRates();
         testIds();
         testWindows();
@@ -3053,6 +3153,7 @@ int main (int argc, char** argv)
         testChannels();
         testPluginSlot();
         testChannelsInFiles (out);
+        testMonoOnBothSides (out);
         testStreaming();
         testScreenshot (out);
         testSourcePictures (out);

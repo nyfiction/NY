@@ -33,7 +33,8 @@ macOS 13 or later, on a Mac with Apple Silicon. Free and open source (MIT).
   left for Hebrew or Arabic, the letters' colour (or Pick one from the screen) and a background box.
 - **Sound**: the whole project's, the same in every shot (the bottom bar, under WHOLE PROJECT). + Audio adds an
   input (a microphone, an interface's channel or pair), the Mac's sound or one app's sound. Each sound is its own
-  track in the file (Tracks: Separate), or all are mixed into one stereo track (Tracks: Mix). The mixer sets each
+  stereo track in the file (Tracks: Separate), or all are mixed into one stereo track (Tracks: Mix). A mono sound is on
+  both sides alike, unless you move its pan. The mixer sets each
   one's level, mute and solo, has a Master (the Mix track and listening), and shows the mix's waveform. Drag the
   gaps between the bottom panels to resize them.
 - **The big mixer**: click a channel's name in the mixer. Each channel has Mono / Stereo, Audio Unit effects

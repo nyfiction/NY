@@ -32,7 +32,7 @@ inline const std::vector<FactoryBassKit>& factoryBassKits()
         { "bass-fretless-flats-extra", "Fretless Flats Extra (slides, chords)", "pushy", { "pushy" } },
         { "bass-fretless-flats-steady", "Fretless Flats (steady)", "acoustic", { "acoustic", "acoustic-jazzstep" } },
         { "bass-fretless-fodera-bridge", "Fretless (bridge)", "produce", { "produce", "pushy2" } },   // 0.95.0; 0.100.0: Pushy II
-        { "bass-upright-jazz", "Upright Jazz", "bigapple", { "bigapple", "tinapple" } },
+        { "bass-upright-jazz", "Upright Jazz", "bigapple", { "bigapple" } },
         // 1.2.0: "bass-electric-funk" (Electric Funk (flatwounds), 0.93.0) removed: no preset played it; the tower kit points
         // to the P-Bass (Tower of Shower's since 0.113.0).
         { "bass-precision-fingers", "Precious Fingers", "brandnewbag", { "brandnewbag", "tower" } },

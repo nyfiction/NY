@@ -173,6 +173,9 @@ int main (int argc, char* argv[])
             {
                 add (v.sample);
                 add (v.fallback);
+                for (const char* id : { v.sample, v.fallback })   // 1.12.0: the open hat and the pedal alone (Arrange.h)
+                    if (id != nullptr)
+                        for (const auto& one : jung::openAndFoot (id)) add (one.c_str());
             }
             const auto b = jung::factoryKitBass (k.id);
             add (b.sample);

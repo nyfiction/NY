@@ -163,4 +163,58 @@ bool buffersIdentical (const Audio&, const Audio&);   // channels 0 and 1, sampl
 
 // M9b
 bool sameSteps (const jung::Groove&, const jung::Groove&);
+
+// 1.12.0: what plays a Groove part: the voice of its number, or the sounds that take it (in the order of their slices)
+struct PartPlayers
+{
+    int home = 0;                       // the voice whose controls act on it
+    std::vector<std::string> samples;   // ordinary: the voice's one
+    std::vector<int> from;              // the slice each one's recordings begin at
+    bool sounds = false;
+};
+inline PartPlayers playersOf (TestJung& p, int part)
+{
+    PartPlayers out;
+    auto list = p.engine.getSounds();
+    std::stable_sort (list.begin(), list.end(), [] (const auto& a, const auto& b) { return a.from < b.from; });
+    for (const auto& s : list)
+        if (s.part == part)
+        {
+            if (! out.sounds)
+                out.home = s.voice;   // the first one's: what a hit that names no slice plays
+            out.samples.push_back (s.sample);
+            out.from.push_back (s.from);
+            out.sounds = true;
+        }
+    if (! out.sounds)
+    {
+        out.home = part;
+        out.samples.push_back (p.engine.getSamples().getSampleId (part));
+    }
+    return out;
+}
+
+// 1.12.0: what is in a voice: its first sound's sample, else its own ("" = free, or a synth voice)
+inline std::string sampleInVoice (TestJung& p, int v)
+{
+    for (const auto& s : p.engine.getSounds())
+        if (s.voice == v)
+            return s.sample;
+    return (int) std::lround (p.getVoice (v, jung::id::mode)) == (int) jung::VoiceMode::sample ? p.engine.getSamples().getSampleId (v) : std::string();
+}
+
+// Whether part `part` of the patterns plays this sample of a kit and it is loaded: as the voice of its number, or as a sound (Arrange.h; an
+// open hi-hat and its pedal: as two)
+inline bool partPlays (TestJung& p, int part, const std::string& sample)
+{
+    const auto two = jung::openAndFoot (sample);
+    const auto list = p.engine.getSounds();
+    int found = 0;
+    for (size_t k = 0; k < list.size(); ++k)
+        if (list[k].part == part && (list[k].sample == sample || (! two[0].empty() && (list[k].sample == two[0] || list[k].sample == two[1]))))
+            found += p.engine.getSamples().getStatus (jung::SampleManager::firstSoundSlot + (int) k) == jung::SampleManager::Status::ok ? 1 : 0;
+    if (found > 0)
+        return found == (two[0].empty() ? 1 : 2);
+    return p.engine.getSamples().getSampleId (part) == sample && p.engine.getSamples().getStatus (part) == jung::SampleManager::Status::ok;
+}
 } // namespace jungtest

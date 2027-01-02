@@ -477,26 +477,27 @@ The accented backbone never changes.</p>
 <h3>Voice strips</h3>
 <figure>
   <div class="crop" style="--x:0; --y:58; --w:1280; --h:204"><img src="images/main.png" alt=""></div>
-  <figcaption>The 8 drum voices and the bass (B). The light flashes on each hit; voice 8 is selected here (the frame in its colour).</figcaption>
+  <figcaption>The 8 drum voices and the bass (B). The light flashes on each hit; voice 1 is selected here (the frame in its colour); the small number is how many sounds a voice holds.</figcaption>
 </figure>
 <ul>
   <li><span class="ctl">MODE</span>: <i>Sample</i> plays a recorded sound; <i>Synth</i> plays Jung&rsquo;s built-in kick, snare or hat model.</li>
   <li><span class="ctl">LEVEL</span>, <span class="ctl">PAN</span>, and, with the outputs menu on <b>Multi-Output</b>, <span class="ctl">OUTPUT</span>
     (see Multi-output below). With it on <b>Stereo Output</b> (the default) every voice plays on Jung&rsquo;s main channel and the strip shows &ldquo;Stereo (Main)&rdquo; instead.</li>
-  <li>The usual roles: 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 ghost snare, 6 tom or roll snare, 7 ride,
-    8 the break, a sampled loop that the patterns chop into slices.</li>
-  <li><b>Pedal hi-hat</b>: voice 4 holds two sounds, the open hat (slice 1) and the <i>pedal</i> &ldquo;chink&rdquo; of the
-    hi-hat closed by the foot (slice 2). A pattern picks one per hit. A pedal after an open hat closes it, as the foot
+  <li>The usual roles in a kit of recorded drums: 1 kick, 2 snare (with its ghost notes), 3 hi-hat (closed, open, by foot), 4 ride,
+    6 toms, 8 the break, a sampled loop that the patterns chop into slices. Other voices are <i>Empty</i>, free for sounds of your own.
+    In a synth kit every drum has a voice: 1 kick, 2 snare, 3 closed hat, 4 open hat, 5 ghost snare, 6 tom, 7 ride, 8 percussion.</li>
+  <li><b>Pedal hi-hat</b>: beside the open hat a kit has the <i>pedal</i> &ldquo;chink&rdquo; of the
+    hi-hat closed by the foot. A pattern picks one per hit. A pedal after an open hat closes it, as the foot
     does. An open hat with no pedal after it rings out. Grooves use it on backbeats under a ride, and as &ldquo;open, then closed by the foot&rdquo; figures.
     With a synth kit the pedal is a short, darker synth hat.</li>
   <li>In some kits voice 8 holds only a break&rsquo;s hi-hats, and the break&rsquo;s kicks, snares and ghost notes are played
-    by voices 1, 2 and 5, so each drum has its own level and output.</li>
+    by the kit&rsquo;s own, so each drum has its own level and output.</li>
   <li>A red <b>!</b> means the voice&rsquo;s sample is missing on this Mac. The voice stays silent; everything else works.</li>
 </ul>
 <h3>Voice panel</h3>
 <figure>
   <div class="crop" style="--x:0; --y:263; --w:1280; --h:218"><img src="images/main.png" alt=""></div>
-  <figcaption>The selected voice (here the break, in Sample mode) and the KIT row.</figcaption>
+  <figcaption>The selected voice (here the kick, in Sample mode) and the KIT row.</figcaption>
 </figure>
 <ul>
   <li><b>SOURCE</b>, Sample mode: the sample menu, <span class="ctl">SLICES</span> (cut the sample into 2&ndash;32 equal parts, or at
@@ -577,11 +578,26 @@ The accented backbone never changes.</p>
   <li><span class="ctl">Done</span>, Escape, Return or a click outside the page closes it. With unsaved changes it asks
     first; without saving, the voice goes back to the sample as it was.</li>
 </ul>
-<figure>
-  <div class="crop" style="--x:16; --y:16; --w:1248; --h:450"><img src="images/sample_zones_drum.png" alt=""></div>
-  <figcaption>ZONES on voice 8: a break, 16 slices. Slice 5 is selected.</figcaption>
-</figure>
 <div class="tip">The thin amber ring around each knob shows its value (bipolar knobs such as PAN fill it from the middle). Double-click any knob to reset it. Drag a knob to see its exact value; the frequency knobs of the bass EQ and every CUTOFF knob show theirs all the time, in place of a caption.</div>
+<h3>Several sounds in one voice</h3>
+<p>A drum voice can hold more than one sample: the snare with its ghost notes, rimshots and rolls, a hi-hat in every
+position, all the toms. The voice is then one channel to mix. Choose <i>Several sounds in this voice&hellip;</i> in its sample
+menu: its own sample becomes the first sound, and the <b>SOUNDS page</b> opens (later: <span class="ctl">EDIT SOUNDS&hellip;</span>).</p>
+<figure>
+  <div class="crop" style="--x:16; --y:16; --w:1248; --h:696"><img src="images/sounds.png" alt=""></div>
+  <figcaption>The SOUNDS page: on the left the voice&rsquo;s sounds, on the right the recordings and settings of the chosen one.</figcaption>
+</figure>
+<ul>
+  <li><span class="ctl">Add a sound&hellip;</span>: a sample from the library, your own audio file, or what another voice plays now.
+    Click a sound to hear it.</li>
+  <li><b>Recordings</b> stand in rows by how hard they were played. A hit plays the row of its strength, its recordings in turn.
+    Click to hear one, double-click to trim it, right-click to move or remove it; <b>+</b>, or an audio file dropped on a row, adds one.</li>
+  <li><b>The sound&rsquo;s settings</b> are added to the voice&rsquo;s own: with <span class="ctl">PAN</span>, for example, a tom sits a
+    little left and the floor tom a little right in the same voice.</li>
+  <li><span class="ctl">PLAYED BY PATTERNS AS</span>: which of a pattern&rsquo;s drums plays it. <span class="ctl">KEYS IN NOTES</span>: what it is
+    for NOTES mode. <span class="ctl">A NEW HIT STOPS</span>: its drum&rsquo;s last sound, only its own, or the whole voice (as a hi-hat does).</li>
+  <li>The sounds are part of the kit: <span class="ctl">Save kit&hellip;</span> keeps them, <span class="ctl">SHARE</span> takes them along.</li>
+</ul>
 <h3>Kits</h3>
 <ul>
   <li><span class="ctl">KIT</span> swaps all 8 drum sounds at once and leaves the patterns and the bass alone, so any kit plays any
@@ -640,7 +656,7 @@ The accented backbone never changes.</p>
     song or user Groove) shows that tab dimmed; clicking it makes one from the main patterns, as they play in
     that meter, ready to edit.</li>
   <li><b>Click</b> a cell to add or remove a hit; <b>shift-click</b> cycles accent / normal / soft / ghost;
-    <b>drag</b> to paint; <b>right-click</b> sets the velocity, or which slice a hit plays (a chop of the break; on voice 4, slice 2 = the pedal hi-hat).</li>
+    <b>drag</b> to paint; <b>right-click</b> sets the velocity, or which slice a hit plays (a chop of the break; in the open hi-hat&rsquo;s row, slice 2 = the pedal).</li>
   <li>The last row, <b>B bass</b>, is the bass line: <b>click</b> adds a note (the root) or removes one, a click inside a note
     ends it there, <b>drag</b> from a new note sets its length, <b>shift-click</b> changes its velocity, and <b>right-click</b> sets
     its degree (1&ndash;7 of the scale), octave, a flat or sharp, its length, and whether it <i>slides</i> from the note before.
@@ -687,7 +703,7 @@ The accented backbone never changes.</p>
       <tr><td>1 (Main)</td><td>Kicks (and a split break&rsquo;s kick)</td></tr>
       <tr><td>Out 2</td><td>Snares: the snare, ghost snare, roll snare, claps (and a split break&rsquo;s snare)</td></tr>
       <tr><td>Out 3</td><td>Hi-hats: closed, open and pedal (and a split break&rsquo;s hats)</td></tr>
-      <tr><td>Out 4</td><td>Ride and cymbals</td></tr>
+      <tr><td>Out 4</td><td>Ride and cymbals (a voice of its own for crashes and splashes: its own number)</td></tr>
       <tr><td>Out 6</td><td>Toms; with two toms the high one is panned left, the floor tom right</td></tr>
       <tr><td>Its own number</td><td>Anything else: a whole break (voice 8 on Out 8), tambourine, cowbell, shaker</td></tr>
       <tr><td>Out 9</td><td>The bass</td></tr>
@@ -724,7 +740,7 @@ and kit menus work as usual). <span class="ctl">GROOVE</span> goes back.</p>
   <li><b>Choose a key&rsquo;s sound</b>: click it. You hear it, and SELECTED KEY shows what it <span class="ctl">PLAYS</span>
     (any of the kit&rsquo;s sounds, or nothing) and its <span class="ctl">TUNE</span>. Your choices are saved with the song and
     stay when you change presets; <span class="ctl">Standard keys</span> (top bar) puts them all back.</li>
-  <li>Cymbals, toms and snares ring on under the next hit; a new hit stops the kick and the hi-hat. Aftertouch reaches the voice of the
+  <li>As on a real kit, each drum has one sound at a time: a cymbal, tom or snare fades quickly under its next hit (a ghost note or rimshot is the snare, the bell is the ride; the two toms are two drums), a new hit cuts the kick and the hi-hat. Aftertouch reaches the voice of the
     key you press, for its own modulation.</li>
 </ul>
 
@@ -758,6 +774,7 @@ Jung&rsquo;s, sorted into Fretted, Fretless, Upright and Synth, then those you s
   <tr><td>Import audio file&hellip; (top of a sample menu)</td><td>Make a user sample from your own recording (bass notes, a drum hit or a loop)</td></tr>
   <tr><td><span class="ctl">SHARE</span> by the KIT menu</td><td>Export the kit or the whole preset to one .jung file (with its user samples), or import one</td></tr>
   <tr><td><span class="ctl">ZONES</span> by a sample menu</td><td>Open the sample editor: see and edit the zones or slices; keys play the sample while it is open</td></tr>
+  <tr><td>Several sounds in this voice&hellip; (top of a sample menu)</td><td>Put more samples into one voice, each with its own level, pan and keys</td></tr>
   <tr><td>Hold C1&ndash;B2</td><td>Play the bass line (alone, or with a pattern key held); its root (lowest key) and scale (the others), from the next beat</td></tr>
   <tr><td>KEYS on the bass strip</td><td>Latch (keeps the keys) or Hold (only while held)</td></tr>
   <tr><td>Bass off (Latch)</td><td>With the drums playing, press the latched lowest bass key again and let go; any bass key brings it back</td></tr>

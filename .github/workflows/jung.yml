@@ -204,7 +204,7 @@ jobs:
           BAD="$("$T" samples-not-allowed "$W/_out/test-samples")"
           [[ -z "$BAD" ]] || { echo "error: the library holds samples that may not ship ($(wc -l <<<"$BAD") of them)"; exit 1; }
           N="$(find _out/test-samples -name '*.wav' | wc -l | tr -d ' ')"
-          [[ "$N" -eq 69 ]] || { echo "error: $N samples, expected 69"; exit 1; }
+          [[ "$N" -eq 73 ]] || { echo "error: $N samples, expected 73"; exit 1; }
           echo "test library: $N samples, all allowed"
       - if: matrix.arch == 'x64'
         uses: actions/upload-artifact@v4
@@ -300,7 +300,7 @@ jobs:
               [[ -s "$f" ]] || { echo "error: not installed: $f"; exit 1; }; echo "installed: $f"
           done
           n="$(find "/c/ProgramData/NY/Jung/Samples" -name '*.wav' | wc -l | tr -d ' ')"
-          [[ "$n" -eq 69 ]] || { echo "error: $n samples installed, expected 69"; exit 1; }; echo "samples: $n"
+          [[ "$n" -eq 73 ]] || { echo "error: $n samples installed, expected 73"; exit 1; }; echo "samples: $n"
           if [[ "${{ matrix.arch }}" == arm64 ]]; then
               artifacts/jung-tools-arm64/JungLoadTest.exe "$(cygpath -w "$VST/Contents/arm64-win/Jung.vst3")"
               artifacts/jung-tools-arm64/JungLoadTest.exe "$(cygpath -w "$BASS/Contents/arm64-win/JungBass.vst3")"

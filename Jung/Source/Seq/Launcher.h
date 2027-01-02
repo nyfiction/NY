@@ -76,6 +76,12 @@ public:
     // key press (the first bar in the new meter is simply the next one).
     void followBars (const BlockTime& t)
     {
+        if (const double by = player.jumpedBack (t); by > 0.0)   // 1.12.0: a loop
+        {
+            for (int i = 0; i < numHeld; ++i)
+                heldOrigin[(size_t) i] = player.movedOrigin (heldOrigin[(size_t) i], by, t);
+            player.moveBack (by, t);
+        }
         if (t.running && t.fromHost && lastBarLength > 0.0 && std::abs (t.barLengthPpq - lastBarLength) > 1.0e-9
             && t.barStartPpq >= lastBarStart - 1.0e-6 && t.barStartPpq <= lastBarStart + lastBarLength + 1.0e-6)
         {

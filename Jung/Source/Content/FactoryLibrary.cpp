@@ -14,6 +14,8 @@
 #include <set>
 #include <SampleCore/Files.h>
 #include <filesystem>
+#include <fstream>
+#include <map>
 
 namespace jung
 {
@@ -703,9 +705,6 @@ offline::Sound sixtiesTreat (const offline::Sound& b)
     return out;
 }
 
-// 1.6.0: Tin Apple's drums come already shaped to the treated Big Apple drums (the owner's DrumPicker): no treatment.
-offline::Sound noTreat (const offline::Sound& b) { return b; }
-
 offline::Sound strutTreat (const offline::Sound& b)
 {
     auto out = b;
@@ -1067,9 +1066,11 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
             both.copy (ch, 0, open, ch, 0, open.frames());
             both.copy (ch, open.frames(), pedal, ch, 0, pedal.frames());
         }
-        if (! writeWav (both, childOf (root, path + ".wav"), 2))
+        auto foot = path;   // 1.12.0: the pedal alone too (Arrange.h)
+        foot.replace (foot.find ("Open Pedal"), 10, "Foot");
+        if (! writeWav (both, childOf (root, path + ".wav"), 2) || ! writeWav (pedal, childOf (root, foot + ".wav"), 2))
             return false;
-        ++files;
+        files += 2;
         auto zones = json::Value::list();
         zones.add (0);
         zones.add (open.frames());
@@ -1326,8 +1327,7 @@ int writeFactoryLibrary (const std::filesystem::path& root, Log& log, const std:
     {
         struct Funk { const char* character; const char* folder; offline::Sound (*treat) (const offline::Sound&); };
         for (const Funk& fk : { Funk { "Bold", "BigApple", bigAppleTreat }, Funk { "Tight", "Tower", towerTreat },
-                                Funk { "Sixties", "BrandNewBag", sixtiesTreat }, Funk { "Strut", "MeterMaid", strutTreat },
-                                Funk { "Tin", "TinApple", noTreat } })
+                                Funk { "Sixties", "BrandNewBag", sixtiesTreat }, Funk { "Strut", "MeterMaid", strutTreat } })
         {
             const auto kit = funkKit (importDir, fk.character);
             if (! kit.ok)
@@ -1677,6 +1677,9 @@ bool libraryAllows (const std::string& path)
             {
                 add (v.sample);
                 add (v.fallback);
+                for (const char* id : { v.sample, v.fallback })   // 1.12.0: the open hat and the pedal alone (Arrange.h)
+                    if (id != nullptr)
+                        for (const auto& one : openAndFoot (id)) add (one.c_str());
             }
             const auto b = factoryKitBass (k.id);
             add (b.sample);

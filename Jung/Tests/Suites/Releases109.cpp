@@ -150,7 +150,7 @@ struct Release109Suite final : Suite
 #endif
             }
             TestJung p;
-            same (p.engine.presetForPresetKeyboardNote (48 + 6), jung::presetIndex (JUNG_LOCAL_PRESETS ? "Produce" : "Flats Push"), "after Funk's six (1.6.0: + Tin Apple)");
+            same (p.engine.presetForPresetKeyboardNote (48 + 5), jung::presetIndex (JUNG_LOCAL_PRESETS ? "Produce" : "Flats Push"), "after Funk's five");
         }
 
         section ("Classic Jungle's ride -4 dB; the kits copied from its kit keep theirs");

@@ -162,11 +162,14 @@ struct AddOnsSuite final : Suite
                 p.engine.selectProgram (i);
                 for (int v : { 1, 2, 7 })   // the break's stems
                 {
-                    check (jung::text::startsWith (p.engine.getSamples().getSampleId (v), "factory:JungleOG/"), std::string (name) + " voice " + std::to_string (v + 1));
-                    check (p.engine.getSamples().getStatus (v) == jung::SampleManager::Status::ok);
+                    const std::string stem = jung::findFactoryKit (jung::factoryPresets()[(size_t) i].kit)->voices[(size_t) v].sample;
+                    check (jung::text::startsWith (stem, "factory:JungleOG/") && partPlays (p, v, stem), std::string (name) + " part " + std::to_string (v + 1));
                 }
                 for (int v : { 0, 3, 4, 5, 6 })   // the kit's own drums: the downloads play the '94 drums Jung synthesized
-                    check (p.engine.getSamples().getStatus (v) == jung::SampleManager::Status::ok, std::string (name) + " drum " + std::to_string (v + 1));
+                {
+                    const auto& drum = jung::findFactoryKit (jung::factoryPresets()[(size_t) i].kit)->voices[(size_t) v];
+                    check (partPlays (p, v, drum.sample) || partPlays (p, v, drum.fallback), std::string (name) + " drum " + std::to_string (v + 1));
+                }
                 const double bar = 4 * 60.0 / head.bpm;
                 std::vector<Hit> keys { { 0.0, 40 - jung::JungEngine::firstTestNote } };
                 for (int k = 0; k < jung::numPatterns; ++k)

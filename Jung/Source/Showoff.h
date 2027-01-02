@@ -91,7 +91,6 @@ inline std::string presetLine (std::string_view preset)
         { "Brand New Bag", "Get On the One!" },     // 0.66.0
         { "Meter Maid", "Second Line Strut!" },
         { "Cool Cat", "Cool Breaks!" },             // 0.85.0
-        { "Tin Apple", "Tin Can Funk!" },           // 1.6.0
 #if JUNG_LOCAL_PRESETS
         { "Produce", "Fusion Workout!" },     // 0.97.0; 0.105.0: was "Produce II"
         { "Pushy", "Push It Further!" },         // 0.100.0; 0.105.0: was "Pushy II"

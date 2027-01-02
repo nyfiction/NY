@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <array>
@@ -27,6 +28,7 @@ struct SampleData
                                        // one per marker; or one for a whole sample
     std::vector<int> articulations;    // 0.63.0, optional: each zone's articulation (0 plain, 1 vibrato)
     std::vector<float> strengths;      // 1.8.0, optional: how hard each slice was hit (0..1): a hit plays the recording that fits
+    std::vector<float> loudness;       // 1.12.0: each of those recordings' loudness in dB (measureLoudness)
     float articulationReach = 0.0f;    // 0.72.0, optional: how many extra semitones a note may go for its kind (0 = default)
     // 0.89.0, zone scheme 2 (Engine/ZoneKinds.h), optional. With kinds, `articulations` = zonekind::heldTags (computed).
     int zoneScheme = 0;
@@ -68,6 +70,40 @@ struct SampleData
         v.chordNotes = chordNotes;
         v.playingHits = &playingHits;
         return v;
+    }
+
+    // 1.12.0: how loud each recording with a strength is: its loudest 50 ms, weighted roughly as ears do (the lowest lows
+    // count less, the highs a little more). Once, off the audio thread, with buildBassView.
+    void measureLoudness()
+    {
+        loudness.clear();
+        for (size_t k = 0; k < strengths.size(); ++k)
+        {
+            int from = 0, to = 0;
+            region (-1, (int) k, from, to);
+            const int window = std::max (1, (int) (0.05 * sampleRate));
+            const double low = 1.0 - std::exp (-6.2831853 * 60.0 / sampleRate), high = 1.0 - std::exp (-6.2831853 * 1500.0 / sampleRate);
+            std::vector<double> power ((size_t) std::max (0, to - from), 0.0);
+            for (int c = 0; c < numChannels; ++c)
+            {
+                double a = 0.0, b = 0.0;
+                for (int i = from; i < to; ++i)
+                {
+                    const double x = channels[c][(size_t) i];
+                    a += low * (x - a);
+                    b += high * (x - b);
+                    const double y = (x - a) + 0.58 * (x - b);
+                    power[(size_t) (i - from)] += y * y / numChannels;
+                }
+            }
+            double sum = 0.0, top = 0.0;
+            for (size_t i = 0; i < power.size(); ++i)
+            {
+                sum += power[i] - (i >= (size_t) window ? power[i - (size_t) window] : 0.0);
+                top = std::max (top, sum);
+            }
+            loudness.push_back ((float) (10.0 * std::log10 (top / window + 1.0e-12)));
+        }
     }
 
     // The frame range [start, end) of one slice.

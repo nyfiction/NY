@@ -64,7 +64,7 @@ for t in "${TOOLSETS[@]}"; do   # (the runtime must be at least as new as the co
 done
 SAMPLE_COUNT="$(find "$SAMPLES" -name '*.wav' | wc -l | tr -d ' ')"
 # 1.7.0: the downloads' library is exactly what their ten presets play (the Mac build checks every file against its allowlist)
-[[ "$SAMPLE_COUNT" -eq 69 ]] || { echo "error: $SAMPLE_COUNT samples in $SAMPLES, expected the downloads' 69" >&2; exit 1; }
+[[ "$SAMPLE_COUNT" -eq 73 ]] || { echo "error: $SAMPLE_COUNT samples in $SAMPLES, expected the downloads' 73" >&2; exit 1; }
 
 # (Microsoft's terms first: Setup's licence page, which the user must accept, is where they agree to them, Microsoft's
 # installer being run quietly; then the libraries' licences)

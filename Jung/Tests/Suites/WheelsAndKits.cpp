@@ -291,7 +291,7 @@ struct KitSuite final : Suite
                 if (std::find (ids.begin(), ids.end(), k.id) == ids.end())
                     ids.push_back (k.id);
             same ((int) ids.size(), (int) jung::factoryKits().size());
-            same ((int) ids.size(), 22);   // 1.7.1: the five Jungle OG kits come with their add-on pack   // 1.6.0: + tinapple; 0.108.0: og-funkymule removed; 0.107.0: + the six og-* kits; 0.105.0: + the Specta Funk kit; 0.100.0: + pushy2; 0.85.0: + coolcat; 0.81.0: + acoustic-jazzstep, jungle94-acoustic-shuffle; 0.66.0: + brandnewbag, metermaid; 0.33.0: + wobble, riddim; 0.53.0: + produce; 0.55.0: + bigapple, tower; 0.80.0: + classic-halftime
+            same ((int) ids.size(), 21);   // 1.12.0: - tinapple; 1.7.1: the five Jungle OG kits come with their add-on pack   // 1.6.0: + tinapple; 0.108.0: og-funkymule removed; 0.107.0: + the six og-* kits; 0.105.0: + the Specta Funk kit; 0.100.0: + pushy2; 0.85.0: + coolcat; 0.81.0: + acoustic-jazzstep, jungle94-acoustic-shuffle; 0.66.0: + brandnewbag, metermaid; 0.33.0: + wobble, riddim; 0.53.0: + produce; 0.55.0: + bigapple, tower; 0.80.0: + classic-halftime
             for (const auto& pr : jung::factoryPresets())
                 check (jung::findFactoryKit (pr.kit) != nullptr, pr.name);
 
@@ -654,8 +654,7 @@ struct LogicFeedbackSuite final : Suite
                 same (fresh.get (jung::id::bass::mode), 1.0f);
                 for (int v = 0; v < jung::numVoices; ++v)
                 {
-                    check (fresh.engine.getSamples().getStatus (v) == jung::SampleManager::Status::ok, "voice " + std::to_string (v + 1));
-                    same (fresh.engine.getSamples().getSampleId (v), std::string (jung::findFactoryKit (jung::factoryPresets()[0].kit)->voices[(size_t) v].sample));
+                    check (partPlays (fresh, v, jung::findFactoryKit (jung::factoryPresets()[0].kit)->voices[(size_t) v].sample), "part " + std::to_string (v + 1));
                     same (fresh.getVoice (v, jung::id::mode), 1.0f);
                 }
                 same (fresh.getVoice (7, jung::id::slices), 6.0f, "voice 8 sliced at its markers");

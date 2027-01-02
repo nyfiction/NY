@@ -84,7 +84,7 @@ private:
 
     int selectedKey = 37;
     std::array<notekeys::Key, 128> shownKeys {};
-    std::array<std::string, numVoices> shownNames;
+    std::array<std::string, (size_t) (firstSound + maxSounds)> shownNames;
     std::array<uint64_t, 2> shownHeld {};
     uint32_t shownCount = 0;
     int flashKey = -1, flashTicks = 0;

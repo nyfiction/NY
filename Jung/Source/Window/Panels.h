@@ -31,8 +31,9 @@ public:
     void resized() override;
 
     bool showsSampleControls() const { return sampleBox.isVisible(); }
-    std::function<void()> onShowZones, onImportAudio;
+    std::function<void()> onShowZones, onImportAudio, onSounds;   // onSounds (1.12.0): the SOUNDS page
     kit::TextButton& getZonesButton() { return zonesButton; }
+    kit::TextButton& getSoundsButton() { return soundsButton; }
     kit::ComboBox& getSampleBox() { return sampleBox; }
     Knob& getCutoff() { return cutoff; }       // (tests, 1.2.1)
     Knob& getSampleLp() { return sampleLp; }
@@ -52,7 +53,8 @@ private:
     Knob freq, pitchEnv, pitchDecay, noise, noiseDecay, noiseTone, click;
     kit::ComboBox sampleBox;
     Caption sampleStatus { {}, kit::Align::topLeft };
-    kit::TextButton zonesButton { "ZONES" };
+    kit::TextButton zonesButton { "ZONES" }, soundsButton { "EDIT SOUNDS..." };
+    std::vector<std::pair<std::string, std::string>> soundLines;   // name, recordings
     Knob start, attack, hold, sampleDecay;
     Choice slices;
     Knob slice, samplePitch, sampleLp, sampleLpRes;

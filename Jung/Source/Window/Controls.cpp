@@ -493,10 +493,12 @@ int presetGroupOf (int preset)
     return -1;
 }
 
-void fillSampleMenu (kit::ComboBox& box, const std::vector<SampleInfo>& library, int noneItem)
+void fillSampleMenu (kit::ComboBox& box, const std::vector<SampleInfo>& library, int noneItem, bool drum)
 {
     box.clear();
     box.addItem ("Import audio file...", importMenuItem);   // 0.78.0
+    if (drum)
+        box.addItem ("Several sounds in this voice...", severalMenuItem);
     box.addSeparator();
     box.addItem ("(none)", noneItem);
     std::string heading = "-";

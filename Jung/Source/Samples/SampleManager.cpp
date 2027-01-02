@@ -178,6 +178,8 @@ void SampleManager::publish (int voice, std::unique_ptr<SampleData> data, Status
     auto& slot = slots[(size_t) voice];
     if (data != nullptr && ! data->bassViewReady)
         data->buildBassView();   // 0.101.0: the bass instrument's view, before the audio thread can see it
+    if (data != nullptr && data->loudness.size() != data->strengths.size())
+        data->measureLoudness();   // 1.12.0
     {
         const std::lock_guard sl (lock);
         if (slot.generation.load() != gen)

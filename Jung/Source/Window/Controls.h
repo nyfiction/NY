@@ -249,7 +249,8 @@ private:
 // A sample menu: "Import audio file..." (importMenuItem), "(none)" (noneItem), then the library by category (user
 // samples under "User - <category>"); library entry i = id i + 2.
 inline constexpr int importMenuItem = 999999;
-void fillSampleMenu (kit::ComboBox&, const std::vector<SampleInfo>& library, int noneItem);
+inline constexpr int severalMenuItem = 999998;   // 1.12.0, a drum voice: "Several sounds in this voice..."
+void fillSampleMenu (kit::ComboBox&, const std::vector<SampleInfo>& library, int noneItem, bool drum = false);
 
 // The preset menu, one sub-menu per genre (0.57.0), the current preset's genre ticked (0.58.0). Item id = preset index +
 // idOffset; withNone adds "(none)" as id 1.

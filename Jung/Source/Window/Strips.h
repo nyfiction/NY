@@ -40,6 +40,7 @@ private:
     Choice output;
     bool selected = false, warn = false;
     std::string name;
+    int count = 0;   // sounds it holds (1.12.0)
     float light = 0.0f;
     uint32_t lastTriggers = 0;
 };

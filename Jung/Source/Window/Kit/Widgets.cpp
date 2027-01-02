@@ -103,12 +103,23 @@ eacp::UI::PopupMenuStyle menuStyle()
     return s;
 }
 
-std::vector<std::shared_ptr<eacp::UI::PopupMenu>>& openMenus()   // kept alive while shown
+struct OpenMenu   // kept alive while shown
 {
-    static std::vector<std::shared_ptr<eacp::UI::PopupMenu>> m;
+    std::shared_ptr<eacp::UI::PopupMenu> menu;
+    const eacp::UI::Component* shown = nullptr;   // the component eacp shows it with (only compared)
+};
+std::vector<OpenMenu>& openMenus()
+{
+    static std::vector<OpenMenu> m;
     return m;
 }
 } // namespace
+
+bool isOpenMenu (const eacp::UI::Component* c)
+{
+    const auto& m = openMenus();
+    return c != nullptr && std::any_of (m.begin(), m.end(), [c] (const OpenMenu& o) { return o.shown == c; });
+}
 
 PopupMenu::PopupMenu() : menu (std::make_shared<eacp::UI::PopupMenu>()) {}
 
@@ -125,17 +136,24 @@ bool PopupMenu::isEmpty() const { return menu->isEmpty(); }
 void PopupMenu::show (Component& target, Box anchor, std::function<void (int)> onResult)
 {
     auto keep = menu;
-    openMenus().push_back (keep);
+    openMenus().push_back ({ keep });
     menu->onResult = [keep, onResult] (int id)
     {
+        for (auto& m : openMenus())
+            if (m.menu == keep)
+                m.shown = nullptr;
         if (onResult) onResult (id);
-        callAsync ([keep] { auto& m = openMenus(); m.erase (std::remove (m.begin(), m.end(), keep), m.end()); });
+        callAsync ([keep] { auto& m = openMenus(); m.erase (std::remove_if (m.begin(), m.end(), [&keep] (const OpenMenu& o) { return o.menu == keep; }), m.end()); });
     };
     eacp::UI::PopupMenuOptions o;
     o.style = menuStyle();
     const float k = designScale();
     o.minimumWidth = anchor.w * k;
-    menu->showAt (target, { anchor.x * k, anchor.y * k, anchor.w * k, anchor.h * k }, o);
+    const bool isShown = menu->showAt (target, { anchor.x * k, anchor.y * k, anchor.w * k, anchor.h * k }, o);
+    if (auto* host = target.getHost(); host != nullptr && isShown)
+        for (auto& m : openMenus())
+            if (m.menu == keep)
+                m.shown = host->getFocusedComponent();
 }
 
 void PopupMenu::showUnder (Component& target, std::function<void (int)> onResult)

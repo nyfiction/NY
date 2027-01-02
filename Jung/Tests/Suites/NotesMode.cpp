@@ -89,6 +89,7 @@ struct NotesModeSuite final : Suite
         section ("Logic's keys");
         for (int n = 0; n < 28; ++n) same (voice (n), -1, "below E0: nothing");
         same ((int) key (32, false).voice, 1, "G#0 rimshot edge");
+        same ((int) key (34, false).voice, 1, "A#0 snare edge: the snare itself (1.11.1: Logic's drummer plays ghost notes there and on D1 by turns)");
         same ((int) key (33, false).voice, 3, "A0 pedal");
         same ((int) key (31, false).voice, 3, "G0 foot splash");
         check (key (28, false).has (nk::Key::stopsVoice) && key (28, false).voice == 6, "E0 stops the crash");
@@ -101,8 +102,10 @@ struct NotesModeSuite final : Suite
         same (adi.crash, 7); same (adi.tomLow, 5); same (adi.tomHigh, -1); same (adi.hatClosed, 2);
         same ((int) nk::standardKey (49, adi, false).voice, 7, "a real crash");
         check (! nk::standardKey (49, adi, false).has (nk::Key::standIn), "no stand-in");
-        same ((int) nk::standardKey (37, adi, false).slice, 2, "rimshots among the ghosts: the side stick a medium one");
-        same ((int) nk::standardKey (40, adi, false).slice, 4, "the rimshot a hard one");
+        same ((int) nk::standardKey (37, adi, false).voice, 4, "strokes on the rim among the ghosts: the side stick plays them");
+        check (nk::standardKey (37, adi, false).slice == 2 && nk::standardKey (37, adi, false).has (nk::Key::rimTakes), "its takes in turn");
+        same ((int) nk::standardKey (40, adi, false).voice, 1, "the rimshot: a whole snare, not a click on the rim (1.11.1)");
+        same ((int) nk::standardKey (34, adi, false).voice, 1, "the snare's edge: the snare");
         same ((int) nk::standardKey (44, adi, false).voice, 2, "no pedal sound: the closed hi-hat");
         const auto push = nk::drumsOf (kitOf ({ "Drum Kick F", "Drum Snare F", "Drum Hihat Closed F", "Drum Hihat Open Pedal F", "Drum Snare Ghost F", "Drum Snare Roll F", "Drum Ride F",
                                                 "Drum Break Hihat F 2" }));
@@ -210,20 +213,36 @@ struct NotesModeSuite final : Suite
         near ((float) (pedal (127) - closed), 0.0f, 1.0e-6f, "a foot pedal pressed down: closed");
         near ((float) (pedal (0) / openKey), 1.0f, 1.0e-6f, "let up: open");
 
-        section ("Cymbals, toms and snares ring on under the next hit; kick and hi-hats are replaced by it");
-        for (const auto& [key, rings] : std::initializer_list<std::pair<int, bool>> { { 51, true }, { 38, true }, { 48, true }, { 36, false }, { 42, false } })
-        {   // a hard hit, then a very soft one: with ringing, the sound is the sum of the two hits played alone
+        section ("A drum has one sound at a time: a cymbal, tom or snare fades away under its next hit, a kick or hi-hat is cut by it");
+        for (const auto& [key, fade] : std::initializer_list<std::pair<int, double>> { { 51, 0.2 }, { 38, 0.05 }, { 48, 0.1 }, { 36, 0.0 }, { 42, 0.0 } })
+        {   // a hard hit, then a very soft one
             TestJung a, b, c;
             for (auto* p : { &a, &b, &c }) { notes (*p); for (int v = 0; v < jung::numVoices; ++v) for (const char* slot : { "m1Amt", "m2Amt", "m3Amt", "m4Amt" }) p->setVoice (v, slot, 0.0f); }
             const auto both = play (a, { on (0.0, key, 120), on (0.02, key, 10) }, 0.6), first = play (b, { on (0.0, key, 120) }, 0.6), second = play (c, { on (0.02, key, 10) }, 0.6);
-            double most = 0.0, sum = 0.0;
-            for (int n = (int) (0.024 * sr); n < (int) (0.5 * sr); ++n)
+            auto differ = [&] (double from, double to, double was)   // from the soft hit + `was` x the hard one
             {
-                most = std::max (most, (double) std::abs (both.at (0, n) - first.at (0, n) - second.at (0, n)));
-                sum = std::max (sum, (double) std::abs (first.at (0, n)));
+                double most = 0.0, sum = 0.0;
+                for (int n = (int) (from * sr); n < (int) (to * sr); ++n)
+                {
+                    most = std::max (most, (double) std::abs (both.at (0, n) - was * first.at (0, n) - second.at (0, n)));
+                    sum = std::max (sum, (double) std::abs (first.at (0, n)));
+                }
+                check (sum > 1.0e-6, "it still sounds");
+                return most / sum;
+            };
+            const auto name = "key " + std::to_string (key);
+            if (fade > 0.0)
+            {
+                check (differ (0.02 + 0.5 * fade, 0.02 + 0.5 * fade + 0.0005, 0.5) < 0.05, name + ": half gone halfway");
+                check (differ (0.02, 0.022, 1.0) < 0.06, name + ": no jump at the new hit");
             }
-            check (sum > 1.0e-4, "it still sounds");
-            check (rings ? most < 0.02 * sum : most > 0.3 * sum, "key " + std::to_string (key) + (rings ? " rings on" : " is replaced") + ": " + std::to_string (most / sum));
+            if (key == 42)   // (the closed hi-hat is over by then, and no two soft ones are the same sound: their levels)
+            {
+                check (peak (both, 0, 2, 0.026, 0.07) < 1.3f * peak (second, 0, 2, 0.026, 0.07), name + ": no louder than the new hit");
+                continue;
+            }
+            const double left = differ (0.02 + fade + 0.006, 0.02 + fade + 0.05, 0.0);
+            check (left < 0.01, name + ": then only the new hit sounds (" + std::to_string (left) + ")");
         }
         {   // a crash stop and a new kit's notes still silence every ringing hit
             TestJung a;

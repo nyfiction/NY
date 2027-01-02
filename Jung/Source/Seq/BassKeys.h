@@ -122,6 +122,8 @@ public:
         return wasActive && ! now.active;
     }
 
+    void moveBack (double by) { pendingPpq -= by; }   // 1.12.0: the song looped (PatternPlayer::jumpedBack)
+
     // 0.73.0: a change waiting for the next beat applies now (a bass key in the late window after a downbeat).
     bool applyPendingNow (double ppq)
     {

@@ -52,6 +52,22 @@ struct HostKeysSuite final : Suite
         section ("A closed panel keeps nothing");
         check (! jung::window::offerKey (host, esc, true) && ! jung::window::offerKey (host, space, true),
                "Esc and space go on once About is closed");
+
+        section ("An open menu has the arrows, Return and Esc; the space bar and the rest go on, and it stays open");
+        auto& box = w.getPresetBox();
+        const int preset = p.engine.currentProgram();
+        box.showPopup();
+        check (box.isPopupOpen() && jung::kit::isOpenMenu (host.getFocusedComponent()), "the preset menu is open");
+        check (jung::window::offerKey (host, keyOf (kc::DownArrow, ""), true), "an arrow is the menu's");
+        for (const auto& [code, name] : { std::pair<uint16_t, const char*> { kc::Space, "space" }, { kc::Back, "Delete" }, { kc::Home, "Home" },
+                                          { kc::End, "End" }, { kc::KeypadEnter, "Enter" }, { (uint16_t) 0x00, "a letter" } })
+            check (! jung::window::offerKey (host, keyOf (code, " "), true) && ! jung::window::offerKey (host, keyOf (code, " "), false), std::string (name) + " goes on");
+        auto save = keyOf (kc::Return, "\r");
+        save.modifiers.command = true;
+        check (! jung::window::offerKey (host, save, true), "Cmd-Return goes on");
+        check (box.isPopupOpen() && p.engine.currentProgram() == preset, "still open, nothing chosen");
+        check (jung::window::offerKey (host, esc, true) && ! box.isPopupOpen(), "Esc closes it");
+        check (! jung::window::offerKey (host, esc, true) && ! jung::window::offerKey (host, space, true), "then both go on");
     }
 };
 

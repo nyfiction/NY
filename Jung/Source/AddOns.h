@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "Sounds.h"
 #include <array>
 #include <string>
 #include <utility>
@@ -33,6 +34,7 @@ struct KitDef
 {
     std::string id, name, bassKit, bassFrom;
     std::array<VoiceDef, 8> voices;
+    std::vector<Sound> sounds;   // 1.12.0 (each voice's "sounds")
 };
 
 struct PresetDef

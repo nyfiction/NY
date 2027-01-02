@@ -30,7 +30,7 @@ struct VelocitySuite final : Suite
     static float hitDb (TestJung& p, int v, float velocity, float push)
     {
         const bool isBass = v == 8;
-        p.set (isBass ? std::string (jung::id::bass::velPush) : jung::voiceParamKey (v, jung::id::velPush), push);
+        p.set (isBass ? std::string (jung::id::bass::velPush) : jung::voiceParamKey (playersOf (p, v).home, jung::id::velPush), push);
         p.engine.auditionSlot.store (isBass ? jung::SampleManager::bassSlot : -1);
         const auto out = render (p, { { 0.01, isBass ? bassKey - jung::JungEngine::firstTestNote : v, velocity } }, isBass ? 0.35 : 0.25);
         p.engine.auditionSlot.store (-1);
@@ -42,7 +42,7 @@ struct VelocitySuite final : Suite
         std::string line;
         for (int v = from; v < to; ++v)
         {
-            const std::string param = v == 8 ? std::string (jung::id::bass::velPush) : jung::voiceParamKey (v, jung::id::velPush);
+            const std::string param = v == 8 ? std::string (jung::id::bass::velPush) : jung::voiceParamKey (playersOf (p, v).home, jung::id::velPush);
             const std::string name = what + (v == 8 ? std::string (" bass") : " voice " + std::to_string (v + 1));
             check (std::abs (p.get (param)) < 0.01f, name + ": VELOCITY starts at 0");
             const float loud = hitDb (p, v, 1.0f, 0.0f), down = hitDb (p, v, 1.0f, -100.0f);
@@ -62,7 +62,8 @@ struct VelocitySuite final : Suite
     {
         for (int v : { 2, 3, 6 })   // closed, open, ride
         {
-            const auto sample = p.engine.getSamples().getSampleId (v);
+            const auto players = playersOf (p, v);
+            const auto sample = players.samples.front();
             const bool recorded = p.get (jung::voiceParamKey (v, jung::id::mode)) > 0.5f && (sample.find ("/Drum Hihat ") != std::string::npos || sample.find ("/Drum Ride ") != std::string::npos);
             if (! recorded && p.get (jung::voiceParamKey (v, jung::id::mode)) > 0.5f)
                 continue;   // a recorded break's cymbals

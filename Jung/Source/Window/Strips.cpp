@@ -87,14 +87,26 @@ void VoiceStrip::refresh()
     auto& engine = context.engine;
     std::string newName;
     bool newWarn = false;
+    int newCount = 0;
     if ((int) std::lround (context.real (voiceParamKey (voice, id::mode))) == (int) VoiceMode::sample)
     {
         const auto sid = engine.getSamples().getSampleId (voice);
         const auto status = engine.getSamples().getStatus (voice);
         newName = sid.empty() ? "no sample" : sampleName (sid);
+        if (const auto list = engine.getSounds(); ! list.empty())   // 1.12.0: what it holds, or a free voice
+        {
+            const auto own = engine.soundsOfVoice (voice);
+            newCount = (int) own.size();
+            if (newCount > 0)
+                newName = soundsNameOf (list, voice);
+            else if (sid.empty())
+                newName = "Empty";
+            for (const int k : own)
+                newWarn = newWarn || engine.getSamples().getStatus (JungEngine::slotOfSound (k)) != SampleManager::Status::ok;
+        }
         if (newName.rfind ("Drum ", 0) == 0)   // (0.47.0) the instrument goes without saying on a drum strip
             newName = newName.substr (5);
-        newWarn = status == SampleManager::Status::missing || status == SampleManager::Status::error;
+        newWarn = newWarn || status == SampleManager::Status::missing || status == SampleManager::Status::error;
     }
     else
     {
@@ -109,10 +121,11 @@ void VoiceStrip::refresh()
     }
 
     const float newLight = nextLight (context.live.voiceTriggers[(size_t) voice], lastTriggers, light);
-    if (newName != name || newWarn != warn || std::abs (newLight - light) > 0.02f)
+    if (newName != name || newWarn != warn || newCount != count || std::abs (newLight - light) > 0.02f)
     {
         name = newName;
         warn = newWarn;
+        count = newCount;
         light = newLight;
         repaint();
     }
@@ -125,9 +138,14 @@ void VoiceStrip::paint (Painter& g)
     g.setColour (hue);
     g.setFont (font (15.0f, true));
     g.drawText (std::to_string (voice + 1), Box { 10.0f, 9.0f, 20.0f, 20.0f }, kit::Align::left, false);
-    g.setColour (colours::text);
+    if (count > 1 && ! warn)   // 1.12.0: how many sounds it holds
+    {
+        g.setFont (font (13.0f, true));
+        g.drawText (std::to_string (count), Box { getWidth() - 46.0f, 9.0f, 18.0f, 20.0f }, kit::Align::right, false);
+    }
+    g.setColour (name == "Empty" ? colours::dimText : colours::text);
     g.setFont (font (13.0f));
-    g.drawFittedText (name, Box { 28.0f, 9.0f, getWidth() - 62.0f, 20.0f }, kit::Align::left);
+    g.drawFittedText (name, Box { 28.0f, 9.0f, getWidth() - (count > 1 ? 74.0f : 62.0f), 20.0f }, kit::Align::left);
     paintLightAndBadge (g, getWidth(), hue, light, warn);
 
     if (! output.isVisible())   // stereo: no OUTPUT menu, just where the voice plays

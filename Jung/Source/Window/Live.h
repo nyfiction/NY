@@ -24,6 +24,9 @@ struct Live
     float grooveIntensity = 0.0f, modWheel = 0.0f, pitchWheel = 0.0f;
     std::array<uint32_t, numVoices> voiceTriggers {};
     std::array<float, numVoices> voiceVelocity {};
+    std::array<uint32_t, numVoices> partTriggers {};   // 1.12.0: by drum, for Showoff
+    std::array<float, numVoices> partVelocity {};
+    std::array<uint32_t, maxSounds> soundTriggers {};
     uint32_t bassTriggers = 0, bassKeyPresses = 0;
     int bassNote = -1, bassTonality = -1;
     int lastNoteKey = -1;   // NOTES mode (1.11.0)
@@ -58,7 +61,11 @@ struct Live
         {
             l.voiceTriggers[v] = e.voiceTriggers[v].load (std::memory_order_relaxed);
             l.voiceVelocity[v] = e.voiceVelocity[v].load (std::memory_order_relaxed);
+            l.partTriggers[v] = e.partTriggers[v].load (std::memory_order_relaxed);
+            l.partVelocity[v] = e.partVelocity[v].load (std::memory_order_relaxed);
         }
+        for (size_t k = 0; k < l.soundTriggers.size(); ++k)
+            l.soundTriggers[k] = e.soundTriggers[k].load (std::memory_order_relaxed);
         l.bassTriggers = e.bassTriggers.load (std::memory_order_relaxed);
         l.bassKeyPresses = e.bassKeyPresses.load();
         l.bassNote = e.bassNoteNow.load (std::memory_order_relaxed);

@@ -23,9 +23,17 @@ namespace
     }
 
     // What the sample menu chose: "Import audio file..." asks the window for a file; otherwise the slot loads it.
-    void chooseSample (Context& context, int slot, kit::ComboBox& box, int& menuRevision, const std::function<void()>& onImport)
+    void chooseSample (Context& context, int slot, kit::ComboBox& box, int& menuRevision, const std::function<void()>& onImport, const std::function<void()>& onSeveral = {})
     {
         const int item = box.getSelectedId();
+        if (item == severalMenuItem)   // 1.12.0
+        {
+            box.setSelectedId (0);
+            menuRevision = -1;
+            if (onSeveral)
+                onSeveral();
+            return;
+        }
         if (item == importMenuItem)
         {
             box.setSelectedId (0);
@@ -47,7 +55,7 @@ void showSampleIn (Context& context, int slot, kit::ComboBox& box, Caption& stat
     if (const int rev = engine.getLibrary().getRevision(); rev != menuRevision)   // 0.76.0: a user sample was saved
     {
         menuRevision = rev;
-        fillSampleMenu (box, engine.getLibrary().all(), noneItem);
+        fillSampleMenu (box, engine.getLibrary().all(), noneItem, ! bass);
     }
     auto& samples = engine.getSamples();
     const auto id = samples.getSampleId (slot);
@@ -142,10 +150,14 @@ VoicePanel::VoicePanel (Context& c, int v)
         addAndMakeVisible (*k);
     cutoff.showValueAsCaption();   // 1.2.1 (the owner): the cutoff's caption is its value
 
-    fillSampleMenu (sampleBox, c.engine.getLibrary().all(), noneItem);
+    fillSampleMenu (sampleBox, c.engine.getLibrary().all(), noneItem, true);
     menuRevision = c.engine.getLibrary().getRevision();
     sampleBox.setTextWhenNothingSelected ("(none)");
-    sampleBox.onChange = [this] { chooseSample (context, voice, sampleBox, menuRevision, onImportAudio); };
+    sampleBox.onChange = [this] { chooseSample (context, voice, sampleBox, menuRevision, onImportAudio, onSounds); };
+    styleButton (soundsButton);
+    soundsButton.setTooltip ("This voice's sounds: their recordings, their own level, pan and tuning, and what plays them");
+    soundsButton.onClick = [this] { if (onSounds) onSounds(); };
+    addHidden (soundsButton);
     addHidden (sampleBox);
     styleButton (zonesButton);
     zonesButton.setTooltip ("See the sample's slices and zones");
@@ -171,7 +183,25 @@ VoicePanel::VoicePanel (Context& c, int v)
 void VoicePanel::refresh()
 {
     const bool wantSample = (int) std::lround (context.real (voiceParamKey (voice, id::mode))) == (int) VoiceMode::sample;
-    if (wantSample != sampleMode || firstRefresh)
+    std::vector<std::pair<std::string, std::string>> lines;   // 1.12.0: the sounds it holds
+    if (wantSample)
+    {
+        const auto list = context.engine.getSounds();
+        for (const auto& s : list)
+            if (s.voice == voice)
+            {
+                const auto info = context.engine.getLibrary().find (s.sample);
+                const int n = info ? std::max (1, (int) info->markers.size()) : 0;
+                lines.push_back ({ s.name, n == 0 ? std::string ("MISSING") : std::to_string (n) + (n == 1 ? " recording" : " recordings") });
+            }
+    }
+    const bool several = ! lines.empty(), other = several != ! soundLines.empty();
+    if (lines != soundLines)
+    {
+        soundLines = std::move (lines);
+        repaint();
+    }
+    if (wantSample != sampleMode || other || firstRefresh)
     {
         firstRefresh = false;
         sampleMode = wantSample;
@@ -179,11 +209,12 @@ void VoicePanel::refresh()
             k->setVisible (! sampleMode);
         for (auto* k : std::initializer_list<kit::Component*> { &sampleBox, &sampleStatus, &zonesButton, &start, &attack, &hold,
                                                                 &sampleDecay, &slices, &slice, &samplePitch, &sampleLp, &sampleLpRes })
-            k->setVisible (sampleMode);
+            k->setVisible (sampleMode && ! several);
+        soundsButton.setVisible (several);
         decay.setEnabled (! sampleMode);   // the amp decay shapes synth hits; samples use their own
         repaint();
     }
-    if (sampleMode)
+    if (sampleMode && ! several)
         showSampleIn (context, voice, sampleBox, sampleStatus, zonesButton, menuRevision, false);
 }
 
@@ -198,7 +229,30 @@ Box VoicePanel::modArea() const
 
 void VoicePanel::paint (Painter& g)
 {
-    drawSectionTitle (g, sourceArea(), sampleMode ? "SOURCE  -  SAMPLE" : "SOURCE  -  SYNTH");
+    drawSectionTitle (g, sourceArea(), ! soundLines.empty() ? "SOURCE  -  " + std::to_string (soundLines.size()) + (soundLines.size() == 1 ? " SOUND" : " SOUNDS")
+                                       : sampleMode ? std::string ("SOURCE  -  SAMPLE") : std::string ("SOURCE  -  SYNTH"));
+    if (! soundLines.empty())
+    {
+        const float x = sourceArea().x + pad;
+        const bool few = soundLines.size() <= 4;
+        const float pitch = few ? 29.0f : std::min (17.0f, 118.0f / (float) soundLines.size());
+        for (size_t i = 0; i < soundLines.size(); ++i)
+        {
+            const float y = titleH + (float) i * pitch;
+            g.setColour (colours::voice (voice));
+            g.fillRoundedRect (Box { x + 1.0f, y + (few ? 3.0f : 2.0f), 4.0f, few ? 23.0f : pitch - 4.0f }, 2.0f);
+            g.setColour (colours::text);
+            g.setFont (font (13.0f, true));
+            g.drawFittedText (soundLines[i].first, few ? Box { x + 13.0f, y + 1.0f, 230.0f, 14.0f } : Box { x + 13.0f, y, 150.0f, pitch }, kit::Align::left);
+            g.setColour (soundLines[i].second == "MISSING" ? colours::warning : colours::dimText);
+            g.setFont (font (12.0f));
+            g.drawText (soundLines[i].second, few ? Box { x + 13.0f, y + 14.0f, 230.0f, 14.0f } : Box { x + 168.0f, y, 80.0f, pitch }, kit::Align::left, false);
+        }
+        g.setColour (colours::dimText);
+        g.setFont (font (12.0f));
+        g.drawText ("The controls here and above work on the whole voice; each sound", Box { x, 146.0f, sourceW - 2.0f * pad, 15.0f }, kit::Align::left);
+        g.drawText ("has settings of its own on its page.", Box { x, 161.0f, sourceW - 2.0f * pad, 15.0f }, kit::Align::left);
+    }
     drawSectionTitle (g, voiceArea(), "VOICE");
     drawSectionTitle (g, filterArea(), "FILTER");
     drawSectionTitle (g, modArea(), "MODULATION");
@@ -218,6 +272,7 @@ void VoicePanel::resized()
         for (auto* k : { &noise, &noiseDecay, &noiseTone, &click }) { place (*k, kx, row2, kw, kh); kx += kw + 4; }
         place (sampleBox, x, row1 + 6, 142, 26);
         place (zonesButton, x + 146, row1 + 6, 50, 26);
+        place (soundsButton, sourceArea().getRight() - pad - 108, row1 + 2, 108, 26);
         place (sampleStatus, x, row1 + 34, 196, 32);
         place (slices, x + 204, row1 + 6, 72, 43);
         place (slice, x + 282, row1, kw, kh);

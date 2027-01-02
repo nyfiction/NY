@@ -85,7 +85,7 @@ public:
     void setPitchBend (float semitones) { wheelSemis = semitones; bendSemis = wheelSemis + keySemis; instrument.setPitchBend (bendSemis); }
     // 1.11.0 (NOTES mode), for the hit about to start: its key's tuning, and a length (to -60 dB; 0 = the sound's own). A hit still
     // sounding is fading out by then (3 ms).
-    void setKey (float semitones, float decayMs)
+    void setKey (float semitones, float decayMs, float gain = 1.0f)   // gain: 1.12.0, velocity::evenGain
     {
         if (semitones != keySemis)
         {
@@ -93,8 +93,20 @@ public:
             setPitchBend (wheelSemis);
         }
         keyDecayK = decayMs > 0.0f ? std::exp (-6.9077553f / (0.001f * decayMs * sr)) : 1.0f;
-        keyGain = 1.0f;
+        keyGain = gain;
+        releaseGain = 1.0f;
+        releaseStep = 0.0f;
     }
+    // 1.12.0: a new hit of the same drum: this one fades away under it (a drum has one sound at a time; DrumKit::takeOver)
+    void release (float ms)
+    {
+        if (const float step = 1.0f / std::max (1.0f, 0.001f * ms * sr); step > releaseStep)
+            releaseStep = step;
+    }
+    bool isReleasing() const { return releaseStep > 0.0f; }
+    int drum = 0;                // which drum of the kit the hit belongs to (DrumKit)
+    int64_t startedAt = 0;       // the song position and strength of the hit
+    float startedWith = 0.0f;
     void setPolyPressure (float p)    { polyPressure = p; instrument.setPolyPressure (p); }
 
     // sliceOverride >= 0 plays that slice instead of the voice's Slice setting (used by the
@@ -188,6 +200,8 @@ public:
             renderSynth (left, right, numSamples, tl);
         if (instrument.isActive())
             renderSample (left, right, numSamples, tl);
+        if (releaseStep > 0.0f && releaseGain <= 0.0f)
+            choke();   // faded away: silent already
     }
 
 private:
@@ -210,11 +224,17 @@ private:
                     h.process (type, bypass, driveAmount, attackSamples, pitchMul, l, r);
             gainL += stepL;
             gainR += stepR;
-            if (keyDecayK < 1.0f)
+            if (keyDecayK < 1.0f || keyGain != 1.0f)
             {
                 keyGain *= keyDecayK;
                 l *= keyGain;
                 r *= keyGain;
+            }
+            if (releaseStep > 0.0f)
+            {
+                releaseGain = std::max (0.0f, releaseGain - releaseStep);
+                l *= releaseGain;
+                r *= releaseGain;
             }
             left[n] += l * gainL;
             right[n] += r * gainR;
@@ -264,11 +284,17 @@ private:
                 }
                 sGainL += sStepL;
                 sGainR += sStepR;
-                if (keyDecayK < 1.0f)
+                if (keyDecayK < 1.0f || keyGain != 1.0f)
                 {
                     keyGain *= keyDecayK;
                     l *= keyGain;
                     r *= keyGain;
+                }
+                if (releaseStep > 0.0f)
+                {
+                    releaseGain = std::max (0.0f, releaseGain - releaseStep);
+                    l *= releaseGain;
+                    r *= releaseGain;
                 }
                 left[done + i] += l * sGainL;
                 right[done + i] += r * sGainR;
@@ -308,8 +334,13 @@ private:
         sLadderOn = s.mode == VoiceMode::sample && (lpHz < 19999.0f || s.sampleLpRes > 0.0f);
         if (sLadderOn)
         {
-            sLadderL.setCoeffs (lpHz, s.sampleLpRes, sr);
-            sLadderR.setCoeffs (lpHz, s.sampleLpRes, sr);
+            // 1.12.0: a low-pass that is moved (by a hit's strength, an LFO...) is bypassed when fully open; just below that it
+            // still took 1-4 dB off a bright cymbal, so a slightly harder hit jumped. Here it opens all the way first.
+            const float top = 0.49f * sr;
+            const float hz = m.cutoff != 0.0f && lpHz > 12000.0f && top > 20000.0f
+                                 ? 12000.0f * std::pow (top / 12000.0f, std::min (1.0f, std::log (lpHz / 12000.0f) / std::log (20000.0f / 12000.0f))) : lpHz;
+            sLadderL.setCoeffs (hz, s.sampleLpRes, sr);
+            sLadderR.setCoeffs (hz, s.sampleLpRes, sr);
         }
         if (! sBypass)
         {
@@ -508,6 +539,7 @@ private:
     float sr = 48000.0f;
     float bendSemis = 0.0f, wheelSemis = 0.0f, keySemis = 0.0f;   // the wheel and (NOTES mode) the key's tuning, together
     float keyDecayK = 1.0f, keyGain = 1.0f;
+    float releaseGain = 1.0f, releaseStep = 0.0f;   // release()
     int voiceIndex = 0;
     const VoiceSettings* settings = nullptr;
     const SampleData* sample = nullptr;

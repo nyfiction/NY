@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Build architecture")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
 
-project(Jung VERSION 1.11.0 LANGUAGES C CXX)
+project(Jung VERSION 1.12.0 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)   # makeasound, eacp, Source/Platform (macOS only: they fail on Windows)
 endif()
@@ -191,6 +191,7 @@ set(JUNG_CORE_SOURCES
     Source/JungEngine.cpp
     Source/JungBass.cpp
     Source/AddOns.cpp
+    Source/Sounds.cpp
     Source/Engine/ParamTable.cpp
     Source/StateXml.cpp
     Source/State.cpp
@@ -200,6 +201,7 @@ set(JUNG_CORE_SOURCES
     Source/Bundle.cpp
     Source/ToneCheck.cpp
     Source/Samples/SampleLibrary.cpp
+    Source/Samples/Recordings.cpp
     Source/Samples/SampleManager.cpp
     Source/Samples/ZoneEdit.cpp
     Source/Samples/Importer.cpp
@@ -227,7 +229,7 @@ set(JUNG_WINDOW_SOURCES
     Source/Window/Kit/Kit.cpp Source/Window/Kit/Tooltip.cpp Source/Window/Kit/Widgets.cpp Source/Window/Kit/Snapshot.cpp
     Source/Window/Look.cpp Source/Window/Skin.cpp Source/Window/AboutCard.cpp Source/Window/Controls.cpp Source/Window/Dialogs.cpp Source/Window/Strips.cpp
     Source/Window/Panels.cpp Source/Window/Sequencer.cpp Source/Window/NotesPanel.cpp Source/Window/BassKitRow.cpp Source/Window/BassNotesPanel.cpp Source/Window/BassWindow.cpp Source/Window/JungWindow.cpp Source/Window/GrooveEditor.cpp
-    Source/Window/SampleViewer.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
+    Source/Window/SampleViewer.cpp Source/Window/SoundsPanel.cpp Source/Window/ImportPanel.cpp Source/Window/TonePanel.cpp Source/Window/PresetKeysPanel.cpp
     Source/Window/ShowoffOverlay.cpp Source/Window/ShowoffStage.cpp Source/Window/KeyRoute.cpp)
 if(APPLE)
     set_source_files_properties(${JUNG_WINDOW_SOURCES} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")

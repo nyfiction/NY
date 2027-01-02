@@ -349,11 +349,10 @@ struct PresetSuite final : Suite
             same (p.engine.currentProgram(), 0);
             same (p.engine.getGrooves().getId(), std::string ("pushy"));
             same (jung::presetIndex ("no such preset"), -1);
-            // the order the user asked for (0.12.0); 1.6.0: Tin Apple appended. n = where Tin Apple would be with the five
+            // the order the user asked for (0.12.0); n = the number of presets with the five
             // presets of the private pack before it (1.7.0: only the owner's builds have them)
             const int og = 5;   // 1.7.1: the five Jungle OG presets come with their add-on pack only
-            const int n = (int) jung::factoryPresets().size() - 1 + og;
-            same (jung::presetIndex ("Tin Apple"), n - og, "1.6.0: appended");
+            const int n = (int) jung::factoryPresets().size() + og;
             const int localPresets = JUNG_LOCAL_PRESETS ? 2 : 0;       // 1.5.4: Produce and Pushy, only in the owner's builds
             same (jung::presetIndex ("Amino Jungle (Acoustic Kit)"), 1);
             same (jung::presetIndex ("Two-Step (Classic Kit)"), 2);
@@ -387,7 +386,7 @@ struct PresetSuite final : Suite
                 p.engine.selectProgram (i);
                 const std::string name (jung::factoryPresets()[(size_t) i].name);
                 const bool swung = name == "Jazzstep (Acoustic Kit)" || name == "Shuffle Jungle" || name == "Big Apple"
-                                   || name == "Meter Maid" || name == "Specta Funk" || name == "Tin Apple";   // 0.55.0: Big Apple swings 56 %; 0.66.0: Meter Maid 56 %; 0.105.0: Specta Funk 54 %
+                                   || name == "Meter Maid" || name == "Specta Funk";   // 0.55.0: Big Apple swings 56 %; 0.66.0: Meter Maid 56 %; 0.105.0: Specta Funk 54 %
                 if (swung)
                     check (p.get (jung::id::swing) > 0.535f, name);   // 0.105.0: Specta Funk's light 54 %
                 else
@@ -588,8 +587,8 @@ struct PresetSuite final : Suite
                 same (p.engine.getSamples().getSampleId (7), std::string ("factory:Breaks/Drum Break Jungle 5"));
                 same (p.getVoice (0, jung::id::mode), 1.0f);
                 p.engine.selectProgram (jung::presetIndex ("Flats Push"));
-                same (p.engine.getSamples().getSampleId (1), std::string ("factory:Classic/Drum Snare Classic"));
-                check (p.engine.getSamples().getStatus (1) == jung::SampleManager::Status::ok);
+                check (partPlays (p, 1, "factory:Classic/Drum Snare Classic"), "the Classic snare");
+                check (partPlays (p, 3, "factory:Classic/Drum Hihat Open Pedal Classic"), "the Classic open hi-hat and pedal");
             }
             std::error_code ec;
             fs::remove_all (lib, ec);
@@ -624,10 +623,10 @@ struct PresetSuite final : Suite
                 const auto name = f.stem().string();
                 const auto folder = f.parent_path().filename().string();
                 check (jung::text::startsWith (name, "Drum ") || jung::text::startsWith (name, "Bass "), name);
-                if (jung::text::startsWith (name, "Drum Hihat Open Pedal "))
+                if (jung::text::startsWith (name, "Drum Hihat Open Pedal ") || jung::text::startsWith (name, "Drum Hihat Foot "))   // 1.12.0: the pedal alone too
                     ++pairs;   // 0.48.0: new files, not renamed ones
                 else if (folder == "Produce"
-                         || folder == "BigApple" || folder == "TinApple" || folder == "Tower"   // 1.6.0: Tin Apple
+                         || folder == "BigApple" || folder == "Tower"
                          || folder == "BrandNewBag" || folder == "MeterMaid" || folder == "CoolCat"   // 0.86.0
                          || name == "Bass Upright Jazz" || jung::text::startsWith (name, "Bass Jazzbang AmpSim")   // 1.2.0: 7 basses no longer built
                          || name == "Bass Fretless Flats Multi Steady"   // (0.67.0: Precious / Jazz Fingers are table targets)
@@ -646,7 +645,7 @@ struct PresetSuite final : Suite
                 else
                     check (inTable, "in the table: " + name);
             }
-            same (pairs, 11);   // 1.6.0: + Tin Apple; 0.55.0: + Big Apple, Tower of Shower; 0.66.0: + Brand New Bag, Meter Maid
+            same (pairs, 20);   // 0.55.0: + Big Apple, Tower of Shower; 0.66.0: + Brand New Bag, Meter Maid
             check (newer >= 8 + 4 * 8 + 2 + 4, "the Produce, Big Apple and Tower of Shower kits, their basses, the fretless multi-sample (0.63.0)");
             same (files, (int) targets.size() - newerInTable + pairs + newer, "every file once: a rename's target, a pair or a newer file");
             // (0.54.0's check of the downloaded fretless's plucks went with that sample, 1.2.0)
@@ -658,6 +657,9 @@ struct PresetSuite final : Suite
                 SampleDirScope dir (lib);
                 TestJung a;
                 a.engine.selectProgram (jung::presetIndex ("Flats Push"));
+                a.engine.setSounds ({});   // such a song has one sample in each voice
+                for (int v = 0; v < jung::numVoices; ++v)
+                    a.engine.getSamples().setSampleSync (v, jung::findFactoryKit ("pushy")->voices[(size_t) v].sample);
                 const auto blob = a.saveState();
                 auto xml = jung::xml::fromBinary (blob.data(), blob.size());
                 check (xml.has_value());
@@ -734,6 +736,15 @@ struct PresetSuite final : Suite
                 note (std::string ("  ") + k[1] + ": pedal " + jung::text::fixed (decibels (pedalPeak / openPeak), 1) + " dB, "
                       + jung::text::fixed (pedalSeconds * 1000.0f, 0) + " ms");
                 near (decibels (pedalPeak / openPeak), -6.0f, 0.5f);
+                {   // 1.12.0: the pedal's own file is zone 2, sample for sample
+                    const auto foot = readAudio (lib / (jung::openAndFoot (k[1])[1] + ".wav"));
+                    same (foot.frames(), pair.frames() - split, "the pedal alone: its length");
+                    float off = 0.0f;
+                    for (int ch = 0; ch < std::min (foot.numChannels(), pair.numChannels()); ++ch)
+                        for (int i = 0; i < foot.frames() && split + i < pair.frames(); ++i)
+                            off = std::max (off, std::abs (foot.channels[(size_t) ch][(size_t) i] - pair.channels[(size_t) ch][(size_t) (split + i)]));
+                    same (off, 0.0f, "the pedal alone = zone 2");
+                }
                 check (pedalSeconds > 0.01f && pedalSeconds < 0.25f, std::string (k[1]) + ": a short chink (to -30 dB)");
             }
 
@@ -750,7 +761,7 @@ struct PresetSuite final : Suite
                     p.setLayout (false);
                     p.engine.selectProgram (jung::presetIndex ("Flats Push"));
                     p.set (jung::id::varAmount, 0.0f);
-                    same (p.engine.getSamples().getSampleId (3), std::string ("factory:Pushy/Drum Hihat Open Pedal Funky"));
+                    check (partPlays (p, 3, "factory:Pushy/Drum Hihat Open Pedal Funky"));
                     std::vector<Trigger> trig;
                     p.engine.testTriggerLog = &trig;
                     render (p, { { 0.0, patternKeyVoice + 4 } }, 4 * num * 60.0 / 180.0);   // Theme - Ride (pattern 5 since 0.50.0), 4 bars
@@ -949,12 +960,10 @@ struct PresetSuite final : Suite
                 for (int v = 0; v < jung::numVoices; ++v)
                     if (jung::findFactoryKit (pr.kit)->voices[(size_t) v].sample != nullptr)
                     {
-                        check (p.engine.getSamples().getStatus (v) == jung::SampleManager::Status::ok,
-                               std::string (pr.name) + " voice " + std::to_string (v + 1));
                         const auto& vp = jung::findFactoryKit (pr.kit)->voices[(size_t) v];
                         const bool pack = jung::text::startsWith (vp.sample, "factory:JungleOG/");
-                        same (p.engine.getSamples().getSampleId (v), std::string (pack && ! havePack ? vp.fallback : vp.sample),
-                              pack && ! havePack ? "the pack is missing: its fallback" : "not the fallback");
+                        check (partPlays (p, v, pack && ! havePack ? vp.fallback : vp.sample), std::string (pr.name) + " part " + std::to_string (v + 1)
+                               + (pack && ! havePack ? ": the pack is missing: its fallback" : ": its sample, not the fallback"));
                     }
                 if (const auto bass = jung::factoryBassKitPreset (*jung::findFactoryBassKit (pr.bassKit)); bass.sample != nullptr)   // 0.53.0: the kit's own bass sample, too (0.113.0: the preset's bass kit)
                 {

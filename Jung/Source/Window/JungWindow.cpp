@@ -234,11 +234,18 @@ JungWindow::JungWindow (JungEngine& engine, Edits& edits)
     addHidden (*tonePanel);
     engine.rescanUserSamples();   // 0.76.0: user samples another Jung saved meanwhile
     sampleViewer = std::make_unique<SampleViewer> (context);
+    soundsPanel = std::make_unique<SoundsPanel> (context);   // 1.12.0
+    soundsPanel->onEditSample = [this] (int slot) { sampleViewer->open (slot); };
+    soundsPanel->onSaveKit = [this] { askKitName(); };
+    soundsPanel->onShare = [this] { showShareMenu (&soundsPanel->getShareButton()); };
+    soundsPanel->onClosed = [this] { refreshNow(); };
+    addHidden (*soundsPanel);
     addHidden (*sampleViewer);
     for (int v = 0; v < numVoices; ++v)
     {
         panels[(size_t) v]->onShowZones = [this, v] { sampleViewer->open (v); };
         panels[(size_t) v]->onImportAudio = [this, v] { importAudio (v); };
+        panels[(size_t) v]->onSounds = [this, v] { openSounds (v); };
     }
     bassPanel->onImportAudio = [this] { importAudio (SampleManager::bassSlot); };
     bassPanel->onShowZones = [this] { sampleViewer->open (SampleManager::bassSlot); };
@@ -329,6 +336,8 @@ void JungWindow::askKitName()
                          std::string error;
                          if (context.engine.saveKitAs (name, error).empty())
                              dialogs.message ("Jung", "Could not save the kit: " + error, true);
+                         else
+                             soundsPanel->kitSaved();
                          refreshKitBox();
                      });
 }
@@ -430,14 +439,26 @@ bool JungWindow::importAudioFrom (const std::filesystem::path& file, int slot, s
     return true;
 }
 
-void JungWindow::showShareMenu()
+void JungWindow::openSounds (int voice)
+{
+    auto& e = context.engine;
+    if (! e.voiceHasSounds (voice) && ! e.giveVoiceSounds (voice))
+    {
+        dialogs.message ("Jung", e.getSamples().getSampleId (voice).empty() ? "Choose a sample for this voice first: it becomes its first sound."
+                                                                            : "This kit has as many sounds as it can hold.");
+        return;
+    }
+    soundsPanel->open (voice);
+}
+
+void JungWindow::showShareMenu (kit::Component* under)
 {
     kit::PopupMenu menu;
     menu.addItem (1, "Export kit...");
     menu.addItem (2, "Export preset (Groove, kit, bass and settings)...");
     menu.addSeparator();
     menu.addItem (3, "Import kit or preset...");
-    menu.showUnder (shareButton, [this, alive = std::weak_ptr<bool> (aliveToken)] (int result)
+    menu.showUnder (under != nullptr ? *under : shareButton, [this, alive = std::weak_ptr<bool> (aliveToken)] (int result)
     {
         if (alive.expired())
             return;
@@ -582,8 +603,8 @@ ShowoffStage::Input JungWindow::showoffStageInput() const
     }
     for (int v = 0; v < numVoices; ++v)
     {
-        in.voiceHits[(size_t) v] = live.voiceTriggers[(size_t) v];
-        in.voiceVelocity[(size_t) v] = live.voiceVelocity[(size_t) v];
+        in.voiceHits[(size_t) v] = live.partTriggers[(size_t) v];
+        in.voiceVelocity[(size_t) v] = live.partVelocity[(size_t) v];
     }
     in.bassHits = live.bassTriggers;
     in.bassNote = live.bassNote;
@@ -826,7 +847,8 @@ void JungWindow::paint (Painter& g)
                 Box { margin + 18, panelLabelY, 400, 20 }, kit::Align::left);
     g.setColour (colours::dimText);
     g.setFont (font (12.0f));
-    std::string hint = isBass ? "C1-B2: the bass's root and scale." : "C0-G0 play voices 1-8. Double-click a knob: default.";
+    std::string hint = isBass ? "C1-B2: the bass's root and scale." : e.getSounds().empty() ? "C0-G0 play voices 1-8. Double-click a knob: default."
+                                                                                          : "C0-G0 play the patterns' 8 drums. Double-click a knob: default.";
     if (shownNotes == 1)
     {
         const auto keys = isBass ? std::string() : NotesPanel::keysOfVoice (e, selected);
@@ -862,7 +884,7 @@ void JungWindow::resized()
     place (switchPreset, presetKeysEditButton.getX() - 104, 16, 104, 28);
     place (presetBox, switchPreset.getX() - 17 - 180, 16, 180, 28);
     const Box all { 0, 0, width, height };
-    for (auto* layer : std::initializer_list<kit::Component*> { presetKeysPanel.get(), sampleViewer.get(), showoffOverlay.get(),
+    for (auto* layer : std::initializer_list<kit::Component*> { presetKeysPanel.get(), soundsPanel.get(), sampleViewer.get(), showoffOverlay.get(),
                                                                importPanel.get(), tonePanel.get(), &about, &dialogs, &tips })
         if (layer != nullptr)
             layer->setBounds (all);

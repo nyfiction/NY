@@ -128,6 +128,42 @@ public:
         return step;
     }
 
+    // 1.12.0 (the owner: "sometimes when the playhead returns to the start the pattern doesn't play"): how far the song jumped
+    // back since the last block (a loop), 0 = it didn't. A host may turn round in the MIDDLE of a block: the block then runs on
+    // past the loop's end, and a key on the loop's first beat arrives there, at the end's position. Everything that waits for, or
+    // counts from, such a position belongs to the new pass: it moves back with the song, or the pattern would be silent ("not
+    // begun yet") until the loop's end comes round again.
+    double jumpedBack (const BlockTime& t) const
+    {
+        const double by = lastBlockEnd - t.ppqStart;
+        return t.running && by > 0.05 ? by : 0.0;
+    }
+    // A position kept from before the jump, in the new pass; one that lands within a sample or two of a beat is that beat.
+    static double movedBack (double ppq, double by, const BlockTime& t)
+    {
+        const double at = ppq - by, beat = t.barStartPpq + std::round ((at - t.barStartPpq) / t.beatLengthPpq) * t.beatLengthPpq;
+        return std::abs (at - beat) <= 2.0 * t.ppqPerSample ? beat : at;
+    }
+    // A count that starts at the loop's end starts at its beginning; an older one goes on by the song's own bars, so every pass is alike.
+    double movedOrigin (double origin, double by, const BlockTime& t) const
+    {
+        return origin >= lastBlockStart - t.ppqPerSample ? movedBack (origin, by, t) : origin;
+    }
+    void moveBack (double by, const BlockTime& t)
+    {
+        currentOrigin = movedOrigin (currentOrigin, by, t);
+        pendingOrigin = movedOrigin (pendingOrigin, by, t);
+        joinPpq = movedBack (joinPpq, by, t);
+        catchUntilPpq -= by;
+        for (auto& played : voicePlayedPpq)
+            played = movedBack (played, by, t);
+        if (hasSwitch)
+        {   // still on a beat, also when the song was moved by hand
+            const double at = movedBack (switchPpq, by, t);
+            switchPpq = t.barStartPpq + std::ceil ((at - t.barStartPpq) / t.beatLengthPpq - 1.0e-6) * t.beatLengthPpq;
+        }
+    }
+
     // Stops now (transport stop).
     void stop()
     {

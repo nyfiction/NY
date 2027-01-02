@@ -24,6 +24,7 @@
 #include "Panels.h"
 #include "PresetKeysPanel.h"
 #include "SampleViewer.h"
+#include "SoundsPanel.h"
 #include "Sequencer.h"
 #include "ShowoffOverlay.h"
 #include "ShowoffStage.h"
@@ -100,6 +101,8 @@ public:
     kit::TextButton& getImportButton() { return importButton; }
     PresetKeysPanel& getPresetKeysPanel() { return *presetKeysPanel; }
     SampleViewer& getSampleViewer() { return *sampleViewer; }
+    SoundsPanel& getSoundsPanel() { return *soundsPanel; }          // 1.12.0
+    void openSounds (int voice);                                    // (an ordinary voice: its sample becomes its first sound)
     ImportPanel& getImportPanel() { return *importPanel; }
     TonePanel& getTonePanel() { return *tonePanel; }
     ShowoffOverlay& getShowoffOverlay() { return *showoffOverlay; }
@@ -167,7 +170,7 @@ private:
     void rebuildKitList();
     void refreshKitBox();
     void askKitName();
-    void showShareMenu();
+    void showShareMenu (kit::Component* under = nullptr);
     void exportBundleTo (const std::filesystem::path&, bool wholePreset);
     void importAudio (int slot);
 
@@ -178,6 +181,7 @@ private:
 
     std::unique_ptr<PresetKeysPanel> presetKeysPanel;
     std::unique_ptr<SampleViewer> sampleViewer;
+    std::unique_ptr<SoundsPanel> soundsPanel;
     std::unique_ptr<ImportPanel> importPanel;
     std::unique_ptr<TonePanel> tonePanel;
     std::unique_ptr<ShowoffStage> showoffStage;

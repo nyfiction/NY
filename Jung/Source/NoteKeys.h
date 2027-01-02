@@ -5,6 +5,7 @@
 // Plain data and rules; the engine keeps the map (JungEngine::updateNoteMap), the window shows it.
 #pragma once
 
+#include "Sounds.h"
 #include "Text.h"
 
 #include <algorithm>
@@ -20,14 +21,14 @@ inline constexpr int standardVoice = -3, silent = -1;                          /
 // What a key plays. Eight bytes, so the audio thread reads it in one go.
 struct Key
 {
-    enum Flags : uint8_t { standIn = 1, closedHat = 2, stopsVoice = 4, rings = 8 };   // rings: over the hits before it (ringsOn)
+    enum Flags : uint8_t { standIn = 1, closedHat = 2, stopsVoice = 4, rings = 8, rimTakes = 16 };   // rings: the hit before it fades away under it, else it is cut (ringsOn); rimTakes: playKey
     int8_t voice = silent;     // 0..7
     int8_t slice = -1;         // -1 = as the voice is set (and by the hit's strength)
     int8_t tune = 0;           // semitones
     uint8_t level = 100;       // % of the hit's strength
     uint16_t decayMs = 0;      // 0 = the sound's own length
     uint8_t flags = 0;
-    uint8_t unused = 0;
+    uint8_t drum = 0;          // which drum of the kit it is (Sounds.h, drums::); follows from voice
     bool has (Flags f) const { return (flags & f) != 0; }
     bool operator== (const Key& o) const
     {
@@ -50,7 +51,8 @@ struct Source
 {
     std::string sample;   // the sample's id; empty = a synth voice
     int synthModel = 0;   // SynthModel
-    bool operator== (const Source& o) const { return sample == o.sample && synthModel == o.synthModel; }
+    bool none = false;    // 1.12.0: no drum of its own (its sounds are the map's, addSound; or the voice is free)
+    bool operator== (const Source& o) const { return sample == o.sample && synthModel == o.synthModel && none == o.none; }
 };
 
 // The two short lines on a key ("Hi-hat" / "closed"), and the name in a sentence
@@ -113,8 +115,9 @@ struct Drums
 {
     int kick = -1, snare = -1, ghost = -1, rim = -1, clap = -1, hatClosed = -1, hatOpen = -1, ride = -1, crash = -1,
         tomHigh = -1, tomLow = -1, conga = -1, tambourine = -1, cowbell = -1, shaker = -1;
+    int hatHalf = -1, hatPedal = -1, rideBell = -1, splash = -1, rimshot = -1;   // 1.12.0: only as sounds of their own
     bool pedalZone = false;       // the open hat's sound has the pedal as its second part
-    bool rimAmongGhosts = false;  // the soft-snare voice holds rimshots too (parts 3-4 medium, 5-6 hard)
+    bool rimAmongGhosts = false;  // the soft-snare voice holds strokes on the rim too (parts 3-4 medium, 5-6 hard)
 };
 
 inline Drums drumsOf (const std::array<Source, 8>& voices)
@@ -124,6 +127,8 @@ inline Drums drumsOf (const std::array<Source, 8>& voices)
     for (int v = 0; v < 8; ++v)
     {
         const auto& s = voices[(size_t) v];
+        if (s.none)
+            continue;
         const auto name = text::afterLast (s.sample, '/');
         auto has = [&name] (const char* w) { return text::containsWord (name, w); };
         const bool known = has ("Kick") || has ("Snare") || has ("Hihat") || has ("Hat") || has ("Ride") || has ("Crash") || has ("Tom")
@@ -176,8 +181,43 @@ inline Drums drumsOf (const std::array<Source, 8>& voices)
     return d;
 }
 
-// Whether a voice's hits ring on under the next ones: cymbals, toms, snares, percussion, as real ones do. Not the kick and the
-// hi-hats (a new stroke stops them), nor breaks.
+// 1.12.0: a sound living in a voice, by its kind (Sounds.h); `player` = the number its keys carry
+inline void addSound (Drums& d, const std::string& kind, int player)
+{
+    auto take = [player] (int& slot) { if (slot < 0) slot = player; };
+    if (kind == "kick") take (d.kick);
+    else if (kind == "snare") take (d.snare);
+    else if (kind == "ghost") take (d.ghost);
+    else if (kind == "sideStick") take (d.rim);
+    else if (kind == "rimshot") take (d.rimshot);
+    else if (kind == "clap") take (d.clap);
+    else if (kind == "hatClosed") take (d.hatClosed);
+    else if (kind == "hatHalf") take (d.hatHalf);
+    else if (kind == "hatOpen") take (d.hatOpen);
+    else if (kind == "hatPedal") take (d.hatPedal);
+    else if (kind == "ride") take (d.ride);
+    else if (kind == "rideBell") take (d.rideBell);
+    else if (kind == "crash") take (d.crash);
+    else if (kind == "splash") take (d.splash);
+    else if (kind == "tomHigh") take (d.tomHigh);
+    else if (kind == "tomLow") take (d.tomLow);
+    else if (kind == "conga") take (d.conga);
+    else if (kind == "tambourine") take (d.tambourine);
+    else if (kind == "cowbell") take (d.cowbell);
+    else if (kind == "shaker") take (d.shaker);
+}
+
+// Which drum a voice is (Sounds.h, drums::; a sound knows its own)
+inline int drumOf (int voice, const Drums& d)
+{
+    if (voice < 0) return drums::own;
+    if (voice == d.snare || voice == d.ghost || voice == d.rim || voice == d.rimshot) return drums::snare;
+    if (voice == d.ride || voice == d.rideBell) return drums::ride;
+    return voice == d.tomHigh ? drums::tomHigh : voice == d.tomLow ? drums::tomLow : voice == d.crash ? drums::crash : voice == d.splash ? drums::splash : drums::own;
+}
+
+// Whether a voice's last hit fades away under the next one (drums::fadeMs): cymbals, toms, snares, percussion. The kick's and the
+// hi-hats' is cut at once, a break's too.
 inline bool ringsOn (int voice, const Drums& d)
 {
     if (voice < 0 || voice == d.kick || voice == d.hatClosed || voice == d.hatOpen)
@@ -215,6 +255,7 @@ inline Key standardKey (int note, const Drums& d, bool shank)
     auto hatClosed = [&] (bool standIn) { return key (d.hatClosed >= 0 ? d.hatClosed : d.hatOpen, 0, standIn || d.hatClosed < 0, -1, 100, d.hatClosed >= 0 ? 0 : 70, Key::closedHat); };
     auto hatPedal = [&]
     {
+        if (d.hatPedal >= 0) return key (d.hatPedal);   // 1.12.0
         if (d.pedalZone) return key (d.hatOpen, 0, false, 1);
         auto k = hatClosed (true);   // no pedal in the kit: the closed hat, softer; the wheel doesn't open it
         k.level = 65;
@@ -224,7 +265,18 @@ inline Key standardKey (int note, const Drums& d, bool shank)
     const int openSlice = d.pedalZone ? 0 : -1;
     const int cymbal = d.crash >= 0 ? d.crash : d.ride;
     auto ride = [&] (bool standIn) { return key (d.ride >= 0 ? d.ride : d.crash, 0, standIn || d.ride < 0); };
-    auto rim = [&] (int part) { return d.rim >= 0 ? key (d.rim, 0, false, d.rimAmongGhosts ? part : -1) : key (part == 2 && d.ghost >= 0 ? d.ghost : snare, 0, true); };
+    // The side stick: the kit's rim sound (among the ghosts: its takes in turn), else its soft snare. The rimshot, an accent with the
+    // whole drum in it: a rim voice of its own, else the snare (1.11.1: the clicks among the ghosts are side sticks).
+    auto sideStick = [&]
+    {
+        if (d.rim < 0) return key (d.ghost >= 0 ? d.ghost : snare, 0, true);
+        return d.rimAmongGhosts ? key (d.rim, 0, false, 2, 100, 0, Key::rimTakes) : key (d.rim);
+    };
+    auto rimshot = [&]
+    {
+        if (d.rimshot >= 0) return key (d.rimshot);
+        return d.rim >= 0 && d.rim < 8 && ! d.rimAmongGhosts ? key (d.rim) : key (snare, 0, true);   // (a sound's side stick is only that)
+    };
     // Hand drums: the kit's conga, else its toms tuned up, short
     auto hand = [&] (int tune, bool low, int decay)
     {
@@ -236,11 +288,11 @@ inline Key standardKey (int note, const Drums& d, bool shank)
     {
         case 28: case 29: return key (cymbal, 0, d.crash < 0, -1, 0, 0, Key::stopsVoice);
         case 31: return key (d.hatOpen >= 0 ? d.hatOpen : d.hatClosed, 0, true, openSlice, 70, 350);
-        case 32: case 40: return rim (4);
+        case 32: case 40: return rimshot();
         case 33: return hatPedal();
-        case 34: return key (d.ghost >= 0 ? d.ghost : snare, 0, true);
+        case 34: return key (snare, 0, true);   // 1.11.1: Logic's drummer plays its ghost notes here and on 38 by turns: one drum (the soft-snare voice has a loudness of its own)
         case 35: case 36: return key (d.kick);
-        case 37: case 75: return rim (2);
+        case 37: case 75: return sideStick();
         case 38: return key (snare, 0, d.snare < 0);
         case 39: return key (d.clap >= 0 ? d.clap : snare, 0, d.clap < 0);
         case 41: return tom (0, 0, -7, 5, true);
@@ -254,9 +306,10 @@ inline Key standardKey (int note, const Drums& d, bool shank)
         case 49: case 57: return key (cymbal, 0, d.crash < 0);
         case 50: return tom (0, 3, 3, 15, false);
         case 51: case 59: return ride (false);
-        case 52: case 53: return ride (true);
+        case 52: return ride (true);
+        case 53: return d.rideBell >= 0 ? key (d.rideBell) : ride (true);
         case 54: return key (d.tambourine);
-        case 55: return key (cymbal, 5, true, -1, 100, 700);
+        case 55: return d.splash >= 0 ? key (d.splash) : key (cymbal, 5, true, -1, 100, 700);
         case 56: return key (d.cowbell);
         case 60: return hand (10, false, 180);
         case 61: return hand (6, false, 220);

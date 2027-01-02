@@ -29,6 +29,7 @@
 #include "SampleLibrary.h"
 #include "../Engine/SampleData.h"
 #include "../Engine/VoiceSettings.h"
+#include "../Sounds.h"
 
 namespace jung
 {
@@ -37,6 +38,8 @@ class SampleManager
 public:
     enum class Status { empty = 0, loading, ok, missing, error };
     static constexpr int bassSlot = numVoices;   // the bass voice's sample (0.29.0)
+    static constexpr int firstSoundSlot = numVoices + 1;   // 1.12.0: then the sounds living in the voices (Sounds.h)
+    static constexpr int numSlots = firstSoundSlot + maxSounds;
 
     explicit SampleManager (const SampleLibrary&);
     ~SampleManager();
@@ -95,7 +98,7 @@ private:
     void publish (int voice, std::unique_ptr<SampleData>, Status, const std::string& error, int generation);
 
     const SampleLibrary& library;
-    std::array<Slot, numVoices + 1> slots;   // the 8 drum voices, then the bass (bassSlot)
+    std::array<Slot, numSlots> slots;   // the 8 drum voices, the bass (bassSlot), the sounds
     mutable std::mutex lock;   // never taken by the audio thread
     std::vector<Retired> retired;
     std::atomic<uint64_t> blocksDone { 0 };

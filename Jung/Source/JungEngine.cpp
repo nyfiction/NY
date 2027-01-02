@@ -1,3 +1,4 @@
+#include "Arrange.h"
 #include "JungEngine.h"
 #include "Engine/Velocity.h"
 #include "VoiceRoles.h"
@@ -272,6 +273,8 @@ namespace
 
 void JungEngine::applyFactoryKit (const Kit& factoryKit, bool withBass)
 {
+    if (! bassOnly)
+        setSounds ({});   // 1.12.0: the last kit's, before its voices change
     for (int v = 0; v < (bassOnly ? 0 : numVoices); ++v)   // (JungBass loads no drums)
     {
         forEachVoiceParam (v, [this] (const std::string&, int i) { port.setDefault (i); });
@@ -288,7 +291,31 @@ void JungEngine::applyFactoryKit (const Kit& factoryKit, bool withBass)
         samples.setSampleSync (v, id);
         if (samples.getStatus (v) != SampleManager::Status::ok)
             useSample = false;
+        if (! factoryKit.sounds.empty() && voice.sample == nullptr)
+            useSample = true;   // 1.12.0: a voice holding sounds, or a free one: no synth drum in its place
         port.setReal (voiceParamKey (v, id::mode), (float) (useSample ? VoiceMode::sample : VoiceMode::synth));
+    }
+    if (! bassOnly && ! factoryKit.sounds.empty())
+        setSounds (factoryKit.sounds);
+    else if (! bassOnly)   // 1.12.0: several sounds in a voice (Arrange.h)
+    {
+        std::array<std::string, numVoices> installed;
+        for (int v = 0; v < numVoices; ++v)
+            if (samples.getStatus (v) == SampleManager::Status::ok)
+                installed[(size_t) v] = samples.getSampleId (v);
+        if (auto arranged = arrange (factoryKit, installed, [this] (const std::string& id) { return library.find (id).has_value(); }))
+        {
+            for (int v = 0; v < numVoices; ++v)
+                if (! arranged->own[(size_t) v])
+                {
+                    forEachVoiceParam (v, [this] (const std::string&, int i) { port.setDefault (i); });
+                    for (const auto& [suffix, value] : { std::pair<const char*, float> { "level", 0.0f }, { "pan", 0.0f }, { "choke", 0.0f } })   // choke: 3 and 4 stop each other by default (two hi-hats)
+                        port.setReal (voiceParamKey (v, suffix), value);
+                    samples.setSampleSync (v, {});
+                    port.setReal (voiceParamKey (v, id::mode), (float) VoiceMode::sample);
+                }
+            setSounds (std::move (arranged->sounds));
+        }
     }
     if (withBass)
         applyBassPreset (factoryKitBass (factoryKit.id));
@@ -339,7 +366,17 @@ int JungEngine::autoOutputFor (int voice) const
         return 0;
     const auto* mode = port.realValue (params::indexOf (voiceParamKey (voice, id::mode)));
     const bool sample = mode != nullptr && (int) std::lround (mode->load()) == (int) VoiceMode::sample;
-    const int out = roleOutput (voiceRole (voice, sample ? samples.getSampleId (voice) : std::string()), voice);
+    auto role = voiceRole (voice, sample ? samples.getSampleId (voice) : std::string());
+    if (const auto own = soundsOfVoice (voice); sample && ! own.empty())
+    {   // 1.12.0: by the first sound. Cymbals apart from the ride keep the voice's own output, where nothing else plays
+        const auto list = getSounds();
+        role = voiceRole (voice, list[(size_t) own.front()].sample);
+        auto isRide = [] (const Sound& s) { return s.kind == "ride" || s.kind == "rideBell"; };
+        if (role == VoiceRole::cymbal && std::none_of (own.begin(), own.end(), [&] (int k) { return isRide (list[(size_t) k]); })
+            && std::any_of (list.begin(), list.end(), isRide))
+            role = VoiceRole::other;
+    }
+    const int out = roleOutput (role, voice);
     if (out <= 0 || out >= numOutputBuses)
         return 0;
     return busUsable (out) ? out : 0;
@@ -618,6 +655,7 @@ void JungEngine::applyKitVoices (const json::Value& voices, bool withBass)
     const auto count = voices.isList() ? voices.size() : 0;
     if (withBass)
         applyBassEntry (count > (size_t) numVoices ? voices.at (numVoices) : json::Value());
+    setSounds ({});   // 1.12.0
     for (int v = 0; v < numVoices; ++v)
     {
         const auto voice = (size_t) v < count ? voices.at ((size_t) v) : json::Value();
@@ -633,6 +671,8 @@ void JungEngine::applyKitVoices (const json::Value& voices, bool withBass)
         const auto id = currentSampleId (voice.get ("sample").text());
         samples.setSampleSync (v, id.empty() || state::isValidSampleId (id) ? id : std::string());
     }
+    if (auto own = soundsOfVoices (voices); ! own.empty())
+        setSounds (std::move (own));
 }
 
 void JungEngine::applyBassEntry (const json::Value& b)
@@ -679,6 +719,7 @@ bool JungEngine::applyKit (const std::string& id, bool withBass)
 json::Value JungEngine::captureKit (bool withOutputs) const
 {
     auto voices = json::Value::list();
+    const auto list = getSounds();
     for (int v = 0; v < numVoices; ++v)
     {
         auto values = json::Value::object();
@@ -690,6 +731,8 @@ json::Value JungEngine::captureKit (bool withOutputs) const
         auto voice = json::Value::object();
         voice.set ("sample", const_cast<JungEngine&> (*this).samples.getSampleId (v));
         voice.set ("params", values);
+        if (const auto own = soundsJsonOf (list, v); own.size() > 0)   // 1.12.0
+            voice.set ("sounds", own);
         voices.add (voice);
     }
     // 0.29.0: the bass (9th entry), its params by suffix; Latch / Hold is a playing choice, not the sound.
@@ -1022,6 +1065,14 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
             for (auto& v : voicesNode->children)
                 remapAttr (&v);
         remapAttr (tree->child (state::bassTag));
+        if (auto* own = tree->child ("SOUNDS"))   // 1.12.0
+        {
+            auto list = soundsFromText (state::unpackText (own->get ("list")));
+            for (auto& s : list)
+                if (const auto it = c.remap.find (s.sample); it != c.remap.end())
+                    s.sample = it->second;
+            own->set ("list", state::packText (soundsToText (list)));
+        }
         if (auto* kb = tree->child ("KEYBOARDS"))   // 0.79.0: the keyboards are this Mac's
             tree->children.erase (tree->children.begin() + (kb - tree->children.data()));
         std::array<int, maxPresetKeyboardKeys> keys2 {};                     // 0.79.1: and so is the preset keyboard's list
@@ -1054,6 +1105,7 @@ bool JungEngine::importBundle (const std::filesystem::path& src, std::string& re
         for (int i = 0; i < 3; ++i)
             port.setReal (notes[i], notesWere[i]);
         noteOverrides = keysWere;
+        mappedChoices = -1;   // (the kit may be the same)
         updateNoteMap();
         port.setReal (id::presetKeys, presetKeysOn);
         for (int k = 0; k < numPresetKeys; ++k)
@@ -1131,6 +1183,8 @@ void JungEngine::prepare (double sampleRate, int maxBlock)
     keyDown.fill (false);
     numKeysDown = 0;
     liveTurn.fill (0);
+    soundTurn.fill (0);
+    soundSets.setAudioRunning (true);
     keyRouter.reset();
     keysQuietSince = std::numeric_limits<int64_t>::min() / 2;   // "long ago"
     clock.prepare (sampleRate);
@@ -1169,6 +1223,7 @@ void JungEngine::prepare (double sampleRate, int maxBlock)
 void JungEngine::release()
 {
     samples.setAudioRunning (false);
+    soundSets.setAudioRunning (false);
     grooves.setAudioRunning (false);
     variationStores.setAudioRunning (false);
 }
@@ -1215,7 +1270,7 @@ bool JungEngine::updateIntensity()
 
 float JungEngine::pushOf (int voice, int offset) const
 {
-    return velocity::together (kit.getSettings()[(size_t) (voice & 7)].velPush, masterVelocity (offset));
+    return velocity::together (kit.getSettings()[(size_t) (kit.voiceOf (voice) & 7)].velPush, masterVelocity (offset));
 }
 
 Timeline JungEngine::timelineAt (int offset) const
@@ -1228,21 +1283,166 @@ Timeline JungEngine::timelineAt (int offset) const
 
 JungEngine::Hit JungEngine::hitOf (int voice, float velocity, int slice, int turn, int offset) const
 {
-    const auto& s = kit.getSettings()[(size_t) (voice & 7)];
     const float v = velocity::pushed (velocity, pushOf (voice, offset));
+    if (isSoundPlayer (voice))   // 1.12.0: the recording by the strength it is played at, the takes in turn (added recordings too)
+    {
+        const auto* own = samples.getForAudio (SampleManager::firstSoundSlot + voice - firstSound);
+        return { v, own != nullptr && ! own->strengths.empty() ? kit.soundItem (voice - firstSound).written ? velocity::strokeFor (own->strengths, velocity, v, slice, turn)
+                                                                     : velocity::strokeFor (own->strengths, v, v, -1, turn) : slice >= 0 ? slice : kit.soundItem (voice - firstSound).slice };
+    }
+    const auto& s = kit.getSettings()[(size_t) (voice & 7)];
     const auto* smp = s.mode == VoiceMode::sample && s.sliceCount < 0 ? samples.getForAudio (voice & 7) : nullptr;
     return { v, smp != nullptr ? velocity::strokeFor (smp->strengths, velocity, v, slice, turn) : slice };
 }
 
-void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune, float keyDecayMs, bool ring)
+void JungEngine::playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune, float keyDecayMs, bool ring, bool even, int drum)
 {
     const auto hit = hitOf (voice, velocity, slice, turn, offset);
     const auto when = timelineAt (offset);
-    kit.trigger (voice, hit.velocity, hit.slice, when, keyTune, keyDecayMs, ring);
-    if (duck && voice == 0)
+    float gain = 1.0f;
+    if (even)   // 1.12.0, NOTES: as loud as the key was hit, whichever recording plays
+        if (const auto* smp = samples.getForAudio (isSoundPlayer (voice) ? SampleManager::firstSoundSlot + voice - firstSound : voice & 7); smp != nullptr)
+            gain = velocity::evenGain (smp->strengths, smp->loudness, kit.settingsOfPlayer (voice).velSens, hit.velocity, hit.slice);
+    kit.trigger (voice, hit.velocity, hit.slice, when, keyTune, keyDecayMs, ring, gain, drum);
+    const bool isSound = isSoundPlayer (voice) && voice - firstSound < kit.soundCount();
+    if (duck && (isSound ? kit.soundItem (voice - firstSound).kick : voice == 0))
         bass.kickAt (when.sample, hit.velocity);   // the bass's kick duck (0.34.0)
-    voiceVelocity[(size_t) (voice & 7)].store (hit.velocity, std::memory_order_relaxed);
-    voiceTriggers[(size_t) (voice & 7)].fetch_add (1, std::memory_order_relaxed);
+    const auto home = (size_t) (kit.voiceOf (voice) & 7), look = isSound ? (size_t) (kit.soundItem (voice - firstSound).look & 7) : home;
+    voiceVelocity[home].store (hit.velocity, std::memory_order_relaxed);
+    voiceTriggers[home].fetch_add (1, std::memory_order_relaxed);
+    partVelocity[look].store (hit.velocity, std::memory_order_relaxed);
+    partTriggers[look].fetch_add (1, std::memory_order_relaxed);
+    if (isSound)
+        soundTriggers[(size_t) (voice - firstSound)].fetch_add (1, std::memory_order_relaxed);
+}
+
+// 1.12.0. Of the sounds that take this part: the one whose slices begin nearest below the slice asked for; a hit that names
+// none goes by its strength. A sound in a voice switched to SYNTH doesn't play; then the part is the voice's of its number.
+JungEngine::Player JungEngine::playerOf (int part, int slice, float velocity) const
+{
+    int best = -1;
+    for (int k = 0; k < kit.soundCount(); ++k)
+    {
+        const auto& item = kit.soundItem (k);
+        if (item.part != part || kit.getSettings()[(size_t) item.voice].mode != VoiceMode::sample)
+            continue;
+        if (slice >= 0 ? item.from > slice : item.above > velocity)
+            continue;
+        if (best < 0 || (slice >= 0 ? item.from > kit.soundItem (best).from : item.above > kit.soundItem (best).above))
+            best = k;
+    }
+    if (best < 0)
+        return { part, slice };
+    return { firstSound + best, slice < 0 ? -1 : slice - kit.soundItem (best).from };
+}
+
+// A hit of a part from a key or a click (the takes in turn)
+void JungEngine::playPart (int part, float velocity, int slice, int turn, int offset, bool duck)
+{
+    const auto p = playerOf (part, slice, velocity);
+    playDrum (p.index, velocity, p.slice, isSoundPlayer (p.index) ? soundTurn[(size_t) (p.index - firstSound)]++ : turn, offset, duck);
+}
+
+//==============================================================================
+// Sounds (1.12.0), message thread
+
+std::vector<Sound> JungEngine::getSounds() const
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    return sounds;
+}
+
+std::vector<int> JungEngine::soundsOfVoice (int voice) const
+{
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    std::vector<int> out;
+    for (size_t k = 0; k < sounds.size(); ++k)
+        if (sounds[k].voice == voice)
+            out.push_back ((int) k);
+    return out;
+}
+
+void JungEngine::setSounds (std::vector<Sound> list)
+{
+    if (list.size() > (size_t) maxSounds)
+        list.resize ((size_t) maxSounds);
+    const auto before = getSounds();
+    if (list == before)
+        return;
+    for (size_t k = 0; k < (size_t) maxSounds; ++k)
+    {
+        const auto id = k < list.size() ? list[k].sample : std::string();
+        if (id != samples.getSampleId (slotOfSound ((int) k)))
+            samples.setSampleSync (slotOfSound ((int) k), id);
+    }
+    soundSets.set (std::make_unique<SoundSet> (SoundSet::of (list)));
+    {
+        const std::lock_guard<std::recursive_mutex> sl (kitLock);
+        sounds = std::move (list);
+    }
+    updateNoteMap();
+}
+
+bool JungEngine::giveVoiceSounds (int voice)
+{
+    const auto id = samples.getSampleId (voice);
+    if (! inRange (voice, (int) numVoices) || voiceHasSounds (voice) || (int) getSounds().size() >= maxSounds)
+        return false;
+    auto list = getSounds();
+    std::vector<std::pair<std::string, float>> params;
+    forEachVoiceParam (voice, [&] (const std::string& suffix, int i) { params.push_back ({ suffix, port.real (i) }); });
+    if (id.empty())
+        return false;
+    list.push_back (soundFromVoice (id, voice, params));
+    port.setReal (voiceParamKey (voice, id::mode), (float) VoiceMode::sample);
+    setSounds (std::move (list));
+    for (const auto& [suffix, value] : params)
+        if (suffix != id::mode && suffix != id::output)
+            port.setReal (voiceParamKey (voice, suffix), value);
+    samples.setSampleSync (voice, {});   // the sound has it now
+    updateNoteMap();
+    return true;
+}
+
+bool JungEngine::takeVoiceSounds (int voice)
+{
+    const auto own = soundsOfVoice (voice);
+    if (own.size() != 1)
+        return false;
+    auto list = getSounds();
+    const auto s = list[(size_t) own.front()];
+    list.erase (list.begin() + own.front());
+    samples.setSampleSync (voice, s.sample);
+    auto set = [&] (const char* suffix, float value) { port.setReal (voiceParamKey (voice, suffix), value); };
+    auto now = [&] (const char* suffix) { return port.real (params::indexOf (voiceParamKey (voice, suffix))); };
+    const auto& p = s.settings;
+    set (id::level, now (id::level) + p.levelDb);
+    set (id::pan, now (id::pan) + p.pan);
+    set (id::tune, now (id::tune) + p.tuneSemis);
+    set (id::velSens, p.velSens);
+    set (id::sampleHold, p.decayMs > 0.0f ? 1.0f : 10000.0f);
+    if (p.decayMs > 0.0f)
+        set (id::sampleDecay, p.decayMs);
+    set (id::sampleLp, p.lowPassHz);
+    set (id::sampleLpRes, p.resonance);
+    set (id::slices, 6.0f);   // markers: the recordings by strength
+    int slot = 0;
+    auto mod = [&] (ModSource source, ModDest dest, float amount)
+    {
+        while (slot < numModSlots && port.real (params::indexOf (modParamKey (voice, slot, id::modSource))) > 0.5f)
+            ++slot;
+        if (amount <= 0.0f || slot >= numModSlots)
+            return;
+        port.setReal (modParamKey (voice, slot, id::modSource), (float) (int) source);
+        port.setReal (modParamKey (voice, slot, id::modDest), (float) (int) dest);
+        port.setReal (modParamKey (voice, slot, id::modAmount), amount);
+    };
+    mod (ModSource::random, ModDest::pitch, p.humanCents / 2400.0f);
+    mod (ModSource::velocity, ModDest::cutoff, p.openWithStrength);
+    mod (ModSource::velocity, ModDest::decay, p.decayMs > 0.0f ? p.ringWithStrength : 0.0f);
+    setSounds (std::move (list));
+    updateNoteMap();
+    return true;
 }
 
 int JungEngine::auditionZoneOf (int slot, int note, bool held) const
@@ -1254,7 +1454,7 @@ int JungEngine::auditionZoneOf (int slot, int note, bool held) const
             return 0;
         return BassVoice::pickZone (*smp, (float) note, held, 0);
     }
-    const int count = kit.getSettings()[(size_t) slot].sliceCount;
+    const int count = slot >= SampleManager::firstSoundSlot ? -1 : kit.getSettings()[(size_t) slot].sliceCount;
     const auto* smp = samples.getForAudio (slot);
     const int n = count < 0 ? (smp != nullptr ? std::max (1, (int) smp->markers.size()) : 1) : std::max (1, count);
     return (((note - 36) % n) + n) % n;
@@ -1287,8 +1487,11 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
             }
             else
             {
-                kit.trigger (slot, velocity::pushed (vel, pushOf (slot, offset)), slot >= 0 && kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
-                voiceTriggers[(size_t) slot].fetch_add (1, std::memory_order_relaxed);
+                const int player = playerOfSlot (slot);
+                kit.trigger (player, velocity::pushed (vel, pushOf (player, offset)), player >= firstSound || kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (offset));
+                voiceTriggers[(size_t) (kit.voiceOf (player) & 7)].fetch_add (1, std::memory_order_relaxed);
+            if (isSoundPlayer (player))
+                soundTriggers[(size_t) (player - firstSound)].fetch_add (1, std::memory_order_relaxed);
                 auditionWasBass = false;
             }
             auditionZone.store (zone, std::memory_order_relaxed);
@@ -1541,8 +1744,8 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
         const int voice = msg.note() - firstTestNote;
         if (inRange (voice, (int) numVoices))
         {
-            kit.setPolyPressure (voice, 0.0f);   // poly pressure starts at 0 for every new note
-            playDrum (voice, msg.velocity(), -1, liveTurn[(size_t) voice]++, offset, true);   // direct play ducks too
+            kit.setPolyPressure (playerOf (voice, -1, msg.velocity()).index, 0.0f);   // poly pressure starts at 0 for every new note
+            playPart (voice, msg.velocity(), -1, liveTurn[(size_t) voice]++, offset);   // direct play ducks too
         }
     }
     else if (msg.isChannelPressure())
@@ -1556,7 +1759,13 @@ bool JungEngine::handleMidi (const MidiMessage3& msg, int offset)
     {
         const int voice = msg.note() - firstTestNote;
         if (inRange (voice, (int) numVoices))
-            kit.setPolyPressure (voice, (float) msg.keyPressure() / 127.0f);
+        {
+            const float pressed = (float) msg.keyPressure() / 127.0f;
+            kit.setPolyPressure (voice, pressed);
+            for (int k = 0; k < kit.soundCount(); ++k)
+                if (kit.soundItem (k).part == voice)
+                    kit.setPolyPressure (firstSound + k, pressed);
+        }
     }
     return false;
 }
@@ -1571,7 +1780,10 @@ std::array<notekeys::Source, numVoices> JungEngine::noteSources() const
     {
         auto& s = out[(size_t) v];
         if (port.real (params::indexOf (voiceParamKey (v, id::mode))) > 0.5f)
+        {
             s.sample = samples.getSampleId (v);
+            s.none = s.sample.empty() && ! getSounds().empty();   // 1.12.0: its sounds play the keys, or it is free
+        }
         s.synthModel = roundHalfEven (port.real (params::indexOf (voiceParamKey (v, id::model))));
     }
     return out;
@@ -1581,18 +1793,37 @@ void JungEngine::updateNoteMap()
 {
     const auto sources = noteSources();
     const int choices = reader.shankKey() ? 1 : 0;
-    if (sources == mappedSources && choices == mappedChoices)
+    auto list = getSounds();
+    if (sources == mappedSources && choices == mappedChoices && list == mappedSounds)
         return;
     mappedSources = sources;
     mappedChoices = choices;
-    const auto drums = notekeys::drumsOf (sources);
+    auto drums = notekeys::drumsOf (sources);
+    for (size_t k = 0; k < list.size(); ++k)   // 1.12.0
+        if (port.real (params::indexOf (voiceParamKey (list[k].voice, id::mode))) > 0.5f)
+            notekeys::addSound (drums, list[k].kind, firstSound + (int) k);
+    halfHat.store (drums.hatHalf, std::memory_order_relaxed);
+    mappedSounds = std::move (list);
+    mappedDrums = drums;
     for (int n = 0; n < 128; ++n)
     {
         auto k = notekeys::withOverride (notekeys::standardKey (n, drums, reader.shankKey()), noteOverrides[(size_t) n]);
         if (notekeys::ringsOn (k.voice, drums))
             k.flags |= notekeys::Key::rings;
+        k.drum = (uint8_t) notekeys::drumOf (k.voice, drums);
         noteMap[(size_t) n].store (k, std::memory_order_relaxed);
     }
+}
+
+notekeys::Key JungEngine::standardNoteKey (int note) const { return notekeys::standardKey (note, mappedDrums, reader.shankKey()); }
+
+int JungEngine::homeOf (int player) const
+{
+    if (! isSoundPlayer (player))
+        return player;
+    const std::lock_guard<std::recursive_mutex> sl (kitLock);
+    const auto k = (size_t) (player - firstSound);
+    return k < sounds.size() ? sounds[k].voice : 0;
 }
 
 void JungEngine::setNoteOverride (int note, const notekeys::Override& o)
@@ -1661,7 +1892,7 @@ void JungEngine::hatMoved()
 void JungEngine::playKey (int note, float velocity, int offset)
 {
     auto k = noteKey (note);
-    if (! inRange ((int) k.voice, (int) numVoices) || k.voice == auditionSlot.load (std::memory_order_relaxed))
+    if (const int slot = auditionSlot.load (std::memory_order_relaxed); ! isPlayer (k.voice) || (slot >= 0 && k.voice == playerOfSlot (slot)))
         return;
     if (k.has (notekeys::Key::stopsVoice))
     {
@@ -1670,15 +1901,30 @@ void JungEngine::playKey (int note, float velocity, int offset)
     }
     if (k.has (notekeys::Key::closedHat))
         if (const float open = hatOpening(); open > 0.0f)
-            if (const auto o = noteKey (46); inRange ((int) o.voice, (int) numVoices))
+            if (const auto o = noteKey (46); isPlayer (o.voice))
             {   // more and more open: the open hat, let ring longer and longer
-                const int tune = k.tune;
+                const int tune = k.tune, half = halfHat.load (std::memory_order_relaxed);
                 k = o;
                 k.tune = (int8_t) tune;
-                k.decayMs = open >= 0.95f ? (uint16_t) 0 : (uint16_t) std::lround (90.0f * std::pow (30.0f, open));
+                if (half >= 0 && open < 0.75f)   // 1.12.0: recorded half open: that, whole from a third on
+                {
+                    k.voice = (int8_t) half;
+                    k.decayMs = open >= 0.33f ? (uint16_t) 0 : (uint16_t) std::lround (90.0f * std::pow (1000.0f, open));
+                }
+                else
+                    k.decayMs = open >= (half >= 0 ? 0.75f : 0.95f) ? (uint16_t) 0 : (uint16_t) std::lround (90.0f * std::pow (30.0f, open));
             }
+    if (isSoundPlayer (k.voice))
+    {
+        kit.setPolyPressure (k.voice, 0.0f);
+        playDrum (k.voice, velocity * (float) k.level * 0.01f, k.slice, soundTurn[(size_t) (k.voice - firstSound)]++, offset, true, (float) k.tune, (float) k.decayMs, k.has (notekeys::Key::rings), k.slice < 0, k.drum);
+        return;
+    }
+    const bool anyTake = k.slice < 0;
+    if (k.has (notekeys::Key::rimTakes))   // two medium strokes on the rim, then two hard ones: the takes in turn
+        k.slice = (int8_t) (k.slice + (velocity > 0.9f ? 2 : 0) + (liveTurn[(size_t) k.voice] & 1));
     kit.setPolyPressure (k.voice, 0.0f);
-    playDrum (k.voice, velocity * (float) k.level * 0.01f, k.slice, liveTurn[(size_t) k.voice]++, offset, true, (float) k.tune, (float) k.decayMs, k.has (notekeys::Key::rings));
+    playDrum (k.voice, velocity * (float) k.level * 0.01f, k.slice, liveTurn[(size_t) k.voice]++, offset, true, (float) k.tune, (float) k.decayMs, k.has (notekeys::Key::rings), anyTake, k.drum);
 }
 
 void JungEngine::handleNotesMidi (const MidiMessage3& msg, int offset)
@@ -1704,7 +1950,7 @@ void JungEngine::handleNotesMidi (const MidiMessage3& msg, int offset)
     }
     if (msg.isKeyPressure())
     {
-        if (const auto k = noteKey (note); inRange ((int) k.voice, (int) numVoices))
+        if (const auto k = noteKey (note); isPlayer (k.voice))
             kit.setPolyPressure (k.voice, (float) msg.keyPressure() / 127.0f);   // that voice's MODULATION
         return;
     }
@@ -1762,6 +2008,8 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     updateTimeline (host, numSamples);
     followPlayMode();   // 1.11.0
     launcher.setGroove (grooves.getForAudio());   // lock-free; see GrooveHolder
+    if (const double by = launcher.getPlayer().jumpedBack (blockTime); by > 0.0)
+        bassKeys.moveBack (by);
     launcher.followBars (blockTime);
     launcher.setMeter (blockTime.numerator, blockTime.denominator);   // the set written for the host's meter
     launcher.setLowestKey (reader.lowestPatternKey());
@@ -1797,6 +2045,12 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     kit.setSettings (kitSettings);
     for (int v = 0; v < numVoices; ++v)
         kit.setSample (v, samples.getForAudio (v));   // lock-free; see SampleManager
+    if (const auto* set = soundSets.getForAudio(); set != nullptr && (set->count > 0 || kit.soundCount() > 0))   // 1.12.0
+    {
+        kit.setSounds (*set);
+        for (int k = 0; k < set->count; ++k)
+            kit.setSoundSample (k, samples.getForAudio (SampleManager::firstSoundSlot + k));
+    }
     reader.read (bassSettings);
     bass.setSettings (bassSettings);
     bass.setSample (samples.getForAudio (SampleManager::bassSlot));
@@ -1831,6 +2085,16 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
                 bassTriggers.fetch_add (1, std::memory_order_relaxed);
             }
         }
+        else if (slot >= SampleManager::firstSoundSlot && slot - SampleManager::firstSoundSlot < kit.soundCount())
+        {   // 1.12.0: a recording of a sound, as loud as its strength plays
+            const int player = playerOfSlot (slot);
+            const auto* smp = samples.getForAudio (slot);
+            const float v = smp != nullptr && (size_t) zone < smp->strengths.size() ? smp->strengths[(size_t) zone] : 0.85f;
+            kit.trigger (player, velocity::pushed (v, pushOf (player, 0)), zone, timelineAt (0));
+            voiceTriggers[(size_t) (kit.voiceOf (player) & 7)].fetch_add (1, std::memory_order_relaxed);
+            if (isSoundPlayer (player))
+                soundTriggers[(size_t) (player - firstSound)].fetch_add (1, std::memory_order_relaxed);
+        }
         else if (slot >= 0 && slot < numVoices)
         {
             kit.trigger (slot, velocity::pushed (0.85f, pushOf (slot, 0)), kit.getSettings()[(size_t) slot].sliceCount != 0 ? zone : -1, timelineAt (0));
@@ -1847,7 +2111,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
     if (const int request = previewRequest.exchange (-1); request >= 0)
     {
         const int voice = (request / 128) & 7;
-        playDrum (voice, (float) (request % 128) / 127.0f, -1, liveTurn[(size_t) voice]++, 0, false);
+        playPart (voice, (float) (request % 128) / 127.0f, -1, liveTurn[(size_t) voice]++, 0, false);
     }
 
     if (const int note = noteKeyRequest.exchange (-1); note >= 0 && notesNow)   // 1.11.0: a key clicked in the window
@@ -1933,6 +2197,7 @@ void JungEngine::process (float* const* channels, int numChannels, int numSample
         polyKind.store ((int) current->poly, std::memory_order_relaxed);
     }
     samples.audioBlockDone();
+    soundSets.audioBlockDone();
     grooves.audioBlockDone();
     variationStores.audioBlockDone();
     outChannels = nullptr;
@@ -2091,14 +2356,21 @@ void JungEngine::renderUntil (int& pos, int to)
                 testTriggerLog->push_back ({ timelineAt (e.offset).sample, 8, e.velocity, note });
             continue;
         }
-        if (e.voice == auditionSlot.load (std::memory_order_relaxed))
+        const auto player = playerOf (e.voice, e.slice, e.velocity);   // 1.12.0
+        if (const int slot = auditionSlot.load (std::memory_order_relaxed); slot >= 0 && player.index == playerOfSlot (slot))
         {
             launcher.getPlayer().markPlayed (e.ppq, e.voice);
             continue;   // 0.76.0: the sample editor is open on this voice
         }
         // The turn comes from the song position, so a bounce plays the same takes: 16ths go 0 1 1 0, 8ths 0 1 0 1
         const int sixteenth = (int) std::floor (e.ppq * 4.0 + 0.5), turn = (sixteenth ^ (sixteenth >> 1)) & 1;
-        playDrum (e.voice, e.velocity, e.slice, turn, e.offset, true);
+        if (isSoundPlayer (player.index))
+        {
+            const auto* smp = samples.getForAudio (SampleManager::firstSoundSlot + player.index - firstSound);
+            playDrum (player.index, e.velocity, player.slice, kit.soundItem (player.index - firstSound).written ? turn : velocity::takeTurn (smp != nullptr ? &smp->strengths : nullptr, e.velocity, sixteenth), e.offset, true);
+        }
+        else
+            playDrum (e.voice, e.velocity, e.slice, turn, e.offset, true);
         launcher.getPlayer().markPlayed (e.ppq, e.voice);
         if (testTriggerLog != nullptr)
             {
@@ -2161,6 +2433,12 @@ std::vector<uint8_t> JungEngine::saveState()
             keys2.add (std::move (key));
         }
     tree.add (std::move (keys2));
+    if (const auto own = getSounds(); ! own.empty())   // 1.12.0
+    {
+        xml::Element e ("SOUNDS");
+        e.set ("list", state::packText (soundsToText (own)));
+        tree.add (std::move (e));
+    }
     if (hasNoteOverrides())   // 1.11.0: the player's own NOTES keys
     {
         xml::Element own ("NOTEKEYS");
@@ -2223,6 +2501,16 @@ void JungEngine::loadState (const void* data, size_t size)
         const auto status = samples.getStatus (v);
         if (status == SampleManager::Status::missing || status == SampleManager::Status::error)
             warnings.push_back ("Voice " + std::to_string (v + 1) + ": " + samples.getError (v));
+    }
+
+    if (! bassOnly)   // 1.12.0: the sounds in the voices (a song without them: none)
+    {
+        const auto* own = saved->child ("SOUNDS");
+        setSounds (own != nullptr ? soundsFromText (state::unpackText (own->get ("list"))) : std::vector<Sound>());
+        const auto list = getSounds();
+        for (size_t k = 0; k < list.size(); ++k)
+            if (samples.getStatus (slotOfSound ((int) k)) != SampleManager::Status::ok)
+                warnings.push_back ("Voice " + std::to_string (list[k].voice + 1) + ", " + list[k].name + ": " + samples.getError (slotOfSound ((int) k)));
     }
 
     // The bass sample (0.29.0; a song from before has none: the synth bass).
@@ -2346,11 +2634,12 @@ void JungEngine::loadState (const void* data, size_t size)
             {
                 auto& o = noteOverrides[(size_t) n];
                 o.voice = key.getInt ("voice", notekeys::standardVoice);
-                if (o.voice != notekeys::silent && ! inRange (o.voice, (int) numVoices))
+                if (o.voice != notekeys::silent && ! isPlayer (o.voice))
                     o.voice = notekeys::standardVoice;
                 o.slice = std::clamp (key.getInt ("slice", -1), -1, 63);
                 o.tune = std::clamp (key.getInt ("tune", 0), -24, 24);
             }
+    mappedChoices = -1;   // the song's own keys, also where its kit is the one loaded already
     updateNoteMap();
 
     setKitState (content.kit);   // the song's voices are "as applied" for that kit

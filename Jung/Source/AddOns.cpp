@@ -63,7 +63,7 @@ bool parse (const std::string& text, Pack& pack, std::string& error)
     }
     for (const auto& k : root->get ("kits").items())
     {
-        KitDef kit { textOf (k, "id"), textOf (k, "name"), textOf (k, "bassKit"), textOf (k, "bassFrom"), {} };
+        KitDef kit { textOf (k, "id"), textOf (k, "name"), textOf (k, "bassKit"), textOf (k, "bassFrom"), {}, {} };
         const auto& voices = k.get ("voices");
         if (kit.id.empty() || voices.size() != 8)
             continue;
@@ -72,6 +72,7 @@ bool parse (const std::string& text, Pack& pack, std::string& error)
             const auto& voice = voices.at (v);
             kit.voices[v] = { textOf (voice, "sample"), textOf (voice, "fallback"), numbersOf (voice.get ("settings")) };
         }
+        kit.sounds = soundsOfVoices (voices);
         pack.kits.push_back (std::move (kit));
     }
     for (const auto& p : root->get ("presets").items())
@@ -106,12 +107,15 @@ std::string toJson (const Pack& pack)
         kit.set ("bassKit", k.bassKit);
         kit.set ("bassFrom", k.bassFrom);
         auto voices = json::Value::list();
-        for (const auto& v : k.voices)
+        for (size_t n = 0; n < k.voices.size(); ++n)
         {
+            const auto& v = k.voices[n];
             auto voice = json::Value::object();
             voice.set ("sample", v.sample);
             voice.set ("fallback", v.fallback);
             voice.set ("settings", objectOf (v.settings));
+            if (const auto sounds = soundsJsonOf (k.sounds, (int) n); sounds.size() > 0)
+                voice.set ("sounds", sounds);
             voices.add (voice);
         }
         kit.set ("voices", voices);

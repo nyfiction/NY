@@ -56,7 +56,7 @@ struct CatalogSuite final : Suite
             same (p.engine.programName (0), std::string ("Big Apple"));
             same (p.engine.currentProgram(), 0);
             same (p.engine.getGrooves().getId(), std::string ("bigapple"));
-            for (const char* gone : { "Flats Push", "Tin Apple", "Tower of Shower", "Specta Funk", "Cool Cat", "Classic Jungle" })
+            for (const char* gone : { "Flats Push", "Tower of Shower", "Specta Funk", "Cool Cat", "Classic Jungle" })
                 same (jung::presetIndex (gone), -1, gone);
         }
 
@@ -140,10 +140,8 @@ struct CatalogSuite final : Suite
                 p.engine.selectProgram (i);
                 for (int v = 0; v < jung::numVoices; ++v)
                     if (const auto& vp = jung::findFactoryKit (pr.kit)->voices[(size_t) v]; vp.sample != nullptr)
-                    {
-                        same (p.engine.getSamples().getSampleId (v), std::string (vp.sample), std::string (pr.name) + ": not the fallback");
-                        check (p.engine.getSamples().getStatus (v) == jung::SampleManager::Status::ok, std::string (pr.name) + " voice " + std::to_string (v + 1));
-                    }
+                        check (partPlays (p, v, vp.sample), std::string (pr.name) + " part " + std::to_string (v + 1) + ": its sample, not the fallback");
+                check (p.engine.getSounds().empty() == (jung::findFactoryKit (pr.kit)->voices[1].sample == nullptr), std::string (pr.name) + ": recorded drums are arranged as sounds");
                 const double bar = 4 * 60.0 / head.bpm;
                 std::vector<Hit> keys { { 0.0, 40 - jung::JungEngine::firstTestNote } };
                 for (int k = 0; k < jung::numPatterns; ++k)

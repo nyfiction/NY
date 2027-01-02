@@ -43,8 +43,7 @@ struct OutputRoutingSuite final : Suite
     // 0.108.0: Multi-Output routes by role (VoiceRoles.h), was voice n on output n
     static int roleOut (TestJung& p, int v)
     {
-        const bool sample = (int) std::lround (p.getVoice (v, jung::id::mode)) == (int) jung::VoiceMode::sample;
-        return jung::roleOutput (jung::voiceRole (v, sample ? p.engine.getSamples().getSampleId (v) : std::string()), v);
+        return jung::roleOutput (jung::voiceRole (v, sampleInVoice (p, v)), v);
     }
     void expectRouted (TestJung& p, bool multiOut, const std::string& what)
     {

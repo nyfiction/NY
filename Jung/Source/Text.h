@@ -36,6 +36,7 @@ inline bool containsWord (std::string_view s, std::string_view word)
     return false;
 }
 inline std::string lower (std::string s) { for (auto& c : s) c = (char) std::tolower ((unsigned char) c); return s; }
+inline std::string upper (std::string s) { for (auto& c : s) c = (char) std::toupper ((unsigned char) c); return s; }
 inline bool equalIgnoringCase (std::string_view a, std::string_view b) { return lower (std::string (a)) == lower (std::string (b)); }
 inline bool endsWithIgnoringCase (std::string_view s, std::string_view end) { return endsWith (lower (std::string (s)), lower (std::string (end))); }
 

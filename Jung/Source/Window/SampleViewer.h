@@ -125,6 +125,8 @@ public:
     kit::ComboBox& getHeldChoiceBox() { return heldChoiceBox; }
 
 private:
+    int voiceOfSlot() const;                     // the voice it is edited for
+    void useSample (const std::string& id);      // the slot (and its sound, 1.12.0) plays the saved file
     Context& context;
     kit::Watch watch;
     int slot = -1, selected = 0, sliceChoiceAtOpen = -1;

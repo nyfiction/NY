@@ -156,9 +156,11 @@ struct GuideScreenshotSuite final : Suite
             ed.refreshNow();
             for (int v = 0; v < jung::numVoices; ++v)   // demo content: the Classic kit's generated sounds
             {
-                const auto id = r.engine.getSamples().getSampleId (v);
-                check (jung::text::startsWith (id, "factory:Classic/") || jung::text::startsWith (id, "factory:Breaks/"), id);
+                const auto id = sampleInVoice (r, v);
+                check (id.empty() || jung::text::startsWith (id, "factory:Classic/") || jung::text::startsWith (id, "factory:Breaks/"), id);
             }
+            for (const auto& s : r.engine.getSounds())
+                check (jung::text::startsWith (s.sample, "factory:Classic/"), s.sample);
             same ((int) r.get (jung::id::bass::mode), 0, "a synth bass");
             const auto size = write (ed, "release/screenshot.png", 2.0f);
             check (size.first == 2240 && size.second == 1274, "2240 x 1274: " + std::to_string (size.first) + " x " + std::to_string (size.second));
@@ -173,7 +175,7 @@ struct GuideScreenshotSuite final : Suite
             p.transport = &head;
             p.setLayout (false);
             p.engine.selectProgram (jung::presetIndex ("Big Apple"));
-            p.engine.selectedVoice = 7;   // the floor tom: sample controls
+            p.engine.selectedVoice = 0;   // the kick, a sample of its own: sample controls
             jung::window::Edits edits;
             jung::window::JungWindow editor (p.engine, edits);
             editor.setBounds (jung::kit::Box { 0, 0, jung::window::JungWindow::width, jung::window::JungWindow::height });
@@ -181,7 +183,7 @@ struct GuideScreenshotSuite final : Suite
             render (p, { { 0.0, patternKeyVoice + 4 }, { 0.0, 40 - firstTestNote }, { 0.0, 43 - firstTestNote },
                          { 0.3, 0, 1.0f, 76 }, modWheelAt (0.3, 70) }, 2.0);   // 0.37.0: 0.6 = level 1 (LEVEL 1 at 40 %)   // 0.29.0: the bass on E G (E minor)
             editor.refreshNow();
-            same (p.engine.getSamples().getSampleId (7), std::string ("factory:BigApple/Drum Tom Floor Bold"));
+            same (p.engine.getSamples().getSampleId (0), std::string ("factory:BigApple/Drum Kick Bold"));
             const auto mainSize = write (editor, "guide/main.png");
             check (mainSize.first == 2560 && mainSize.second == 1456, "2560 x 1456");
 
@@ -241,6 +243,20 @@ struct GuideScreenshotSuite final : Suite
                 viewer.selectZone (4);
                 write (editor, "guide/sample_zones_drum.png");
                 viewer.close();
+            }
+
+            {   // 1.12.0: the SOUNDS page: a snare's voice with its ghosts and a few more
+                p.engine.selectProgram (jung::presetIndex ("Big Apple"));
+                editor.refreshNow();
+                editor.openSounds (1);
+                auto& page = editor.getSoundsPanel();
+                check (page.isVisible() && p.engine.soundsOfVoice (1).size() == 2, "the snare and its ghosts");
+                check (page.addSound ("factory:Snares/Drum Rimshot Synth") && page.addSound ("factory:Snares/Drum Clap Synth"), "two more");
+                page.select (p.engine.soundsOfVoice (1).front());
+                write (editor, "guide/sounds.png");
+                page.close();
+                p.engine.selectProgram (jung::presetIndex ("Two-Step (Classic Kit)"));
+                editor.refreshNow();
             }
 
             // 0.27.0: the preset key editor

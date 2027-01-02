@@ -62,6 +62,11 @@ Box PianoKeys::paint (Painter& g, int n, bool lit, bool selected, Color litColou
 
 std::string voiceSoundName (const Context& context, int voice)
 {
+    if (isSoundPlayer (voice))   // 1.12.0
+    {
+        const auto list = context.engine.getSounds();
+        return (size_t) (voice - firstSound) < list.size() ? list[(size_t) (voice - firstSound)].name : std::string();
+    }
     if (context.real (voiceParamKey (voice, id::mode)) > 0.5f)
     {
         auto name = text::afterLast (context.engine.getSamples().getSampleId (voice), '/');
@@ -82,7 +87,7 @@ std::string NotesPanel::keysOfVoice (const JungEngine& e, int voice)
     std::string out;
     int n = 0;
     for (int note = notekeys::lowestLogicKey; note <= lastKey; ++note)
-        if (const auto k = e.noteKey (note); k.voice == voice && ! k.has (notekeys::Key::stopsVoice))
+        if (const auto k = e.noteKey (note); e.homeOf (k.voice) == voice && ! k.has (notekeys::Key::stopsVoice))
         {
             if (++n > 8)
                 return out + "...";
@@ -164,7 +169,7 @@ void NotesPanel::fillPlays()
     const auto o = e.getNoteOverride (selectedKey);
     plays.clear();
     const auto sources = e.noteSources();
-    const auto standard = notekeys::standardKey (selectedKey, notekeys::drumsOf (sources), context.real (id::noteShank) > 0.5f);
+    const auto standard = e.standardNoteKey (selectedKey);
     auto soundName = [&] (int voice, int slice)
     {
         auto name = shownNames[(size_t) voice];
@@ -177,9 +182,19 @@ void NotesPanel::fillPlays()
                    : soundName (standard.voice, standard.slice) + (standard.has (notekeys::Key::standIn) ? "  (stand-in)" : "  (standard)"), 1);
     plays.addItem ("Nothing", 2);
     plays.addSeparator();
+    const auto sounds = e.getSounds();
     for (int v = 0; v < numVoices; ++v)
     {
         const auto n = std::to_string (v + 1) + "  ";
+        bool has = false;   // 1.12.0: a voice's sounds, one by one
+        for (size_t k = 0; k < sounds.size(); ++k)
+            if (sounds[k].voice == v)
+            {
+                plays.addItem (n + sounds[k].name, itemFor (firstSound + (int) k, -1));
+                has = true;
+            }
+        if (has || sources[(size_t) v].none)
+            continue;
         if (sources[(size_t) v].sample.find ("Open Pedal") != std::string::npos)
         {
             plays.addItem (n + soundName (v, 0), itemFor (v, 0));
@@ -211,8 +226,8 @@ void NotesPanel::refresh()
             shownKeys[(size_t) n] = k;
             keysChanged = true;
         }
-    for (int v = 0; v < numVoices; ++v)
-        if (auto name = voiceSoundName (context, v); name != shownNames[(size_t) v])
+    for (int v = 0; v < firstSound + maxSounds; ++v)
+        if (auto name = isPlayer (v) ? voiceSoundName (context, v) : std::string(); name != shownNames[(size_t) v])
         {
             shownNames[(size_t) v] = std::move (name);
             keysChanged = true;
@@ -329,7 +344,7 @@ void NotesPanel::paint (Painter& g)
             const auto mark = keys().paint (g, n, lit, n == selectedKey, colours::accent, name.line1, shankKey ? "shank" : name.line2);
             if (k.voice < 0 || k.has (notekeys::Key::stopsVoice))
                 continue;
-            g.setColour (lit ? colours::black : colours::voice (k.voice));
+            g.setColour (lit ? colours::black : colours::voice (context.engine.homeOf (k.voice)));
             if (k.has (notekeys::Key::standIn))
                 g.drawRoundedRect (mark.reduced (0.5f), 1.5f, 1.0f);
             else

@@ -28,10 +28,27 @@ void cancelIsAKey (id self, SEL command, id sender)
     else
         [[(NSView*) self nextResponder] tryToPerform: command with: sender];
 }
+
+// 1.12.0 (the owner: changing presets while playing sometimes froze Logic and Jung for a few seconds). Logic shows the window
+// from a helper process. There macOS makes the window's thread wait for Logic now and then (a click, the keyboard focus), in a
+// run loop mode of its own that serves nothing else. When Logic asks for Jung's settings at that moment (its autosave, every
+// 30 s while something changes), each waits for the other until macOS gives up, 4 s later. With that mode among the
+// common ones the request is answered during the wait. (Without a helper process, or if macOS renames the mode: no effect.)
+void answerWhileWaiting()
+{
+    static const bool done = []
+    {
+        if ([NSProcessInfo.processInfo.processName hasPrefix: @"AUHostingService"])
+            CFRunLoopAddCommonMode (CFRunLoopGetMain(), CFSTR ("com.apple.run-loop-mode.view-bridge.blocks"));
+        return true;
+    }();
+    (void) done;
+}
 } // namespace
 
 HostKeys::HostKeys (eacp::Graphics::View& window) : impl (std::make_unique<Impl> (window))
 {
+    answerWhileWaiting();
     if (auto* view = (__bridge NSView*) window.getHandle()) // (once per class of view, which is this plug-in's own)
         class_addMethod ([view class], @selector (cancelOperation:), (IMP) cancelIsAKey, "v@:@");
 }

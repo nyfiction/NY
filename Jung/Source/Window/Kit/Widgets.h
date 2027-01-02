@@ -134,6 +134,9 @@ private:
     bool readOnly = false;
 };
 
+// Whether this is a menu that is open (what has the keyboard while one is)
+bool isOpenMenu (const eacp::UI::Component* c);
+
 // A pop-up menu (in the window; its items run actions, or report their ids)
 class PopupMenu
 {

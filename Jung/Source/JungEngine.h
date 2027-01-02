@@ -27,6 +27,7 @@
 #include "Samples/SampleManager.h"
 #include "Showoff.h"
 #include "KeyboardRoles.h"
+#include "Sounds.h"
 #include "NoteKeys.h"
 #include "Seq/BassKeys.h"
 #include "Seq/Clock.h"
@@ -201,6 +202,17 @@ public:
     int rescanUserSamples() { return library.rescanUser(); }
     SampleManager& getSamples() { return samples; }
 
+    // Sounds (1.12.0, Sounds.h; message thread): several kinds of sample in one voice. Part of the drum kit.
+    std::vector<Sound> getSounds() const;
+    void setSounds (std::vector<Sound> list);                // loads the samples that changed; the patterns and NOTES follow
+    std::vector<int> soundsOfVoice (int voice) const;        // their places in the list
+    bool voiceHasSounds (int voice) const { return ! soundsOfVoice (voice).empty(); }
+    static int slotOfSound (int k) { return SampleManager::firstSoundSlot + k; }
+    // The voice's own sample becomes its first sound, playing as before (nothing if it has sounds already, or no sample).
+    bool giveVoiceSounds (int voice);
+    // The other way, for a voice with one sound: its sample and settings are the voice's own again.
+    bool takeVoiceSounds (int voice);
+
     // The Groove (message thread). Selecting one keeps the playing pattern number.
     GrooveHolder& getGrooves() { return grooves; }
     bool selectFactoryGroove (const std::string& id);
@@ -262,6 +274,8 @@ public:
     void clearNoteOverrides();                               // "Standard keys"
     void updateNoteMap();                                    // tick; after anything that changes it
     std::array<notekeys::Source, numVoices> noteSources() const;
+    notekeys::Key standardNoteKey (int note) const;          // before any choice of the player's (message thread)
+    int homeOf (int player) const;                           // 1.12.0: the voice a key's number belongs to (message thread)
     void playNoteKey (int note) { noteKeyRequest.store (note & 127); }   // the window: a key clicked. Lock-free.
     std::atomic<int> lastNoteKey { -1 };                     // for the UI: the last key played, a count, and the keys held
     std::atomic<uint32_t> noteKeyCount { 0 };
@@ -297,6 +311,9 @@ public:
     std::atomic<int> pressureStyle { 0 };          // the playing pattern's style (0 busy, 1 rolls, 2 double)
     std::array<std::atomic<uint32_t>, numVoices> voiceTriggers {};   // hit counters for the UI's lights
     std::array<std::atomic<float>, numVoices> voiceVelocity {};    // 0.65.2: the last hit's velocity (Showoff 2)
+    std::array<std::atomic<uint32_t>, numVoices> partTriggers {};    // 1.12.0: the same by what was hit (a voice may hold several drums)
+    std::array<std::atomic<float>, numVoices> partVelocity {};
+    std::array<std::atomic<uint32_t>, maxSounds> soundTriggers {};   // ... and by sound (the SOUNDS panel's lights)
     // The bass (0.29.0), for the UI: notes played, the last note (MIDI, -1 = none), and the keys'
     // tonality: -1 = silent (no key), -2 = turned off in Latch (0.31.0), else root * 16 + scale
     // (15 = the pattern's own scale).
@@ -331,8 +348,17 @@ private:
     bool handleMidi (const MidiMessage3&, int offset);   // true = the pattern schedule changed
     // 1.8.0: a hit as VELOCITY makes it: its strength, and the recording that fits it
     struct Hit { float velocity; int slice; };
+    // 1.12.0: who plays a hit of a Groove part: a sound that takes it (and the slice as the sound counts it), else the voice
+    struct Player { int index; int slice; };
+    Player playerOf (int part, int slice, float velocity) const;
+    int playerOfSlot (int slot) const { return slot >= SampleManager::firstSoundSlot ? firstSound + slot - SampleManager::firstSoundSlot : slot; }
+    void playPart (int part, float velocity, int slice, int turn, int offset, bool duck = true);
+    std::array<int, maxSounds> soundTurn {};                 // keys and clicks (audio thread)
+    std::vector<Sound> sounds;                               // message thread, under kitLock (saving may come from another)
+    RetiringHolder<SoundSet> soundSets;
+    std::atomic<int> halfHat { -1 };                         // the player of a half-open hi-hat (NOTES, the wheel half way)
     Hit hitOf (int voice, float velocity, int slice, int turn, int offset) const;
-    void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune = 0.0f, float keyDecayMs = 0.0f, bool ring = false);
+    void playDrum (int voice, float velocity, int slice, int turn, int offset, bool duck, float keyTune = 0.0f, float keyDecayMs = 0.0f, bool ring = false, bool even = false, int drum = 0);
     // NOTES mode, audio thread
     void handleNotesMidi (const MidiMessage3&, int offset);
     void followPlayMode();
@@ -360,6 +386,8 @@ private:
     std::array<std::atomic<notekeys::Key>, 128> noteMap {};
     std::array<notekeys::Override, 128> noteOverrides {};    // message thread
     std::array<notekeys::Source, numVoices> mappedSources {};
+    std::vector<Sound> mappedSounds;
+    notekeys::Drums mappedDrums;
     int mappedChoices = -1;
     std::atomic<int> noteKeyRequest { -1 };
     bool notesNow = false, hatWasOpen = false;

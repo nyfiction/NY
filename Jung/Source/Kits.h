@@ -12,12 +12,14 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include "AddOns.h"
 #include "Catalog.h"
 #include "Engine/VoiceSettings.h"
+#include "Sounds.h"
 
 namespace jung
 {
@@ -28,6 +30,18 @@ struct VoicePreset
     const char* fallback = nullptr;  // used when `sample` isn't installed (else the synth voice)
 };
 
+// 1.12.0: an open hi-hat and its pedal in one file ("... Hihat Open Pedal X") are two files as well, one recording each; the arranged
+// kits (Arrange.h) play those. -> the two ids, or two empty ones
+inline std::array<std::string, 2> openAndFoot (std::string_view pair)
+{
+    static constexpr std::string_view both = "Drum Hihat Open Pedal ";
+    const auto at = pair.find (both);
+    if (at == std::string_view::npos)
+        return {};
+    const std::string folder (pair.substr (0, at)), character (pair.substr (at + both.size()));
+    return { folder + "Drum Hihat Open " + character, folder + "Drum Hihat Foot " + character };
+}
+
 // A factory kit: applying it resets every voice parameter to its default, then sets what the
 // kit lists, and loads the samples (or their fallbacks; else the voice plays its synth).
 struct Kit
@@ -35,6 +49,7 @@ struct Kit
     const char* id;     // stable, e.g. "classic"
     const char* name;   // shown in the KIT menu
     std::array<VoicePreset, numVoices> voices;
+    std::vector<Sound> sounds = {};   // 1.12.0: the kinds of sample living in its voices (Sounds.h); none = every voice its own sample
 };
 
 // 1.10.2: a recorded hi-hat answers how hard it is hit in more than its level, as real ones do (measured on closed hats played
@@ -63,7 +78,7 @@ inline void cymbalsAnswerVelocity (Kit& kit)
         if (v == 2)
         {
             ring = 190.0f;
-            for (const auto& [character, ms] : { std::pair<const char*, float> { "Bold", 570.0f }, { "Tin", 570.0f }, { "Strut", 440.0f }, { "Tight", 430.0f },
+            for (const auto& [character, ms] : { std::pair<const char*, float> { "Bold", 570.0f }, { "Strut", 440.0f }, { "Tight", 430.0f },
                                                  { "Sixties", 410.0f }, { "Fusion", 380.0f }, { "Classic", 290.0f }, { "Lo-Fi", 260.0f }, { "Funky", 95.0f } })
                 if (name.ends_with (character))
                     ring = ms;
@@ -131,6 +146,8 @@ inline const std::vector<Kit>& factoryKits()
               { nullptr, { { "level", -12.0f } } },
               { nullptr, { { "level", -15.0f }, { "fltType", 2.0f }, { "cutoff", 4000.0f } } },
               { nullptr, { { "level", -14.0f } } } } } },
+        // 1.12.0 (the owner: "synth kits play hi-hats too quietly"): Techstep and Neuro +4, Wobble +6, Riddim +7 dB, so the hats sit
+        // 16-19 dB under kick and snare as in the other kits (K-weighted; they were 20-26 under).
         // Electronic d&b, all synth (0.10.0). Techstep: dark and driven - a distorted long kick, a
         // gritty high-passed snare, metallic hats, and voice 8 a band-passed tick whose tone jumps
         // every 16th (S&H LFO -> cutoff), under the break lane's chops.
@@ -140,9 +157,9 @@ inline const std::vector<Kit>& factoryKits()
               { nullptr, { { "level", -11.0f }, { "freq", 195.0f }, { "pEnv", 10.0f }, { "pDecay", 15.0f }, { "decay", 140.0f },
                            { "noise", 0.7f }, { "nDecay", 230.0f }, { "nTone", 4200.0f }, { "click", 0.3f }, { "drive", 0.45f },
                            { "fltType", 2.0f }, { "cutoff", 160.0f }, { "reso", 0.1f } } },
-              { nullptr, { { "level", -16.0f }, { "freq", 430.0f }, { "decay", 35.0f }, { "noise", 0.6f }, { "nDecay", 35.0f },
+              { nullptr, { { "level", -12.0f }, { "freq", 430.0f }, { "decay", 35.0f }, { "noise", 0.6f }, { "nDecay", 35.0f },
                            { "nTone", 10000.0f }, { "fltType", 2.0f }, { "cutoff", 7000.0f }, { "drive", 0.2f } } },
-              { nullptr, { { "level", -18.0f }, { "freq", 430.0f }, { "decay", 300.0f }, { "noise", 0.6f }, { "nDecay", 280.0f },
+              { nullptr, { { "level", -14.0f }, { "freq", 430.0f }, { "decay", 300.0f }, { "noise", 0.6f }, { "nDecay", 280.0f },
                            { "nTone", 9500.0f }, { "fltType", 2.0f }, { "cutoff", 6000.0f } } },
               { nullptr, { { "level", -14.0f }, { "freq", 320.0f }, { "decay", 60.0f }, { "noise", 0.5f }, { "nDecay", 80.0f },
                            { "nTone", 5500.0f }, { "fltType", 2.0f }, { "cutoff", 300.0f } } },
@@ -163,10 +180,10 @@ inline const std::vector<Kit>& factoryKits()
                            { "noise", 0.55f }, { "nDecay", 170.0f }, { "nTone", 5200.0f }, { "click", 0.45f }, { "drive", 0.2f },
                            { "fltType", 2.0f }, { "cutoff", 220.0f }, { "reso", 0.2f },
                            { "m1Src", 4.0f }, { "m1Dst", 0.0f }, { "m1Amt", 0.02f } } },
-              { nullptr, { { "level", -12.5f }, { "freq", 470.0f }, { "decay", 30.0f }, { "noise", 0.5f }, { "nDecay", 28.0f },
+              { nullptr, { { "level", -8.5f }, { "freq", 470.0f }, { "decay", 30.0f }, { "noise", 0.5f }, { "nDecay", 28.0f },
                            { "nTone", 12000.0f }, { "fltType", 2.0f }, { "cutoff", 8500.0f }, { "velSens", 0.9f },
                            { "lfoRate", 0.25f }, { "m1Src", 1.0f }, { "m1Dst", 1.0f }, { "m1Amt", 0.12f } } },
-              { nullptr, { { "level", -14.5f }, { "freq", 470.0f }, { "decay", 220.0f }, { "noise", 0.5f }, { "nDecay", 200.0f },
+              { nullptr, { { "level", -10.5f }, { "freq", 470.0f }, { "decay", 220.0f }, { "noise", 0.5f }, { "nDecay", 200.0f },
                            { "nTone", 11000.0f }, { "fltType", 2.0f }, { "cutoff", 7500.0f } } },
               { nullptr, { { "level", -12.0f }, { "freq", 360.0f }, { "decay", 45.0f }, { "noise", 0.45f }, { "nDecay", 60.0f },
                            { "nTone", 6500.0f }, { "fltType", 2.0f }, { "cutoff", 400.0f } } },
@@ -196,9 +213,9 @@ inline const std::vector<Kit>& factoryKits()
               { nullptr, { { "level", -9.0f }, { "freq", 185.0f }, { "pEnv", 8.0f }, { "pDecay", 14.0f }, { "decay", 170.0f },
                            { "noise", 0.75f }, { "nDecay", 280.0f }, { "nTone", 3800.0f }, { "click", 0.4f }, { "drive", 0.35f },
                            { "fltType", 2.0f }, { "cutoff", 150.0f } } },
-              { nullptr, { { "level", -16.0f }, { "freq", 450.0f }, { "decay", 30.0f }, { "noise", 0.6f }, { "nDecay", 32.0f },
+              { nullptr, { { "level", -10.0f }, { "freq", 450.0f }, { "decay", 30.0f }, { "noise", 0.6f }, { "nDecay", 32.0f },
                            { "nTone", 10500.0f }, { "fltType", 2.0f }, { "cutoff", 7500.0f } } },
-              { nullptr, { { "level", -18.0f }, { "freq", 450.0f }, { "decay", 260.0f }, { "noise", 0.6f }, { "nDecay", 240.0f },
+              { nullptr, { { "level", -12.0f }, { "freq", 450.0f }, { "decay", 260.0f }, { "noise", 0.6f }, { "nDecay", 240.0f },
                            { "nTone", 10000.0f }, { "fltType", 2.0f }, { "cutoff", 6500.0f } } },
               { nullptr, { { "level", -14.0f }, { "freq", 300.0f }, { "decay", 50.0f }, { "noise", 0.5f }, { "nDecay", 70.0f },
                            { "nTone", 5000.0f }, { "fltType", 2.0f }, { "cutoff", 300.0f } } },
@@ -218,9 +235,9 @@ inline const std::vector<Kit>& factoryKits()
               { nullptr, { { "level", -10.0f }, { "freq", 210.0f }, { "pEnv", 10.0f }, { "pDecay", 12.0f }, { "decay", 120.0f },
                            { "noise", 0.7f }, { "nDecay", 200.0f }, { "nTone", 4500.0f }, { "click", 0.5f }, { "drive", 0.3f },
                            { "fltType", 2.0f }, { "cutoff", 200.0f } } },
-              { nullptr, { { "level", -17.0f }, { "freq", 480.0f }, { "decay", 25.0f }, { "noise", 0.55f }, { "nDecay", 25.0f },
+              { nullptr, { { "level", -10.0f }, { "freq", 480.0f }, { "decay", 25.0f }, { "noise", 0.55f }, { "nDecay", 25.0f },
                            { "nTone", 12000.0f }, { "fltType", 2.0f }, { "cutoff", 8500.0f } } },
-              { nullptr, { { "level", -19.0f }, { "freq", 480.0f }, { "decay", 200.0f }, { "noise", 0.55f }, { "nDecay", 180.0f },
+              { nullptr, { { "level", -12.0f }, { "freq", 480.0f }, { "decay", 200.0f }, { "noise", 0.55f }, { "nDecay", 180.0f },
                            { "nTone", 11000.0f }, { "fltType", 2.0f }, { "cutoff", 7500.0f } } },
               { nullptr, { { "level", -14.0f }, { "freq", 340.0f }, { "decay", 40.0f }, { "noise", 0.5f }, { "nDecay", 55.0f },
                            { "nTone", 6000.0f }, { "fltType", 2.0f }, { "cutoff", 400.0f } } },
@@ -346,32 +363,6 @@ inline const std::vector<Kit>& factoryKits()
     // 0.111.0: the hats 3 dB down (the user); 0.112.0: Tower's now the same (-15 / -16.5), copied
     spector.voices[7] = { "factory:BrandNewBag/Drum Tambourine Sixties", { { "level", -16.0f }, { "pan", 0.3f } }, "factory:Tower/Drum Hihat Closed Tight" };
     list.push_back (spector);
-    // 1.6.0: Tin Apple - Big Apple's kit with drums made from the owner's own recordings (by the owner's DrumPicker app,
-    // shaped to the Big Apple drums: Content/Imported/SOURCES.md). Big Apple's levels and pans (each drum measured within
-    // 0.5 dB of Big Apple's); the Big Apple drums when not installed.
-    auto tin = copyOf ("bigapple");
-    tin.id = "tinapple";
-    tin.name = "Tin Apple";
-    const char* tinSamples[8][2] {
-        { "factory:TinApple/Drum Kick Tin", "factory:BigApple/Drum Kick Bold" },
-        { "factory:TinApple/Drum Snare Tin", "factory:BigApple/Drum Snare Bold" },
-        { "factory:TinApple/Drum Hihat Closed Tin", "factory:BigApple/Drum Hihat Closed Bold" },
-        { "factory:TinApple/Drum Hihat Open Pedal Tin", "factory:BigApple/Drum Hihat Open Pedal Bold" },
-        { "factory:TinApple/Drum Snare Ghost Tin", "factory:BigApple/Drum Snare Ghost Bold" },
-        { "factory:TinApple/Drum Tom Tin", "factory:BigApple/Drum Tom Bold" },
-        { "factory:TinApple/Drum Ride Tin", "factory:BigApple/Drum Ride Bold" },
-        { "factory:TinApple/Drum Tom Floor Tin", "factory:BigApple/Drum Tom Floor Bold" } };
-    for (size_t v = 0; v < 8; ++v)
-    {
-        tin.voices[v].sample = tinSamples[v][0];
-        tin.voices[v].fallback = tinSamples[v][1];
-    }
-    // Measured in the kit (12 patterns x 4 bars, each voice on its own output, rms vs Big Apple): kick +0.1, snare +0.6,
-    // hats 0.0 / -0.2, ghost +0.5, tom +0.7, ride +0.2, floor tom +0.2 dB: the three over 0.4 dB come down 0.5 dB.
-    tin.voices[1].settings = { { "level", -10.0f } };
-    tin.voices[4].settings = { { "level", -15.0f } };
-    tin.voices[5].settings = { { "level", -13.0f }, { "pan", -0.2f } };
-    list.push_back (tin);
     for (auto& kit : list)
         cymbalsAnswerVelocity (kit);
     if (catalog::publicOnly())   // 1.7.0 (the owner): the downloads have only the kits of their presets (Presets.h, publicPresetNames)
@@ -395,6 +386,7 @@ inline const std::vector<Kit>& factoryKits()
                 for (const auto& [key, value] : d.settings)
                     k.voices[v].settings.push_back ({ key.c_str(), value });
             }
+            k.sounds = def.sounds;
             list.push_back (k);
         }
     return list;
@@ -434,7 +426,6 @@ inline VoicePreset factoryKitBass (std::string_view kitId)
             reese.settings.push_back (s);
         return reese;
     }
-    if (kitId == "tinapple")     return factoryKitBass ("bigapple");   // 1.6.0: Big Apple's upright
     // The owner's fretless bass (Content/Imported/Bass), a warm pluck when it isn't installed.
     // 0.63.0: the multi-sample (25 notes, plain and vibrato takes; long notes play vibrato) for every kit with the
     // owner's fretless; the 2-zone "Bass Fretless Flats C" when it isn't installed.

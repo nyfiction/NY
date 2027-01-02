@@ -35,9 +35,17 @@ bool setLibraryEntry (const std::filesystem::path& root, const std::string& rel,
 std::vector<std::string> sampleIdsOf (const json::Value& voices)
 {
     std::vector<std::string> ids;
-    for (const auto& v : voices.items())
+    auto take = [&ids] (const json::Value& v)
+    {
         if (const auto& id = v.get ("sample").text(); ! id.empty() && std::find (ids.begin(), ids.end(), id) == ids.end())
             ids.push_back (id);
+    };
+    for (const auto& v : voices.items())
+    {
+        take (v);
+        for (const auto& sound : v.get ("sounds").items())   // 1.12.0
+            take (sound);
+    }
     return ids;
 }
 
@@ -48,8 +56,12 @@ json::Value remapVoices (const json::Value& voices, const std::map<std::string, 
     {
         auto copy = v;
         if (copy.isObject())
+        {
             if (const auto it = remap.find (copy.get ("sample").text()); it != remap.end())
                 copy.set ("sample", it->second);
+            if (copy.get ("sounds").isList())   // 1.12.0
+                copy.set ("sounds", remapVoices (copy.get ("sounds"), remap));
+        }
         out.add (copy);
     }
     return out;

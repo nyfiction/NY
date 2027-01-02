@@ -32,7 +32,7 @@ struct Preset
     // 0.98.0: bass settings of this preset's own, set after its kit (and its bass kit); the bass counts as that bass kit,
     // not "(edited)". Produce II shares the Produce kit but plays its bass louder.
     std::vector<std::pair<const char*, float>> bassSettings {};
-    // 1.8.0: this preset's own drum settings, set after its kit (still that kit, not "(edited)"): full parameter ids, meant
+    // 1.8.0: this preset's own drum settings, set after its kit (still that kit, not "(edited)"): full parameter ids, mostly
     // for VELOCITY, so presets sharing a kit can play a voice harder or softer: { { "v2_push", -20.0f } }. (The bass's own is
     // "bass_push" in bassSettings.)
     std::vector<std::pair<const char*, float>> voiceSettings {};
@@ -67,7 +67,7 @@ inline const std::vector<Preset>& factoryPresets()
         { "Techstep (Synth)",           "twostep",        "techstep", "bass-techstep-reese", { { "varAmount", 0.25f } } },
         { "Neuro Rollers (Synth)",      "rollers",        "neuro", "bass-neuro-growl",    { { "varAmount", 0.2f }, { "masterVol", -1.0f } } },
         { "Two-Step (Synth Kit)",       "twostep",        "synth", "bass-acid-square",    { { "masterVol", -1.0f } } },   // 1.10.0: room for pressing hard (peaked at 1.0)
-        { "Amino Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {} },
+        { "Amino Jungle (Synth Kit)",    "jungle",         "synth", "bass-acid-square",    {}, {}, { { "v3_level", -7.0f }, { "v4_level", -9.0f } } },   // 1.12.0: few hats in its patterns: 3 dB louder than Two-Step's
         // Swung (0.15.0): the SWING knob shuffles the 16ths. Jazzstep: late-90s jazzy drum&bass,
         // rolling acoustic kit; Shuffle Jungle: the '94 sampler kit over the classic jungle-style Groove.
         { "Jazzstep (Acoustic Kit)",    "rollers",        "acoustic-jazzstep", "bass-fretless-flats-steady", { { "swing", 0.62f }, { "varAmount", 0.4f }, { "masterVol", -1.0f } } },
@@ -111,10 +111,6 @@ inline const std::vector<Preset>& factoryPresets()
         // 0.105.0: Specta Funk - the owner's Specta bass (bass kit "Specta") over Tower's tight acoustic drums and a tambourine,
         // an original modern-funk Groove (16th-note bass syncopation, ghost notes, octave pops, open hats closed by the pedal)
         { "Specta Funk",               "spector",        "spector", "bass-spector",     { { "swing", 0.54f }, { "varAmount", 0.3f }, { "masterVol", -1.5f } } },
-        // 1.6.0: Tin Apple - Big Apple with the Tin Apple drums (the owner's own recordings): the same Groove, bass and settings
-        // MASTER +1.5 (Big Apple +2.5): each drum is within 0.2 dB of Big Apple's, but their attacks stack higher (whole-kit
-        // peak 0.93 vs 0.78 with the same settings; up to 1.007 at full pressure with some variation seeds).
-        { "Tin Apple",                  "bigapple",       "tinapple", "bass-upright-jazz", { { "swing", 0.56f }, { "varAmount", 0.3f }, { "masterVol", 1.5f } } },
     };
     if (catalog::publicOnly())
     {
@@ -243,7 +239,7 @@ inline const std::vector<PresetGroup>& presetGroups()
     static const std::vector<PresetGroup> list = [] {
     std::vector<PresetGroup> list {
         // 0.80.0: Funk first (the user's order)
-        { "Funk",              { "Big Apple", "Tin Apple", "Tower of Shower", "Brand New Bag", "Meter Maid", "Specta Funk" } },   // 0.105.0: Specta Funk; 1.6.0: Tin Apple
+        { "Funk",              { "Big Apple", "Tower of Shower", "Brand New Bag", "Meter Maid", "Specta Funk" } },   // 0.105.0: Specta Funk
 #if JUNG_LOCAL_PRESETS
         { "Fusion",            { "Produce", "Pushy", "Flats Push", "Fretless Fusion" } },   // 0.109.0: Produce, Pushy first (the user's order)
 #else

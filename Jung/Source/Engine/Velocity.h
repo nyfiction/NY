@@ -77,6 +77,57 @@ inline int strokeFor (const std::vector<float>& strengths, float before, float a
             return i;
     return slice;
 }
+// 1.12.0 (the owner: "sudden changes of velocity / volume" when a drummer plays the keys): how loud a hit of strength v is meant
+// to be. Each recording stands for one strength only; between two strengths the loudness goes evenly from the one's to the
+// other's, never down for a harder hit, and two takes of one strength are equally loud. At a recorded strength itself nothing
+// changes but the takes. Returns the gain for the recording that plays. `loudness`: each recording's own, in dB.
+inline float evenGain (const std::vector<float>& strengths, const std::vector<float>& loudness, float velSens, float v, int slice)
+{
+    const int n = (int) strengths.size();
+    if (n < 2 || (int) loudness.size() != n || slice < 0)
+        return 1.0f;
+    auto db = [velSens] (float x) { return 20.0f * std::log10 (std::max (1.0e-3f, 1.0f - velSens * (1.0f - x * x))); };   // the voice's own answer
+    auto meant = [&] (float s)   // as loud as that strength's recordings are, on average; no softer than a softer one's
+    {
+        float top = -1000.0f;
+        for (int i = 0; i < n; ++i)
+            if (strengths[(size_t) i] <= s)
+            {
+                float sum = 0.0f;
+                int takes = 0;
+                for (int k = 0; k < n; ++k)
+                    if (strengths[(size_t) k] == strengths[(size_t) i]) { sum += loudness[(size_t) k]; ++takes; }
+                top = std::max (top, sum / (float) takes + db (strengths[(size_t) i]));
+            }
+        return top;
+    };
+    float below = -1.0f, above = 2.0f;
+    for (const float s : strengths)
+    {
+        if (s <= v) below = std::max (below, s);
+        if (s >= v) above = std::min (above, s);
+    }
+    // Softer than the softest recording: that recording in proportion to the strength (-6 dB for half of it), where the voice's own
+    // answer falls faster: a drummer's quick ghost notes (strength 15-30 of 127) were more than 20 dB under the backbeat, as if missed.
+    const float want = below < 0.0f ? meant (above) + std::max (db (v) - db (above), 20.0f * std::log10 (std::max (v, 1.0e-3f) / above))
+                     : above > 1.5f ? meant (below) + db (v) - db (below)
+                     : above <= below ? meant (below)
+                     : meant (below) + (meant (above) - meant (below)) * (v - below) / (above - below);
+    return std::pow (10.0f, std::clamp (want - loudness[(size_t) (slice % n)] - db (v), -12.0f, 24.0f) / 20.0f);
+}
+
+// 1.12.0: which of a strength's takes a sound plays at a song position (in 16ths): in turn, never the same one twice running on
+// 16ths, 8ths or quarters. Two takes: 0 1 1 0, so that 8ths alternate too.
+inline int takeTurn (const std::vector<float>* strengths, float v, int sixteenth)
+{
+    if (strengths == nullptr || strengths->empty())
+        return 0;
+    const float want = nearestStrength (*strengths, v);
+    int takes = 0;
+    for (float s : *strengths)
+        takes += s == want ? 1 : 0;
+    return takes == 2 ? (sixteenth ^ (sixteenth >> 1)) & 1 : takes == 4 ? sixteenth + (sixteenth >> 2) : sixteenth;
+}
 // What VELOCITY makes of a bass note's level (1 = nothing). A bass's compressor evens out how hard its notes are played, so
 // the knob acts after it, with the drums' range (their usual curve, 0.7): a full note is 9 dB softer at -100.
 inline float bassGain (float v, float push)

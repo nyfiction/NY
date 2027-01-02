@@ -195,7 +195,7 @@ struct Release105Suite final : Suite
         section ("Specta Funk: the Funk group, its kit (Tower's drums + a tambourine), the bass kit Specta, the Groove");
         {
             const int i = jung::presetIndex ("Specta Funk");
-            check (i == jung::presetIndex ("Tin Apple") - 1, "appended (before the Jungle OG presets, 0.107.0, and Tin Apple, 1.6.0)");
+            same (i, (int) jung::factoryPresets().size() - 1, "appended");
             const auto& pr = jung::factoryPresets()[(size_t) i];
             same (std::string (pr.groove), std::string ("spector"));
             same (std::string (pr.kit), std::string ("spector"));
@@ -310,12 +310,11 @@ struct Release108Suite final : Suite
                 int toms = 0;
                 for (int v = 0; v < jung::numVoices; ++v)
                 {
-                    const bool sample = (int) std::lround (p.getVoice (v, jung::id::mode)) == (int) jung::VoiceMode::sample;
-                    const auto id = sample ? p.engine.getSamples().getSampleId (v) : std::string();
+                    const auto id = sampleInVoice (p, v);
                     const auto role = jung::voiceRole (v, id);
                     same (outputOf (p, v), jung::roleOutput (role, v), std::string (k.id) + " voice " + std::to_string (v + 1));
                     line += " " + std::to_string (v + 1) + ">" + std::to_string (outputOf (p, v) + 1);
-                    if (role == VoiceRole::tom && sample)
+                    if (role == VoiceRole::tom && ! id.empty())
                         ++toms;
                 }
                 if (toms > 1)   // the owner's rule: more than one tom -> all on 6, the high tom left, the low (floor) tom right
@@ -330,6 +329,14 @@ struct Release108Suite final : Suite
                         else
                             check (pan < -0.05f, std::string (k.id) + ": the high tom left");
                     }
+                {   // 1.12.0: two toms are two sounds of voice 6
+                    float high = 0.0f, low = 0.0f;
+                    int both = 0;
+                    for (const auto& s : p.engine.getSounds())
+                        if (s.kind == "tomHigh" || s.kind == "tomLow") { ++both; (s.kind == "tomHigh" ? high : low) = s.settings.pan; same (s.voice, 5, "a tom in voice 6"); }
+                    if (both > 1)
+                        check (high < -0.05f && low > 0.05f, std::string (k.id) + ": the high tom left, the floor tom right");
+                }
                 note ("  " + line);
             }
         }

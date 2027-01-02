@@ -275,6 +275,8 @@ std::string SampleViewer::noteName (int note)
 
 void SampleViewer::setSlices (int choice)
 {
+    if (slot >= numVoices)
+        return;   // (1.12.0: a sound of a voice plays its zones, it has no SLICES)
     const auto pid = voiceParamKey (slot, id::slices);
     if ((int) std::lround (context.real (pid)) != choice)
         context.setRealOnce (pid, (float) choice);
@@ -306,7 +308,8 @@ bool SampleViewer::open (int newSlot)
             mono[(size_t) i] += d.channels[c][(size_t) i] / (float) d.numChannels;
 
     int sliceCount = -1;
-    if (! isBass())
+    sliceChoiceAtOpen = -1;
+    if (slot < numVoices)
     {
         sliceChoiceAtOpen = (int) std::lround (context.real (voiceParamKey (slot, id::slices)));
         sliceCount = sliceCountFromChoice (sliceChoiceAtOpen);
@@ -315,7 +318,7 @@ bool SampleViewer::open (int newSlot)
     undoStack.clear();
     redoStack.clear();
     title = info->name;
-    const std::string who = isBass() ? std::string ("the bass") : "voice " + std::to_string (slot + 1);
+    const std::string who = isBass() ? std::string ("the bass") : "voice " + std::to_string (voiceOfSlot() + 1);
     subtitle = "Played by " + who + "  -  " + (canSave() ? "User - " : "") + category + " / " + info->name
                + "  -  " + seconds (d.numFrames, d.sampleRate) + ", " + fixed (d.sampleRate / 1000.0, 1) + " kHz "
                + (d.numChannels > 1 ? "stereo" : "mono");
@@ -449,10 +452,28 @@ bool SampleViewer::save (std::string& error)
         return false;
     engine.rescanUserSamples();
     const int keep = selected;
-    engine.getSamples().setSampleSync (slot, id);   // the file as saved (what Revert goes back to now)
+    useSample (id);   // the file as saved (what Revert goes back to now)
     selected = keep;
     open (slot);
     return true;
+}
+
+int SampleViewer::voiceOfSlot() const
+{
+    return slot < SampleManager::firstSoundSlot ? slot : context.engine.homeOf (firstSound + slot - SampleManager::firstSoundSlot);
+}
+
+void SampleViewer::useSample (const std::string& id)
+{
+    context.engine.getSamples().setSampleSync (slot, id);
+    if (slot < SampleManager::firstSoundSlot)
+        return;
+    auto list = context.engine.getSounds();   // 1.12.0: the sound names its sample
+    if (const auto k = (size_t) (slot - SampleManager::firstSoundSlot); k < list.size())
+    {
+        list[k].sample = id;
+        context.engine.setSounds (std::move (list));
+    }
 }
 
 bool SampleViewer::saveAs (const std::string& wanted, std::string& error)
@@ -467,7 +488,7 @@ bool SampleViewer::saveAs (const std::string& wanted, std::string& error)
         return false;
     engine.rescanUserSamples();
     const int keep = selected;
-    engine.getSamples().setSampleSync (slot, id);
+    useSample (id);
     selected = keep;
     open (slot);
     return true;

@@ -245,7 +245,7 @@ struct PolyrhythmSuite final : Suite
                 eighths += inEighth < 1.0e-3 ? 1 : 0;
                 swung += std::abs (inEighth - 1.0 / 3.0) < 1.0e-3 ? 1 : 0;
             }
-            same (eighths, 8);
+            same (eighths, 7, "8 less the one where the open hi-hat plays (1.12.0: one hi-hat at a time)");
             same (swung, 8, "triplet swing: the 16ths land 2/3 into each 8th");
             // Quintuplet patterns swing 3:2.
             auto g5 = *g;

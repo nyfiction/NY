@@ -861,6 +861,8 @@ private:
         appView.main().choosePresetForTest (1);
         switchTimer = std::make_unique<eacp::Threads::Timer> ([this, &hostView, &appView, appTakesCancel, hostTakesCancel]
         {
+            if (switchAt >= 100000)   // (done: the hosted window is gone, and the timer may fire once more before the app quits)
+                return;
             hostView.main().timerTickForTest();
             appView.main().timerTickForTest();
             render (512, {});   // (both engines run, as in a host: the takes are handed over while they play)
@@ -870,8 +872,6 @@ private:
             hosted->renderedForTest (1024);
             const bool ready = hosted->engine().takesReady() && plugin().engine().takesReady()
                             && ! hostView.main().busyForTest() && ! appView.main().busyForTest();
-            if (switchAt >= 100000)
-                return;
             if (++switchAt > 600)
             {
                 std::cout << "WRONG the preset never became ready" << std::endl;

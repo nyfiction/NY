@@ -1548,8 +1548,9 @@ struct FuzEditor::Page final : ui::ComponentHost
         const auto values = UserPresets::load (userPresets().fileFor (name));
         if (values.empty()) { listUserPresets(); browser->rebuild(); return; }   // (gone since it was listed)
         userLoaded = name;
-        userSettings = FuzPlugin::settingsOf (values);
-        plugin.choosePreset (*userSettings, { true, name });
+        const auto wanted = FuzPlugin::settingsOf (values);   // (a copy: if the host makes us wait meanwhile, the timer can read userSettings afresh)
+        userSettings = wanted;
+        plugin.choosePreset (wanted, { true, name });
         refresh (0.0f);
     }
     void stepPreset (int direction)

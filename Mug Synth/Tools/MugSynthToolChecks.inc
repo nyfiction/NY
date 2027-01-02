@@ -1887,28 +1887,89 @@ bool runChecks (const fs::path& outDir, bool writeWavs, const fs::path& songs)
         }
         editor.showModMatrix (true);
         good &= editor.isModMatrixShown() && savePng (editor, outDir / "mug_gui_mod.png");
-        {   // keys (1.4.10): the panel keeps no key it does not use (the space bar is the music app's play / stop);
-            // Esc still closes what is open. With no host here, a key passed on is simply not kept.
+        {   // keys (1.4.10, 1.8.3): every key the panel does not use reaches the music app, down and up, also while one of
+            // Mug's own windows is open (the space bar is its play / stop). Esc closes the window and stays here, its release
+            // too; the dialog that types a name keeps what is typed. The host here only writes down what it is handed.
             namespace gk = eacp::Graphics;
-            auto key = [&] (uint16_t code, const char* ch, bool down)
+            struct KeyHost final : MakeASound::EditorHost
+            {
+                std::string got;
+                bool resizeEditor (MakeASound::EditorSize) override { return false; }
+                bool drawsResizeHandle() const override { return false; }
+                bool unhandledKey (const gk::KeyEvent& e) override
+                {
+                    got += (e.type == gk::KeyEventType::Down ? "d" : "u") + std::to_string (e.keyCode) + " ";
+                    return true;
+                }
+            } host;
+            using Dialog = mug::ms::MugEditorMS::Dialog;
+            editor.setHost (&host);
+            auto send = [&] (uint16_t code, const char* ch, bool down, bool command = false, bool repeat = false)
             {
                 gk::KeyEvent e;
                 e.keyCode = code; e.characters = ch; e.charactersIgnoringModifiers = ch;
                 e.type = down ? gk::KeyEventType::Down : gk::KeyEventType::Up;
-                return editor.view().dispatchKeyEvent (e);
+                e.modifiers.command = command; e.isRepeat = repeat;
+                editor.view().dispatchKeyEvent (e);
+            };
+            auto press = [&] (uint16_t code, const char* ch, bool command = false)   // what the host got of it
+            {
+                host.got.clear();
+                send (code, ch, true, command);
+                send (code, ch, true, command, true);
+                send (code, ch, false, command);
+                return host.got;
+            };
+            auto all = [] (uint16_t code) { const auto c = std::to_string (code) + " "; return "d" + c + "d" + c + "u" + c; };
+            const uint16_t space = gk::KeyCode::Space, escape = gk::KeyCode::Escape, comma = gk::KeyCode::Comma, tab = gk::KeyCode::Tab;
+            std::string wrong;
+            auto expect = [&] (const char* window, const char* what, bool ok) { if (! ok) wrong += std::string (" [") + window + ": " + what + "]"; };
+            int windows = 0;
+            auto passesOn = [&] (const char* window, const std::function<void()>& open, const std::function<bool()>& isOpen)
+            {
+                open();
+                expect (window, "opens", isOpen());
+                expect (window, "space", press (space, " ") == all (space));
+                expect (window, "a letter", press (gk::KeyCode::A, "a") == all (gk::KeyCode::A));
+                expect (window, "Tab", press (tab, "\t") == all (tab));
+                expect (window, "Cmd-comma", press (comma, ",", true) == all (comma));
+                expect (window, "still open", isOpen());
+                expect (window, "Esc closes and stays", press (escape, "\x1b").empty() && ! isOpen());
+                ++windows;
             };
             editor.showModMatrix (false);
-            const bool spaceKept = key (gk::KeyCode::Space, " ", true) | key (gk::KeyCode::Space, " ", false);
-            const bool escKeptIdle = key (gk::KeyCode::Escape, "\x1b", true) | key (gk::KeyCode::Escape, "\x1b", false);
-            editor.showHelp (true);
-            const bool spaceKeptHelp = key (gk::KeyCode::Space, " ", true) | key (gk::KeyCode::Space, " ", false);
-            const bool escClosed = key (gk::KeyCode::Escape, "\x1b", true) && ! editor.isHelpShown();
-            key (gk::KeyCode::Escape, "\x1b", false);
-            const bool keysOk = ! spaceKept && ! escKeptIdle && ! spaceKeptHelp && escClosed;
-            std::printf ("keys: space passed on %s, Esc passed on with nothing open %s, space passed on with help open %s, "
-                         "Esc closes help %s: %s\n", spaceKept ? "no" : "yes", escKeptIdle ? "no" : "yes",
-                         spaceKeptHelp ? "no" : "yes", escClosed ? "yes" : "no", keysOk ? "ok" : "FAILED");
-            good &= keysOk;
+            expect ("nothing open", "space", press (space, " ") == all (space));
+            expect ("nothing open", "Esc", press (escape, "\x1b") == all (escape));
+            passesOn ("help", [&] { editor.showHelp (true); }, [&] { return editor.isHelpShown(); });
+            passesOn ("About", [&] { editor.showAbout (true); }, [&] { return editor.isAboutShown(); });
+            passesOn ("matrix", [&] { editor.showModMatrix (true); }, [&] { return editor.isModMatrixShown(); });
+            passesOn ("presets", [&] { editor.openPresetMenu(); }, [&] { return editor.isPresetMenuOpen(); });
+            passesOn ("delete?", [&] { editor.askToDelete ("Any"); }, [&] { return editor.isDeleteAsked(); });
+
+            // the name dialog types, and a question (here "Replace it?") takes Return and Esc; a held Return answers only once
+            const auto keepFolder = mug::ms::UserPresetFiles::folderOverride();
+            const auto scratch = fs::temp_directory_path() / "mugsynth-keys-test";
+            fs::remove_all (scratch);
+            fs::create_directories (scratch);
+            mug::ms::UserPresetFiles::folderOverride() = scratch;
+            std::ofstream (scratch / "q z.mugpreset") << "<MugUserPreset name=\"q z\"><MugSynth/></MugUserPreset>";
+            editor.savePressed();
+            expect ("name", "opens", editor.openDialog() == Dialog::name);
+            press (gk::KeyCode::Delete, "\x7f");
+            host.got.clear();
+            send (gk::KeyCode::Q, "q", true); send (gk::KeyCode::Q, "q", false);
+            send (space, " ", true); send (space, " ", false);
+            send (gk::KeyCode::Z, "z", true); send (gk::KeyCode::Z, "z", false);
+            expect ("name", "types", host.got.empty() && editor.dialogNameText() == "q z");
+            expect ("name", "Cmd-comma", press (comma, ",", true) == all (comma));
+            expect ("name", "Return asks", press (gk::KeyCode::Return, "\r").empty() && editor.openDialog() == Dialog::replace);
+            passesOn ("replace?", [] {}, [&] { return editor.openDialog() == Dialog::replace; });
+            mug::ms::UserPresetFiles::folderOverride() = keepFolder;
+            fs::remove_all (scratch);
+            editor.setHost (nullptr);
+            std::printf ("keys: %d windows pass on the space bar and all they don't use, the name dialog types:%s %s\n",
+                         windows, wrong.c_str(), wrong.empty() ? "ok" : "FAILED");
+            good &= wrong.empty();
             editor.showModMatrix (true);
         }
         {   // 1.4.16: the matrix's OCTAVE button steps the pitch wheel's range 2 -> 12 -> 24 -> 2; from another range it starts at 2

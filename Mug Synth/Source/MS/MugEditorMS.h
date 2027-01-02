@@ -80,6 +80,8 @@ public:
     void browserClickRow (int row);
     void stepPreset (int direction);
     void deleteUserPreset (const std::string& name);   // as MOVE TO TRASH does
+    void askToDelete (const std::string& name);        // as a click on its x does: the question (1.8.3)
+    bool isDeleteAsked() const;
     struct MenuEntry { std::string text; bool ticked = false; std::vector<std::pair<std::string, bool>> items; };   // items: (text, ticked)
     std::vector<MenuEntry> presetMenu() const;        // the menu as it opens now
 

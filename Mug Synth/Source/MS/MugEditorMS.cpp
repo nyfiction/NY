@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace mug::ms
 {
@@ -2315,35 +2316,49 @@ struct MugEditorMS::Page final : ui::ComponentHost
     DialogLayer dialog;
     Dialog dialogKind = Dialog::none;
 
-    // ---------------------------------------------------------------- keys (1.4.10)
-    // The owner (2026-12-14, every NY plug-in): while the panel is open, keys it does not use, above all the space bar
-    // (the music app's play / stop), go on to the host. Mug uses keys only while something that takes them is open:
-    // Esc closes the help, About, the matrix and the PRESET menu, the SAVE dialogs type a name and take Return / Esc.
-    // Then the panel's components get the keys as before; otherwise every key goes straight to the host.
+    // ---------------------------------------------------------------- keys (1.4.10; 1.8.3)
+    // The owner (2026-12-14, every NY plug-in): keys the panel does not use, above all the space bar (the music app's play
+    // / stop), go on to the host. 1.8.3: also while one of Mug's own windows is open. Each takes only what it uses: Esc
+    // closes it, Return answers a question; the dialog that types a name keeps everything but shortcuts.
     MakeASound::Editor* editor = nullptr;
     HostKeys hostKeys { *this };
+    std::set<uint16_t> keptKeys;   // pressed here and used here: their repeats and their release stay here too
 
-    bool wantsKeys() const
+    void keyDown (const eacp::Graphics::KeyEvent& key) override
     {
-        return helpOverlay.isVisible() || aboutOverlay.isVisible() || (modPanel != nullptr && modPanel->isVisible())
-            || dialog.isVisible() || (browser != nullptr && browser->isVisible()) || deletePrompt.isVisible();
+        if (! key.isRepeat) keptKeys.erase (key.keyCode);   // (a release that never came)
+        if (keptKeys.contains (key.keyCode) && ! typing()) return;
+        if (useKey (key)) keptKeys.insert (key.keyCode);
+        else handOn (key);
     }
-    void keyDown (const eacp::Graphics::KeyEvent& key) override { handKey (key, true); }
-    void keyUp (const eacp::Graphics::KeyEvent& key) override { handKey (key, false); }
-    void handKey (const eacp::Graphics::KeyEvent& key, bool down)
+    void keyUp (const eacp::Graphics::KeyEvent& key) override
     {
-        if (down && key.keyCode == ui::KeyCode::Escape && (deletePrompt.isVisible() || (browser != nullptr && browser->isVisible())))
-        {
-            if (deletePrompt.isVisible()) deletePrompt.setVisible (false); else closeBrowser();
-            return;
-        }
-        if (wantsKeys())
-        {
-            if (down) ui::ComponentHost::keyDown (key); else ui::ComponentHost::keyUp (key);
-            return;
-        }
+        if (keptKeys.erase (key.keyCode) == 0) handOn (key);
+    }
+    void handOn (const eacp::Graphics::KeyEvent& key)
+    {
         if (! ((editor != nullptr && editor->forwardUnhandledKey (key)) || hostKeys.pass (key)))
             passKeyOn();
+    }
+    bool typing() const { return dialog.isVisible() && dialog.field != nullptr; }
+    bool useKey (const eacp::Graphics::KeyEvent& key)
+    {
+        const bool shortcut = key.modifiers.command || key.modifiers.control;
+        if (typing())
+        {
+            for (ui::Component* c = getFocusedComponent(); c != nullptr; c = c->getParentComponent())
+                if (c->keyDown (key)) return true;
+            if (getFocusedComponent() == nullptr && dialog.keyDown (key)) return true;
+            return ! shortcut;   // (a letter typed beside the field must not start anything in the music app)
+        }
+        if (shortcut) return false;
+        const bool escape = key.keyCode == ui::KeyCode::Escape;
+        if (dialog.isVisible()) return dialog.keyDown (key);
+        if (escape && deletePrompt.isVisible()) { deletePrompt.setVisible (false); return true; }
+        if (escape && browser != nullptr && browser->isVisible()) { closeBrowser(); return true; }
+        for (auto* layer : std::initializer_list<ui::Component*> { &aboutOverlay, &helpOverlay, modPanel.get() })
+            if (layer != nullptr && layer->isVisible()) return layer->keyDown (key);
+        return false;
     }
     std::vector<std::string> userPresetNames;
     std::string bubbleText;
@@ -3225,6 +3240,8 @@ std::vector<int> MugEditorMS::browserRows() const
 void MugEditorMS::browserClickRow (int row) { ensurePage().browser->clickRow (row); }
 void MugEditorMS::stepPreset (int direction) { ensurePage().stepPreset (direction); }
 void MugEditorMS::deleteUserPreset (const std::string& name) { ensurePage().deleteUserPreset (name); }
+void MugEditorMS::askToDelete (const std::string& name) { ensurePage().deletePrompt.ask (name); }
+bool MugEditorMS::isDeleteAsked() const { return ensurePage().deletePrompt.isVisible(); }
 std::vector<MugEditorMS::MenuEntry> MugEditorMS::presetMenu() const { return ensurePage().menuEntries(); }
 std::string MugEditorMS::saveButtonText() const { return ensurePage().saveButton.text; }
 bool MugEditorMS::isSaveEnabled() const { return ensurePage().saveButton.enabled; }

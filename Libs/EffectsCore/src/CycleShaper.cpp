@@ -122,6 +122,9 @@ void Engine::reset()
     std::fill (highs.begin(), highs.end(), 0.0f);
     highest8 = 0;
     joined = Joined();
+    slid = Slide();
+    ownLag = 0;
+    ownClear = 0;
     follows = shutting = false;
     touched = 0;
     softAt = softCount = sinceLook = 0;
@@ -380,20 +383,54 @@ bool Engine::pluckedAgain() const
 // slide takes `pitch` along, and an octave is believed only after a while (a changing vowel can look like one)
 void Engine::noteFollows()
 {
-    const double p = -12 * std::log2 (period), seconds = period / rate;
+    const double p = -12 * std::log2 (period), seconds = period / rate, raw = ownLag > 0 ? -12 * std::log2 (ownLag) : p;
     auto stays = [p, seconds] (Joined::Flat& f, double within)
     {
         f.lowest = std::min (f.lowest, p);
         f.highest = std::max (f.highest, p);
         if (f.highest - f.lowest <= within) f.since += seconds; else f = { p, p, 0 };
     };
-    stays (joined.still, 0.1);
-    stays (joined.calm, 0.3);
+    stays (joined.calm, 0.1);
+    // (the drawn length glides on to a new note, and says so late: whether the pitch has moved is judged by the cycle's own length)
+    {
+        auto& f = joined.still;
+        f.lowest = std::min (f.lowest, raw);
+        f.highest = std::max (f.highest, raw);
+        if (ownClear > 0.85f && f.highest - f.lowest <= 0.4) f.since += seconds; else f = { raw, raw, 0 };
+        const double from = std::abs (raw - joined.pitch);
+        if (joined.known && from < 0.5) joined.heldFor = std::max (joined.heldFor, f.since);
+        if (! joined.known || from <= 0.5) joined.awayFor = 0;
+        else if (joined.loud > joined.usual - 4) joined.awayFor += seconds;      // (much quieter all at once: it is judged below only when that has passed)
+    }
     stays (joined.near, 0.6);
+    // a note found by its pitch may be the first fret of a slide, which can't be known at once: if the pitch goes on the same way (about a fret's
+    // step within 85 ms), the start is taken back
+    if (slid.watched)
+    {
+        const double settling = std::max (0.02, 1.5 * seconds), moved = slid.way * (raw - slid.from);
+        slid.since += seconds;
+        if (! slid.going && slid.since <= settling) { if (std::abs (moved) < 4) slid.from = raw; }
+        else if (moved > 0.75 && moved < (slid.since < 0.035 ? 3.0 : 1.3) && ownClear > 0.85f)
+        {
+            if (! slid.going) slid.goingBack = true;
+            slid.going = true;
+            slid.from = raw;
+            slid.since = 0;
+        }
+        else if (slid.since > 0.085) slid.watched = slid.going = false;
+        if (slid.going) joined.pitch = p;
+    }
     const double off = std::abs (p - joined.pitch);
     if (! joined.known || sinceNote < 640)      // (80 ms: a plucked note's own pitch is found only after its attack, and is no second note)
     {
-        if (joined.near.since >= 0.03) { joined.known = true; joined.pitch = p; }
+        if (joined.byPitch) { if (joined.near.since >= 0.03) { joined.known = true; joined.pitch = p; } }
+        else
+        {
+            // (begun by an attack: the first cycles still hold some of the note before, and the length glides on to the new one for up to 0.15 s.
+            // What it had reached after 80 ms counted as this note once, and the rest of the way as another: the filter opened twice)
+            joined.pitch = p;
+            joined.known = sinceNote >= 640 && (joined.calm.since >= std::max (0.045, 1.6 * seconds) || joined.still.since >= 0.045 || sinceNote > 2400);
+        }
     }
     else if (off < 0.8) joined.pitch += (1 - std::exp (-seconds / 0.1)) * (p - joined.pitch);
     else if (off > 11 && std::abs (off / 12 - std::round (off / 12)) < 0.06)
@@ -402,8 +439,13 @@ void Engine::noteFollows()
         else follows |= joined.near.since >= 0.045;
     }
     else if (joined.loud > joined.usual - 4)            // (a string that is being stopped bends its last cycles)
-        follows |= joined.still.since >= 0.045 || joined.calm.since >= 0.075 || (off > 1.8 && joined.near.since >= 0.012);
-    follows = follows && level > 0.05f * topLevel;      // (not while a sound that has ended dies away)
+    {
+        // (the note before was held: longer than a wide vibrato stays at its ends. And not a string that is being stopped: quieter, and bent down a little)
+        if (joined.awayFor < 0.12) follows |= joined.heldFor >= 0.075 && (raw > joined.pitch || raw < joined.pitch - 2.5 || joined.loud > joined.usual - 2)
+            && ((std::abs (raw - joined.pitch) > 0.8 && joined.still.since >= 0.012) || (off > 1.8 && joined.near.since >= 0.012));
+        else if (joined.near.since >= 0.03) { joined.pitch = p; joined.awayFor = 0; }
+    }
+    joined.movedOn = follows = follows && level > 0.05f * topLevel;      // (not while a sound that has ended dies away)
     const float loud = 20 * std::log10 (std::max (level, 1e-5f));
     joined.loud += (1 - (float) std::exp (-seconds / 0.006)) * (loud - joined.loud);
     joined.usual += (1 - (float) std::exp (-seconds / 0.1)) * (joined.loud - joined.usual);
@@ -412,14 +454,31 @@ void Engine::noteFollows()
     follows |= joined.loud > joined.dip + 4.5f;
 }
 
+// A start is taken back: within some 15 ms the envelope is where it would have been without it
+void Engine::comeBack (float rises, float falls, float held, float dt)
+{
+    if (slid.stage == attacking) { slid.envelope += rises; if (slid.envelope >= 1) { slid.envelope = 1; slid.stage = decaying; } }
+    else if (slid.stage == decaying || slid.stage == sustaining) slid.envelope = held + falls * (slid.envelope - held);
+    if (slid.goingBack && gateOpen && stage != releasing)
+    {
+        shutting = false;
+        envelope = std::max (envelope, 0.0f) + dt / 0.015f;
+        stage = attacking;
+        if (envelope >= slid.envelope) { envelope = slid.envelope; stage = decltype (stage) (slid.stage); stageTime = 0; slid.goingBack = false; }
+    }
+    else if (slid.goingBack) slid.goingBack = false;
+}
+
 // The filter's envelope begins again. Only the filter's: the slow wave moves the shapes, and keeps to the gate and to new attacks
 void Engine::startNote()
 {
     sinceNote = 0;
     follows = false;
     touched = 0;
+    joined.byPitch = false;
     joined.known = false;
     joined.near = {};
+    joined.heldFor = joined.awayFor = 0;
     if (! loudnessAlone()) { stage = attacking; stageTime = 0; shutting = envelope > 0; }
 }
 
@@ -474,6 +533,8 @@ void Engine::cycleStarts (double t, float ago)
     else
     {
         const auto found = findRepeat (period);
+        ownLag = found.near > 0.6f ? found.nearLag : found.same > 0.8f ? found.lag : 0;
+        ownClear = found.near;
         level = (float) std::sqrt (std::max (energy, 0.0) / std::max (counted, 1.0));
         const bool other = found.same > 0.8f && std::abs (found.lag / period - 1) >= 0.12
             && (found.near < 0.7f || found.same > found.near + (found.lag > period ? 0.08f : -0.02f));   // (two cycles repeat as well as one)
@@ -744,13 +805,25 @@ void Engine::process (float* const* channels, int numChannels, int count)
             {
                 if (touched > 0 && ++touched > std::clamp (1300 * period / rate, 20.0, 45.0))      // (a good cycle later: a stopped string has become quieter, a plucked one hasn't)
                 {
-                    follows |= joined.loud > touchedAt - 1.0f;
+                    follows |= joined.loud > touchedAt - 1.0f && joined.loud > joined.usual - 1.5f;
                     touched = 0;
                 }
                 if (touched == 0 && locked && sinceNote > 640 && pluckedAgain()) { touched = 1; touchedAt = joined.loud; }
-                if (attacked || (sinceNote > 640 && follows)) startNote();
+                if (attacked || (sinceNote > 640 && follows))
+                {
+                    const double to = ownLag > 0 ? -12 * std::log2 (ownLag) : -12 * std::log2 (period), way = to - joined.pitch;
+                    const bool byPitchOnly = ! attacked && joined.known && locked && std::abs (way) > 0.4 && std::abs (way) < 4;
+                    if (byPitchOnly && ! slid.goingBack) { slid.envelope = envelope; slid.stage = (int) stage; }
+                    slid.watched = byPitchOnly;
+                    slid.going = slid.goingBack = false;
+                    slid.way = way > 0 ? 1 : -1;
+                    slid.from = to;
+                    slid.since = 0;
+                    startNote();
+                    joined.byPitch = joined.movedOn && ! attacked;
+                }
             }
-            if (softAt % 8 == 0) follows = false;
+            if (softAt % 8 == 0) follows = joined.movedOn = false;
             moveLfo ((float) every8 / r);
             if (! gateOpen) sinceLook = 0;
             else if (! locked && ++sinceLook >= 20)
@@ -830,6 +903,7 @@ void Engine::process (float* const* channels, int numChannels, int count)
         cut += slow * (base - cut);
         k += slow * (0.038f * wanted.emphasis - k);
         stageTime += dt;
+        if (slid.watched || slid.goingBack) comeBack (rises, falls, held, dt);
         switch (stage)
         {
             case attacking:

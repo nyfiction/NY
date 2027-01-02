@@ -262,6 +262,41 @@ int main()
         for (size_t i = 0; i < sung.size(); ++i) { const double t = (double) i / 48000, n = std::round (t / 0.4); if (n > 0) sung[i] *= (float) (1 - 0.6 * std::exp (-std::pow ((t - 0.4 * n + 0.03) / 0.02, 2))); }
         const auto h = hear (sung, mid, 400, 10);
         check (h.starts == 10 && h.latest < 40, "one pitch, 8 dB down and up again between the notes: starts", h.starts, "10");
+        // a pluck whose measured length still glides on from the note before (that one rings on under it): one note, not two
+        for (auto [listen, name] : { std::pair { (int) low, "LOW" }, { (int) mid, "MID" } })
+            for (double apart : { 3.0, 5.0, -4.0 })
+            {
+                auto plucks = vowel ([apart] (double t)
+                {
+                    const int n = (int) (t / 0.5); const double in = t - 0.5 * n, to = n % 2 ? apart : 0, from = n == 0 ? to : apart - to;
+                    return 110 * std::exp2 ((to + (from - to) * std::exp (-in / 0.06)) / 12);
+                }, 4);
+                for (size_t i = 0; i < plucks.size(); ++i) plucks[i] *= (float) std::exp (-std::fmod ((double) i / 48000, 0.5) * 4);
+                const double starts = hear (plucks, listen, 500, 8).starts;
+                check (starts == 8, std::string (name) + ", eight plucks " + std::to_string ((int) apart) + " semitones apart, the pitch arriving late: starts", starts, "8");
+            }
+        // hammer-ons: the pitch jumps within 8 ms, no attack; the envelope starts soon after, not in the middle of the note
+        for (auto [hz, listen, frets, name, most] : { std::tuple { 73.0, (int) low, 1, "LOW, 73 Hz", 70.0 }, { 165.0, (int) mid, 1, "MID, 165 Hz", 50.0 },
+                                                      { 330.0, (int) mid, 5, "MID, 330 Hz", 90.0 }, { 523.0, (int) high, 7, "HIGH, 523 Hz", 140.0 } })
+        {
+            const auto on = hear (vowel ([hz = hz, frets = frets] (double t)
+            {
+                const int n = (int) (t / 0.3); const double in = std::min (1.0, (t - 0.3 * n) / 0.008);
+                return hz * std::exp2 (frets * (n == 0 ? 0 : n % 2 ? in : 1 - in) / 12);
+            }, 3), listen, 300, 10);
+            check (on.starts == 10, std::string (name) + ": ten joined notes, frets apart: " + std::to_string (frets) + ", the envelope starts", on.starts, "10");
+            check (on.latest < most, "   the latest, ms after the note begins", on.latest, ("< " + std::to_string ((int) most)).c_str());
+        }
+        // a slide over seven frets with a slow attack: the filter stays open, its first fret doesn't shut it for the rest of the way
+        for (auto [hz, listen, name] : { std::tuple { 65.4, (int) low, "LOW, 65 Hz" }, { 165.0, (int) mid, "MID, 165 Hz" } })
+        {
+            auto x = vowel ([hz = hz] (double t) { return hz * std::exp2 (std::round (7 * std::clamp ((t - 0.6) / 0.4, 0.0, 1.0)) / 12); }, 1.4);
+            Settings s; s.listen = listen; s.shape = saw; s.cutoff = 300; s.open = 3; s.attack = 400; s.sustain = 100; s.touch = 0;
+            Engine e; e.set (s); e.prepare (48000);
+            double sum = 0; int n = 0;
+            for (size_t i = 0; i + 48 <= x.size(); i += 48) { e.process (x.data() + i, 48); if (i >= 28800 && i < 57600) { sum += e.shownEnvelope(); ++n; } }
+            check (sum / n > 0.8, std::string (name) + ": a slide, how open the filter stays (0..1)", sum / n, "> 0.8");
+        }
         // however open the filter is held, each note shuts it and opens it again, all of the attack
         struct Set { const char* name; float attack, decay, sustain, touch; };
         for (const Set& set : { Set { "S 100", 50, 300, 100, 0 }, { "S 70", 50, 300, 70, 0 }, { "a follower: S 100, TOUCH 100", 20, 200, 100, 100 } })

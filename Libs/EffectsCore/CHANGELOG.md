@@ -1,5 +1,16 @@
 # EffectsCore changelog
 
+## 1.21.3 (2026-12-30)
+Cycle Shaper, the filter's envelope only: a note joined to the one before (a hammer-on) starts it sooner, judged by each cycle's own length
+instead of the drawn one, which glides there. And a slide no longer keeps the filter shut: a start that turns out to be its first fret is
+taken back within 15 ms. Where the envelope isn't used the sound is 1.21.2's, bit for bit.
+
+## 1.21.2 (2026-12-29)
+Cycle Shaper: one plucked note no longer starts the filter's envelope twice. After a pluck the measured pitch glides from the note
+before to the new one for up to 0.15 s; what it had reached after 80 ms was taken for the note, and the rest for another one. After an attack
+the pitch must now settle first; a note found by its pitch is known at once, so fast runs lose nothing. Where the envelope isn't used
+the sound is 1.21.1's, bit for bit.
+
 ## 1.21.1 (2026-12-24)
 Cycle Shaper: the filter's envelope also starts again at a note that follows another without a break: its pitch settles about a
 semitone or more away, its loudness dips and comes back, or the same string is plucked again no louder. A note now shuts the

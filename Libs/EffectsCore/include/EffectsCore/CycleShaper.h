@@ -152,6 +152,7 @@ private:
     bool pluckedAgain() const;
     void noteFollows();
     void startNote();
+    void comeBack (float rises, float falls, float held, float dt);
     double edge (const Drawn& d) const { return d.start + d.length * d.w; }
 
     Settings wanted;
@@ -207,11 +208,24 @@ private:
     {
         bool known = false;                                // the pitch of the note that sounds: `pitch` (octaves), following it slowly
         double pitch = 0;
+        bool byPitch = false, movedOn = false;             // this note was found by its pitch, which had settled then (not by an attack); the pitch has just left it
         struct Flat { double lowest = 0, highest = 0, since = 0; };
-        Flat still, calm, near;                            // for how long (s) the pitch has stayed within 0.1, 0.3 and 0.6 of a semitone
+        Flat calm, near;                                   // for how long (s) the drawn pitch has stayed within 0.1 and 0.6 of a semitone
+        Flat still;                                        // and the cycles' own within 0.4
+        double heldFor = 0, awayFor = 0;                   // s: the longest that this note's own pitch was held; since when the cycles' own has been another
         float loud = -100, dip = 0, usual = -100;          // dB: now, its lowest of late (it rises slowly), and as it has been for the last 0.1 s
     } joined;
     bool follows = false;
+    double ownLag = 0;                                     // the newest cycle's length as measured (samples; 0: unknown), before `period` glides there
+    float ownClear = 0;                                    // how much alike the sound was there (0..1)
+    // a start that may be the first fret of a slide, and where the envelope would be without it
+    struct Slide
+    {
+        bool watched = false, going = false, goingBack = false;
+        double way = 0, from = 0, since = 0;               // up or down; the pitch (semitones) of the last fret, and since when (s)
+        float envelope = 0;
+        int stage = resting;
+    } slid;
     int touched = 0;                                       // ms since a burst of highs: a new pluck, unless the string is only being stopped
     float touchedAt = 0;                                   // how loud (dB) the string was then
     bool shutting = false;                                 // a new note shuts the filter first, in 4 ms: its attack always starts from nothing
